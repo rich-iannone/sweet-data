@@ -70,8 +70,7 @@ class DBConnector:
             raise ImportError("Polars is required but not installed")
 
         # Execute query with DuckDB and convert to Polars
-        result = self.connection.execute(query).fetchdf()
-        return pl.from_pandas(result)
+        return pl.from_arrow(self.connection.sql(query).to_arrow_table())
 
     def write_table(
         self,
