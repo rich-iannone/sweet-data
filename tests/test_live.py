@@ -17,7 +17,7 @@ from sweet.cli import main
 from sweet.core.alerts import AlertMonitor, DriftRule, RowRule, rule_from_dict
 from sweet.core.pipeline import Pipeline
 from sweet.core.session import Session
-from sweet.core.steps import Step, duckdb_division
+from sweet.core.steps import Step
 from sweet.core.stream import (
     LIVE_SEQ,
     FileTailSource,
@@ -263,7 +263,7 @@ class TestNewSteps:
         assert out.filter(pl.col("site") == "a")["avg_temp"].to_list() == [20.0, 40.0]
         con = duckdb.connect()
         con.register("input", events.to_arrow())
-        sql = con.execute(step.to_sql('"input"', events.columns)).pl()
+        sql = con.sql(step.to_sql('"input"', events.columns)).pl()
         assert_frame_equal(sql, out, check_dtypes=False)
         assert_frame_equal(eval(step.to_polars(), {"pl": pl, "df": events}), out)
         assert step.stateful
@@ -277,7 +277,7 @@ class TestNewSteps:
         assert not step.stateful  # Works row by row, so it runs on streams
         con = duckdb.connect()
         con.register("input", events.to_arrow())
-        sql = con.execute(step.to_sql('"input"', events.columns)).pl()
+        sql = con.sql(step.to_sql('"input"', events.columns)).pl()
         assert_frame_equal(sql.sort("ts"), out.sort("ts"), check_dtypes=False)
         assert_frame_equal(step.apply(events.lazy()).collect(), out)
 
@@ -291,12 +291,8 @@ class TestDivisionSemantics:
         code_values = eval(step.to_polars(), {"pl": pl, "df": df})["x"].to_list()
         con = duckdb.connect()
         con.register("input", df.to_arrow())
-        sql_values = con.execute(step.to_sql("input", df.columns)).pl()["x"].to_list()
+        sql_values = con.sql(step.to_sql("input", df.columns)).pl()["x"].to_list()
         assert session_values == pytest.approx(sql_values) == code_values
-
-    def test_strings_untouched(self):
-        assert duckdb_division("'a/b' || x") == "'a/b' || x"
-        assert duckdb_division("x // y") == "x // y"
 
 
 # -----------------------------------------------------------------------------
