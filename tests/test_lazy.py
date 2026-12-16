@@ -228,9 +228,14 @@ class TestStats:
     def test_lazy_equals_eager(self, df):
         eager = summarize(df)
         lazy = summarize(df.lazy())
-        assert {k: v.to_dict() for k, v in eager.items()} == {
-            k: v.to_dict() for k, v in lazy.items()
-        }
+        assert eager.keys() == lazy.keys()
+        for name in eager:
+            e, la = eager[name].to_dict(), lazy[name].to_dict()
+            assert e.keys() == la.keys()
+            for key in e:
+                # Float reductions (std) can differ in the last bit from run to run
+                expected = pytest.approx(e[key], rel=1e-12) if isinstance(e[key], float) else e[key]
+                assert la[key] == expected, (name, key)
 
     def test_edge_cases(self):
         frame = pl.DataFrame(
