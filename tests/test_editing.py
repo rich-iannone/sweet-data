@@ -181,7 +181,7 @@ def test_dbt_model_reproduces_result(pipeline, csv_file):
     model = p.to_dbt(source_name="raw")
     assert "{{ source('raw', 'orders') }}" in model
     compiled = model.replace("{{ source('raw', 'orders') }}", f"read_csv_auto('{csv_file}')")
-    result = pl.from_arrow(duckdb.connect().execute(compiled).fetch_arrow_table())
+    result = pl.from_arrow(duckdb.connect().sql(compiled).to_arrow_table())
     assert_frame_equal(result, expected, check_dtypes=False)
     sources = p.to_dbt_sources()
     assert "name: raw" in sources and "name: orders" in sources
