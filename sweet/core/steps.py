@@ -240,36 +240,13 @@ def eval_polars_expr(code: str) -> pl.Expr:
     return result
 
 
-def duckdb_division(sql: str) -> str:
-    """Rewrite `/` (outside string literals) so Polars SQL divides like DuckDB.
-
-    Polars SQL divides integers with integer division (``7 / 2 = 3``); DuckDB gives
-    ``3.5``. ``a / b`` becomes ``a * 1.0 / b``: multiplication and division share
-    precedence and associate left, so this is ``(a * 1.0) / b`` wherever `/` appears.
-    """
-    if "/" not in sql:
-        return sql
-    out, quote, i = [], None, 0
-    while i < len(sql):
-        ch = sql[i]
-        if quote:
-            out.append(ch)
-            if ch == quote:
-                quote = None
-        elif ch in ("'", '"'):
-            quote = ch
-            out.append(ch)
-        elif ch == "/" and sql[i + 1 : i + 2] != "/" and (i == 0 or sql[i - 1] != "/"):
-            out.append(" * 1.0 /")
-        else:
-            out.append(ch)
-        i += 1
-    return "".join(out)
-
-
 def sql_expr(sql: str) -> pl.Expr:
-    """A Polars expression from a SQL expression, with DuckDB division semantics."""
-    return pl.sql_expr(duckdb_division(sql))
+    """A Polars expression from a SQL expression.
+
+    Polars SQL (2.0 and later) divides integers like DuckDB does (``7 / 2 = 3.5``), so
+    expressions mean the same thing in a step, its Polars export, and its SQL export.
+    """
+    return pl.sql_expr(sql)
 
 
 def _expr_param(params: dict[str, Any], kind: str) -> pl.Expr:
@@ -282,7 +259,7 @@ def _expr_param(params: dict[str, Any], kind: str) -> pl.Expr:
 
 def _expr_code(params: dict[str, Any]) -> str:
     if "sql" in params:
-        return f"pl.sql_expr({json.dumps(duckdb_division(params['sql']))})"
+        return f"pl.sql_expr({json.dumps(params['sql'])})"
     return params["expr"]
 
 
@@ -781,13 +758,13 @@ class SqlStep(StepType):
         conn = duckdb.connect()
         try:
             conn.register(params.get("table") or "df", df.to_arrow())
-            return pl.from_arrow(conn.execute(params["query"]).fetch_arrow_table())
+            return pl.from_arrow(conn.sql(params["query"]).to_arrow_table())
         finally:
             conn.close()
 
     def to_polars(self, params):
         table = json.dumps(params.get("table") or "df")
-        return f"duckdb.connect().register({table}, df).execute({json.dumps(params['query'])}).pl()"
+        return f"duckdb.connect().register({table}, df).sql({json.dumps(params['query'])}).pl()"
 
     def to_sql(self, params, input_ref, columns):
         table = params.get("table") or "df"
@@ -955,7 +932,7 @@ class WindowAggStep(StepType):
     def to_polars(self, params):
         time_col, by = params["time"], list(params.get("by") or [])
         aggs = ", ".join(
-            f"pl.sql_expr({json.dumps(duckdb_division(expr))}).alias({json.dumps(name)})"
+            f"pl.sql_expr({json.dumps(expr)}).alias({json.dumps(name)})"
             for name, expr in params["aggs"].items()
         )
         group = f", group_by={_cols_py(by)}" if by else ""
