@@ -245,8 +245,7 @@ def _load_database(
         else:
             raise ValueError(f"Unsupported database scheme: {scheme}")
 
-        result = conn.execute(sql)
-        df = pl.from_arrow(result.fetch_arrow_table())
+        df = pl.from_arrow(conn.sql(sql).to_arrow_table())
 
     finally:
         conn.close()
