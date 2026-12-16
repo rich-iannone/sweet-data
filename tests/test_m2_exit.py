@@ -107,7 +107,7 @@ async def test_messy_csv_to_clean_parquet_reproduces(tmp_path):
     assert_frame_equal(namespace["df"], saved)
 
     # 3. The generated SQL, run in DuckDB
-    result = pl.from_arrow(duckdb.connect().execute(pipeline.to_sql()).fetch_arrow_table())
+    result = pl.from_arrow(duckdb.connect().sql(pipeline.to_sql()).to_arrow_table())
     assert_frame_equal(result, saved, check_dtypes=False)
 
     # 4. `sweet run` on the command line
