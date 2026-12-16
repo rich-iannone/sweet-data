@@ -134,7 +134,7 @@ def test_sql_rendering_matches_apply(step, df):
     if step.kind != "sort" and "ORDER BY" not in query:
         query = f"SELECT * FROM ({query}) ORDER BY ALL"
         expected = expected.sort(expected.columns)
-    actual = pl.from_arrow(conn.execute(query).fetch_arrow_table())
+    actual = pl.from_arrow(conn.sql(query).to_arrow_table())
     assert_frame_equal(actual, expected, check_dtypes=False)
 
 
@@ -332,7 +332,7 @@ class TestPipeline:
         assert_frame_equal(pl.read_parquet(out_path), pipeline.run())
 
     def test_sql_reproduces_result(self, pipeline):
-        result = pl.from_arrow(duckdb.connect().execute(pipeline.to_sql()).fetch_arrow_table())
+        result = pl.from_arrow(duckdb.connect().sql(pipeline.to_sql()).to_arrow_table())
         assert_frame_equal(result, pipeline.run(), check_dtypes=False)
 
     def test_sql_export_names_offending_steps(self, pipeline):
@@ -348,7 +348,7 @@ class TestPipeline:
                 Step("sql", {"query": "SELECT city, sum(revenue) AS total FROM df GROUP BY city"}),
             ],
         )
-        result = pl.from_arrow(duckdb.connect().execute(p.to_sql()).fetch_arrow_table())
+        result = pl.from_arrow(duckdb.connect().sql(p.to_sql()).to_arrow_table())
         assert_frame_equal(result.sort("city"), p.run().sort("city"), check_dtypes=False)
 
     def test_run_without_source_needs_df(self):

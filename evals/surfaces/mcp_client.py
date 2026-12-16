@@ -197,7 +197,7 @@ class MCPAgentClient:
                 func=func,
                 name=mcp_tool.name,
                 description=mcp_tool.description,
-                parameters=mcp_tool.inputSchema,
+                parameters=mcp_tool.input_schema,
             )
 
             chat.set_tools(chat.get_tools() + [chatlas_tool])

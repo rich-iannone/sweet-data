@@ -84,7 +84,7 @@ class SessionAgentClient(MCPAgentClient):
                         func=self._make_tool_func(mcp_tool.name),
                         name=mcp_tool.name,
                         description=mcp_tool.description,
-                        parameters=mcp_tool.inputSchema,
+                        parameters=mcp_tool.input_schema,
                     )
                 ]
             )

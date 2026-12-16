@@ -11,10 +11,11 @@ Usage:
 from __future__ import annotations
 
 import json
+from typing import Any
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
-from mcp.types import TextContent, Tool
+from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
 from .core.workspace import Workspace
 
@@ -30,16 +31,11 @@ def _get_workspace() -> Workspace:
     return _workspace
 
 
-# Create the MCP server
-server = Server("sweet")
-
-
 # ---------------------------------------------------------------------------
 # Tools
 # ---------------------------------------------------------------------------
 
 
-@server.list_tools()
 async def list_tools() -> list[Tool]:
     """List all available Sweet tools."""
     return [
@@ -1294,7 +1290,6 @@ async def list_tools() -> list[Tool]:
     ]
 
 
-@server.call_tool()
 async def call_tool(name: str, arguments: dict) -> list[TextContent]:
     """Handle tool calls from the agent."""
     ws = _get_workspace()
@@ -2053,6 +2048,17 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
     except Exception as e:
         return [TextContent(type="text", text=f"Error: {type(e).__name__}: {e}")]
+
+
+async def _on_list_tools(ctx: Any, params: Any) -> ListToolsResult:
+    return ListToolsResult(tools=await list_tools())
+
+
+async def _on_call_tool(ctx: Any, params: Any) -> CallToolResult:
+    return CallToolResult(content=await call_tool(params.name, params.arguments or {}))
+
+
+server = Server("sweet", on_list_tools=_on_list_tools, on_call_tool=_on_call_tool)
 
 
 async def run_mcp_server():

@@ -434,11 +434,11 @@ async def test_sweet_mcp_over_stdio(people, sessions_dir):
             tools = {t.name for t in (await client.list_tools()).tools}
             assert {"open", "view", "propose_step", "screen", "set_policy"} <= tools
             opened = await client.call_tool("open", {"target": str(people)})
-            assert not opened.isError
+            assert not opened.is_error
             view = await client.call_tool("view", {"limit": 2})
             assert "people: rows 0–2 of 3" in view.content[0].text
             denied = await client.call_tool("undo", {})
-            assert denied.isError
+            assert denied.is_error
 
 
 async def test_launch_session_outside_tmux_explains(session, monkeypatch):

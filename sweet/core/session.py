@@ -30,7 +30,7 @@ import polars as pl
 
 from .diff import CHANGED_PREFIX, OLD_PREFIX, TableDiff, diff_frames, old_column
 from .policy import MODES, Policy, PolicyError, detect_pii, is_agent
-from .steps import Step, StepError, duckdb_division, sql_expr
+from .steps import Step, StepError, sql_expr
 from .view import ROW_ID, TableView
 from .alerts import Alert, AlertMonitor, rule_from_dict
 from .stream import pump
@@ -519,7 +519,7 @@ class Session:
         )
         try:
             result = (
-                context.execute(duckdb_division(sql), eager=False)
+                context.execute(sql, eager=False)
                 .head(max(1, min(limit, 1000)))
                 .collect()
             )

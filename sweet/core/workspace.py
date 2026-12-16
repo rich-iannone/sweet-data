@@ -1093,16 +1093,11 @@ class Workspace:
         ds = DataScan(sheet.df, tbl_name=sheet.name)
         raw = json_mod.loads(ds.to_json())
 
-        # Reshape from column-oriented dict to per-column list of dicts
-        n_cols = len(raw.get("colname", []))
+        # Flatten each column's nested statistics into one dict per column
         columns = []
-        for i in range(n_cols):
-            col_info: dict[str, Any] = {}
-            for key, values in raw.items():
-                if key == "icon":
-                    continue  # Skip SVG icons
-                if isinstance(values, list) and len(values) > i:
-                    col_info[key] = values[i]
+        for col in raw.get("columns", []):
+            col_info: dict[str, Any] = {k: v for k, v in col.items() if k != "statistics"}
+            col_info.update(col.get("statistics") or {})
             columns.append(col_info)
 
         return {

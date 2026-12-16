@@ -641,7 +641,7 @@ class ToolsPanel(Widget):
             try:
                 # Use Arrow format to avoid pandas/numpy dependency
                 self.log("Executing query against database connection...")
-                result = self.data_grid.database_connection.execute(query).arrow()
+                result = self.data_grid.database_connection.sql(query).to_arrow_table()
                 self.log(f"Query execution completed, got Arrow result with {len(result)} rows")
 
                 # Convert Arrow table directly to Polars
@@ -723,7 +723,7 @@ class ToolsPanel(Widget):
 
             # Execute the SQL query
             connection = self.data_grid.database_connection
-            result = connection.execute(sql_code).arrow()
+            result = connection.sql(sql_code).to_arrow_table()
 
             # Convert to Polars DataFrame for display
             if pl is not None:

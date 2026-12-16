@@ -1402,7 +1402,7 @@ class ExcelDataGrid(Widget):
                     self.log(f"Executing query: {query}")
                 except Exception:
                     print(f"DEBUG: Executing query: {query}")
-                result = self.database_connection.execute(query).arrow()
+                result = self.database_connection.sql(query).to_arrow_table()
                 try:
                     self.log("Arrow result obtained, converting to Polars...")
                 except Exception:
@@ -1457,7 +1457,7 @@ class ExcelDataGrid(Widget):
                     except Exception:
                         print("DEBUG: Trying COUNT query as fallback...")
                     count_query = f"SELECT COUNT(*) as row_count FROM {table_name}"
-                    count_result = self.database_connection.execute(count_query).arrow()
+                    count_result = self.database_connection.sql(count_query).to_arrow_table()
                     count_df = pl.from_arrow(count_result)
                     try:
                         self.log(f"COUNT query successful: {count_df}")
@@ -4721,7 +4721,7 @@ class ExcelDataGrid(Widget):
                 try:
                     query = f"SELECT * FROM {self.current_table_name}"
                     self.log(f"Executing full table query: {query}")
-                    result = self.database_connection.execute(query).arrow()
+                    result = self.database_connection.sql(query).to_arrow_table()
                     full_df = pl.from_arrow(result)
                     self.log(f"Full table query successful, shape: {full_df.shape}")
 
