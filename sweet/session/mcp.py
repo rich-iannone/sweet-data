@@ -25,7 +25,7 @@ from typing import Any
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
-from mcp.types import TextContent, Tool
+from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
 from ..core.policy import PolicyError
 from ..core.session import ControlError, Session, SessionError
@@ -233,9 +233,9 @@ class SweetMCP:
         self.backend = backend
         self.labs = labs and isinstance(backend, LocalBackend)
         self.author = author
-        self.server = Server("sweet")
-        self.server.list_tools()(self.list_tools)
-        self.server.call_tool()(self.call_tool)
+        self.server = Server(
+            "sweet", on_list_tools=self._on_list_tools, on_call_tool=self._on_call_tool
+        )
         if self.labs:
             from .. import mcp as legacy
 
@@ -247,6 +247,17 @@ class SweetMCP:
         if self.labs:
             tools += await self._legacy.list_tools()
         return tools
+
+    async def _on_list_tools(self, ctx: Any, params: Any) -> ListToolsResult:
+        return ListToolsResult(tools=await self.list_tools())
+
+    async def _on_call_tool(self, ctx: Any, params: Any) -> CallToolResult:
+        """Tool failures go back to the agent as error results, not protocol errors."""
+        try:
+            content = await self.call_tool(params.name, params.arguments)
+        except Exception as e:
+            return CallToolResult(content=[TextContent(type="text", text=str(e))], is_error=True)
+        return CallToolResult(content=content)
 
     async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> list[TextContent]:
         args = dict(arguments or {})
