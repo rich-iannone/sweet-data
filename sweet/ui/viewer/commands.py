@@ -43,7 +43,12 @@ class Command:
 
 
 COMMANDS: tuple[Command, ...] = (
-    Command("edit.cell", "Edit cell", "edit_cell", "enter,e", "Edit the value under the cursor", True, "⏎"),
+    Command("edit.cell", "Edit cell", "edit_cell", "enter,e", "Edit the value under the cursor (or set the selected cells)", True, "⏎"),
+    Command("edit.clear", "Clear cells", "clear_cells", "delete,backspace", "Set the cell under the cursor (or the selected cells) to null", key_display="del"),
+    Command("edit.copy", "Copy cells", "copy_cells", "y", "Copy the cell under the cursor (or the selected cells, as tab-separated text)"),
+    Command("edit.paste", "Paste", "paste", "ctrl+v", "Paste a value into the cell (or the selected cells), or a table from a spreadsheet or web page"),
+    Command("find.open", "Find…", "find", "slash", "Find values in the sheet (or the selected columns)", True, "/"),
+    Command("find.replace", "Find and replace…", "find(True)", None, "Replace values in the sheet (or the selected columns), with preview"),
     Command("view.sort_ascending", "Sort ascending", "sort(False)", "s", "Sort by this column, ascending (again to remove)", True),
     Command("view.sort_descending", "Sort descending", "sort(True)", "S", "Sort by this column, descending (again to remove)"),
     Command("view.clear_sort", "Clear sort", "clear_sort", "c", "Remove all sorting from the view"),
