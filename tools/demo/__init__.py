@@ -24,6 +24,9 @@ Script keys:
         type: text          typed a character at a time
         paste: text         pasted into the terminal (as Cmd+V does)
         click: selector     a click on a widget
+        agent: [{call: args}]
+                            what an agent does: session calls as agent:claude, e.g.
+                            {highlight: {column: fare, note: "…"}} or {propose_step: {step: …}}
         resize: [cols, rows]
         wait: seconds       real time to wait before the capture (background work)
         caption: text       the chapter label and the still's caption

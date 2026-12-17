@@ -27,6 +27,9 @@ KEY_GAP = 0.45
 TYPE_GAP = 0.07
 HOLD = 2.5
 
+#: Who an `agent` step's session calls come from
+AGENT = "agent:claude"
+
 #: Characters in the player's embedded font (`unicode-range` in termshow.css). Others are
 #: drawn from a fallback font, so each gets a span of its own and can't shift its neighbors.
 FONT_RANGES = [
@@ -320,7 +323,7 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
             for step in scene.get("steps", []):
                 # A toast lasts about as long as a step shows, not as long as recording takes
                 app.clear_notifications()
-                start, keys = t, []
+                start, keys, calls = t, [], []
                 if "resize" in step:
                     await pilot.resize_terminal(*step["resize"])
                     await settle(pilot)
@@ -351,6 +354,15 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                     await pilot.click(step["click"])
                     await settle(pilot)
                     cells = shot()
+                for n, call in enumerate(step.get("agent", [])):
+                    # What an agent does over MCP, as calls on the viewer's session
+                    if n:
+                        t += KEY_GAP
+                    ((method, args),) = call.items()
+                    getattr(app.session, method)(**{"author": AGENT, **(args or {})})
+                    await settle(pilot)
+                    calls.append(method)
+                    cells = shot()
                 if step.get("wait"):
                     await settle(pilot, step["wait"])
                     cells = shot()
@@ -363,6 +375,7 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                         "hold": hold,
                         "shot": len(shots) - 1,
                         "keys": " ".join(keys) or None,
+                        "calls": calls,
                         "caption": caption,
                         "still": step.get("still", caption is not None),
                         "compare": step.get("compare", True),

@@ -1,0 +1,130 @@
+title: Sweet Data in the README
+summary: >
+  The scenes the README's animated figures are drawn from, recorded from the real viewer.
+  `python -m tools.readme` draws them as SVGs in `assets/readme/`. Besides what `tools.demo`
+  reads, a scene can have a shell `prompt` it starts at, an agent's `chat` beside it, a
+  `window` title, the step its `poster` (the still picture) is from, and `alt` text.
+data: data.py
+
+scenes:
+  - id: open
+    title: Open anything, in a blink
+    size: [104, 28]
+    open: [trips.parquet]
+    prompt: sweet trips.parquet
+    window: "~/data"
+    poster: 2
+    alt: >-
+      A terminal where 'sweet trips.parquet' is typed, and Sweet shows the first of ten million
+      taxi trips in under a second, each column headed by its type and a sparkline. The
+      inspector opens on the fare column with its distribution over every row; then the
+      trips are filtered to Brooklyn (1,800,536 rows), sorted by fare, and the filter is
+      undone, leaving all ten million sorted.
+    steps:
+      - caption: Ten million rows, on screen in well under a second
+        hold: 2.6
+      - press: right right right right right i
+        caption: The inspector, with the column's statistics over every row
+        highlight: {selector: Inspector}
+      - press: i left left left f
+        caption: Keep the rows with this value
+        highlight: {column: borough}
+      - press: right right right S
+        caption: Sort it, largest fares first
+        highlight: {column: fare}
+      - press: u
+        caption: Undo the filter, and the sort spans all ten million rows
+        highlight: {match: "10,000,000 rows"}
+        hold: 3
+
+  - id: edit
+    title: Tidy a spreadsheet, a previewed step at a time
+    size: [104, 26]
+    open: [signups.parquet]
+    window: "sweet signups.parquet"
+    poster: 3
+    alt: >-
+      Sweet with a spreadsheet export of sign-ups open. Team names are filled down into the
+      empty cells below them, dates stored as text become dates, and two rows pasted twice
+      are dropped. Each change shows as a preview (filled cells marked, removed rows struck
+      through) before it's accepted, and the steps panel then lists all three, each with
+      its Polars code.
+    steps:
+      - caption: A spreadsheet export, with the usual problems
+        hold: 2
+      - press: right F
+        caption: Fill each team down into the empty cells
+      - press: tab enter
+        caption: Every change shows as a preview first
+        highlight: {column: team}
+      - press: a
+        caption: Accepted, as a step
+        still: false
+        hold: 1.2
+      - press: right right C
+        caption: Dates stored as text become dates
+      - press: enter
+        caption: Previewed, so you see exactly what changes
+        highlight: {column: joined}
+      - press: a
+        caption: Accepted
+        still: false
+        hold: 1
+      - press: D enter
+        caption: Drop the rows that were pasted twice
+      - press: a
+        caption: Accepted
+        still: false
+        hold: 1
+      - press: t
+        caption: "Every step, as code: toggle, reorder, or replay them"
+        highlight: {selector: StepsPanel}
+        hold: 3
+
+  - id: agent
+    title: An agent beside its chat
+    size: [80, 28]
+    open: [fares.parquet]
+    intro: 3
+    window: "sweet fares.parquet"
+    poster: 3
+    alt: >-
+      Claude Code beside Sweet, which has 5,000 taxi fares open. Asked whether anything's
+      odd, Claude connects to the open session, profiles the fare column, and highlights the
+      six negative fares in Sweet with a note. It proposes a step that drops them; nothing
+      changes until the person opens the steps panel, previews the proposal (the six rows
+      struck through), and accepts it.
+    chat: [{you: "Anything odd in the fares?"}]
+    steps:
+      - agent: [{connect: {info: {client: claude-code}}}]
+        chat: [{tool: status(), result: "5,000 rows · propose mode"}]
+        caption: Claude Code connects to the session you have open
+        hold: 2
+      - agent:  # The refunds (data.REFUNDS)
+          - highlight: {row: 2, column: fare, color: red, note: &note "6 fares below zero, no tips"}
+          - highlight: {row: 5, column: fare, color: red, note: *note}
+          - highlight: {row: 8, column: fare, color: red, note: *note}
+          - highlight: {row: 12, column: fare, color: red, note: *note}
+          - highlight: {row: 15, column: fare, color: red, note: *note}
+          - highlight: {row: 17, column: fare, color: red, note: *note}
+        chat:
+          - {tool: 'profile(columns: ["fare"])', result: "min -10.61 · 6 below zero"}
+          - {tool: 'highlight(column: "fare") ×6', result: "shown in Sweet", at: 0.6}
+          - {agent: "Six fares are negative, and none has a tip: they look like refunds.", at: 2.6}
+        caption: It points at what it found, in your view
+        highlight: {match: "6 fares below zero, no tips"}
+      - agent:
+          - propose_step: {step: {kind: filter, params: {sql: "fare >= 0"}}}
+        chat:
+          - {tool: 'propose_step(filter: "fare >= 0")', result: "proposed · removes 6 rows"}
+          - {agent: "I've proposed dropping them. Press t in Sweet to review it.", at: 1}
+        caption: It proposes a fix, and nothing changes yet
+        hold: 3
+      - press: t
+        caption: You review the proposal
+        highlight: {selector: StepsPanel}
+      - press: down enter
+        caption: "A preview: the refunds are struck out"
+      - press: a
+        caption: Accepted, because you said so
+        hold: 3
