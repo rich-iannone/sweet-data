@@ -1,0 +1,51 @@
+title: "Sweet R1 · PR 7: speed"
+summary: >
+  A big file, sorted, now goes deep at once. Sweet scans a big file lazily and reads only
+  the rows on screen. Sorted, each window deep in it used to sort the file again (a top-k
+  sort that grows with how deep the window is). Now the first deep window finds the sort
+  order, from just the sort columns, and later windows take their rows from it. And once
+  the rows on screen are loaded, the viewer loads a page above and two below, so paging
+  seldom waits. Each still's label says how long its keys took to show their rows.
+base: main
+data: data.py
+
+scenes:
+  - id: sorted
+    title: A sorted file of five million rows goes deep at once
+    note: >
+      trips.parquet has five million rows (21 MB), so Sweet scans it rather than reading it
+      into memory. It's sorted by **fare**, largest first (`S`); the first rows show as
+      quickly as before. The screens are the same before and after; what changed is how long
+      each took, in its label.
+    size: [120, 30]
+    open: [trips.parquet]
+    setup: right right S
+    compare: true
+    steps:
+      - press: ctrl+g
+        still: false
+      - type: "2500000"
+        still: false
+      - press: enter
+        timed: true
+        caption: >
+          Row 2,500,000, the middle, is on screen in a tenth of a second or less: the first
+          window this deep sorts just the fare column, once, and keeps the order. Before, each
+          deep window sorted the file again, and this one took 3 to 4 seconds.
+        highlight: ["#status"]
+      - press: pagedown pagedown pagedown pagedown pagedown pagedown pagedown pagedown
+        timed: true
+        caption: >
+          Eight pages down, past the 256 rows loaded with row 2,500,000: no page waits, as the
+          rows a page above and two below were loading while the screen showed. Before, the
+          page that went past them waited for another sort, 3 to 4 seconds.
+      - press: ctrl+g
+        still: false
+      - type: "4000000"
+        still: false
+      - press: enter
+        timed: true
+        caption: >
+          Row 4,000,000 takes its rows from the same order, so it doesn't sort at all.
+          Before, it sorted the file once more.
+        highlight: ["#status"]
