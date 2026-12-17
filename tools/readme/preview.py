@@ -6,7 +6,8 @@ The README's figures are linked from `main` on raw.githubusercontent.com (PyPI s
 README too, and needs absolute links), so until a change is merged GitHub shows the figures
 on `main`. This writes `index.html` with the working tree's README and figures, styled like
 GitHub's (light or dark, with the system), and with `--base REF` also `base.html` with the
-README at REF. With `--png`, also full-page screenshots of each, in light and dark.
+README and its figures at REF. With `--png`, also full-page screenshots of each, in light
+and dark.
 """
 
 from __future__ import annotations
@@ -15,6 +16,7 @@ import argparse
 import re
 import subprocess
 import sys
+from collections.abc import Callable
 from html import unescape
 from pathlib import Path
 
@@ -59,18 +61,34 @@ def _slug(heading: str) -> str:
     return re.sub(r"[^\w\- ]", "", text).replace(" ", "-")
 
 
-def page(markdown: str, title: str) -> str:
+def _at(ref: str, folder: Path) -> Callable[[str], Path]:
+    """Where a file in the repository is, as it was at `ref` (copied into `folder`)."""
+
+    def local(path: str) -> Path:
+        shown = subprocess.run(
+            ["git", "show", f"{ref}:{path}"], cwd=ROOT, capture_output=True, check=True
+        )
+        target = folder / path
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(shown.stdout)
+        return target
+
+    return local
+
+
+def page(markdown: str, title: str, local: Callable[[str], Path] = ROOT.joinpath) -> str:
+    """The README as GitHub shows it, with its images (linked from `main`, or relative to
+    the README) from `local(path)`."""
     from multimark import markdown_to_html
 
     body = markdown_to_html(
-        markdown.replace(RAW, ROOT.as_uri() + "/"),
+        markdown,
         unsafe=True,
         extensions=["table", "strikethrough", "autolink", "tasklist", "tagfilter"],
     )
-    # Images linked relative to the README come from this checkout too
     body = re.sub(
-        r'\b(src|srcset)="(?!https?:|file:|data:|#)([^"]+)"',
-        lambda m: f'{m[1]}="{(ROOT / m[2]).as_uri()}"',
+        rf'\b(src|srcset)="(?:{re.escape(RAW)}|(?!https?:|file:|data:|#))([^"]+)"',
+        lambda m: f'{m[1]}="{local(m[2]).as_uri()}"',
         body,
     )
     body = re.sub(
@@ -104,7 +122,7 @@ def main() -> None:
             text=True,
             check=True,
         ).stdout
-        pages["base"] = page(old, f"README at {args.base}")
+        pages["base"] = page(old, f"README at {args.base}", _at(args.base, args.out / "base"))
     for name, html in pages.items():
         (args.out / f"{name}.html").write_text(html)
         print(f"Wrote {args.out / name}.html", file=sys.stderr)

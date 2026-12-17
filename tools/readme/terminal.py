@@ -13,7 +13,7 @@ from __future__ import annotations
 import textwrap
 from typing import Any
 
-from .svg import BLUE, MONO, PINK, SANS, THEMES, Timeline, font_css, num, svg, text
+from .svg import ICING, MONO, PINK, SANS, THEMES, Timeline, font_css, num, svg, text
 
 CELL_W, CELL_H = 8.4, 17.5  # JetBrains Mono at 14px, with a line height of 1.25
 BASELINE = 13.8
@@ -426,7 +426,7 @@ def figure(scene: dict, capture: dict, theme: str) -> str:
         f'<defs>{{rows}}<filter id="shadow" x="-10%" y="-10%" width="120%" height="130%" '
         'color-interpolation-filters="sRGB">'
         f'<feDropShadow dx="0" dy="8" stdDeviation="12" flood-opacity="{t["shadow"]}"/></filter>'
-        f'<linearGradient id="candy"><stop offset="0" stop-color="{BLUE}"/>'
+        f'<linearGradient id="candy"><stop offset="0" stop-color="{ICING}"/>'
         f'<stop offset="1" stop-color="{PINK}"/></linearGradient>'
         f'<clipPath id="window"><rect x="{wx}" y="{wy}" width="{num(win_w)}" '
         f'height="{num(win_h)}" rx="10"/></clipPath></defs>',

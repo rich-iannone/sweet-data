@@ -43,8 +43,9 @@ THEMES = {
     },
 }
 
-#: Sweet's candy colors (from the logo)
-BLUE, PINK, PEACH = "#a1c4fd", "#fbc2eb", "#fcb69f"
+#: Sweet's colors (from the logo): its pink icing, lighter at the top and deeper at the
+#: bottom, and a caramel to go with it
+PINK, ICING, BERRY, CARAMEL = "#FF4F9A", "#FF8CC0", "#F0368A", "#FFA62B"
 
 STILL_CSS = (
     "@media (prefers-reduced-motion:reduce){*{animation:none!important}.moving{display:none}}"

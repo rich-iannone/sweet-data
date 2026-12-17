@@ -1,29 +1,22 @@
-"""The README's hero: the Sweet Data wordmark over a grid of cells lighting up.
+"""The README's hero: Sweet Data's logo over a grid of cells lighting up.
 
-The candy bar is Sweet's logo (`assets/sweet-logo.svg`), its letters dropping in one at a
-time, and "data" is typed beside it in the terminal's font. Everything finishes on the
-still picture, so with reduced motion the hero is complete as it stands.
+The logo is drawn as in `assets/logo/` (by `logo.py`): the icing slides onto the mark and
+pours down it in drips, the wordmark's letters drop in beside it, and then a drop of icing
+falls from the last drip every few seconds. Everything else finishes on the still picture,
+so with reduced motion the hero is complete as it stands.
 """
 
 from __future__ import annotations
 
 import random
-import re
-from pathlib import Path
 
-from .svg import BLUE, PEACH, PINK, SANS, THEMES, font_css, num, svg, text
+from . import logo
+from .svg import CARAMEL, ICING, PINK, SANS, THEMES, font_css, num, svg, text
 
-LOGO = Path(__file__).resolve().parents[2] / "assets" / "sweet-logo.svg"
 WIDTH, HEIGHT = 960, 360
 
-#: Each letter's gradient in the logo (start, end, angle as x1 y1 x2 y2)
-LETTERS = {
-    "s": ("#ffecd2", PEACH, "0 0 1 1"),
-    "w": (BLUE, "#c2e9fb", "1 0 0 1"),
-    "e1": (PINK, "#a6c1ee", "0 1 1 0"),
-    "e2": (PEACH, "#ffecd2", "1 1 0 0"),
-    "t": ("#a6c1ee", PINK, "0 0 1 1"),
-}
+#: How far down the logo is, the mark's size, the wordmark's, and the space between them
+TOP, MARK, WORD, GAP = 30, 108, 74, 22
 
 TAGLINE = "Fast, friendly data viewing and editing, right in your terminal"
 SUBLINE = (
@@ -45,37 +38,36 @@ INSTALL = "pip install sweet-data"
 CHIPS_W = sum(len(chip) * 7.4 + 26 for chip in CHIPS) + 8 * (len(CHIPS) - 1)
 INSTALL_W = (len(INSTALL) + 2) * 9 + 32
 
+#: When each drip starts to pour (irregular, as icing is)
+POUR = [0.5, 0.62, 0.55, 0.68, 0.58]
+#: How often a drop falls, and when the first one starts to form
+DRIP_EVERY, FIRST_DROP = 3.4, 1.6
+
 CSS = """
 .rise{animation:rise .7s cubic-bezier(.2,.8,.2,1) var(--t,0s) both}
 @keyframes rise{from{opacity:0;transform:translateY(8px)}}
-.drop{animation:drop .65s cubic-bezier(.3,1.5,.5,1) var(--t,0s) both}
-@keyframes drop{from{opacity:0;transform:translateY(-34px)}}
 .pop{transform-box:fill-box;transform-origin:center;animation:pop .5s cubic-bezier(.3,1.6,.5,1) var(--t,0s) both}
 @keyframes pop{from{transform:scale(0)}}
-.key{animation:key .01s step-end var(--t,0s) both}
-@keyframes key{from{opacity:0}}
-.caret{animation:caret .48s steps(4,end) 1.1s both}
-@keyframes caret{from{transform:translateX(-201.6px)}}
-.blink{animation:blink 1.1s step-end 1.6s infinite}
-@keyframes blink{50%{opacity:0}}
+.appear{transform-box:fill-box;transform-origin:center;animation:appear .5s cubic-bezier(.3,1.4,.5,1) var(--t,0s) both}
+@keyframes appear{from{opacity:0;transform:scale(.6)}}
+.slide{animation:slide .45s cubic-bezier(.3,0,.3,1) var(--t,0s) both}
+@keyframes slide{from{transform:translateY(-34px)}}
+.pour{animation:pour 1s cubic-bezier(.25,.75,.3,1) var(--t,0s) both}
+@keyframes pour{from{transform:translateY(var(--d))}}
+.land{animation:land .6s cubic-bezier(.3,1.5,.5,1) var(--t,0s) both}
+@keyframes land{from{opacity:0;transform:translateY(-450px)}}
+.fall{transform-box:fill-box;transform-origin:50% 0;animation:fall var(--p) linear var(--t,0s) infinite backwards}
+@keyframes fall{0%{transform:translateY(-14px) scale(0);animation-timing-function:ease-out}
+30%{transform:translateY(-10px) scale(1);animation-timing-function:ease-in-out}
+42%{transform:translateY(-9px) scale(1);animation-timing-function:cubic-bezier(.5,0,1,.5)}
+72%,100%{transform:translateY(48px) scale(1)}}
 .lit{opacity:0;animation:lit 9s ease-in-out var(--t,0s) infinite}
 @keyframes lit{0%,100%{opacity:0}12%{opacity:var(--o,.5)}34%{opacity:0}}
 """
 
 
-def _paths() -> list[str]:
-    """The logo's letter shapes, with their coordinates rounded off."""
-    source = LOGO.read_text()
-    shapes = re.findall(r'<path [^>]*?d="([^"]*)"', source)
-
-    def short(match: re.Match) -> str:
-        return f"{float(match.group()):.1f}".rstrip("0").rstrip(".")
-
-    return [re.sub(r"-?\d+\.\d+", short, d) for d in shapes]
-
-
 def _grid(t: dict, clear: list[tuple[float, float, float, float]]) -> list[str]:
-    """A faint grid of cells over the panel, some lighting up in candy colors.
+    """A faint grid of cells over the panel, some lighting up in the logo's colors.
 
     No cell lights up behind the boxes in `clear` (x0, y0, x1, y1), where the words are.
     """
@@ -92,7 +84,7 @@ def _grid(t: dict, clear: list[tuple[float, float, float, float]]) -> list[str]:
     ]
     cells = []
     for n, (col, row) in enumerate(rng.sample(spots, min(26, len(spots)))):
-        color = (BLUE, PINK, PEACH)[n % 3]
+        color = (ICING, PINK, CARAMEL)[n % 3]
         cells.append(
             f'<rect x="{col * cw + 1}" y="{row * ch + 1}" width="{cw - 1}" height="{ch - 1}" '
             f'fill="{color}" class="lit" style="--t:{num(rng.uniform(0, 9))}s;'
@@ -115,62 +107,32 @@ def _grid(t: dict, clear: list[tuple[float, float, float, float]]) -> list[str]:
     ]
 
 
-def _wordmark(t: dict, x: float, y: float, scale: float) -> list[str]:
-    """The candy bar with "sweet" on it, at (x, y), then "data" typed beside it."""
-    defs = []
-    for name, (start, end, angle) in LETTERS.items():
-        x1, y1, x2, y2 = angle.split()
-        defs.append(
-            f'<linearGradient id="{name}" x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}">'
-            f'<stop offset="0" stop-color="{start}"/><stop offset="1" stop-color="{end}"/>'
-            "</linearGradient>"
-        )
-    defs.append(
-        f'<linearGradient id="bar" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{BLUE}"/>'
-        f'<stop offset="1" stop-color="{PINK}"/></linearGradient>'
-        f'<linearGradient id="sheen" x1="1" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{PINK}"/>'
-        f'<stop offset="1" stop-color="{BLUE}"/></linearGradient>'
-        '<filter id="lift" x="-20%" y="-20%" width="140%" height="160%">'
-        '<feDropShadow dx="0" dy="3" stdDeviation="2" flood-color="#000" flood-opacity=".18"/>'
-        "</filter>"
-        '<filter id="glow" x="-10%" y="-20%" width="120%" height="160%">'
-        f'<feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="{PINK}" '
-        f'flood-opacity="{".35" if t["panel"] == "#ffffff" else ".22"}"/></filter>'
-    )
-    letters = []
-    for n, (d, name) in enumerate(zip(_paths(), LETTERS)):
-        letters.append(
-            f'<path d="{d}" fill="url(#{name})" stroke="#fff" stroke-width="3" '
-            f'filter="url(#lift)" class="drop" style="--t:{num(0.3 + 0.11 * n)}s"/>'
-        )
-    bar_w, bar_h = 529, 165
-    out = [
-        f"<defs>{''.join(defs)}</defs>",
-        f'<g transform="translate({num(x)},{num(y)}) scale({scale})">',
-        f'<g class="pop" style="--t:.05s">'
-        f'<rect width="{bar_w}" height="{bar_h}" rx="16" fill="url(#bar)" opacity=".9" '
-        'filter="url(#glow)"/>'
-        f'<rect width="{bar_w}" height="{bar_h}" rx="16" fill="url(#sheen)" opacity=".4"/>'
-        f'<rect x="4" y="4" width="{bar_w - 8}" height="{bar_h - 8}" rx="13" fill="none" '
-        'stroke="#fff" stroke-opacity=".35" stroke-width="3"/></g>',
-        '<g transform="translate(24.3,18.9)">',
-        *letters,
-        "</g></g>",
+def _logo(theme: str, x: float, y: float) -> list[str]:
+    """The mark at (x, y), and the wordmark beside it."""
+    p = logo.parts(theme, "m")
+    pours = [
+        # Each drip starts tucked up under the band, and pours out from under it
+        f'<g class="pour" style="--t:{num(start)}s;--d:{num(logo.DRIP_TOP - end)}px">{drip}</g>'
+        for drip, end, start in zip(p["drips"], logo.DRIPS, POUR)
     ]
-    # "data", a key at a time, with the cursor moving along and then blinking
-    size = 84
-    dx = x + bar_w * scale + 26
-    baseline = y + bar_h * scale / 2 + 0.73 * size / 2
-    for n, ch in enumerate("data"):
-        out.append(
-            f'<text x="{num(dx + n * 0.6 * size)}" y="{num(baseline)}" class="word key" '
-            f'fill="{t["ink"]}" style="--t:{num(1.1 + 0.12 * (n + 1))}s">{ch}</text>'
-        )
-    cursor_x = dx + 4 * 0.6 * size + 8
-    out.append(
-        f'<g class="caret"><rect x="{num(cursor_x)}" y="{num(baseline - 0.73 * size)}" '
-        f'width="{num(0.45 * size)}" height="{num(0.73 * size)}" rx="3" fill="{t["accent"]}" '
-        'class="blink"/></g>'
+    out = [
+        f'<g transform="translate({num(x)},{num(y)}) scale({num(MARK / 100)})">',
+        f'<g class="appear" style="--t:.05s">{p["defs"]}<g clip-path="url(#mc)">{p["sheet"]}',
+        '<g class="slide" style="--t:.2s">',
+        *pours,
+        p["band"],
+        "</g>",
+        f'<g class="fall" style="--t:{num(FIRST_DROP)}s;--p:{num(DRIP_EVERY)}s">{p["drop"]}</g>',
+        f"</g>{p['edge']}</g></g>",
+    ]
+    # The letters of "sweet", then of "data"
+    sweet = len("sweet")
+    out += logo.letters(
+        theme,
+        x + MARK + GAP,
+        y + logo.baseline(MARK, WORD),
+        WORD,
+        lambda n: f' class="land" style="--t:{num(0.75 + 0.07 * n + 0.12 * (n >= sweet))}s"',
     )
     return out
 
@@ -182,7 +144,7 @@ def _chips(t: dict, y: float) -> list[str]:
     out = []
     for n, (chip, w) in enumerate(zip(CHIPS, widths)):
         out.append(
-            f'<g class="pop" style="--t:{num(2.2 + 0.07 * n)}s">'
+            f'<g class="pop" style="--t:{num(1.85 + 0.07 * n)}s">'
             f'<rect x="{num(x)}" y="{num(y)}" width="{num(w)}" height="28" rx="14" '
             f'fill="{t["surface"]}" stroke="{t["border"]}"/>'
             f'<text x="{num(x + w / 2)}" y="{num(y + 18.5)}" text-anchor="middle" class="chip" '
@@ -196,7 +158,7 @@ def _install(t: dict, y: float) -> list[str]:
     w = INSTALL_W
     x = (WIDTH - w) / 2
     return [
-        f'<g class="rise" style="--t:2.9s">'
+        f'<g class="rise" style="--t:2.45s">'
         f'<rect x="{num(x)}" y="{num(y)}" width="{num(w)}" height="36" rx="8" '
         f'fill="{t["surface"]}" stroke="{t["border"]}"/>'
         f'<text x="{num(x + 16)}" y="{num(y + 23)}" class="code">'
@@ -207,11 +169,11 @@ def _install(t: dict, y: float) -> list[str]:
 
 def figure(theme: str) -> str:
     t = THEMES[theme]
-    scale = 0.56
-    mark_w = 529 * scale + 26 + 4 * 0.6 * 84 + 8 + 0.45 * 84
+    logo_w = MARK + GAP + logo.width(WORD)
+    x = (WIDTH - logo_w) / 2
     # Where the words are, roughly (the sans text at about half its size a character)
     clear = [
-        ((WIDTH - mark_w) / 2, 40, (WIDTH + mark_w) / 2, 40 + 165 * scale),
+        (x, TOP, x + logo_w, TOP + MARK),
         *[
             (WIDTH / 2 - w / 2, y0, WIDTH / 2 + w / 2, y1)
             for w, y0, y1 in [
@@ -224,26 +186,26 @@ def figure(theme: str) -> str:
     ]
     body = [
         *_grid(t, clear),
-        *_wordmark(t, (WIDTH - mark_w) / 2, 40, scale),
+        *_logo(theme, x, TOP),
         f'<text x="{WIDTH / 2}" y="186" text-anchor="middle" class="tagline rise" '
-        f'fill="{t["ink"]}" style="--t:1.7s">{text(TAGLINE)}</text>',
+        f'fill="{t["ink"]}" style="--t:1.45s">{text(TAGLINE)}</text>',
         f'<text x="{WIDTH / 2}" y="214" text-anchor="middle" class="sub rise" '
-        f'fill="{t["muted"]}" style="--t:1.9s">{text(SUBLINE)}</text>',
+        f'fill="{t["muted"]}" style="--t:1.6s">{text(SUBLINE)}</text>',
         *_chips(t, 238),
         *_install(t, 292),
     ]
     css = (
-        font_css("$ " + INSTALL, "data")
+        font_css("$ " + INSTALL)
         + f"text{{font-family:{SANS}}}"
-        + ".word{font:700 84px JBM,'JetBrains Mono',ui-monospace,monospace}"
         + ".code{font:15px JBM,'JetBrains Mono',ui-monospace,monospace}"
         + ".tagline{font-size:24px;font-weight:600;letter-spacing:-.01em}"
         + ".sub{font-size:15px}.chip{font-size:13px;font-weight:500}"
         + CSS.replace("\n", "")
     )
     title = (
-        "Sweet Data: the candy-colored Sweet logo with 'data' typed beside it, over a grid of "
-        f"cells lighting up. {TAGLINE}. {SUBLINE.replace(' · ', ', ')}. It opens "
+        "Sweet Data: its logo, pink icing pouring down a square in drips that make a bar chart, "
+        "beside the words 'sweet data', over a grid of cells lighting up. "
+        f"{TAGLINE}. {SUBLINE.replace(' · ', ', ')}. It opens "
         f"{', '.join(CHIPS[:-1])}, and {CHIPS[-1]}. Install it with {INSTALL}."
     )
     return svg(t, WIDTH, HEIGHT, title, css, body)

@@ -2,10 +2,10 @@
 
     uv run --with fonttools --with brotli python -m tools.readme [--png DIR]
 
-Writes `assets/readme/<figure>.<theme>.svg` for the hero and each scene in `scenes.yml`.
-With fontTools (and brotli) the embedded font is cut down to the characters each figure
-uses; without them it's embedded whole, which works but adds about 60 KB a figure. With
-`--png DIR`, also writes stills of each figure partway through each step (and as it shows
+Writes `assets/readme/<figure>.<theme>.svg` for the hero and each scene in `scenes.yml`,
+and the logo's files to `assets/logo/`. With fontTools (and brotli) the embedded font is cut
+down to the characters each figure uses; without them it's embedded whole, which works but
+adds about 60 KB a figure. With `--png DIR`, also writes stills of each figure partway through each step (and as it shows
 with reduced motion), to check them by eye. `--captures FILE` keeps the recording in FILE
 and reuses it next time, for working on the drawing.
 """
@@ -18,11 +18,12 @@ import sys
 from pathlib import Path
 
 from ..demo.__main__ import ROOT, capture, load_script
-from . import hero, terminal
+from . import hero, logo, terminal
 from .svg import THEMES
 
 HERE = Path(__file__).resolve().parent
 OUT = ROOT / "assets" / "readme"
+LOGO = ROOT / "assets" / "logo"
 
 
 def _seek(seconds: float) -> str:
@@ -90,7 +91,10 @@ def main() -> None:
             (OUT / f"{scene['id']}.{theme}.svg").write_text(
                 terminal.figure(scene, captures[scene["id"]], theme)
             )
-    for path in sorted(OUT.glob("*.svg")):
+    LOGO.mkdir(exist_ok=True)
+    for name, drawing in logo.files().items():
+        (LOGO / name).write_text(drawing)
+    for path in sorted([*LOGO.glob("*.svg"), *OUT.glob("*.svg")]):
         print(f"  {path.relative_to(ROOT)}  {path.stat().st_size / 1000:.0f} KB", file=sys.stderr)
     if args.png:
         write_stills(args.png, scenes, captures)
