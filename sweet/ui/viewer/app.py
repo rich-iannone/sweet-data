@@ -16,6 +16,8 @@ import polars as pl
 from textual import work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
+from textual.events import Resize
+from textual.widget import Widget
 from textual.widgets import Footer, Static, Tab, Tabs
 
 from ...core.diff import STATUS
@@ -33,6 +35,9 @@ from .data_view import DataView, format_value, short_type
 from .panels import Inspector, OverviewScreen, PromptScreen
 from .steps_panel import ComposerScreen, StepsPanel
 
+#: The actions of registry commands (without arguments)
+_COMMAND_ACTIONS = frozenset(c.action.split("(")[0] for c in COMMANDS)
+
 
 class ViewerApp(App):
     """Open anything; look, understand, and reshape it."""
@@ -45,9 +50,11 @@ class ViewerApp(App):
     Screen { layout: vertical; }
     #topbar { height: 1; background: $panel; color: $text; padding: 0 1; }
     #topbar .muted { color: $text-muted; }
+    #topbar, #status, #agent-strip { text-wrap: nowrap; text-overflow: ellipsis; }
     Tabs { height: 2; }
     Tabs.hidden { display: none; }
-    #main { height: 1fr; }
+    #main { height: 1fr; layers: default drawer; }
+    #main > .-drawer { layer: drawer; }
     #grid { width: 1fr; height: 1fr; }
     #status { height: 1; background: $panel; color: $text-muted; padding: 0 1; }
     #empty {
@@ -56,6 +63,10 @@ class ViewerApp(App):
     #agent-strip { height: 1; background: $primary-darken-2; color: $text; padding: 0 1; }
     #agent-strip.hidden { display: none; }
     """
+
+    #: Columns the grid keeps beside side panels. With less room, a panel opens as a
+    #: drawer over the grid instead (one at a time).
+    GRID_MIN_WIDTH = 40
 
     #: Commands only the person may run (agents get an error)
     HUMAN_ONLY = frozenset(
@@ -66,6 +77,10 @@ class ViewerApp(App):
     DATA_COMMANDS = frozenset(
         {"edit.cell", "filter.equal", "filter.exclude", "column.drop", "history.undo",
          "history.redo", "step.new"}
+    )  # fmt: skip
+    #: Actions of commands that work before any data is open (the rest are hidden)
+    NO_DATA_ACTIONS = frozenset(
+        {"open_file", "quit", "agent_mode", "stop_agents", "resume_agent"}
     )  # fmt: skip
 
     def __init__(
@@ -110,6 +125,7 @@ class ViewerApp(App):
         # A pending change shown as a diff preview: (kind, payload, title), where
         # kind is "add" (a Step), "replace" ((step id, Step)), or "proposal" (id)
         self._pending: tuple[str, Any, str] | None = None
+        self._last_panel: Widget | None = None  # The side panel opened most recently
 
     # -- layout -------------------------------------------------------------------
 
@@ -172,6 +188,70 @@ class ViewerApp(App):
         has_data = bool(self.views)
         self.grid.display = has_data
         self.query_one("#empty").display = not has_data
+        self.refresh_bindings()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        """Hide (and disable) commands that need data until a sheet is open."""
+        if self.view is None and action in _COMMAND_ACTIONS:
+            return action in self.NO_DATA_ACTIONS
+        return True
+
+    # -- side panels ----------------------------------------------------------------
+
+    def on_resize(self, event: Resize) -> None:
+        self._layout_panels(event.size.width)
+
+    def _layout_panels(self, width: int | None = None) -> None:
+        """Size the open side panels for a window `width` columns wide.
+
+        Beside the grid, panels share what's left after `GRID_MIN_WIDTH` columns, each
+        between its smallest and preferred width. If two don't fit, only the one opened
+        last stays open; if one doesn't, it covers the grid as a drawer.
+        """
+        width = width or self.size.width
+        panels = [p for p in (self.steps_panel, self.inspector) if not p.has_class("hidden")]
+        room = width - self.GRID_MIN_WIDTH
+        if len(panels) > 1 and room < sum(p.MIN_WIDTH for p in panels):
+            keep = self._last_panel if self._last_panel in panels else panels[-1]
+            for panel in panels:
+                if panel is not keep:
+                    self._close_panel(panel)
+            panels = [keep]
+        # Each panel gets its smallest width, then shares what's spare up to its preferred
+        spare = room - sum(p.MIN_WIDTH for p in panels)
+        for i, panel in enumerate(panels):
+            drawer = spare < 0  # (Only ever with one panel open)
+            panel.set_class(drawer, "-drawer")
+            if drawer:
+                panel.styles.width = width
+                continue
+            extra = min(panel.WIDTH - panel.MIN_WIDTH, spare // (len(panels) - i))
+            spare -= extra
+            panel.styles.width = panel.MIN_WIDTH + extra
+
+    def _toggle_panel(self, panel: Widget) -> bool:
+        """Open or close a side panel; True if it's now open."""
+        opening = panel.has_class("hidden")
+        if opening:
+            panel.remove_class("hidden")
+            self._last_panel = panel
+        else:
+            self._close_panel(panel)
+        self._layout_panels()
+        return opening
+
+    def _close_panel(self, panel: Widget) -> None:
+        panel.add_class("hidden")
+        if self.focused is not None and panel in self.focused.ancestors_with_self:
+            self.grid.focus()
+
+    def _close_drawer(self) -> bool:
+        """Close a side panel that covers the grid; True if there was one."""
+        for panel in (self.steps_panel, self.inspector):
+            if panel.has_class("-drawer") and not panel.has_class("hidden"):
+                self._close_panel(panel)
+                return True
+        return False
 
     # -- sheets -------------------------------------------------------------------
 
@@ -481,9 +561,8 @@ class ViewerApp(App):
         )
 
     def action_toggle_inspector(self) -> None:
-        inspector = self.inspector
-        inspector.toggle_class("hidden")
-        self._update_inspector()
+        if self._toggle_panel(self.inspector):
+            self._update_inspector()
 
     def action_overview(self) -> None:
         view = self.view
@@ -595,12 +674,11 @@ class ViewerApp(App):
 
     def action_toggle_steps(self) -> None:
         panel = self.steps_panel
-        panel.toggle_class("hidden")
-        if panel.has_class("hidden"):
-            self.grid.focus()
-        else:
+        if self._toggle_panel(panel):
             self._update_steps_panel()
             panel.option_list.focus()
+        else:
+            self.grid.focus()
 
     def on_steps_panel_selected(self, event: StepsPanel.Selected) -> None:
         view = self.view
@@ -753,8 +831,13 @@ class ViewerApp(App):
         self._end_preview()
 
     def action_escape(self) -> None:
-        """Leave a preview (rejecting it) or time travel; otherwise focus the grid."""
-        if self._pending is not None:
+        """Close a drawer, or else leave a preview (rejecting it) or time travel.
+
+        Either way, the grid gets focus.
+        """
+        if self._close_drawer():
+            pass  # One thing per press: the next Esc leaves the preview or time travel
+        elif self._pending is not None:
             self.action_reject()
         elif self.view is not None and self.view.at_step is not None:
             self.view.set_mode()
