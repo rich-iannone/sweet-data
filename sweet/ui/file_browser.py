@@ -5,12 +5,11 @@ from __future__ import annotations
 import os
 from pathlib import Path
 
+import polars as pl
 from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Button, DirectoryTree, Static
-
-from ._common import pl
 
 
 class DataDirectoryTree(DirectoryTree):
@@ -479,11 +478,6 @@ class FileBrowserModal(ModalScreen[str]):
 
             if not file_obj.is_file():
                 self._show_error(f"Path is not a file: {file_path}")
-                return
-
-            # Try to validate that polars can read the file
-            if pl is None:
-                self._show_error("Polars library not available")
                 return
 
             # Check file extension: support multiple formats
