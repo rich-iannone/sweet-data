@@ -121,7 +121,7 @@ class Session:
 
     def _on_workspace_event(self, event: str, details: dict[str, Any]) -> None:
         sheet = details.get("sheet")
-        if event in ("step", "transform", "undo", "redo") and sheet:
+        if event in ("step", "amend", "transform", "undo", "redo") and sheet:
             self._retaint(sheet)
             view = self._views.get(sheet)
             if view is not None:
