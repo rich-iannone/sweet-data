@@ -73,6 +73,13 @@ would change before you accept it (removed rows struck through, changed cells
 highlighted). Press `t` for the steps panel: view the data as of any step, toggle, edit,
 reorder, or remove steps, or branch a new sheet from any point.
 
+Edits are steps too. `Enter` edits a cell, `+` and `O` insert a row below or above, `x`
+deletes the row (or the selected rows), `=` adds a column (a name, or `name = SQL`), `R`
+renames one (or double-click its header), `<` and `>` move columns, and `d` drops them.
+`C` changes a column's type, `F` fills its nulls (with a value, or down or up in the order
+the view shows), and `D` removes duplicate rows. These three show what they'd change
+before you accept it, as `n` does.
+
 The previous spreadsheet UI (with the AI chat panel and database browser) is still
 available with `sweet --classic`.
 

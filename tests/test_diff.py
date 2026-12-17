@@ -59,6 +59,33 @@ class TestKeyedDiff:
         assert d.changed_by_column == {"x": 0}
         assert d.has_changes
 
+    def test_type_change_shows_the_new_type(self):
+        before = pl.DataFrame({"k": [1, 2, 3], "d": ["2026-01-02", "bad", "2026-01-04"]})
+        after = before.filter(pl.col("k") != 3).with_columns(pl.col("d").str.to_date(strict=False))
+        frame = diff_frames(before, after, key="k").frame.collect()
+        assert frame.schema["d"] == pl.Date
+        # A removed row's value is read as the new type too
+        assert frame["d"].to_list() == [dt.date(2026, 1, 2), None, dt.date(2026, 1, 4)]
+        assert frame[old_column("d")].to_list() == [None, "bad", None]
+
+    def test_type_change_between_types_that_dont_convert(self):
+        before = pl.DataFrame({"k": [1, 2], "x": [[1], [2]]})
+        after = before.filter(pl.col("k") == 1).with_columns(pl.lit(True).alias("x"))
+        d = diff_frames(before, after, key="k")
+        assert (d.rows_changed, d.rows_removed) == (1, 1)
+        frame = d.frame.collect()
+        assert frame.schema["x"] == pl.Boolean
+        assert frame["x"].to_list() == [True, None]
+        assert frame[old_column("x")].to_list() == [[1], None]
+
+    def test_type_change_from_a_type_without_text(self):
+        # Polars won't cast a duration to text, but only says so once it meets one
+        before = pl.DataFrame({"k": [1, 2], "x": [dt.timedelta(1), None]})
+        after = before.with_columns(pl.col("x").dt.total_days().cast(pl.String))
+        d = diff_frames(before, after, key="k")
+        assert (d.rows_changed, d.rows_unchanged) == (1, 1)
+        assert d.frame.collect()["x"].to_list() == ["1", None]
+
     def test_composite_key(self):
         before = pl.DataFrame({"a": [1, 1], "b": ["x", "y"], "v": [1, 2]})
         after = pl.DataFrame({"a": [1, 1], "b": ["x", "y"], "v": [1, 3]})

@@ -29,6 +29,7 @@ Script keys:
         highlight: ...      a selector, or {selector|column|match|region, label, style, color}
         hold: seconds       how long the step shows (default 2.5 with a caption, else 1)
         still: false        no still for this step
+        compare: false      this step's still shows only "after" (once the base has diverged)
 
 Run: `uv run python -m tools.demo demos/r1-look.yml [--png] [--open]`.
 """

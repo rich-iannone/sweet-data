@@ -56,7 +56,7 @@ def inline(text: str) -> str:
     """Plain text with `code` and **bold**, as HTML."""
     html = escape(text.strip())
     html = re.sub(r"`([^`]+)`", r"<code>\1</code>", html)
-    return re.sub(r"\*\*([^*]+)\*\*", r"<strong>\1</strong>", html)
+    return re.sub(r"\*\*(.+?)\*\*", r"<strong>\1</strong>", html)
 
 
 def _player_css() -> str:
@@ -111,7 +111,7 @@ def scene_html(
             continue
         k += 1
         after_html = _shot(data, capture, step)
-        if before is not None and i < len(before[1]["steps"]):
+        if before is not None and step.get("compare", True) and i < len(before[1]["steps"]):
             before_html = _shot(before[0], before[1], before[1]["steps"][i])
             body = (
                 '<div class="pair">'

@@ -13,6 +13,7 @@ from pathlib import Path
 from typing import Any
 
 import polars as pl
+from rich.markup import escape
 from textual import work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
@@ -23,7 +24,7 @@ from textual.widgets import Footer, Static, Tab, Tabs
 from ...core.diff import STATUS
 from ...core.io import write_file
 from ...core.pipeline import PIPELINE_SUFFIX
-from ...core.steps import Step, StepError, value_filter_step
+from ...core.steps import Step, StepError, dtype_name, typed_value, value_filter_step
 from ...core.view import ROW_ID, TableView
 from ...core.workspace import Workspace
 from ...core.policy import Policy
@@ -32,7 +33,8 @@ from ...core.stream import LIVE_SEQ, is_stream_target
 from ...session.server import SessionServer
 from .commands import COMMANDS, COMMANDS_BY_ID, SweetCommands, bindings
 from .data_view import DataView, format_value, short_type
-from .panels import Inspector, OverviewScreen, PromptScreen
+from .forms import CastForm, DedupeForm, FillForm, suggest_type
+from .panels import ConfirmScreen, Inspector, OverviewScreen, PromptScreen
 from .steps_panel import ComposerScreen, StepsPanel
 
 #: The actions of registry commands (without arguments)
@@ -76,8 +78,12 @@ class ViewerApp(App):
     #: Commands that change data (agents need 'auto' mode)
     DATA_COMMANDS = frozenset(
         {"edit.cell", "filter.equal", "filter.exclude", "column.drop", "history.undo",
-         "history.redo", "step.new"}
+         "history.redo", "step.new", "row.insert_below", "row.insert_above", "row.delete",
+         "row.dedupe", "column.add", "column.rename", "column.cast", "column.fill",
+         "column.move_left", "column.move_right", "column.move_first", "column.move_last"}
     )  # fmt: skip
+    #: Rows `x` deletes at most (more is a job for a filter)
+    MAX_DELETE = 10_000
     #: Actions of commands that work before any data is open (the rest are hidden)
     NO_DATA_ACTIONS = frozenset(
         {"open_file", "quit", "agent_mode", "stop_agents", "resume_agent"}
@@ -125,7 +131,10 @@ class ViewerApp(App):
         # A pending change shown as a diff preview: (kind, payload, title), where
         # kind is "add" (a Step), "replace" ((step id, Step)), or "proposal" (id)
         self._pending: tuple[str, Any, str] | None = None
+        self._preview_sort: list[tuple[str, bool]] = []  # The view's sort before a preview
         self._last_panel: Widget | None = None  # The side panel opened most recently
+        # Moving columns with < and >: (the move step's id, the column order before it)
+        self._move_run: tuple[str, list[str]] | None = None
 
     # -- layout -------------------------------------------------------------------
 
@@ -525,32 +534,52 @@ class ViewerApp(App):
     def on_inspector_filter_requested(self, event: Inspector.FilterRequested) -> None:
         self._filter_on(event.column, event.value)
 
-    def action_drop_column(self) -> None:
-        column = self.grid.current_column
-        if column is not None:
-            self.apply_step(Step("drop", {"columns": [column]}))
+    # -- editing cells, rows, and columns ----------------------------------------------
+
+    def _selected_columns(self) -> list[str]:
+        """The selected columns (the cursor's column if nothing is selected)."""
+        _, _, c0, c1 = self.grid.selection
+        return self.grid.columns[c0 : c1 + 1]
+
+    def _view_row(self, row_id: int) -> int:
+        """Where the row at position `row_id` of the data is in the (maybe sorted) view."""
+        view = self.view
+        if not view.sort:
+            return row_id
+        found = (
+            view.frame()
+            .with_row_index("__sweet_pos")
+            .filter(pl.col(ROW_ID) == row_id)
+            .select("__sweet_pos")
+            .collect()
+        )
+        return int(found.item()) if found.height else row_id
 
     def action_edit_cell(self) -> None:
         column = self.grid.current_column
         row = self.grid.current_row()
         if column is None or row is None or not self._require_live():
             return
-        row_id = row[ROW_ID]
+        row_id = int(row[ROW_ID])
         dtype = self.view.schema[column]
         current = row.get(column)
 
         def done(text: str | None) -> None:
             if text is None:
                 return
-            value: Any = text
-            if text == "∅" or (text == "" and dtype.base_type().__name__ != "String"):
-                value = None
-            self.apply_step(
-                Step(
-                    "edit_cell",
-                    {"row": int(row_id), "column": column, "value": value, "dtype": str(dtype)},
-                )
-            )
+            if text == "∅" or (text == "" and dtype != pl.String):
+                self._edit_cell(row_id, column, None, dtype)
+                return
+            try:
+                value = typed_value(text, dtype)
+            except StepError:
+                self._edit_with_new_type(row_id, column, text, dtype)
+                return
+            if dtype == pl.String and _type_for(text) != "String" and self._all_null(column):
+                # The first value in an empty text column (a new one, say) sets its type
+                self._edit_with_new_type(row_id, column, text, dtype, ask=False)
+                return
+            self._edit_cell(row_id, column, value, dtype)
 
         shown = "" if current is None else str(current)
         self.push_screen(
@@ -559,6 +588,247 @@ class ViewerApp(App):
             ),
             done,
         )
+
+    def _edit_cell(self, row_id: int, column: str, value: Any, dtype: pl.DataType) -> bool:
+        return self.apply_step(
+            Step(
+                "edit_cell", {"row": row_id, "column": column, "value": value, "dtype": str(dtype)}
+            )
+        )
+
+    def _edit_with_new_type(
+        self, row_id: int, column: str, text: str, dtype: pl.DataType, *, ask: bool = True
+    ) -> None:
+        """Change `column` to a type `text` fits (asking first, with `ask`), then edit."""
+        new = _type_for(text)
+        new_dtype = getattr(pl, new)
+
+        def convert(ok: bool | None) -> None:
+            if not ok or not self.apply_step(Step("cast", {"columns": {column: new}})):
+                return
+            if not self._edit_cell(row_id, column, typed_value(text, new_dtype), new_dtype):
+                self._history("undo")  # Don't leave the type changed for nothing
+            elif not ask:
+                self.notify(f"{column} is now {new}")
+
+        if not ask:
+            convert(True)
+            return
+        self.push_screen(
+            ConfirmScreen(
+                f"[b]{escape(text)}[/b] isn't a valid {dtype_name(dtype)}, the type of "
+                f"[b]{escape(column)}[/b]. Change {escape(column)} to {new}?",
+                "Change type",
+            ),
+            convert,
+        )
+
+    def _all_null(self, column: str) -> bool:
+        stats = self.view.cached_stats(column)
+        if stats is not None:
+            return stats.null_count == stats.count
+        frame = self.workspace._sheet(self.view.sheet).frame.lazy()
+        return not frame.select(pl.col(column).is_not_null().any()).collect().item()
+
+    def action_insert_row(self, below: bool) -> None:
+        grid = self.grid
+        if not self._require_live():
+            return
+        row = grid.current_row()
+        if row is None and grid.total_rows:
+            return  # The row isn't loaded yet
+        index = 0 if row is None else int(row[ROW_ID]) + (1 if below else 0)
+        if self.apply_step(Step("insert_row", {"values": {}, "index": index})):
+            position = self._view_row(index)
+            if position >= grid.total_rows:
+                grid.count_rows()  # The cursor can go no further than rows known to exist
+            grid.move_cursor(row=position)
+
+    def action_delete_rows(self) -> None:
+        if not self._require_live():
+            return
+        r0, r1, _, _ = self.grid.selection
+        count = min(r1 + 1, self.grid.total_rows) - r0
+        if count <= 0:
+            return
+        if count > self.MAX_DELETE:
+            self.notify(
+                f"That's {count:,} rows; to delete more than {self.MAX_DELETE:,}, "
+                "filter them out (! or n)",
+                severity="warning",
+                timeout=8,
+            )
+            return
+        rows = self.view.fetch(r0, count)[ROW_ID].to_list()
+        if self.apply_step(Step("delete_rows", {"rows": sorted(int(r) for r in rows)})):
+            self.grid.move_cursor(row=r0)
+
+    def action_add_column(self) -> None:
+        if not self._require_live():
+            return
+        grid = self.grid
+        position = grid.cursor_column + 1 if grid.columns else 0
+
+        def done(text: str | None) -> None:
+            name, _, sql = (text or "").partition("=")
+            name, sql = name.strip().strip("\"'`").strip(), sql.strip()
+            if not name:
+                if text and text.strip():
+                    self.notify("Give the column a name: name = SQL", severity="warning")
+                return
+            if name not in self.view.columns:
+                about = f"Add column: {name}" + (f" = {sql}" if sql else "")
+                step = Step(
+                    "mutate",
+                    {"column": name, "sql": sql or "CAST(NULL AS VARCHAR)", "position": position},
+                    description=about,
+                )
+                if self.apply_step(step):
+                    grid.move_cursor(column=name)
+            elif sql:
+                # A new formula for a column that exists changes its values: preview it
+                self._preview_new_step(Step("mutate", {"column": name, "sql": sql}))
+            else:
+                self.notify(f"There's already a column named {name}", severity="warning")
+
+        self.push_screen(
+            PromptScreen(
+                "Add a column: a name, or [b]name = SQL[/b] to compute it",
+                placeholder="margin = revenue - cost",
+            ),
+            done,
+        )
+
+    def action_rename_column(self, column: str | None = None) -> None:
+        column = column or self.grid.current_column
+        if column is None or not self._require_live():
+            return
+
+        def done(text: str | None) -> None:
+            new = (text or "").strip()
+            if not new or new == column:
+                return
+            if new in self.view.columns:
+                self.notify(f"There's already a column named {new}", severity="warning")
+                return
+            self.apply_step(Step("rename", {"mapping": {column: new}}))
+
+        self.push_screen(PromptScreen(f"Rename [b]{escape(column)}[/b]", column), done)
+
+    def on_data_view_header_activated(self, event: DataView.HeaderActivated) -> None:
+        self.action_rename_column(event.column)
+
+    def action_drop_column(self) -> None:
+        columns = self._selected_columns()
+        if columns and self.apply_step(Step("drop", {"columns": columns})):
+            self.grid.anchor = None
+
+    def action_move_column(self, delta: int) -> None:
+        """Move the selected columns one place left (-1) or right (1).
+
+        Presses in a row make one step (and one undo); moving the columns back where
+        they started removes it.
+        """
+        if not self._require_live():
+            return
+        grid, sheet = self.grid, self.view.sheet
+        names = grid.columns
+        _, _, c0, c1 = grid.selection
+        block = names[c0 : c1 + 1]
+        if not block or (delta < 0 and c0 == 0) or (delta > 0 and c1 >= len(names) - 1):
+            return
+        if delta < 0:
+            params = {"columns": block, "before": names[c0 - 1]}
+        else:
+            params = {"columns": block, "after": names[c1 + 1]}
+        steps = self.workspace.steps(sheet)
+        last = steps[-1] if steps else None
+        run = self._move_run
+        if (
+            run is not None
+            and last is not None
+            and last.id == run[0]
+            and last.kind == "move"
+            and list(last.params.get("columns", [])) == block
+        ):
+            try:
+                self.workspace.amend_step(Step("move", params, id=last.id))
+            except (StepError, ValueError):
+                run = None
+            else:
+                if self.view.columns == run[1]:
+                    self.workspace.undo()  # Back where they started
+                    self._move_run = None
+                self.view.invalidate()
+                self._data_changed()
+        else:
+            run = None
+        if run is None:
+            step = Step("move", params)
+            if not self.apply_step(step):
+                return
+            self._move_run = (step.id, names)
+        self._shift_columns(delta)
+
+    def action_move_column_to(self, where: str) -> None:
+        columns = self._selected_columns()
+        c0 = self.grid.selection[2]
+        if columns and self.apply_step(Step("move", {"columns": columns, "to": where})):
+            start = 0 if where == "first" else len(self.grid.columns) - len(columns)
+            self._shift_columns(start - c0)
+
+    def _shift_columns(self, delta: int) -> None:
+        """Move the cursor and selection `delta` columns, with the columns they're on."""
+        grid = self.grid
+        if grid.anchor is not None:
+            grid.anchor = (grid.anchor[0], grid.anchor[1] + delta)
+        grid.move_cursor(column=grid.cursor_column + delta, extend=grid.anchor is not None)
+
+    def _form_preview(self, step: Step):
+        return self.workspace.preview_step(step, sheet_name=self.view.sheet)
+
+    def _preview_from_form(self, result: tuple[Step, Any] | None) -> None:
+        if result is not None and self.view is not None:
+            step, diff = result
+            self._start_preview(("add", step, step.label), diff)
+
+    def action_cast_column(self) -> None:
+        columns = self._selected_columns()
+        if not columns or not self._require_live():
+            return
+        schema = self.view.schema
+        sample = self.view.cached_chunk(0)
+        suggestion = None
+        if len(columns) == 1 and sample is not None and schema[columns[0]] == pl.String:
+            suggestion = suggest_type(sample[columns[0]])
+        self.push_screen(
+            CastForm(
+                columns, [schema[c] for c in columns], self._form_preview, suggestion=suggestion
+            ),
+            self._preview_from_form,
+        )
+
+    def action_fill_column(self) -> None:
+        columns = self._selected_columns()
+        if not columns or not self._require_live():
+            return
+        stats = self.view.cached_stats(columns[0]) if len(columns) == 1 else None
+        self.push_screen(
+            FillForm(
+                columns,
+                [self.view.schema[c] for c in columns],
+                self._form_preview,
+                sort=list(self.view.sort),
+                nulls=stats.null_count if stats is not None else None,
+            ),
+            self._preview_from_form,
+        )
+
+    def action_dedupe(self) -> None:
+        columns = self._selected_columns()
+        if not columns or not self._require_live():
+            return
+        self.push_screen(DedupeForm(columns, self._form_preview), self._preview_from_form)
 
     def action_toggle_inspector(self) -> None:
         if self._toggle_panel(self.inspector):
@@ -776,13 +1046,20 @@ class ViewerApp(App):
     def _start_preview(self, pending: tuple[str, Any, str], diff) -> None:
         view = self.view
         self._pending = pending
+        self._preview_sort = list(view.sort)
         view.set_mode(diff=diff)
         self._data_changed(reset_cursor=True)
 
     def _end_preview(self) -> None:
         self._pending = None
-        if self.view is not None:
-            self.view.set_mode()
+        view = self.view
+        if view is not None:
+            view.set_mode()
+            # The view's sort comes back, for the columns that are still there
+            sort = [(c, d) for c, d in self._preview_sort if c in view.columns]
+            if sort:
+                view.set_sort(sort)
+        self._preview_sort = []
         self._data_changed()
 
     def action_accept(self) -> None:
@@ -995,7 +1272,7 @@ class ViewerApp(App):
             return
         author = str(data.get("author", ""))
         by_agent = author.startswith("agent")
-        if event in ("step", "transform", "undo", "redo") and by_agent:
+        if event in ("step", "amend", "transform", "undo", "redo") and by_agent:
             for view in self.views.values():
                 view.invalidate()
             self._data_changed()
@@ -1060,7 +1337,10 @@ class ViewerApp(App):
         strip.update("  ·  ".join(parts))
 
     def on_key(self, event) -> None:
-        """During demos: space advances, +/- change speed, other keys take control."""
+        """During demos: space advances, +/- change speed, other keys take control.
+
+        (Space, + and = are also commands; during a demo they're the demo's.)
+        """
         session = self.session
         if session.demo is None:
             return
@@ -1068,12 +1348,12 @@ class ViewerApp(App):
             session.advance()
             event.prevent_default()
             event.stop()
-        elif event.key in ("plus", "equals_sign"):
-            session.set_speed(session.demo["speed"] * 1.5)
+        elif event.key in ("plus", "equals_sign", "minus", "underscore"):
+            faster = event.key in ("plus", "equals_sign")
+            session.set_speed(session.demo["speed"] * (1.5 if faster else 1 / 1.5))
             self._update_agent_strip()
-        elif event.key in ("minus", "underscore"):
-            session.set_speed(session.demo["speed"] / 1.5)
-            self._update_agent_strip()
+            event.prevent_default()
+            event.stop()
         elif event.key != "ctrl+r" and session.control != "human":
             session.take_control()
             self.notify("You took control. The agent waits until you resume (ctrl+r).", timeout=5)
@@ -1156,6 +1436,15 @@ class ViewerApp(App):
             }
         )
         return state
+
+
+def _type_for(text: str) -> str:
+    """The type a value typed into a cell suggests: a number, true or false, a date or a
+    time, or else text."""
+    kind = suggest_type(pl.Series([text.strip()]))
+    if kind is None or (kind == "Boolean" and text.strip().lower() not in ("true", "false")):
+        return "String"
+    return kind
 
 
 def _short_path(path: str, limit: int = 60) -> str:

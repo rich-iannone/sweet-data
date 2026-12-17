@@ -46,6 +46,14 @@ def short_type(dtype: pl.DataType) -> str:
     return _SHORT_TYPES.get(name, name.lower())
 
 
+def share(fraction: float) -> str:
+    """A fraction as a whole percentage, which reads 0% or 100% only if it is."""
+    percent = round(fraction * 100)
+    if 0 < fraction < 1:
+        percent = min(max(percent, 1), 99)
+    return f"{percent}%"
+
+
 def format_value(value: Any) -> str:
     """Render a cell value as display text."""
     if value is None:
@@ -196,6 +204,14 @@ class DataView(ScrollView, can_focus=True):
             super().__init__()
             self.data_view = data_view
             self.row = row
+            self.column = column
+
+    class HeaderActivated(Message):
+        """A column header was activated (double-clicked)."""
+
+        def __init__(self, data_view: DataView, column: str) -> None:
+            super().__init__()
+            self.data_view = data_view
             self.column = column
 
     #: Highlight colors agents may use, mapped to backgrounds
@@ -557,7 +573,7 @@ class DataView(ScrollView, can_focus=True):
                 if badge:
                     label = f"{badge} {label}"
                 if stats is not None and stats.null_count:
-                    label += f" · {stats.null_fraction:.0%} ∅"
+                    label += f" · {share(stats.null_fraction)} ∅"
                 text = _fit_cut(label, width, False, self._cut(i, x0, area))
                 style = self.get_component_rich_style("dataview--type")
             elif line == 2:
@@ -667,8 +683,11 @@ class DataView(ScrollView, can_focus=True):
         if row is not None and row >= self.total_rows:
             return
         self.move_cursor(row=row, column=column)
-        if event.chain == 2 and row is not None and column is not None:
-            self.post_message(self.CellActivated(self, row, column))
+        if event.chain == 2 and column is not None:
+            if row is not None:
+                self.post_message(self.CellActivated(self, row, column))
+            else:
+                self.post_message(self.HeaderActivated(self, self._columns[column]))
 
     def action_cursor(self, rows: int, columns: int) -> None:
         self.move_cursor(row=self.cursor_row + rows, column=self.cursor_column + columns)
@@ -691,10 +710,14 @@ class DataView(ScrollView, can_focus=True):
     def action_top(self) -> None:
         self.move_cursor(row=0)
 
-    def action_bottom(self) -> None:
+    def count_rows(self) -> None:
+        """Count the view's rows now, rather than in the background (lazy views)."""
         if self.view is not None and self.view.known_row_count is None:
-            self.view.row_count()  # Bottom needs the true size
+            self.view.row_count()
             self._update_virtual_size()
+
+    def action_bottom(self) -> None:
+        self.count_rows()  # Bottom needs the true size
         self.move_cursor(row=self.total_rows - 1)
 
 

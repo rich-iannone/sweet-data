@@ -38,7 +38,8 @@ FONT_RANGES = [
 KEY_LABELS = {
     "right": "→", "left": "←", "up": "↑", "down": "↓", "escape": "Esc", "enter": "Enter",
     "tab": "Tab", "space": "Space", "backspace": "⌫", "pageup": "PgUp", "pagedown": "PgDn",
-    "home": "Home", "end": "End",
+    "home": "Home", "end": "End", "plus": "+", "minus": "-", "equals_sign": "=",
+    "less_than_sign": "<", "greater_than_sign": ">", "exclamation_mark": "!",
 }  # fmt: skip
 
 
@@ -353,6 +354,7 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                         "keys": " ".join(keys) or None,
                         "caption": caption,
                         "still": step.get("still", caption is not None),
+                        "compare": step.get("compare", True),
                         "highlights": resolve_highlights(app, cells, step.get("highlight")),
                     }
                 )

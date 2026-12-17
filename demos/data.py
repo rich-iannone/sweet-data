@@ -1,6 +1,6 @@
 """Tables for demo scripts: `FILES` maps a file name to a function that writes it."""
 
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 import polars as pl
@@ -45,4 +45,25 @@ def readings(path: Path) -> None:
     ).write_parquet(path)
 
 
-FILES = {"orders.parquet": orders, "readings.parquet": readings}
+def signups(path: Path) -> None:
+    """Sign-ups as a spreadsheet exports them: dates and seat counts as text, each team
+    named on its first row only, and two rows pasted twice."""
+    teams = ["Atlas", "Beacon", "Cobalt", "Delta", "Ember"]
+    names = ["ana", "ben", "chloe", "dev", "eli", "fay", "gus", "hana", "ivan", "jo"]
+    rows = [
+        {
+            "signup_id": 101 + i,
+            "team": teams[i // 6] if i % 6 == 0 else None,
+            "email": f"{names[i % 10]}@{teams[i // 6].lower()}.io",
+            "joined": (date(2026, 3, 2) + timedelta(days=i * 3)).isoformat(),
+            "seats": "n/a" if i == 7 else str(i * 7 % 20 + 1),
+            "referrer": ["search", None, "friend", None, "ad"][i % 5],
+        }
+        for i in range(30)
+    ]
+    rows[12:12] = [rows[11]]
+    rows[21:21] = [rows[20]]
+    pl.DataFrame(rows).write_parquet(path)
+
+
+FILES = {"orders.parquet": orders, "readings.parquet": readings, "signups.parquet": signups}

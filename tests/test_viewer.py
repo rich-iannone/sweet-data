@@ -16,9 +16,10 @@ from sweet.ui.viewer.data_view import (
     float_decimals,
     format_cell,
     format_value,
+    share,
     short_type,
 )
-from sweet.ui.viewer.panels import OverviewScreen, PromptScreen
+from sweet.ui.viewer.panels import ConfirmScreen, OverviewScreen, PromptScreen
 
 SIZE = (120, 32)
 N = 5_000
@@ -155,7 +156,13 @@ async def test_edit_to_null_and_bad_value(trips):
         assert app.workspace.df["fare"][0] is None
         await pilot.press("enter")
         await answer_prompt(pilot, "not a number")
-        assert len(app.workspace.pipeline().steps) == 1  # Rejected, data unchanged
+        assert isinstance(app.screen, ConfirmScreen)  # Change fare to String?
+        message = app.screen.query_one("#confirm-message")
+        assert message.size.height > 1  # The question wraps, rather than being cut off
+        await pilot.press("n")
+        await settle(pilot)
+        assert len(app.workspace.pipeline().steps) == 1  # Declined, data unchanged
+        assert app.workspace.df["fare"].dtype == pl.Float64
 
 
 async def test_drop_undo_redo(trips):
@@ -286,6 +293,9 @@ def test_formatting_helpers():
     assert short_type(pl.Int64) == "i64"
     assert short_type(pl.Datetime("us")) == "datetime"
     assert HEADER_LINES == 4
+    # A null in 200 rows isn't 0%, nor are 199 nulls 100%
+    shares = [share(f) for f in (0, 1 / 200, 0.25, 199 / 200, 1)]
+    assert shares == ["0%", "1%", "25%", "99%", "100%"]
 
 
 def test_float_columns_line_up():

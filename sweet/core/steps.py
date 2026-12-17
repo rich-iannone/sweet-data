@@ -75,7 +75,7 @@ class Step:
     @property
     def stateful(self) -> bool:
         """Whether the step needs to see all rows at once (vs. row-by-row)."""
-        return self.type.stateful
+        return self.type.is_stateful(self.params)
 
     @property
     def label(self) -> str:
@@ -100,7 +100,16 @@ class Step:
         except StepError:
             raise
         except Exception as e:
-            raise StepError(f"Step '{self.label}' failed: {e}") from e
+            raise self.failure(df, e) from e
+
+    def failure(self, df: Frame, error: Exception) -> StepError:
+        """The StepError for `error`, raised applying this step to `df` (or reading the
+        result, for a LazyFrame). It says why in plain words if the step type can tell."""
+        try:
+            why = self.type.explain(df, self.params)
+        except Exception:
+            why = None
+        return StepError(f"Step '{self.label}' failed: {why or error}")
 
     def to_polars(self) -> str:
         """Render as a Polars expression producing the new `df`."""
@@ -169,6 +178,10 @@ class StepType:
         if missing:
             raise StepError(f"'{self.kind}' step is missing parameter(s): {', '.join(missing)}")
 
+    def is_stateful(self, params: dict[str, Any]) -> bool:
+        """Whether a step with these params needs all rows at once (default: `stateful`)."""
+        return self.stateful
+
     def apply(self, df: pl.DataFrame, params: dict[str, Any]) -> pl.DataFrame:
         raise NotImplementedError
 
@@ -185,6 +198,10 @@ class StepType:
 
     def describe(self, params: dict[str, Any]) -> str:
         return self.kind
+
+    def explain(self, df: Frame, params: dict[str, Any]) -> str | None:
+        """Why applying to `df` failed, in plainer words than the error's (or None)."""
+        return None
 
 
 STEP_TYPES: Registry[StepType] = Registry("step type")
@@ -341,10 +358,26 @@ def normalize_dtype_name(name: str) -> str:
     return _DTYPE_ALIASES.get(name.lower(), name)
 
 
+#: Polars' data types by name, for reading parameterized types like `Datetime(time_unit='ms')`
+_DTYPE_NAMESPACE = {
+    name: value
+    for name in dir(pl)
+    if isinstance(value := getattr(pl, name), type) and issubclass(value, pl.DataType)
+}
+
+
 def parse_dtype(name: str) -> pl.DataType:
-    """Resolve a dtype name like "Int64" or "date" to a Polars dtype."""
+    """Resolve a dtype name like "Int64", "date", or "Datetime(time_unit='ms')" (as
+    `str(dtype)` writes it) to a Polars dtype."""
     normalized = normalize_dtype_name(name)
-    dtype = getattr(pl, normalized, None)
+    if "(" in normalized:
+        try:
+            tree = _check_expression_source(normalized)
+            dtype = eval(compile(tree, "<dtype>", "eval"), {"__builtins__": {}}, _DTYPE_NAMESPACE)
+        except Exception:
+            dtype = None
+    else:
+        dtype = getattr(pl, normalized, None)
     if dtype is None or not (
         isinstance(dtype, pl.DataType)
         or (isinstance(dtype, type) and issubclass(dtype, pl.DataType))
@@ -356,6 +389,107 @@ def parse_dtype(name: str) -> pl.DataType:
 def dtype_name(dtype: pl.DataType) -> str:
     """The base name of a Polars dtype (e.g. Datetime(time_unit='us') -> 'Datetime')."""
     return dtype.base_type().__name__ if hasattr(dtype, "base_type") else str(dtype)
+
+
+#: Text read as booleans (after trimming and lowercasing), as DuckDB reads it
+BOOLEAN_TEXT = {
+    "true": True, "false": False, "t": True, "f": False, "yes": True, "no": False,
+    "y": True, "n": False, "1": True, "0": False,
+}  # fmt: skip
+
+#: Types Polars can't cast text to; text is parsed instead
+_PARSED_TYPES = ("Date", "Datetime", "Time", "Boolean")
+
+
+def _parse_text(expr: pl.Expr, dtype: pl.DataType, strict: bool) -> pl.Expr:
+    """Text `expr` read as `dtype` (one of `_PARSED_TYPES`)."""
+    name = dtype_name(dtype)
+    if name == "Date":
+        return expr.str.to_date(strict=strict)
+    if name == "Time":
+        return expr.str.to_time(strict=strict)
+    if name == "Datetime":
+        if isinstance(dtype, pl.Datetime):
+            return expr.str.to_datetime(
+                time_unit=dtype.time_unit, time_zone=dtype.time_zone, strict=strict
+            )
+        return expr.str.to_datetime(strict=strict)
+    default = {} if strict else {"default": None}
+    return (
+        expr.str.strip_chars()
+        .str.to_lowercase()
+        .replace_strict(BOOLEAN_TEXT, return_dtype=pl.Boolean, **default)
+    )
+
+
+def _parse_text_code(expr: str, dtype: str, strict: bool) -> str:
+    """Polars code for `_parse_text` (`dtype` as written in a step's params)."""
+    parsed = parse_dtype(dtype)
+    name = dtype_name(parsed)
+    flag = "" if strict else "strict=False"
+    if name in ("Date", "Time"):
+        return f"{expr}.str.to_{name.lower()}({flag})"
+    if name == "Datetime":
+        args = [flag] if flag else []
+        if isinstance(parsed, pl.Datetime):
+            args = [f"time_unit={parsed.time_unit!r}", f"time_zone={parsed.time_zone!r}", *args]
+        return f"{expr}.str.to_datetime({', '.join(args)})"
+    default = "" if strict else ", default=None"
+    return (
+        f"{expr}.str.strip_chars().str.to_lowercase()"
+        f".replace_strict({BOOLEAN_TEXT!r}, return_dtype=pl.Boolean{default})"
+    )
+
+
+def cast_expr(
+    expr: pl.Expr, source: pl.DataType, target: pl.DataType, *, strict: bool = True
+) -> pl.Expr:
+    """`expr` (of type `source`) as `target`. Text is parsed as dates, times, and booleans
+    (which Polars won't cast it to), as SQL's CAST does."""
+    if source == pl.String and dtype_name(target) in _PARSED_TYPES:
+        return _parse_text(expr, target, strict)
+    return expr.cast(target, strict=strict)
+
+
+def literal(value: Any, dtype: pl.DataType) -> pl.Expr:
+    """`value` as a literal of `dtype`. Text is read as it's typed into a cell: numbers,
+    ISO dates and times, and booleans as true/false (or yes/no, 1/0)."""
+    if value is None:
+        return pl.lit(None, dtype=dtype)
+    if isinstance(value, float) and dtype.is_integer() and not value.is_integer():
+        raise StepError(f"{value} isn't a whole number")
+    if isinstance(value, str) and dtype != pl.String:
+        return cast_expr(pl.lit(value.strip()), pl.String, dtype)
+    return pl.lit(value).cast(dtype)
+
+
+def literal_code(value: Any, dtype: str | None) -> str:
+    """Polars code for `literal(value, dtype)` (`dtype` as `str(dtype)` writes it).
+    Without a dtype, the plain value."""
+    if dtype is None:
+        return f"pl.lit({_py(value)})"
+    name = normalize_dtype_name(dtype)
+    if value is None:
+        return f"pl.lit(None, dtype=pl.{name})"
+    if isinstance(value, str) and dtype_name(parse_dtype(dtype)) in _PARSED_TYPES:
+        return _parse_text_code(f"pl.lit({json.dumps(value.strip())})", dtype, True)
+    return f"pl.lit({_py(value)}).cast(pl.{name})"
+
+
+def typed_value(text: str, dtype: pl.DataType) -> Any:
+    """Text typed for a cell of `dtype`, as a step's value: a number or boolean where the
+    type is one, else the text (dates stay ISO text, which `literal` reads).
+
+    Raises:
+        StepError: If the text doesn't fit the type.
+    """
+    try:
+        value = pl.select(literal(text, dtype)).item()
+    except StepError:
+        raise
+    except Exception:
+        raise StepError(f"{text!r} isn't a valid {dtype_name(dtype)}") from None
+    return value if isinstance(value, (bool, int, float)) else text
 
 
 # -----------------------------------------------------------------------------
@@ -484,6 +618,100 @@ class RenameStep(StepType):
         return "Rename: " + ", ".join(f"{a} → {b}" for a, b in params["mapping"].items())
 
 
+@step_type("move")
+class MoveStep(StepType):
+    """Move columns, keeping their order. Params: `columns`, plus `before` or `after` (a
+    column), or `to` ("first" or "last").
+
+    Positions are relative to other columns, so the step still means the same thing
+    when an earlier step adds or removes columns.
+    """
+
+    required = ("columns",)
+
+    def validate(self, params):
+        super().validate(params)
+        cols = _columns(params)
+        where = [k for k in ("before", "after", "to") if params.get(k) is not None]
+        if len(where) != 1:
+            raise StepError("'move' step needs one of 'before', 'after', or 'to'")
+        if params.get("to") not in (None, "first", "last"):
+            raise StepError("'to' must be 'first' or 'last'")
+        if _anchor(params) in cols:
+            raise StepError(f"Can't move '{_anchor(params)}' next to itself")
+
+    def apply(self, df, params):
+        return df.select(_moved(frame_schema(df).names(), params))
+
+    def to_polars(self, params):
+        cols = ", ".join(json.dumps(c) for c in _columns(params))
+        if params.get("to") == "first":
+            return f"df.select(pl.col({cols}), pl.exclude({cols}))"
+        if params.get("to") == "last":
+            return f"df.select(pl.exclude({cols}), pl.col({cols}))"
+        return (
+            f"df.select((others := {_others_code(params)})[:(at := {_at_code(params)})] "
+            f"+ [{cols}] + others[at:])"
+        )
+
+    def to_polars_statements(self, params):
+        if params.get("to"):
+            return super().to_polars_statements(params)
+        cols = ", ".join(json.dumps(c) for c in _columns(params))
+        return (
+            f"others = {_others_code(params)}\n"
+            f"at = {_at_code(params)}\n"
+            f"df = df.select(others[:at] + [{cols}] + others[at:])"
+        )
+
+    def to_sql(self, params, input_ref, columns):
+        cols = ", ".join(q(c) for c in _columns(params))
+        if params.get("to") == "first":
+            return f"SELECT {cols}, * EXCLUDE ({cols}) FROM {input_ref}"
+        if params.get("to") == "last":
+            return f"SELECT * EXCLUDE ({cols}), {cols} FROM {input_ref}"
+        if columns is None:
+            return None
+        return f"SELECT {', '.join(q(c) for c in _moved(columns, params))} FROM {input_ref}"
+
+    def describe(self, params):
+        where = params.get("to") or (
+            f"before {params['before']}" if params.get("before") is not None
+            else f"after {params.get('after')}"
+        )  # fmt: skip
+        return f"Move: {', '.join(_columns(params))} {where}"
+
+
+def _anchor(params: dict[str, Any]) -> str | None:
+    """The column a `move` step places columns next to (None for first/last)."""
+    return params["before"] if params.get("before") is not None else params.get("after")
+
+
+def _moved(names: list[str], params: dict[str, Any]) -> list[str]:
+    """Column `names` in the order a `move` step leaves them."""
+    cols, anchor = _columns(params), _anchor(params)
+    missing = [c for c in [*cols, *([anchor] if anchor is not None else [])] if c not in names]
+    if missing:
+        raise StepError(f"Column(s) not found: {', '.join(missing)}")
+    others = [n for n in names if n not in cols]
+    if params.get("to") == "first":
+        return [*cols, *others]
+    if params.get("to") == "last":
+        return [*others, *cols]
+    at = others.index(anchor) + (0 if params.get("before") is not None else 1)
+    return [*others[:at], *cols, *others[at:]]
+
+
+def _others_code(params: dict[str, Any]) -> str:
+    """Code for the columns a `move` step doesn't move, in order."""
+    return f"[c for c in df.collect_schema().names() if c not in {_cols_py(_columns(params))}]"
+
+
+def _at_code(params: dict[str, Any]) -> str:
+    after = " + 1" if params.get("before") is None else ""
+    return f"others.index({json.dumps(_anchor(params))}){after}"
+
+
 @step_type("cast")
 class CastStep(StepType):
     """Change column types. Params: `columns` ({name: dtype}), optional `strict` (default True)."""
@@ -501,18 +729,27 @@ class CastStep(StepType):
         mapping = params["columns"]
         _require_columns(df, list(mapping))
         strict = params.get("strict", True)
+        schema = frame_schema(df)
         return df.with_columns(
-            [pl.col(c).cast(parse_dtype(t), strict=strict) for c, t in mapping.items()]
+            [
+                cast_expr(pl.col(c), schema[c], parse_dtype(t), strict=strict)
+                for c, t in mapping.items()
+            ]
         )
 
     def to_polars(self, params):
         strict = params.get("strict", True)
         suffix = "" if strict else ", strict=False"
-        casts = ", ".join(
-            f"pl.col({json.dumps(c)}).cast(pl.{normalize_dtype_name(t)}{suffix})"
-            for c, t in params["columns"].items()
-        )
-        return f"df.with_columns([{casts}])"
+        casts = []
+        for c, t in params["columns"].items():
+            col = f"pl.col({json.dumps(c)})"
+            cast = f"{col}.cast(pl.{normalize_dtype_name(t)}{suffix})"
+            if dtype_name(parse_dtype(t)) in _PARSED_TYPES:
+                # Polars parses text to these types rather than casting it
+                parse = _parse_text_code(col, t, strict)
+                cast = f"({parse} if df.collect_schema()[{json.dumps(c)}] == pl.String else {cast})"
+            casts.append(cast)
+        return f"df.with_columns([{', '.join(casts)}])"
 
     def to_sql(self, params, input_ref, columns):
         fn = "CAST" if params.get("strict", True) else "TRY_CAST"
@@ -528,6 +765,140 @@ class CastStep(StepType):
         return "Cast: " + ", ".join(
             f"{c} → {normalize_dtype_name(t)}" for c, t in params["columns"].items()
         )
+
+    def explain(self, df, params):
+        """The first value a strict cast met that doesn't fit, and how many others don't."""
+        if not params.get("strict", True):
+            return None
+        schema = frame_schema(df)
+        for c, t in params["columns"].items():
+            col = pl.col(c)
+            misfit = (
+                col.is_not_null()
+                & cast_expr(col, schema[c], parse_dtype(t), strict=False).is_null()
+            )
+            value, n = (
+                df.lazy()
+                .select(col.filter(misfit).first().alias("value"), misfit.sum().alias("n"))
+                .collect()
+                .row(0)
+            )
+            if n:
+                more = {1: "", 2: " (nor does 1 other)"}.get(n, f" (nor do {n - 1:,} others)")
+                return f"{value!r} in {c} doesn't fit {normalize_dtype_name(t)}{more}"
+        return None
+
+
+@step_type("fill")
+class FillStep(StepType):
+    """Fill nulls. Params: `columns`, plus a `value`, or `strategy` "down" (each null takes
+    the value above it) or "up" (the value below it).
+
+    Optional `dtype` is the columns' type when the step was made, for exact Polars code
+    (text values are read as each column's type). For down and up, optional `order_by`
+    and `descending` fill in that row order, as a sorted view shows the rows, without
+    moving them.
+    """
+
+    required = ("columns",)
+
+    def validate(self, params):
+        super().validate(params)
+        _columns(params)
+        strategy = params.get("strategy", "value")
+        if strategy not in ("value", "down", "up"):
+            raise StepError("strategy must be 'value', 'down', or 'up'")
+        if strategy == "value" and params.get("value") is None:
+            raise StepError("'fill' step needs a 'value' (or strategy 'down' or 'up')")
+
+    def is_stateful(self, params):
+        return params.get("strategy", "value") != "value"
+
+    def apply(self, df, params):
+        cols = _columns(params)
+        _require_columns(df, cols)
+        strategy = params.get("strategy", "value")
+        if strategy == "value":
+            schema = frame_schema(df)
+            return df.with_columns(
+                [pl.col(c).fill_null(literal(params["value"], schema[c])) for c in cols]
+            )
+        filled = pl.col(cols).forward_fill() if strategy == "down" else pl.col(cols).backward_fill()
+        if params.get("order_by"):
+            _require_columns(df, _columns(params, "order_by"))
+            order = _view_order(params)
+            filled = filled.over(order_by=order)
+        return df.with_columns(filled)
+
+    def to_polars(self, params):
+        cols = _columns(params)
+        target = f"pl.col({', '.join(json.dumps(c) for c in cols)})"
+        strategy = params.get("strategy", "value")
+        if strategy == "value":
+            value, dtype = params["value"], params.get("dtype")
+            if dtype:
+                return f"df.with_columns({target}.fill_null({literal_code(value, dtype)}))"
+            fills = ", ".join(
+                f"pl.col({json.dumps(c)}).fill_null("
+                f"pl.lit({_py(value)}).cast(df.collect_schema()[{json.dumps(c)}]))"
+                for c in cols
+            )
+            return f"df.with_columns([{fills}])"
+        filled = f"{target}.{'forward_fill' if strategy == 'down' else 'backward_fill'}()"
+        if params.get("order_by"):
+            filled += f".over(order_by={_view_order_code(params)})"
+        return f"df.with_columns({filled})"
+
+    def to_sql(self, params, input_ref, columns):
+        if params.get("strategy", "value") != "value":
+            return None
+        value, dtype = params["value"], params.get("dtype")
+        fill = sql_literal(value)
+        if dtype:
+            parsed = parse_dtype(dtype)
+            sql_type = _SQL_TYPES.get(dtype_name(parsed))
+            if isinstance(value, str) and dtype_name(parsed) == "Boolean":
+                fill = sql_literal(BOOLEAN_TEXT.get(value.strip().lower(), value))
+            if sql_type is not None:
+                fill = f"CAST({fill} AS {sql_type})"
+        parts = ", ".join(f"COALESCE({q(c)}, {fill}) AS {q(c)}" for c in _columns(params))
+        return f"SELECT * REPLACE ({parts}) FROM {input_ref}"
+
+    def describe(self, params):
+        cols = ", ".join(_columns(params))
+        strategy = params.get("strategy", "value")
+        if strategy == "value":
+            return f"Fill: {cols} with {params.get('value')!r}"
+        order = ""
+        if params.get("order_by"):
+            desc = params.get("descending", False)
+            flags = desc if isinstance(desc, list) else [desc] * len(_columns(params, "order_by"))
+            order = " in order of " + ", ".join(
+                f"{c}{' desc' if d else ''}" for c, d in zip(_columns(params, "order_by"), flags)
+            )
+        return f"Fill: {cols} {strategy}{order}"
+
+
+def _view_order(params: dict[str, Any]) -> pl.Expr:
+    """Each row's place in `order_by` order: stable, with nulls last, as a sorted view."""
+    cols = _columns(params, "order_by")
+    desc = params.get("descending", False)
+    flags = list(desc) if isinstance(desc, list) else [bool(desc)] * len(cols)
+    return (
+        pl.int_range(pl.len())
+        .sort_by(cols, descending=flags, nulls_last=True, maintain_order=True)
+        .arg_sort()
+    )
+
+
+def _view_order_code(params: dict[str, Any]) -> str:
+    cols = _columns(params, "order_by")
+    desc = params.get("descending", False)
+    flags = list(desc) if isinstance(desc, list) else [bool(desc)] * len(cols)
+    return (
+        f"pl.int_range(pl.len()).sort_by({_cols_py(cols)}, descending={flags}, "
+        "nulls_last=True, maintain_order=True).arg_sort()"
+    )
 
 
 @step_type("mutate")
@@ -579,7 +950,8 @@ class MutateStep(StepType):
 
 @step_type("edit_cell")
 class EditCellStep(StepType):
-    """Set one cell. Params: `row` (0-based position), `column`, `value`, optional `dtype`.
+    """Set one cell. Params: `row` (0-based position), `column`, `value`, optional `dtype`
+    (the column's type, for exact Polars code). Text is read as the column's type.
 
     Positional, so it has no SQL rendering (SQL relations are unordered).
     """
@@ -591,17 +963,14 @@ class EditCellStep(StepType):
         _require_columns(df, [col])
         if isinstance(df, pl.DataFrame) and not 0 <= row < df.height:
             raise StepError(f"Row {row} is out of range (0..{df.height - 1})")
-        dtype = frame_schema(df)[col]
-        new_value = pl.lit(value).cast(dtype) if value is not None else pl.lit(None, dtype=dtype)
+        new_value = literal(value, frame_schema(df)[col])
         return df.with_columns(
             pl.when(pl.int_range(pl.len()) == row).then(new_value).otherwise(pl.col(col)).alias(col)
         )
 
     def to_polars(self, params):
         col = json.dumps(params["column"])
-        value = f"pl.lit({_py(params['value'])})"
-        if params.get("dtype"):
-            value += f".cast(pl.{normalize_dtype_name(params['dtype'])})"
+        value = literal_code(params["value"], params.get("dtype"))
         return (
             f"df.with_columns(pl.when(pl.int_range(pl.len()) == {int(params['row'])})"
             f".then({value}).otherwise(pl.col({col})).alias({col}))"
@@ -643,7 +1012,7 @@ class InsertRowStep(StepType):
         return f"pl.concat([df.slice(0, {int(index)}), {new_row}, df.slice({int(index)})])"
 
     def describe(self, params):
-        where = "end" if params.get("index") is None else f"row {params['index']}"
+        where = "end" if params.get("index") is None else f"index {params['index']}"
         return f"Insert row at {where}"
 
 
@@ -665,7 +1034,7 @@ class DeleteRowsStep(StepType):
     def describe(self, params):
         rows = list(params["rows"])
         shown = ", ".join(str(r) for r in rows[:5]) + ("…" if len(rows) > 5 else "")
-        return f"Delete {len(rows)} row(s): {shown}"
+        return f"Delete {f'{len(rows)} rows' if len(rows) != 1 else 'row'} at index {shown}"
 
 
 def _is_expression(code: str) -> bool:
@@ -873,6 +1242,9 @@ class DedupeStep(StepType):
         subset = params.get("columns") or None
         if subset:
             _require_columns(df, list(subset))
+        else:
+            # Whole rows, not counting Sweet's own columns (row ids, in previews)
+            subset = [c for c in frame_schema(df).names() if not c.startswith("__sweet_")]
         keep = params.get("keep", "first")
         if keep not in ("first", "last"):
             raise StepError("keep must be 'first' or 'last'")

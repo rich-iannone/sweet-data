@@ -136,6 +136,53 @@ class TestWorkspaceSteps:
         assert ws.audit.verify() is None
 
 
+class TestAmendStep:
+    def test_amend_replaces_the_last_step(self, ws):
+        before = ws.df
+        ws.apply_step(Step("move", {"columns": ["name"], "after": "age"}))
+        ws.amend_step(Step("move", {"columns": ["name"], "to": "last"}))
+        assert ws.df.columns == ["age", "score", "name"]
+        assert [s.label for s in ws.steps()] == ["Move: name last"]
+        assert [op.step["kind"] for op in ws.history() if op.step] == ["move"]
+        assert ws.audit.entries[-1].action == "amend"
+        assert ws.audit.verify() is None
+        ws.undo()  # One undo takes back the step and its amendments
+        assert_frame_equal(ws.df, before)
+        assert ws.steps() == [] and not ws.can_undo
+        ws.redo()
+        assert ws.df.columns == ["age", "score", "name"]
+        assert [s.label for s in ws.steps()] == ["Move: name last"]
+
+    def test_amend_works_on_lazy_sheets(self, csv_file):
+        ws = Workspace().read(csv_file, lazy=True)
+        assert ws.current_sheet.is_lazy
+        ws.apply_step(Step("move", {"columns": ["score"], "to": "first"}))
+        ws.amend_step(Step("move", {"columns": ["score"], "after": "name"}))
+        assert ws.df.columns == ["name", "score", "age"]
+        ws.undo()
+        assert ws.df.columns == ["name", "age", "score"]
+
+    def test_only_the_last_step_can_be_amended(self, ws):
+        step = Step("drop", {"columns": ["score"]})
+        with pytest.raises(ValueError, match="can be amended"):
+            ws.amend_step(step)  # Nothing applied yet
+        ws.apply_step(Step("filter", {"sql": "age > 26"}))
+        ws.undo()
+        with pytest.raises(ValueError, match="can be amended"):
+            ws.amend_step(step)  # The step was undone
+        ws.apply_step(Step("filter", {"sql": "age > 26"}))
+        ws.branch("other")
+        with pytest.raises(ValueError, match="can be amended"):
+            ws.amend_step(step)  # The step was on another sheet
+
+    def test_failed_amend_keeps_the_step(self, ws):
+        ws.apply_step(Step("move", {"columns": ["name"], "to": "last"}))
+        with pytest.raises(ValueError, match="not found"):
+            ws.amend_step(Step("move", {"columns": ["nope"], "to": "first"}))
+        assert ws.df.columns == ["age", "score", "name"]
+        assert [s.label for s in ws.steps()] == ["Move: name last"]
+
+
 class TestUndoRedoFixes:
     def test_sql_redo(self, ws):
         """Redo used to re-evaluate SQL as a Python expression."""
