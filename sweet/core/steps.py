@@ -24,6 +24,8 @@ from __future__ import annotations
 import ast
 import builtins
 import json
+import math
+import re
 import uuid
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -288,7 +290,13 @@ def _py(value: Any) -> str:
     """Render a scalar as Python source (strings with double quotes)."""
     if isinstance(value, str):
         return json.dumps(value)
+    if isinstance(value, float) and not math.isfinite(value):
+        return f'float("{value}")'
     return repr(value)
+
+
+def _list_py(values: list[Any]) -> str:
+    return "[" + ", ".join(_py(v) for v in values) + "]"
 
 
 def _cols_py(columns: list[str]) -> str:
@@ -476,6 +484,20 @@ def literal_code(value: Any, dtype: str | None) -> str:
     return f"pl.lit({_py(value)}).cast(pl.{name})"
 
 
+def literal_sql(value: Any, dtype: str | None) -> str:
+    """DuckDB SQL for `literal(value, dtype)` (`dtype` as `str(dtype)` writes it)."""
+    text = sql_literal(value)
+    if not dtype:
+        return text
+    name = dtype_name(parse_dtype(dtype))
+    if isinstance(value, str) and name == "Boolean":
+        text = sql_literal(BOOLEAN_TEXT.get(value.strip().lower(), value))
+    elif isinstance(value, str) and name != "String":
+        text = sql_literal(value.strip())
+    sql_type = _SQL_TYPES.get(name)
+    return f"CAST({text} AS {sql_type})" if sql_type is not None else text
+
+
 def typed_value(text: str, dtype: pl.DataType) -> Any:
     """Text typed for a cell of `dtype`, as a step's value: a number or boolean where the
     type is one, else the text (dates stay ISO text, which `literal` reads).
@@ -490,6 +512,115 @@ def typed_value(text: str, dtype: pl.DataType) -> Any:
     except Exception:
         raise StepError(f"{text!r} isn't a valid {dtype_name(dtype)}") from None
     return value if isinstance(value, (bool, int, float)) else text
+
+
+def _cell_text(value: Any) -> str | None:
+    """A cell value as the text `_parse_cells` reads (numbers as Python writes them)."""
+    if value is None or isinstance(value, str):
+        return value
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, float) and value.is_integer() and abs(value) < 2**53:
+        return str(int(value))
+    return str(value)
+
+
+def _clean_cells(texts: list[str | None], dtype: pl.DataType) -> list[str | None]:
+    """Cell text as `_parse_cells` reads it: trimmed, and empty as null, outside text."""
+    if dtype == pl.String:
+        return texts
+    return [t.strip() or None if t is not None else None for t in texts]
+
+
+def _parse_cells(values: list[Any], dtype: pl.DataType, column: str | None = None) -> pl.Series:
+    """Values for cells of `dtype` (text read as it's typed into a cell; empty text is
+    null outside text columns) as a Series of `dtype`.
+
+    Raises:
+        StepError: Naming the first value that doesn't fit the type.
+    """
+    texts = _clean_cells([_cell_text(v) for v in values], dtype)
+    if dtype == pl.String:
+        return pl.Series(column or "", texts, dtype=pl.String)
+    series = pl.Series("v", texts, dtype=pl.String)
+    parsed = series.to_frame().select(cast_expr(pl.col("v"), pl.String, dtype, strict=False))
+    parsed = parsed.to_series().rename(column or "")
+    misfit = series.is_not_null() & parsed.is_null()
+    if misfit.any():
+        where = f" ({column})" if column else ""
+        raise StepError(f"{texts[misfit.arg_true()[0]]!r} isn't a valid {dtype_name(dtype)}{where}")
+    return parsed
+
+
+def typed_values(texts: list[str | None], dtype: pl.DataType) -> list[Any]:
+    """`typed_value` for many cells at once: numbers and booleans where the type is one,
+    else the text. Empty text is null outside text columns.
+
+    Raises:
+        StepError: Naming the first text that doesn't fit the type.
+    """
+    parsed = _parse_cells(texts, dtype)
+    if dtype.is_integer() or dtype.is_float() or dtype == pl.Boolean:
+        return parsed.to_list()
+    return _clean_cells([_cell_text(t) for t in texts], dtype)
+
+
+def escape_regex(text: str) -> str:
+    """`text` as a regular expression matching it literally, in Polars, DuckDB (RE2),
+    and Python alike."""
+    return "".join("\\" + ch if ch in "\\.+*?()|[]{}^$#&-~" else ch for ch in text)
+
+
+#: How `replace` (and the viewer's find) match: text within cells, whole cells, or a
+#: regular expression within cells
+MATCH_MODES = ("text", "cell", "regex")
+
+
+def find_pattern(find: str, match: str, ignore_case: bool) -> str | None:
+    """The regular expression a text or regex search uses (None: search for `find` as
+    literal text, matching case)."""
+    if match == "regex":
+        return f"(?i){find}" if ignore_case else find
+    return "(?i)" + escape_regex(find) if ignore_case else None
+
+
+def regex_problem(pattern: str) -> str | None:
+    """What's wrong with a regular expression, in a few words (None if nothing)."""
+    try:
+        pl.select(pl.lit("").str.contains(pattern))
+    except Exception as e:
+        lines = [line.strip() for line in str(e).splitlines() if line.strip()]
+        return next((ln[7:] for ln in lines if ln.startswith("error: ")), lines[0] if lines else "")
+    return None
+
+
+def _sql_replacement(replace: str) -> str | None:
+    """A Polars (Rust regex) replacement as DuckDB's `regexp_replace` reads it: `$1` and
+    `${1}` as `\\1`, and `$$` as `$`. None if it names a group, which DuckDB can't."""
+    out, i = [], 0
+    while i < len(replace):
+        ch = replace[i]
+        if ch == "$" and replace.startswith("$$", i):
+            out.append("$")
+            i += 2
+            continue
+        group = re.match(r"\$(?:\{([^}]*)\}|([A-Za-z0-9_]+))", replace[i:]) if ch == "$" else None
+        if group is not None:
+            name = group.group(1) if group.group(1) is not None else group.group(2)
+            if not name.isdigit() or int(name) > 9:
+                return None
+            out.append(f"\\{int(name)}")
+            i += group.end()
+            continue
+        out.append("\\\\" if ch == "\\" else ch)
+        i += 1
+    return "".join(out)
+
+
+def _names(columns: list[str]) -> str:
+    """Columns as a step's description lists them."""
+    more = f" and {len(columns) - 3} more" if len(columns) > 3 else ""
+    return ", ".join(columns[:3]) + more
 
 
 # -----------------------------------------------------------------------------
@@ -852,15 +983,7 @@ class FillStep(StepType):
     def to_sql(self, params, input_ref, columns):
         if params.get("strategy", "value") != "value":
             return None
-        value, dtype = params["value"], params.get("dtype")
-        fill = sql_literal(value)
-        if dtype:
-            parsed = parse_dtype(dtype)
-            sql_type = _SQL_TYPES.get(dtype_name(parsed))
-            if isinstance(value, str) and dtype_name(parsed) == "Boolean":
-                fill = sql_literal(BOOLEAN_TEXT.get(value.strip().lower(), value))
-            if sql_type is not None:
-                fill = f"CAST({fill} AS {sql_type})"
+        fill = literal_sql(params["value"], params.get("dtype"))
         parts = ", ".join(f"COALESCE({q(c)}, {fill}) AS {q(c)}" for c in _columns(params))
         return f"SELECT * REPLACE ({parts}) FROM {input_ref}"
 
@@ -899,6 +1022,197 @@ def _view_order_code(params: dict[str, Any]) -> str:
         f"pl.int_range(pl.len()).sort_by({_cols_py(cols)}, descending={flags}, "
         "nulls_last=True, maintain_order=True).arg_sort()"
     )
+
+
+@step_type("replace")
+class ReplaceStep(StepType):
+    """Find and replace. Params: `columns`, `find`, and `replace` (null to set each
+    matching cell to null), optional `match` and `ignore_case` (default false).
+
+    `match` is "text" (default) to replace `find` wherever it's in a cell, "regex" to
+    replace matches of the regular expression `find` (`$1` in `replace` is its first
+    group), or "cell" to replace cells whose whole value is `find`. Text and regex
+    replace in text columns; whole cells are read as each column's type, as they're typed
+    into a cell. Optional `dtypes` ({column: dtype}) are the columns' types when the step
+    was made, for exact Polars code and SQL of whole-cell replacements.
+    """
+
+    required = ("columns", "find", "replace")
+
+    def validate(self, params):
+        super().validate(params)
+        _columns(params)
+        find, match = params["find"], params.get("match", "text")
+        if match not in MATCH_MODES:
+            raise StepError("match must be 'text', 'cell', or 'regex'")
+        if not isinstance(find, str):
+            raise StepError("'find' must be text")
+        if match != "cell" and not find:
+            raise StepError("Type the text to find")
+        if match != "cell" and not isinstance(params["replace"], (str, type(None))):
+            raise StepError("'replace' must be text (or null)")
+        if match == "regex" and (problem := regex_problem(find)):
+            raise StepError(f"Invalid regular expression: {problem}")
+
+    def apply(self, df, params):
+        cols = _columns(params)
+        _require_columns(df, cols)
+        schema = frame_schema(df)
+        if params.get("match", "text") == "cell":
+            return df.with_columns([self._cell(c, schema[c], params) for c in cols])
+        not_text = [c for c in cols if schema[c] != pl.String]
+        if not_text:
+            raise StepError(f"Text is replaced in text columns only ({_names(not_text)} isn't)")
+        return df.with_columns([self._text(pl.col(c), params).alias(c) for c in cols])
+
+    @staticmethod
+    def _text(expr: pl.Expr, params: dict[str, Any]) -> pl.Expr:
+        find, replace, match = params["find"], params["replace"], params.get("match", "text")
+        pattern = find_pattern(find, match, params.get("ignore_case", False))
+        if replace is None:
+            hit = (
+                expr.str.contains(find, literal=True)
+                if pattern is None
+                else expr.str.contains(pattern)
+            )
+            return pl.when(hit).then(pl.lit(None, dtype=pl.String)).otherwise(expr)
+        if pattern is None:
+            return expr.str.replace_all(find, replace, literal=True)
+        return expr.str.replace_all(
+            pattern, replace.replace("$", "$$") if match == "text" else replace
+        )
+
+    @staticmethod
+    def _text_code(col: str, params: dict[str, Any]) -> str:
+        """Polars code for `_text`, over the column(s) `col` (as code)."""
+        find, replace, match = params["find"], params["replace"], params.get("match", "text")
+        pattern = find_pattern(find, match, params.get("ignore_case", False))
+        if replace is None:
+            if pattern is None:
+                hit = f"{col}.str.contains({_py(find)}, literal=True)"
+            else:
+                hit = f"{col}.str.contains({_py(pattern)})"
+            return f"pl.when({hit}).then(pl.lit(None, dtype=pl.String)).otherwise({col})"
+        if pattern is None:
+            return f"{col}.str.replace_all({_py(find)}, {_py(replace)}, literal=True)"
+        replace = replace.replace("$", "$$") if match == "text" else replace
+        return f"{col}.str.replace_all({_py(pattern)}, {_py(replace)})"
+
+    @staticmethod
+    def _replacement(params: dict[str, Any], dtype: pl.DataType | None) -> Any:
+        """A whole-cell replacement as a value of the column (empty text is null, but in text)."""
+        value = params["replace"]
+        if (
+            dtype is not None
+            and dtype != pl.String
+            and isinstance(value, str)
+            and not value.strip()
+        ):
+            return None
+        return value
+
+    def _cell(self, column: str, dtype: pl.DataType, params: dict[str, Any]) -> pl.Expr:
+        find, col = params["find"], pl.col(column)
+        if dtype == pl.String:
+            hit = (
+                col.str.to_lowercase() == find.lower() if params.get("ignore_case") else col == find
+            )
+        else:
+            try:
+                typed_value(find, dtype)
+            except StepError as e:
+                raise StepError(f"{e} ({column})") from None
+            hit = col == literal(find, dtype)
+        value = self._replacement(params, dtype)
+        if isinstance(value, str) and dtype != pl.String:
+            try:
+                typed_value(value, dtype)
+            except StepError as e:
+                raise StepError(f"{e} ({column})") from None
+        return pl.when(hit).then(literal(value, dtype)).otherwise(col).alias(column)
+
+    def _cell_code(self, column: str, params: dict[str, Any]) -> str:
+        find, col = params["find"], f"pl.col({json.dumps(column)})"
+        dtype = (params.get("dtypes") or {}).get(column)
+        parsed = parse_dtype(dtype) if dtype else None
+        if params.get("ignore_case"):
+            text_hit = f"{col}.str.to_lowercase() == {_py(find.lower())}"
+        else:
+            text_hit = f"{col} == {_py(find)}"
+        if dtype:
+            hit = text_hit if parsed == pl.String else f"{col} == {literal_code(find, dtype)}"
+            new = literal_code(self._replacement(params, parsed), dtype)
+        else:  # Text or not, as the column is when the code runs (exact for numbers)
+            schema = f"df.collect_schema()[{json.dumps(column)}]"
+            value = params["replace"]
+            typed = value.strip() or None if isinstance(value, str) else value
+            hit = (
+                f"({text_hit} if {schema} == pl.String "
+                f"else {col} == pl.lit({_py(find.strip())}).cast({schema}))"
+            )
+            new = f"(pl.lit({_py(value)}) if {schema} == pl.String else pl.lit({_py(typed)}).cast({schema}))"
+        return f"pl.when({hit}).then({new}).otherwise({col}).alias({json.dumps(column)})"
+
+    def to_polars(self, params):
+        cols = _columns(params)
+        if params.get("match", "text") == "cell":
+            exprs = [self._cell_code(c, params) for c in cols]
+        elif params["replace"] is None:
+            exprs = [
+                f"{self._text_code(f'pl.col({json.dumps(c)})', params)}.alias({json.dumps(c)})"
+                for c in cols
+            ]
+        else:  # One expression for every column
+            exprs = [self._text_code(f"pl.col({', '.join(json.dumps(c) for c in cols)})", params)]
+        return f"df.with_columns({exprs[0] if len(exprs) == 1 else '[' + ', '.join(exprs) + ']'})"
+
+    def to_sql(self, params, input_ref, columns):
+        parts = []
+        for c in _columns(params):
+            sql = self._sql(c, params)
+            if sql is None:
+                return None
+            parts.append(f"{sql} AS {q(c)}")
+        return f"SELECT * REPLACE ({', '.join(parts)}) FROM {input_ref}"
+
+    def _sql(self, column: str, params: dict[str, Any]) -> str | None:
+        find, replace, match = params["find"], params["replace"], params.get("match", "text")
+        col = q(column)
+        if match == "cell":
+            dtype = (params.get("dtypes") or {}).get(column)
+            if not dtype:
+                return None
+            parsed = parse_dtype(dtype)
+            if parsed != pl.String:
+                hit = f"{col} = {literal_sql(find, dtype)}"
+            elif params.get("ignore_case"):
+                hit = f"lower({col}) = {sql_literal(find.lower())}"
+            else:
+                hit = f"{col} = {sql_literal(find)}"
+            new = literal_sql(self._replacement(params, parsed), dtype)
+            return f"CASE WHEN {hit} THEN {new} ELSE {col} END"
+        pattern = find_pattern(find, match, params.get("ignore_case", False))
+        if replace is None:
+            if pattern is None:
+                hit = f"contains({col}, {sql_literal(find)})"
+            else:
+                hit = f"regexp_matches({col}, {sql_literal(pattern)})"
+            return f"CASE WHEN {hit} THEN NULL ELSE {col} END"
+        if pattern is None:
+            return f"replace({col}, {sql_literal(find)}, {sql_literal(replace)})"
+        replace = replace.replace("\\", "\\\\") if match == "text" else _sql_replacement(replace)
+        if replace is None:
+            return None
+        return f"regexp_replace({col}, {sql_literal(pattern)}, {sql_literal(replace)}, 'g')"
+
+    def describe(self, params):
+        find, replace, match = params["find"], params["replace"], params.get("match", "text")
+        what = {"text": json.dumps(find), "cell": f"cells {json.dumps(find)}"}.get(
+            match, f"/{find}/"
+        )
+        to = "null" if replace is None else _py(replace)
+        case = " (any case)" if params.get("ignore_case") else ""
+        return f"Replace: {what} → {to} in {_names(_columns(params))}{case}"
 
 
 @step_type("mutate")
@@ -1035,6 +1349,176 @@ class DeleteRowsStep(StepType):
         rows = list(params["rows"])
         shown = ", ".join(str(r) for r in rows[:5]) + ("…" if len(rows) > 5 else "")
         return f"Delete {f'{len(rows)} rows' if len(rows) != 1 else 'row'} at index {shown}"
+
+
+def _count(n: int, noun: str) -> str:
+    return f"{n:,} {noun}{'s' if n != 1 else ''}"
+
+
+@step_type("edit_cells")
+class EditCellsStep(StepType):
+    """Set a block of cells. Params: `columns`, `rows` (0-based positions, with null for
+    a new row at the end), and `values` (a list per row, with a value per column) or a
+    `value` for every cell.
+
+    Text is read as each column's type, as it's typed into a cell (empty text is null
+    outside text columns). Optional `dtypes` (a type per column, as `str(dtype)` writes
+    it) are the columns' types when the step was made, for exact Polars code.
+
+    Positional, so it has no SQL rendering (SQL relations are unordered).
+    """
+
+    required = ("columns", "rows")
+
+    def validate(self, params):
+        super().validate(params)
+        cols, rows = _columns(params), params["rows"]
+        if not isinstance(rows, list) or not rows:
+            raise StepError("'rows' must list at least one row")
+        positions = [r for r in rows if r is not None]
+        if len(set(positions)) != len(positions):
+            raise StepError("'rows' lists a row more than once")
+        if "values" in params:
+            values = params["values"]
+            if (
+                not isinstance(values, list)
+                or len(values) != len(rows)
+                or any(not isinstance(v, list) or len(v) != len(cols) for v in values)
+            ):
+                raise StepError(
+                    f"'values' must have a list per row ({_count(len(rows), 'row')}), "
+                    f"each with a value per column ({_count(len(cols), 'column')})"
+                )
+        elif "value" not in params:
+            raise StepError("'edit_cells' step needs 'values' (or a 'value' for every cell)")
+        dtypes = params.get("dtypes")
+        if dtypes is not None and len(dtypes) != len(cols):
+            raise StepError("'dtypes' must have a type for each column")
+
+    def is_stateful(self, params):
+        return any(r is None for r in params.get("rows", []))
+
+    @staticmethod
+    def _split(params: dict[str, Any]) -> tuple[list[int], list[int], list[int]]:
+        """Indexes into `rows` of rows that exist and rows to add, and the existing rows'
+        positions."""
+        rows = params["rows"]
+        existing = [i for i, r in enumerate(rows) if r is not None]
+        added = [i for i, r in enumerate(rows) if r is None]
+        return existing, added, [int(rows[i]) for i in existing]
+
+    @staticmethod
+    def _column_values(params: dict[str, Any], j: int) -> list[Any]:
+        """The values for the `j`th column, a value per row."""
+        if "values" in params:
+            return [row[j] for row in params["values"]]
+        return [params["value"]] * len(params["rows"])
+
+    def apply(self, df, params):
+        cols = _columns(params)
+        _require_columns(df, cols)
+        schema = frame_schema(df)
+        existing, added, positions = self._split(params)
+        if isinstance(df, pl.DataFrame):
+            bad = [p for p in positions if not 0 <= p < df.height]
+            if bad:
+                raise StepError(f"Row {bad[0]} is out of range (0..{df.height - 1})")
+        parsed = {
+            c: _parse_cells(self._column_values(params, j), schema[c], c)
+            for j, c in enumerate(cols)
+        }
+        if positions and "values" not in params:
+            at = pl.int_range(pl.len()).is_in(positions)
+            df = df.with_columns(
+                pl.when(at).then(pl.lit(parsed[c]).first()).otherwise(pl.col(c)).alias(c)
+                for c in cols
+            )
+        elif positions:
+            df = df.with_columns(
+                pl.int_range(pl.len())
+                .replace_strict(
+                    positions, parsed[c].gather(existing), default=pl.col(c), return_dtype=schema[c]
+                )
+                .alias(c)
+                for c in cols
+            )
+        if added:
+            new = pl.DataFrame([parsed[c].gather(added) for c in cols])
+            df = pl.concat(
+                [df, new.lazy() if isinstance(df, pl.LazyFrame) else new], how="diagonal"
+            )
+        return df
+
+    def _series_code(self, params: dict[str, Any], j: int, index: list[int]) -> str:
+        """Code for a Series of the `j`th column's values in the rows at `index`."""
+        values = self._column_values(params, j)
+        dtypes = params.get("dtypes")
+        if not dtypes:
+            texts = [_cell_text(values[i]) for i in index]
+            schema = f"df.collect_schema()[{json.dumps(_columns(params)[j])}]"
+            return f"pl.Series({_list_py(texts)}, dtype=pl.String).cast({schema})"
+        dtype = parse_dtype(dtypes[j])
+        name, typed = dtype_name(dtype), typed_values([values[i] for i in index], dtype)
+        if name in _PARSED_TYPES and name != "Boolean":
+            return _parse_text_code(
+                f"pl.Series({_list_py(typed)}, dtype=pl.String)", dtypes[j], True
+            )
+        code = f"pl.{normalize_dtype_name(dtypes[j])}"
+        if dtype.is_integer() or dtype.is_float() or name in ("Boolean", "String"):
+            return f"pl.Series({_list_py(typed)}, dtype={code})"
+        return f"pl.Series({_list_py(typed)}, dtype=pl.String).cast({code})"
+
+    def to_polars(self, params):
+        cols, dtypes = _columns(params), params.get("dtypes")
+        existing, added, positions = self._split(params)
+        code, exprs = "df", []
+        for j, c in enumerate(cols):
+            col = json.dumps(c)
+            if not positions:
+                break
+            if "values" not in params:
+                value = params["value"]
+                if dtypes:
+                    new = literal_code(typed_values([value], parse_dtype(dtypes[j]))[0], dtypes[j])
+                else:
+                    new = f"pl.lit({_py(value)}).cast(df.collect_schema()[{col}])"
+                at = f"pl.int_range(pl.len()).is_in({positions})"
+                exprs.append(f"pl.when({at}).then({new}).otherwise(pl.col({col})).alias({col})")
+                continue
+            if dtypes:
+                dtype = f"pl.{normalize_dtype_name(dtypes[j])}"
+            else:
+                dtype = f"df.collect_schema()[{col}]"
+            exprs.append(
+                f"pl.int_range(pl.len()).replace_strict({positions}, "
+                f"{self._series_code(params, j, existing)}, default=pl.col({col}), "
+                f"return_dtype={dtype}).alias({col})"
+            )
+        if exprs:
+            code = (
+                f"df.with_columns({exprs[0] if len(exprs) == 1 else '[' + ', '.join(exprs) + ']'})"
+            )
+        if added:
+            columns = ", ".join(
+                f"{json.dumps(c)}: {self._series_code(params, j, added)}"
+                for j, c in enumerate(cols)
+            )
+            code = f'pl.concat([{code}, pl.DataFrame({{{columns}}})], how="diagonal")'
+        return code
+
+    def describe(self, params):
+        cols, rows = _columns(params), params["rows"]
+        added = sum(r is None for r in rows)
+        cells = _count((len(rows) - added) * len(cols), "cell")
+        if "values" not in params and not added:
+            value = params["value"]
+            if value is None:
+                return f"Clear {cells} in {_names(cols)}"
+            return f"Set {cells} in {_names(cols)} to {value!r}"
+        if added == len(rows):
+            return f"Add {_count(added, 'row')}"
+        more = f" and add {_count(added, 'row')}" if added else ""
+        return f"Edit {cells} in {_names(cols)}{more}"
 
 
 def _is_expression(code: str) -> bool:
