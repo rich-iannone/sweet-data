@@ -1,4 +1,4 @@
-"""Viewer panels: the column inspector, the dataset overview, and prompts."""
+"""Viewer panels: the column inspector, the dataset overview, prompts, and confirmations."""
 
 from __future__ import annotations
 
@@ -8,10 +8,10 @@ from typing import Any
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen
-from textual.widgets import DataTable, Input, Label, OptionList, Static
+from textual.widgets import Button, DataTable, Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
 
 from ...core.stats import ColumnStats
@@ -250,3 +250,43 @@ class PromptScreen(ModalScreen[str | None]):
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         self.dismiss(event.value)
+
+
+class ConfirmScreen(ModalScreen[bool]):
+    """A yes/no question. ⏎ (or y) confirms; Esc (or n) cancels."""
+
+    BINDINGS = [
+        Binding("escape,n", "dismiss(False)", "Cancel"),
+        Binding("y", "dismiss(True)", "Confirm"),
+    ]
+
+    DEFAULT_CSS = """
+    ConfirmScreen { align: center middle; }
+    ConfirmScreen > Vertical {
+        width: 64; max-width: 100%; height: auto;
+        border: thick $accent; background: $surface; padding: 1 2;
+    }
+    ConfirmScreen #confirm-message { width: 100%; }
+    ConfirmScreen #confirm-buttons { height: auto; margin-top: 1; align-horizontal: right; }
+    ConfirmScreen Button { margin-left: 2; min-width: 10; }
+    ConfirmScreen #confirm-no { background: $panel-lighten-1; }
+    """
+
+    def __init__(self, message: str, confirm: str = "OK") -> None:
+        super().__init__()
+        self._message = message
+        self._confirm = confirm
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Label(self._message, id="confirm-message")
+            with Horizontal(id="confirm-buttons"):
+                yield Button("Cancel", id="confirm-no", compact=True)
+                confirm = f"{self._confirm} (⏎)"
+                yield Button(confirm, variant="primary", id="confirm-yes", compact=True)
+
+    def on_mount(self) -> None:
+        self.query_one("#confirm-yes", Button).focus()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        self.dismiss(event.button.id == "confirm-yes")
