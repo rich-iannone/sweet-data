@@ -1,0 +1,246 @@
+title: "Sweet R1 · PR 2: editing rows and columns"
+summary: >
+  Rows and columns can be edited from the keyboard, and every edit is a step that `u`
+  undoes. `+` and `O` insert rows, `x` deletes them, `=` adds a column, `R` renames one,
+  `<` and `>` move columns, and `d` drops them. `C` (change type), `F` (fill nulls) and
+  `D` (remove duplicates) change values, so they show a preview to accept or reject. Typing
+  a value that doesn't fit a column offers to change its type, and date cells can be
+  edited.
+base: main
+data: data.py
+
+scenes:
+  - id: rows
+    title: Insert and delete rows
+    note: >
+      `+` inserts an empty row below the cursor and `O` one above. `x` deletes the row under
+      the cursor, or every selected row (Shift+↓ selects). Each is a step in the steps panel.
+    size: [110, 26]
+    open: [orders.parquet]
+    setup: t escape
+    compare: true
+    steps:
+      - press: down down plus
+        caption: >
+          `+` inserts an empty row below row 2 and moves the cursor to it; the steps panel
+          lists **Insert row at index 3**. Before, `+` did nothing.
+        highlight: [{match: "Insert row at index 3"}]
+      - press: O
+        caption: >
+          `O` inserts another above the cursor, so there are two empty rows. Before, `O` did
+          nothing.
+        highlight: [{match: "2\\. Insert row at index 3"}]
+      - press: x x
+        caption: >
+          `x` deletes the row under the cursor: two presses delete both new rows, and the
+          steps say so. Before, `x` did nothing.
+        highlight: StepsPanel
+      - press: shift+down shift+down x
+        caption: >
+          With three rows selected, one `x` deletes them all, as one step. Orders 3 to 5 are
+          gone, and the cursor is on order 6.
+        highlight: [{match: "Delete 3 rows at index 3, 4, 5"}]
+      - press: u
+        caption: "`u` brings the three rows back."
+
+  - id: move
+    title: Move columns with < and >, and drop the selected ones
+    note: >
+      `<` and `>` move the column under the cursor, or the selected columns (Shift+→
+      selects), one place at a time. Presses in a row make one step, named for where the
+      columns end up, which one `u` undoes. The palette (Ctrl+P) can also move columns to
+      the start or the end.
+    size: [110, 26]
+    open: [orders.parquet]
+    setup: t escape
+    compare: true
+    steps:
+      - press: right greater_than_sign greater_than_sign
+        caption: >
+          Two presses of `>` move `customer` past `region` and `amount`: one step, **Move:
+          customer after amount**. Before, `>` did nothing.
+        highlight: [{column: customer}, {match: "Move: customer after amount"}]
+      - press: shift+right less_than_sign
+        caption: >
+          With `customer` and `quantity` selected, `<` moves both left as a new step. The
+          selection moves with them.
+        highlight: [{match: "Move: customer, quantity before amount"}]
+      - press: d
+        caption: >
+          `d` drops the selected columns, both in one step. Before, it dropped only the
+          column under the cursor.
+        highlight: StepsPanel
+
+  - id: columns
+    title: Add and rename columns
+    note: >
+      `=` asks for a name, or `name = SQL` to compute the column, and adds it after the
+      cursor. `R` (or double-clicking a header) renames the column.
+    size: [110, 26]
+    open: [orders.parquet]
+    setup: t escape
+    steps:
+      - press: right right right equals_sign
+        caption: "`=` asks for the new column: a name, or a name and the SQL to compute it."
+        highlight: PromptScreen
+      - type: total = amount * quantity
+        still: false
+      - press: enter
+        caption: >
+          `total` appears after `amount`, with the cursor on it, as the step **Add column:
+          total = amount * quantity**.
+        highlight: [{column: total}, {match: "Add column: total = amount \\* quantity"}]
+      - press: R
+        caption: "`R` renames it: the prompt starts with the current name, selected."
+        highlight: PromptScreen
+      - type: line_total
+        still: false
+      - press: enter
+        caption: "The column is `line_total` now, as the step **Rename: total → line_total**."
+        highlight: [{column: line_total}, {match: "Rename: total → line_total"}]
+      - press: equals_sign
+        still: false
+      - type: priority
+        still: false
+      - press: enter
+        caption: >
+          A name alone adds an empty column. It's text until its first value is typed.
+        highlight: {column: priority}
+      - press: enter
+        still: false
+      - type: "1"
+        still: false
+      - press: enter
+        caption: >
+          Its first value is `1`, so `priority` becomes a whole-number column (`i64` in the
+          header): two steps, **Cast: priority → Int64** and the edit.
+        highlight:
+          - {column: priority}
+          - {match: "4\\. Cast: priority → Int64"}
+          - {match: "5\\. Edit cell: priority\\[0\\] = 1"}
+
+  - id: cast
+    title: Change a column's type, with a preview
+    note: >
+      `C` lists the types a column can have. When its text reads as numbers, dates, or
+      true/false, that type is suggested. The change is previewed before it's applied.
+      A strict change stops at a value that doesn't fit, and says which in the form; without
+      Strict, such values become null.
+    size: [110, 26]
+    open: [signups.parquet]
+    steps:
+      - press: right right right C
+        caption: >
+          `joined` holds dates as text, so `C` suggests Date.
+        highlight: "#cast-types"
+      - press: enter
+        caption: >
+          The preview: the header reads `date`, and `a` accepts or `r` rejects.
+        highlight: {column: joined}
+      - press: a
+        caption: The dates are dates now, and sort and filter as dates.
+        highlight: {column: joined}
+      - press: right C up enter
+        caption: >
+          Int64 for `seats` stops at `n/a`. The form stays open and says what failed.
+        highlight: "#form-error"
+      - press: tab space
+        caption: Unchecking Strict turns values that don't fit into nulls instead.
+        highlight: "#cast-strict"
+      - press: ctrl+s
+        caption: The preview shows `n/a` becoming null, and the rest whole numbers.
+        highlight: {column: seats}
+      - press: a
+        still: false
+
+  - id: fill
+    title: Fill nulls with a value, or down and up
+    note: >
+      `F` fills a column's nulls with a value, or from the row above (down) or below (up).
+      Down and up follow the view's order, so in a sorted view each null takes the value
+      shown above it, and the rows stay where they are.
+    size: [110, 26]
+    open: [signups.parquet]
+    steps:
+      - press: right F
+        caption: >
+          Each team is named on its first row only. `F` fills `team`'s 27 nulls.
+        highlight: StepForm
+      - press: tab enter
+        caption: >
+          Down: each null takes the team above it. The preview marks the 27 cells it fills.
+        highlight: {column: team}
+      - press: a
+        still: false
+      - press: right right right right F
+        still: false
+      - type: direct
+        caption: Or fill with a value. `referrer` is text, so `direct` is fine as it is.
+        highlight: "#fill-value"
+      - press: enter
+        caption: The preview marks the 13 nulls that would read `direct`.
+        highlight: {column: referrer}
+      - press: a
+        still: false
+
+  - id: dedupe
+    title: Remove duplicate rows, with a preview
+    note: >
+      `D` removes rows that repeat an earlier one, matching on every column or on the
+      selected columns, and keeps the first (or last) of each set.
+    size: [110, 26]
+    open: [signups.parquet]
+    steps:
+      - press: D
+        caption: "`D` asks what makes rows duplicates, and which one to keep."
+        highlight: StepForm
+      - press: enter
+        caption: >
+          The preview strikes out the second copy of each row pasted twice: signup 112
+          here, and 121 further down.
+        highlight: {match: "13 +112.*"}
+      - press: a
+        caption: Accepted, it's one step (**Dedupe (keep first)**), and 30 rows are left.
+        highlight: {match: "30 rows × 6 cols.*1 step"}
+
+  - id: retype
+    title: A value that doesn't fit offers to change the column's type
+    note: >
+      Typing text into a number column used to fail. Now Sweet asks whether to change the
+      column's type to one the value fits, and makes both changes as steps.
+    size: [110, 26]
+    open: [orders.parquet]
+    setup: t escape
+    compare: true
+    steps:
+      - press: right right right enter
+        still: false
+      - type: n/a
+        still: false
+      - press: enter
+        caption: >
+          `n/a` isn't a decimal number, so Sweet offers to make `amount` a text column.
+          Before, the edit failed with an error.
+        highlight: ConfirmScreen Vertical
+      - press: enter
+        compare: false
+        caption: >
+          Change type makes two steps, a cast and the edit, which `u` undoes one at a time.
+        highlight: [{column: amount}, StepsPanel]
+
+  - id: dates
+    title: Date cells can be edited
+    note: Editing a date cell with an ISO date (2026-06-30) sets it.
+    size: [110, 26]
+    open: [orders.parquet]
+    compare: true
+    steps:
+      - press: right right right right right right enter
+        still: false
+      - type: 2026-06-30
+        still: false
+      - press: enter
+        caption: >
+          The first order's date is 2026-06-30 now. Before, the edit failed, as Polars
+          won't cast text to a date.
+        highlight: {column: ordered}
