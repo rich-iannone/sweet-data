@@ -1,0 +1,116 @@
+title: "Sweet R1 · PR 4: databases"
+summary: >
+  DuckDB and SQLite files (`.duckdb`, `.ddb`, `.sqlite`, `.sqlite3`, `.db`) and database
+  servers (`--db postgres://…`, `mysql://…`) open in the viewer. Each table and view is a
+  sheet, read-only. Small databases are read into memory and big ones (and servers) are
+  scanned lazily. **Query database…** in the palette runs one SELECT in the database's own
+  SQL and opens the rows as a new sheet. Before, `sweet shop.duckdb` started the classic UI.
+base: main
+data: data.py
+
+scenes:
+  - id: tables
+    title: Every table and view opens as a sheet
+    note: >
+      `sweet shop.duckdb` opens its three tables, then its view, as tabs. `]` and `[` move
+      between them. The top bar and the steps panel say where the sheet came from.
+    size: [110, 24]
+    open: [shop.duckdb]
+    compare: true
+    steps:
+      - press: t
+        caption: >
+          The shop's tables (customers, orders, products) and its view (big_spenders) are
+          four tabs, and the first is showing. The steps panel's source is
+          **shop.duckdb › customers**. Before, the viewer couldn't open the file and stayed
+          empty (`sweet shop.duckdb` started the classic UI instead).
+        highlight: [Tabs, {match: "shop\\.duckdb › customers"}]
+      - press: right_square_bracket
+        caption: >
+          The next tab is **orders**, 240 rows. The steps panel's source says which table it
+          is.
+        highlight: [Tabs, {match: "shop\\.duckdb › orders"}]
+      - press: right_square_bracket right_square_bracket
+        caption: >
+          Views open too: **big_spenders** joins all three tables and lists the six
+          customers who spent over 800.
+        highlight: [Tabs, {column: spent}]
+
+  - id: query
+    title: Query the database, and open the rows as a sheet
+    note: >
+      **Query database…** (in the palette, Ctrl+P) asks for a SELECT to run in the sheet's
+      database, over any of its tables, in its own SQL (DuckDB's here). The rows open as a
+      new sheet, named **query**. Only a single SELECT runs: the database is never changed.
+    size: [110, 26]
+    open: [shop.duckdb]
+    setup: right_square_bracket
+    steps:
+      - press: ctrl+p
+        still: false
+      - type: query
+        caption: >
+          Typing `query` in the palette finds the new command, **Query database…**, which
+          has no key.
+        highlight: [{match: "Query database…"}]
+      - press: enter
+        caption: >
+          It asks for the SQL, starting from the sheet's table, `SELECT * FROM "orders"`
+          (selected, so typing replaces it).
+        highlight: PromptScreen
+      - type: >-
+          SELECT status, count(*) AS orders, sum(quantity) AS items FROM orders GROUP BY
+          ALL ORDER BY orders DESC
+        still: false
+      - press: enter
+        caption: >
+          The result is a fifth sheet, **query**, and the top bar says it's **SQL on
+          shop.duckdb**. Like any sheet, it can be sorted, filtered, and saved.
+        highlight: [Tabs, {match: "SQL on shop\\.duckdb"}]
+      - press: t
+        caption: The steps panel shows the query it came from.
+        highlight: StepsPanel
+      - press: ctrl+p
+        still: false
+      - type: query
+        still: false
+      - press: enter
+        still: false
+      - type: DELETE FROM orders
+        still: false
+      - press: enter
+        caption: >
+          Anything but a SELECT is refused, and no sheet opens.
+        highlight: Toast
+
+  - id: sqlite
+    title: SQLite files open offline, with their columns typed
+    note: >
+      SQLite files are read with Python's own `sqlite3`, so nothing is downloaded. A
+      SQLite column can hold any type, so Sweet types each column from its declared type and
+      its values: whole numbers, decimals, dates, date-times, true/false.
+    size: [124, 22]
+    open: [app.sqlite]
+    compare: true
+    steps:
+      - press: right_square_bracket
+        caption: >
+          The **users** table: `credits` is `f64`, `signed_up` is a `date`, `last_seen` a
+          `datetime`, and `is_admin` (declared BOOLEAN, stored as 0 and 1) is `bool`.
+          Before, the file didn't open.
+        highlight: [{column: signed_up}, {column: last_seen}, {column: is_admin}]
+
+  - id: agents
+    title: Agents can open a database, or one of its tables
+    note: >
+      The session's `open` (the MCP tool agents use) opens databases too, and takes a
+      `table` to open just one. It reads the database like the person's viewer does; agents
+      don't get a SQL line into the database, which could read around masked columns.
+    size: [110, 22]
+    open: [shop.duckdb]
+    steps:
+      - agent: [{open: {target: app.sqlite, table: users}}]
+        caption: >
+          An agent opens only **users** from app.sqlite. It's a fifth tab, and the toast
+          says where it came from, and that Query database… runs SQL there.
+        highlight: [Tabs, Toast]

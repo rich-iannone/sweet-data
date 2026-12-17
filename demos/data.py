@@ -1,5 +1,6 @@
 """Tables for demo scripts: `FILES` maps a file name to a function that writes it."""
 
+import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
 
@@ -78,9 +79,76 @@ def cities(path: Path) -> None:
     ).write_parquet(path)
 
 
+def shop_duckdb(path: Path) -> None:
+    """A shop: customers, orders, and products, and a view of the biggest spenders."""
+    import duckdb
+
+    con = duckdb.connect(str(path))
+    con.execute(
+        "CREATE TABLE customers AS SELECT range + 1 AS customer_id, "
+        "['Ana', 'Ben', 'Chloe', 'Dev', 'Eli', 'Fay', 'Gus', 'Hana'][range + 1] AS name, "
+        "['Lisbon', 'Leeds', 'Lyon', 'Lagos', 'Lima', 'Lund', 'Linz', 'Lille'][range + 1] "
+        "AS city, "
+        "DATE '2025-01-06' + (range * 41)::INT AS joined FROM range(8)"
+    )
+    con.execute(
+        "CREATE TABLE products AS SELECT product_id::BIGINT AS product_id, product, "
+        "price::DOUBLE AS price FROM (VALUES (1, 'Teapot', 34.0), (2, 'Mug', 9.5), "
+        "(3, 'Kettle', 59.0), (4, 'Tea tin', 14.25), (5, 'Strainer', 6.75)) "
+        "AS t(product_id, product, price)"
+    )
+    con.execute(
+        "CREATE TABLE orders AS SELECT range + 1001 AS order_id, "
+        "(range * 5 % 8) + 1 AS customer_id, (range * 3 % 5) + 1 AS product_id, "
+        "(range % 4) + 1 AS quantity, DATE '2026-01-02' + (range % 60)::INT AS ordered, "
+        "['paid', 'paid', 'shipped', 'refunded'][(range % 7 % 4) + 1] AS status FROM range(240)"
+    )
+    con.execute(
+        "CREATE VIEW big_spenders AS SELECT c.name, round(sum(o.quantity * p.price), 2) AS spent "
+        "FROM orders o JOIN customers c USING (customer_id) JOIN products p USING (product_id) "
+        "GROUP BY c.name HAVING spent > 800 ORDER BY spent DESC"
+    )
+    con.close()
+
+
+def shop_sqlite(path: Path) -> None:
+    """An app's SQLite database: users (every kind of column) and their sessions."""
+    con = sqlite3.connect(path)
+    con.execute(
+        "CREATE TABLE users (user_id INTEGER PRIMARY KEY, email TEXT, plan TEXT, "
+        "credits REAL, signed_up DATE, last_seen DATETIME, is_admin BOOLEAN)"
+    )
+    names = ["ana", "ben", "chloe", "dev", "eli", "fay", "gus", "hana", "ivan", "jo"]
+    con.executemany(
+        "INSERT INTO users VALUES (?, ?, ?, ?, ?, ?, ?)",
+        [
+            (
+                i + 1,
+                f"{name}@example.com",
+                ["free", "pro", "team"][i % 3],
+                [0, 12.5, 40, 7.25][i % 4],
+                (date(2025, 5, 1) + timedelta(days=i * 23)).isoformat(),
+                None if i == 6 else f"2026-12-{1 + i:02d} {8 + i}:{i * 7 % 60:02d}:00",
+                int(i in (0, 4)),
+            )
+            for i, name in enumerate(names)
+        ],
+    )
+    con.execute("CREATE TABLE sessions (session_id INTEGER, user_id INTEGER, minutes INTEGER)")
+    con.executemany(
+        "INSERT INTO sessions VALUES (?, ?, ?)",
+        [(i + 1, i * 7 % 10 + 1, i * 13 % 50 + 2) for i in range(60)],
+    )
+    con.execute("CREATE VIEW admins AS SELECT user_id, email FROM users WHERE is_admin")
+    con.commit()
+    con.close()
+
+
 FILES = {
     "orders.parquet": orders,
     "readings.parquet": readings,
     "signups.parquet": signups,
     "cities.parquet": cities,
+    "shop.duckdb": shop_duckdb,
+    "app.sqlite": shop_sqlite,
 }
