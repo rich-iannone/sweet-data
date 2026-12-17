@@ -34,6 +34,7 @@ class DataDirectoryTree(DirectoryTree):
             ".db",
             ".sqlite",
             ".sqlite3",
+            ".duckdb",
             ".ddb",
         }
 
@@ -502,6 +503,7 @@ class FileBrowserModal(ModalScreen[str]):
                 ".db",
                 ".sqlite",
                 ".sqlite3",
+                ".duckdb",
                 ".ddb",
             )
             if not file_path.lower().endswith(supported_extensions):
@@ -531,23 +533,16 @@ class FileBrowserModal(ModalScreen[str]):
                         return
                 elif extension in ["feather", "ipc", "arrow"]:
                     df_test = pl.read_ipc(file_path).head(5)
-                elif extension in ["db", "sqlite", "sqlite3", "ddb"]:
-                    # Database files: validate by attempting to connect
+                elif extension in ["db", "sqlite", "sqlite3", "duckdb", "ddb"]:
+                    # Database files: validate by listing their tables
                     try:
-                        import duckdb
+                        from ..core.databases import connect
 
-                        test_conn = duckdb.connect(file_path, read_only=True)
-                        # Try to get table list to validate it's a valid database
+                        database = connect(file_path)
                         try:
-                            test_conn.execute(
-                                "SELECT name FROM sqlite_master WHERE type='table'"
-                            ).fetchall()
-                        except Exception:
-                            # Try alternative query for other database types
-                            test_conn.execute(
-                                "SELECT table_name FROM information_schema.tables WHERE table_schema = 'main'"
-                            ).fetchall()
-                        test_conn.close()
+                            database.tables()
+                        finally:
+                            database.close()
                         # Database is valid, skip the dataframe validation
                         self.log(f"Database file validation successful: {file_path}")
                         self.call_after_refresh(lambda: self._dismiss_modal_with_file(file_path))
