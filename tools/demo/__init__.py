@@ -1,10 +1,10 @@
 """Demos of what's new: record Sweet's viewer from a script, as players and annotated stills.
 
 A demo script (YAML, in `demos/`) lists scenes. Each scene opens files at a window size and
-runs steps; each step presses keys, types text, clicks, or resizes the window, and can have
-a caption and highlights. The recorder drives the real app headlessly (Textual's Pilot),
-captures the screen after each step, and writes a page with a Termshow player per scene
-and a still per captioned step. With `compare: true` a scene is also recorded from a base
+runs steps; each step presses keys, types or pastes text, clicks, or resizes the window, and
+can have a caption and highlights. The recorder drives the real app headlessly (Textual's
+Pilot), captures the screen after each step, and writes a page with a Termshow player per
+scene and a still per captioned step. With `compare: true` a scene is also recorded from a base
 git ref, and its stills show before and after.
 
 Script keys:
@@ -22,6 +22,7 @@ Script keys:
       steps[]:
         press: keys         key names, space-separated or a list ("right", "ctrl+s", "i")
         type: text          typed a character at a time
+        paste: text         pasted into the terminal (as Cmd+V does)
         click: selector     a click on a widget
         resize: [cols, rows]
         wait: seconds       real time to wait before the capture (background work)
