@@ -467,6 +467,22 @@ class DataView(ScrollView, can_focus=True):
             )
         return None
 
+    def _prefetch(self) -> None:
+        """Once the rows on screen are loaded, start loading those a page above and two
+        below (lazy views), so paging and scrolling seldom wait for them."""
+        view = self.view
+        if view is None or not view.is_lazy or not self.total_rows:
+            return
+        page = max(self._viewport.height - HEADER_LINES, 1)
+        top = int(self.scroll_y)
+        bottom = min(top + page, self.total_rows) - 1
+        if view.row(top) is None or view.row(bottom) is None:
+            return  # (They'd slow those down; `_after_chunk` comes back here)
+        known = view.known_row_count
+        for index in (top - page, top + 3 * page - 1):
+            if known is None or index < known:
+                self._row(index)
+
     def _fetch_chunk(self, version: int, chunk: int) -> None:
         view = self.view
         if view is None or view.version != version:
@@ -503,6 +519,7 @@ class DataView(ScrollView, can_focus=True):
         if refresh:
             self.refresh()
             self.post_message(self.RowsLoaded())
+            self._prefetch()
 
     def _matches(self, index: int) -> set[str]:
         """The columns a search matches in row `index` (from cached rows)."""
@@ -695,6 +712,10 @@ class DataView(ScrollView, can_focus=True):
         return None
 
     # -- events & actions ------------------------------------------------------------
+
+    def watch_scroll_y(self, old_value: float, new_value: float) -> None:
+        super().watch_scroll_y(old_value, new_value)
+        self._prefetch()
 
     def on_resize(self, event: Resize) -> None:
         self._update_virtual_size()
