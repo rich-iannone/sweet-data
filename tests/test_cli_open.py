@@ -13,9 +13,6 @@ def launched(monkeypatch):
         "sweet.ui.viewer.run_viewer",
         lambda targets, **kw: calls.append(("viewer", targets, kw)),
     )
-    monkeypatch.setattr(
-        cli, "_run_classic", lambda targets, db, stdin: calls.append(("classic", targets, db))
-    )
     return calls
 
 
@@ -55,13 +52,6 @@ def test_piped_stdin(launched):
     kind, targets, kw = launched[0]
     assert targets == ["-"]
     assert kw["stdin_data"] == b"x,y\n1,2\n"
-
-
-def test_classic(launched):
-    run("--classic", "a.csv")
-    run("--classic", "--db", "postgres://host/db")
-    assert [c[0] for c in launched] == ["classic", "classic"]
-    assert launched[1][2] == "postgres://host/db"
 
 
 def test_databases_open_in_the_viewer(launched):

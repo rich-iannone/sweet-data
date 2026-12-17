@@ -273,8 +273,12 @@ async def settle(pilot: Any, seconds: float = 0.3) -> None:
     from textual.worker import WorkerCancelled
 
     await pilot.pause(seconds)
+    # (A DirectoryTree's "_loader" worker waits for folders to open until it's unmounted;
+    # and given no workers, wait_for_complete waits for all of them)
+    workers = [w for w in pilot.app.workers if w.group != "_loader"]
     try:
-        await pilot.app.workers.wait_for_complete()
+        if workers:
+            await pilot.app.workers.wait_for_complete(workers)
     except WorkerCancelled:
         pass
     for widget in pilot.app.screen.query("Input, TextArea"):

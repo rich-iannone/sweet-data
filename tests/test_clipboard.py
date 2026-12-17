@@ -56,15 +56,7 @@ def test_web_table_with_title_footnotes_and_units():
     assert table.rows[0] == ["Rank", "Name", "Height (m)", "Year"]
     assert table.rows[1] == ["1", "Tower", "828", "2010"]
     assert table.rows[2][2] == "-5.5"  # Unicode minus as a hyphen
-    # The classic grid's paste reads the same table as a dict
-    assert table.to_dict() == {
-        "rows": table.rows,
-        "has_headers": True,
-        "separator": "\t",
-        "num_rows": 3,
-        "num_cols": 4,
-        "is_wikipedia_style": True,
-    }
+    assert (table.separator, table.num_rows, table.num_cols) == ("\t", 3, 4)
 
 
 def test_rank_rows_split_from_their_values_are_joined():
