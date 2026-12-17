@@ -268,29 +268,42 @@ class Session:
         *,
         name: str | None = None,
         follow: bool = False,
+        table: str | None = None,
         author: str = "human",
     ) -> dict[str, Any]:
         """Open data as a new sheet (allowed in every mode: it doesn't change existing data).
 
-        With `follow` (or a ws:// URL), the sheet is live: new rows keep arriving.
+        With `follow` (or a ws:// URL), the sheet is live: new rows keep arriving. A
+        database opens one sheet per table and view (or just `table`); the result
+        describes the first, and lists them all under "opened".
         """
         from .stream import is_stream_target
 
         live = follow or is_stream_target(target)
+        before = set(self.workspace.sheet_names)
+        skipped: dict[str, str] = {}
         if self.ui is not None and hasattr(self.ui, "open_target"):
-            if not self.ui.open_target(target, follow=live):
+            if not self.ui.open_target(target, follow=live, table=table):
                 raise SessionError(f"Couldn't open {target}")
         elif live:
             self.start_stream(target, name=name)
         else:
             try:
-                self.workspace.read(target, name=name)
+                self.workspace.read_sheets(
+                    target, name=name, table=table, on_skip=lambda t, e: skipped.update({t: str(e)})
+                )
             except (FileNotFoundError, ValueError) as e:
                 raise SessionError(str(e)) from e
         sheet = self.workspace.current_sheet_name
         self.workspace.audit.append("open", sheet=sheet, author=author, payload={"target": target})
         self.emit("open", sheet=sheet, author=author)
-        return self.describe_sheet(sheet, author=author)
+        result = self.describe_sheet(sheet, author=author)
+        opened = [s for s in self.workspace.sheet_names if s not in before]
+        if len(opened) > 1:
+            result["opened"] = opened
+        if skipped:
+            result["skipped"] = skipped
+        return result
 
     # -- live data -------------------------------------------------------------------
 
