@@ -65,10 +65,49 @@ def format_value(value: Any) -> str:
     return str(value)
 
 
+def float_decimals(values: list[Any], cap: int = 6) -> int | None:
+    """Decimal places that line up a float column's values on the point (1 to `cap`).
+
+    None when fixed places would hide values (very large or very small numbers),
+    which then keep `format_value`'s shortest form.
+    """
+    decimals = None
+    for value in values:
+        if not isinstance(value, float) or not math.isfinite(value):
+            continue
+        size = abs(value)
+        if size >= 1e15 or 0 < size < 10**-cap:
+            return None
+        text = f"{value:.{cap}f}".rstrip("0")
+        decimals = max(decimals or 1, len(text) - text.index(".") - 1)
+    return decimals
+
+
+def format_cell(value: Any, decimals: int | None = None) -> str:
+    """A cell's display text: floats get `decimals` places (if given) so a column aligns."""
+    if decimals is not None and isinstance(value, float) and math.isfinite(value):
+        return f"{value:.{decimals}f}"
+    return format_value(value)
+
+
 def _fit(text: str, width: int, right: bool) -> str:
     if len(text) > width:
         return text[: max(width - 1, 0)] + "…"
     return text.rjust(width) if right else text.ljust(width)
+
+
+def _fit_cut(text: str, width: int, right: bool, cut: tuple[int, int] = (0, 0)) -> str:
+    """`_fit` for a column the grid's edges cut by `cut` (left, right) cells: the text
+    is fitted to the part on screen, so a value that doesn't fit shows "…" there."""
+    cut_left, cut_right = cut
+    shown = width - cut_left - cut_right
+    if shown <= 0 or not (cut_left or cut_right):
+        return _fit(text, width, right)
+    if len(text) > shown and cut_left and not cut_right:
+        fitted = "…" + text[len(text) - shown + 1 :]
+    else:
+        fitted = _fit(text, shown, right)
+    return " " * cut_left + fitted + " " * cut_right
 
 
 class DataView(ScrollView, can_focus=True):
@@ -180,6 +219,7 @@ class DataView(ScrollView, can_focus=True):
         self._columns: list[str] = []
         self._dtypes: list[pl.DataType] = []
         self._widths: list[int] = []
+        self._decimals: list[int | None] = []  # Decimal places of float columns
         self._offsets: list[int] = []  # Start x of each column within the columns area
         self._pending: set[tuple[int, int]] = set()  # (version, chunk) being fetched
         self._rows_hint = 0  # Rows known to exist (before the full count is known)
@@ -208,8 +248,10 @@ class DataView(ScrollView, can_focus=True):
         self._pending.clear()
         if not self.view.is_lazy:
             self.view.row_count()
-        self._compute_widths(sample=None)
-        self._widths_version = -1
+        # Rows may already be cached (e.g. when switching back to a sheet)
+        sample = self.view.cached_chunk(0)
+        self._compute_widths(sample=sample)
+        self._widths_version = self.view.version if sample is not None else -1
         self._update_virtual_size()
         self.cursor_row = min(self.cursor_row, max(self.total_rows - 1, 0))
         self.cursor_column = min(self.cursor_column, max(len(self._columns) - 1, 0))
@@ -286,7 +328,7 @@ class DataView(ScrollView, can_focus=True):
         if self.view is None:
             return []
         first = int(self.scroll_y)
-        count = max(self.size.height - HEADER_LINES, 0)
+        count = max(self._viewport.height - HEADER_LINES, 0)
         rows = []
         for index in range(first, min(first + count, self.total_rows)):
             row = self.view.row(index)
@@ -299,7 +341,7 @@ class DataView(ScrollView, can_focus=True):
     def state(self) -> dict[str, Any]:
         """A structured description of what's on screen (for agents and tests)."""
         first = int(self.scroll_y)
-        visible = max(self.size.height - HEADER_LINES, 0)
+        visible = max(self._viewport.height - HEADER_LINES, 0)
         return {
             "columns": self.columns,
             "total_rows": self.total_rows,
@@ -314,18 +356,27 @@ class DataView(ScrollView, can_focus=True):
     # -- geometry ----------------------------------------------------------------
 
     @property
+    def _viewport(self) -> Size:
+        """The size of the area cells show in (`size` includes the scrollbars)."""
+        return self.scrollable_content_region.size
+
+    @property
     def gutter_width(self) -> int:
         return len(f"{max(self.total_rows, 1):,}") + 2
 
     def _compute_widths(self, sample: pl.DataFrame | None) -> None:
-        widths = []
+        widths, decimals = [], []
         for name, dtype in zip(self._columns, self._dtypes):
             width = max(len(name) + 2, len(short_type(dtype)) + 9, MIN_WIDTH)
+            places = None
             if sample is not None and name in sample.columns and sample.height:
-                longest = max(len(format_value(v)) for v in sample[name].head(200).to_list())
-                width = max(width, longest)
+                values = sample[name].head(200).to_list()
+                places = float_decimals(values) if dtype.is_float() else None
+                width = max(width, max(len(format_cell(v, places)) for v in values))
             widths.append(min(width, MAX_WIDTH))
+            decimals.append(places)
         self._widths = widths
+        self._decimals = decimals
         offsets, x = [], 0
         for w in widths:
             offsets.append(x)
@@ -339,7 +390,7 @@ class DataView(ScrollView, can_focus=True):
         )
 
     def _scroll_cursor_into_view(self) -> None:
-        body = max(self.size.height - HEADER_LINES, 1)
+        body = max(self._viewport.height - HEADER_LINES, 1)
         y = self.scroll_y
         if self.cursor_row < y:
             y = self.cursor_row
@@ -347,13 +398,19 @@ class DataView(ScrollView, can_focus=True):
             y = self.cursor_row - body + 1
         x = self.scroll_x
         if self._widths:
-            area = max(self.size.width - self.gutter_width, 1)
-            left = self._offsets[self.cursor_column]
-            right = left + self._widths[self.cursor_column]
-            if left < x:
+            area = max(self._viewport.width - self.gutter_width, 1)
+            column = self.cursor_column
+            left = self._offsets[column]
+            right = left + self._widths[column]
+            if right - left > area:
+                # Wider than the grid: show the end the values are aligned to
+                numeric = column_kind(self._dtypes[column]) == "numeric"
+                x = right - area if numeric else left
+            elif left < x:
                 x = left
             elif right > x + area:
-                x = right - area
+                # Scroll by whole columns, so the leftmost one isn't cut
+                x = next(o for o in self._offsets[: column + 1] if o >= right - area)
         self.scroll_to(x, y, animate=False)
 
     # -- data access --------------------------------------------------------------
@@ -424,7 +481,7 @@ class DataView(ScrollView, can_focus=True):
         if self.view is None or not self._columns:
             return Strip.blank(width, self.rich_style)
         gutter = self.gutter_width
-        area = max(width - gutter, 0)
+        area = max(self._viewport.width - gutter, 0)
         x0 = int(self.scroll_x)
 
         if y < HEADER_LINES:
@@ -450,6 +507,11 @@ class DataView(ScrollView, can_focus=True):
             if start + w + len(SEPARATOR) > x0 and start < x0 + area
         ]
 
+    def _cut(self, column: int, x0: int, area: int) -> tuple[int, int]:
+        """How many cells of a column are off screen to the left and to the right."""
+        start, width = self._offsets[column], self._widths[column]
+        return max(x0 - start, 0), max(start + width - (x0 + area), 0)
+
     def _assemble(
         self, cells: list[tuple[int, list[Segment]]], x0: int, area: int, separator: str = SEPARATOR
     ) -> Strip:
@@ -474,7 +536,11 @@ class DataView(ScrollView, can_focus=True):
                 if name in sort_rank:
                     rank, desc = sort_rank[name]
                     marker = ("▼" if desc else "▲") + (str(rank) if len(sort_rank) > 1 else "")
-                text = _fit(name, width - len(marker), False) + marker
+                cut = self._cut(i, x0, area)
+                if any(cut):
+                    text = _fit_cut(f"{name} {marker}".rstrip(), width, False, cut)
+                else:
+                    text = _fit(name, width - len(marker), False) + marker
                 style = self.get_component_rich_style(
                     "dataview--header-current" if i == self.cursor_column else "dataview--header"
                 )
@@ -492,7 +558,7 @@ class DataView(ScrollView, can_focus=True):
                     label = f"{badge} {label}"
                 if stats is not None and stats.null_count:
                     label += f" · {stats.null_fraction:.0%} ∅"
-                text = _fit(label, width, False)
+                text = _fit_cut(label, width, False, self._cut(i, x0, area))
                 style = self.get_component_rich_style("dataview--type")
             elif line == 2:
                 stats = view.cached_stats(name)
@@ -523,7 +589,10 @@ class DataView(ScrollView, can_focus=True):
             else:
                 value = row.get(name)
                 right = column_kind(self._dtypes[i]) == "numeric"
-                text = _fit(format_value(value), width, right)
+                # A column cut by the edge shows "…" rather than a wrong-looking number
+                text = _fit_cut(
+                    format_cell(value, self._decimals[i]), width, right, self._cut(i, x0, area)
+                )
                 style = (
                     self.get_component_rich_style("dataview--null") if value is None else Style()
                 )
@@ -573,6 +642,8 @@ class DataView(ScrollView, can_focus=True):
 
     def on_resize(self, event: Resize) -> None:
         self._update_virtual_size()
+        # A side panel opening (or a smaller window) can leave the cursor off screen
+        self._scroll_cursor_into_view()
 
     def on_focus(self) -> None:
         self.refresh()
@@ -608,7 +679,7 @@ class DataView(ScrollView, can_focus=True):
         )
 
     def action_page(self, direction: int) -> None:
-        page = max(self.size.height - HEADER_LINES - 1, 1)
+        page = max(self._viewport.height - HEADER_LINES - 1, 1)
         self.move_cursor(row=self.cursor_row + direction * page)
 
     def action_first_column(self) -> None:
@@ -627,4 +698,12 @@ class DataView(ScrollView, can_focus=True):
         self.move_cursor(row=self.total_rows - 1)
 
 
-__all__ = ["DataView", "HEADER_LINES", "ROW_ID", "format_value", "short_type"]
+__all__ = [
+    "DataView",
+    "HEADER_LINES",
+    "ROW_ID",
+    "float_decimals",
+    "format_cell",
+    "format_value",
+    "short_type",
+]

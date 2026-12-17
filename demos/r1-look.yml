@@ -1,0 +1,130 @@
+title: "Sweet R1 · PR 1: the look"
+summary: >
+  The viewer now fits small windows. Side panels share the width with the grid and turn
+  into drawers when there isn't room; the step composer fits 60×20; text that doesn't fit
+  ends in "…" everywhere, including cells cut by the grid's edges; float columns line up
+  on the point; and the empty screen offers only what works.
+base: main
+data: data.py
+
+scenes:
+  - id: panels
+    title: Side panels share the width, and become drawers when they don't fit
+    note: >
+      Open the inspector (`i`) and the steps panel (`t`) together and both stay beside the
+      grid, which keeps at least 40 columns. Make the window narrower and the panel you
+      opened last stays; narrower still, and a panel opens as a drawer over the grid.
+    size: [120, 32]
+    open: [orders.parquet]
+    compare: true
+    steps:
+      - press: right right right i
+        caption: >
+          The inspector opens beside the grid, as before (the floats now show 6 decimals,
+          and Distinct reads ~200 rather than ~205).
+        highlight: Inspector
+      - press: t
+        caption: >
+          The steps panel opens too. The grid keeps its share of the width and scrolls to
+          the cursor's column, `amount`; before, it was squeezed to `order_id` and a cut
+          `customer`.
+        highlight: [StepsPanel, Inspector]
+      - resize: [90, 24]
+        caption: >
+          At 90×24 there's room for one panel, so the one opened last stays and the grid
+          keeps its place. Before, the inspector lay over the steps panel and the grid was
+          gone.
+        highlight: StepsPanel
+      - resize: [60, 20]
+        caption: >
+          At 60×20 the panel becomes a drawer over the grid. Before, the inspector lay over
+          the steps panel.
+        highlight: StepsPanel
+      - press: escape
+        caption: >
+          Esc closes the drawer and the grid has the window and the focus. Before, both
+          panels stayed and the grid was a sliver.
+        highlight: "#grid"
+      - press: i
+        caption: The inspector opens as a drawer too.
+        highlight: Inspector
+
+  - id: composer
+    title: The step composer fits a 60×20 window
+    note: >
+      In a short window the composer fills the height: the kinds of step sit in a row, the
+      code box takes the height that's left, and the buttons stay on screen.
+    size: [60, 20]
+    open: [orders.parquet]
+    compare: true
+    steps:
+      - press: n
+        caption: >
+          `n` opens the composer, with Cancel and Preview on screen. Before, the kinds were
+          a list and the code box and buttons were below the fold.
+        highlight: "#composer-buttons"
+      - type: amount > 1000
+        caption: Typing goes into the code box, which takes the height that's left.
+        highlight: "#composer-code"
+
+  - id: edges
+    title: Cells cut by the grid's edges end in "…"
+    note: >
+      A column cut by the grid's right edge ends in "…" rather than showing a value that
+      looks complete, and moving right scrolls by whole columns, so the left edge doesn't
+      cut one either.
+    size: [60, 20]
+    open: [orders.parquet]
+    compare: true
+    steps:
+      - wait: 0.2
+        caption: >
+          `amount` is cut by the right edge. Before, `1131.285714` showed as `1131.285`,
+          and short values like `0` and `834` were cut away entirely.
+        highlight: {column: amount}
+      - press: right right right right right
+        caption: >
+          Moving right to `shipped` scrolls by whole columns. Before, the left edge cut
+          through `region`, leaving `th` and `t`.
+
+  - id: floats
+    title: Float columns line up on the point
+    note: >
+      Each float column shows as many decimals as its values need (up to 6), so the
+      decimal points line up; very large and very small values fall back to their own form.
+    size: [100, 24]
+    open: [readings.parquet]
+    compare: true
+    steps:
+      - wait: 0.2
+        caption: >
+          `celsius` (4 decimals), `ratio` (6) and `volts` (2) line up on the point. Before,
+          each value had its own length, from `-5` to `0.007007007007`.
+        highlight: [{column: celsius}, {column: ratio}, {column: volts}]
+
+  - id: distinct
+    title: The inspector's distinct count is never more than the rows
+    note: >
+      The distinct count is an estimate on large data; it's now capped at the row count.
+    size: [100, 30]
+    open: [readings.parquet]
+    compare: true
+    steps:
+      - press: i
+        caption: >
+          1,000 readings, each with its own id: Distinct reads ~1,000. Before, it read
+          ~1,025.
+        highlight: {match: "Distinct\\s+\\S+"}
+
+  - id: empty
+    title: The empty screen offers only what works
+    note: >
+      With no data open, the footer used to offer the grid's commands, which did nothing.
+      Now it offers quitting and the command palette, and the screen says how to open a
+      file.
+    size: [80, 24]
+    compare: true
+    steps:
+      - wait: 0.2
+        caption: Sweet with nothing open.
+        highlight: Footer

@@ -44,6 +44,10 @@ def _bar(count: int, peak: int, width: int = BAR_WIDTH) -> str:
 class Inspector(VerticalScroll):
     """Statistics for one column. Selecting a top value requests a filter."""
 
+    #: Preferred and smallest widths beside the grid (the app sizes the panel)
+    WIDTH = 46
+    MIN_WIDTH = 32
+
     DEFAULT_CSS = """
     Inspector {
         width: 46;
@@ -53,6 +57,10 @@ class Inspector(VerticalScroll):
         background: $panel;
     }
     Inspector.hidden { display: none; }
+    Inspector.-drawer { border-left: none; }
+    Inspector Static, Inspector Label, Inspector OptionList {
+        text-wrap: nowrap; text-overflow: ellipsis;
+    }
     Inspector #inspector-title { text-style: bold; color: $accent; margin-bottom: 1; }
     Inspector .section { text-style: bold; margin-top: 1; }
     Inspector OptionList { height: auto; max-height: 14; border: none; padding: 0; }
@@ -70,6 +78,8 @@ class Inspector(VerticalScroll):
         super().__init__(**kwargs)
         self._column: str | None = None
         self._values: list[Any] = []
+        self._shown: tuple[str | None, ColumnStats | None, str] | None = None
+        self._room = 0  # Content width the last `show` laid out for
 
     def compose(self) -> ComposeResult:
         yield Static("", id="inspector-title")
@@ -78,8 +88,16 @@ class Inspector(VerticalScroll):
         yield Label("Top values (⏎ to filter)", classes="section", id="inspector-top-label")
         yield OptionList(id="inspector-top")
 
+    def on_resize(self) -> None:
+        # Bars are sized to the panel's width
+        if self._shown is not None and self.scrollable_content_region.width != self._room:
+            self.show(*self._shown)
+
     def show(self, column: str | None, stats: ColumnStats | None, dtype: str = "") -> None:
+        self._shown = (column, stats, dtype)
         self._column = column
+        self._room = self.scrollable_content_region.width
+        room = self._room or self.WIDTH - 3
         title = self.query_one("#inspector-title", Static)
         summary = self.query_one("#inspector-summary", Static)
         histogram = self.query_one("#inspector-histogram", Static)
@@ -112,10 +130,14 @@ class Inspector(VerticalScroll):
         if stats.histogram:
             peak = max(stats.histogram)
             edges = stats.bin_edges or []
+            # Edge label, bar, and count share the panel's width
+            bar = max(4, min(BAR_WIDTH, room - 12 - len(f"{peak:,}")))
             lines = ["[b]Distribution[/b]"]
             for i, count in enumerate(stats.histogram):
                 low = _num(edges[i]) if i < len(edges) else ""
-                lines.append(f"[dim]{low:>10}[/dim] [$accent]{_bar(count, peak)}[/] {count:,}")
+                lines.append(
+                    f"[dim]{low:>10}[/dim] [$accent]{_bar(count, peak, bar)}[/] {count:,}"
+                )
             histogram.update("\n".join(lines))
         else:
             histogram.update("")
@@ -124,11 +146,13 @@ class Inspector(VerticalScroll):
         top_label.display = options.display = bool(top)
         if top:
             peak = max(c for _, c in top)
+            # Options have a cell of padding on each side
+            bar = max(3, min(12, room - 21 - len(f"{peak:,}")))
             for value, count in top:
                 self._values.append(value)
                 label = Text.assemble(
                     (f"{format_value(value)[:16]:<16} ", "bold" if value is not None else "dim"),
-                    (f"{_bar(count, peak, 12):<12}", "cyan"),
+                    (f"{_bar(count, peak, bar):<{bar}}", "cyan"),
                     f" {count:,}",
                 )
                 options.add_option(Option(label))
@@ -204,7 +228,8 @@ class PromptScreen(ModalScreen[str | None]):
     DEFAULT_CSS = """
     PromptScreen { align: center middle; }
     PromptScreen > Vertical {
-        width: 70; height: auto; border: thick $accent; background: $surface; padding: 1 2;
+        width: 70; max-width: 100%; height: auto;
+        border: thick $accent; background: $surface; padding: 1 2;
     }
     PromptScreen Label { margin-bottom: 1; }
     """

@@ -46,6 +46,10 @@ def step_code(step: Step, language: str) -> str:
 class StepsPanel(Vertical):
     """Source, steps, and proposals of the current sheet."""
 
+    #: Preferred and smallest widths beside the grid (the app sizes the panel)
+    WIDTH = 48
+    MIN_WIDTH = 34
+
     DEFAULT_CSS = """
     StepsPanel {
         width: 48;
@@ -55,9 +59,15 @@ class StepsPanel(Vertical):
         padding: 0 1;
     }
     StepsPanel.hidden { display: none; }
-    StepsPanel #steps-title { text-style: bold; color: $accent; }
+    StepsPanel.-drawer { border-right: none; }
+    StepsPanel #steps-title {
+        text-style: bold; color: $accent; text-wrap: nowrap; text-overflow: ellipsis;
+    }
     StepsPanel #steps-help { color: $text-muted; margin-bottom: 1; }
-    StepsPanel OptionList { height: 1fr; border: none; background: $panel; padding: 0; }
+    StepsPanel OptionList {
+        height: 1fr; border: none; background: $panel; padding: 0;
+        text-wrap: nowrap; text-overflow: ellipsis;
+    }
     """
 
     BINDINGS = [
@@ -132,11 +142,10 @@ class StepsPanel(Vertical):
             )
             if step.author != "human":
                 label.append(f"  {step.author}", "italic dim")
+            # The first line of code; the list cuts it to the panel's width
             code = step_code(step, self.language).splitlines()
             if code:
-                width = 40
-                more = len(code) > 1 or len(code[0]) > width
-                label.append("\n   " + code[0][:width] + ("…" if more else ""), "dim")
+                label.append("\n   " + code[0] + (" …" if len(code) > 1 else ""), "dim")
             options.add_option(Option(label))
         for proposal_id, step, author in proposals:
             self._entries.append(("proposal", proposal_id))
@@ -208,11 +217,12 @@ class StepsPanel(Vertical):
 # Composer
 # -----------------------------------------------------------------------------
 
+#: Step kinds: (kind, button label, what it does)
 KINDS = [
-    ("filter", "Filter rows"),
-    ("mutate", "Add or replace a column"),
-    ("sql", "SQL query (table: df)"),
-    ("polars", "Polars code (df → df)"),
+    ("filter", "Filter", "Keep the rows where an expression is true"),
+    ("mutate", "Column", "Add or replace a column, computed from an expression"),
+    ("sql", "SQL", "A SQL query over the table df"),
+    ("polars", "Polars", "Polars code that turns df into a new frame"),
 ]
 
 
@@ -224,20 +234,29 @@ class ComposerScreen(ModalScreen[Step | None]):
         Binding("ctrl+s", "submit", "Preview", priority=True),
     ]
 
+    #: In short windows the dialog fills the height and the code box takes what's left
+    VERTICAL_BREAKPOINTS = [(0, "-short"), (20, "-tall")]
+
     DEFAULT_CSS = """
     ComposerScreen { align: center middle; }
     ComposerScreen > Vertical {
-        width: 90; height: auto; max-height: 90%;
-        border: thick $accent; background: $surface; padding: 1 2;
+        width: 90; max-width: 100%; height: auto; max-height: 100%;
+        border: thick $accent; border-title-color: $accent; border-title-style: bold;
+        background: $surface; padding: 0 1;
     }
-    ComposerScreen #composer-title { text-style: bold; color: $accent; margin-bottom: 1; }
-    ComposerScreen RadioSet { width: 100%; margin-bottom: 1; }
-    ComposerScreen .row { height: auto; margin-bottom: 1; }
-    ComposerScreen #composer-code { height: 8; }
-    ComposerScreen #composer-columns { color: $text-muted; margin: 1 0; }
-    ComposerScreen #composer-error { color: $error; }
+    ComposerScreen.-short > Vertical { height: 100%; }
+    ComposerScreen RadioSet { layout: horizontal; width: auto; background: $surface; }
+    ComposerScreen RadioSet > RadioButton { width: auto; margin-right: 3; }
+    ComposerScreen .hint { color: $text-muted; text-wrap: nowrap; text-overflow: ellipsis; }
+    ComposerScreen .row { height: auto; margin-top: 1; }
+    ComposerScreen #composer-column { width: 1fr; background: $boost; }
+    ComposerScreen #composer-code { height: 8; margin-top: 1; }
+    ComposerScreen.-short .row, ComposerScreen.-short #composer-code { margin-top: 0; }
+    ComposerScreen.-short #composer-code { height: 1fr; min-height: 3; }
+    ComposerScreen #composer-error { color: $error; height: auto; }
     ComposerScreen #composer-buttons { height: auto; align-horizontal: right; }
-    ComposerScreen Button { margin-left: 1; }
+    ComposerScreen Button { margin-left: 2; min-width: 10; }
+    ComposerScreen #composer-cancel { background: $panel-lighten-1; }
     """
 
     def __init__(self, columns: list[str], step: Step | None = None) -> None:
@@ -267,30 +286,35 @@ class ComposerScreen(ModalScreen[Step | None]):
             self._code = format_yaml(params)
 
     def compose(self) -> ComposeResult:
-        title = f"Edit step: {self._editing.label}" if self._editing else "New step"
-        with Vertical():
-            yield Static(title, id="composer-title")
+        dialog = Vertical()
+        dialog.border_title = (
+            f"Edit step: {self._editing.label}" if self._editing is not None else "New step"
+        )
+        with dialog:
             if self._kind == "yaml":
-                yield Label(f"Parameters for '{self._yaml_kind}' (YAML)")
+                yield Label(f"Parameters for '{self._yaml_kind}' (YAML)", classes="hint")
             else:
-                with RadioSet(id="composer-kind"):
-                    for kind, label in KINDS:
+                with RadioSet(id="composer-kind", compact=True):
+                    for kind, label, _ in KINDS:
                         yield RadioButton(label, value=kind == self._kind, name=kind)
+                yield Static("", id="composer-about", classes="hint")
                 with Horizontal(classes="row", id="composer-language-row"):
-                    with RadioSet(id="composer-language"):
+                    with RadioSet(id="composer-language", compact=True):
+                        yield RadioButton("SQL", value=self._language == "sql", name="sql")
                         yield RadioButton(
-                            "SQL expression", value=self._language == "sql", name="sql"
+                            "Polars", value=self._language == "polars", name="polars"
                         )
-                        yield RadioButton(
-                            "Polars expression", value=self._language == "polars", name="polars"
-                        )
-                yield Input(self._column, placeholder="Column name", id="composer-column")
+                    yield Input(
+                        self._column, placeholder="Column name", id="composer-column", compact=True
+                    )
             yield TextArea(self._code, id="composer-code", language=None, soft_wrap=True)
-            yield Static(self._columns_hint(), id="composer-columns")
+            yield Static(self._columns_hint(), id="composer-columns", classes="hint")
             yield Static("", id="composer-error")
             with Horizontal(id="composer-buttons"):
-                yield Button("Cancel", id="composer-cancel")
-                yield Button("Preview (ctrl+s)", variant="primary", id="composer-preview")
+                yield Button("Cancel", id="composer-cancel", compact=True)
+                yield Button(
+                    "Preview (ctrl+s)", variant="primary", id="composer-preview", compact=True
+                )
 
     def _columns_hint(self) -> str:
         shown = ", ".join(self._columns[:30]) + (" …" if len(self._columns) > 30 else "")
@@ -309,8 +333,11 @@ class ComposerScreen(ModalScreen[Step | None]):
         self._sync_fields()
 
     def _sync_fields(self) -> None:
+        self.query_one("#composer-error").display = False  # Errors are about the last try
         if self._kind == "yaml":
             return
+        about = next(text for kind, _, text in KINDS if kind == self._kind)
+        self.query_one("#composer-about", Static).update(about)
         self.query_one("#composer-language-row").display = self._kind in ("filter", "mutate")
         self.query_one("#composer-column").display = self._kind == "mutate"
 
@@ -326,7 +353,9 @@ class ComposerScreen(ModalScreen[Step | None]):
             step = self._build(code)
             step.validate()
         except (StepError, ValueError) as e:
-            self.query_one("#composer-error", Static).update(str(e))
+            error = self.query_one("#composer-error", Static)
+            error.update(str(e))
+            error.display = True
             return
         if self._editing is not None:
             step.id = self._editing.id
