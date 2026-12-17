@@ -15,13 +15,14 @@ Everything is lazy until counted or fetched, so diffs work on large data.
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 from dataclasses import dataclass, field
 from typing import Any
 
 import polars as pl
 
-from .steps import Step, StepError
+from .steps import Step, StepError, cast_expr
 from .view import ROW_ID
 
 #: Diff frame column holding each row's status: "=", "~" (changed), "+", or "-".
@@ -204,6 +205,57 @@ class TableDiff:
         return "\n".join(lines)
 
 
+#: Values to try casts on, as the first that makes a value of a type
+_SAMPLES = (
+    1,
+    "1",
+    True,
+    dt.datetime(2026, 1, 2, 3),
+    dt.date(2026, 1, 2),
+    dt.time(3),
+    dt.timedelta(1),
+    b"1",
+)
+
+
+def _converts(source: pl.DataType, target: pl.DataType) -> bool:
+    """Whether a non-strict cast from `source` to `target` works. Polars refuses some
+    pairs (e.g. Duration to String) only once it meets a value, so this tries one."""
+    if source == pl.Null:
+        return True
+    if source.is_nested() or target.is_nested():
+        return False
+    samples = source.categories[:1].to_list() if isinstance(source, pl.Enum) else _SAMPLES
+    for value in samples:
+        try:
+            sample = pl.Series([value], dtype=source)
+        except Exception:
+            continue
+        if sample.null_count():
+            continue
+        try:
+            sample.to_frame("v").select(cast_expr(pl.col("v"), source, target, strict=False))
+        except Exception:
+            return False
+        return True
+    return False
+
+
+def _as_type(expr: pl.Expr, source: pl.DataType, target: pl.DataType) -> pl.Expr:
+    """`expr` read as `target`, null where it can't be (or if the types don't convert)."""
+    if not _converts(source, target):
+        return pl.lit(None, dtype=target)
+    return cast_expr(expr, source, target, strict=False)
+
+
+def _differs(old: pl.Expr, new: pl.Expr, source: pl.DataType, target: pl.DataType) -> pl.Expr:
+    """Whether a retyped cell changed: compared as text, or (if either type has no text
+    form) wherever it isn't null on both sides."""
+    if _converts(source, pl.String) and _converts(target, pl.String):
+        return old.cast(pl.String).ne_missing(new.cast(pl.String))
+    return ~(old.is_null() & new.is_null())
+
+
 def diff_frames(
     before: pl.DataFrame | pl.LazyFrame,
     after: pl.DataFrame | pl.LazyFrame,
@@ -273,8 +325,10 @@ def diff_frames(
     for c in values:
         old, new = pl.col(c), pl.col(f"{c}{_SUFFIX}")
         if c in result.type_changes:
-            old, new = old.cast(pl.String), new.cast(pl.String)
-        changed_flags[c] = in_b & in_a & old.ne_missing(new)
+            differs = _differs(old, new, b_schema[c], a_schema[c])
+        else:
+            differs = old.ne_missing(new)
+        changed_flags[c] = in_b & in_a & differs
     any_changed = (
         pl.any_horizontal(list(changed_flags.values())) if changed_flags else pl.lit(False)
     )
@@ -293,9 +347,10 @@ def diff_frames(
         if c in keys:
             continue
         if c in values:
-            display.append(
-                pl.when(~in_a).then(pl.col(c)).otherwise(pl.col(f"{c}{_SUFFIX}")).alias(c)
-            )
+            old = pl.col(c)
+            if c in result.type_changes:  # Shown as the new type (a removed row's value too)
+                old = _as_type(old, b_schema[c], a_schema[c])
+            display.append(pl.when(~in_a).then(old).otherwise(pl.col(f"{c}{_SUFFIX}")).alias(c))
         else:  # added column
             display.append(pl.col(c))
     display += [pl.col(c) for c in result.removed_columns]
@@ -352,10 +407,14 @@ def diff_step(frame: pl.DataFrame | pl.LazyFrame, step: Step) -> TableDiff:
     after = probe.apply(before)
     if isinstance(after, pl.DataFrame):
         after = after.lazy()
-    if ROW_ID not in after.collect_schema().names():
-        # The step doesn't preserve row identity (e.g. an aggregation)
-        return diff_frames(before.drop(ROW_ID), after)
-    return diff_frames(before, after, key=[ROW_ID])
+    try:
+        if ROW_ID not in after.collect_schema().names():
+            # The step doesn't preserve row identity (e.g. an aggregation)
+            return diff_frames(before.drop(ROW_ID), after)
+        return diff_frames(before, after, key=[ROW_ID])
+    except pl.exceptions.PolarsError as e:
+        # A lazy step can fail only once rows are read (a strict cast meeting bad text)
+        raise step.failure(frame, e) from e
 
 
 def diff_lineage(
