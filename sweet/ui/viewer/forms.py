@@ -1,0 +1,334 @@
+"""Forms for steps that change values: change type (cast), fill nulls, and dedupe.
+
+Each form builds a step from a few choices and previews it before closing, so a step
+that fails (a strict cast meeting text it can't read, say) shows its error in the form.
+The form returns the step and its preview (a `TableDiff`), which the app shows to be
+accepted or rejected.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable
+from typing import Any
+
+import polars as pl
+from rich.text import Text
+from textual import on
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Horizontal, Vertical
+from textual.events import DescendantFocus
+from textual.screen import ModalScreen
+from textual.widgets import (
+    Button,
+    Checkbox,
+    Input,
+    Label,
+    OptionList,
+    RadioButton,
+    RadioSet,
+    Static,
+)
+from textual.widgets.option_list import Option
+
+from ...core.steps import Step, StepError, cast_expr, dtype_name, typed_value
+from .data_view import short_type
+
+#: Types a column can be changed to, with what each holds
+CAST_TYPES = [
+    ("String", "text"),
+    ("Int64", "whole numbers"),
+    ("Float64", "decimal numbers"),
+    ("Boolean", "true/false (text like yes/no and 1/0 too)"),
+    ("Date", "dates (text like 2026-12-16)"),
+    ("Datetime", "dates and times (text like 2026-12-16 09:30)"),
+    ("Time", "times of day (text like 09:30:00)"),
+    ("Categorical", "text from a small set of values"),
+]
+
+
+def suggest_type(sample: pl.Series) -> str | None:
+    """The narrowest type all of a text sample reads as (None if it's just text)."""
+    values = sample.drop_nulls()
+    if values.dtype != pl.String or values.len() == 0:
+        return None
+    frame = values.to_frame("v")
+    for name in ("Int64", "Float64", "Boolean", "Date", "Datetime", "Time"):
+        try:
+            frame.select(cast_expr(pl.col("v"), pl.String, getattr(pl, name)))
+        except Exception:
+            continue
+        return name
+    return None
+
+
+def _subject(columns: list[str]) -> str:
+    """What a form's title says it works on: the column, or how many."""
+    return columns[0] if len(columns) == 1 else f"{len(columns)} columns"
+
+
+class StepForm(ModalScreen[tuple[Step, Any] | None]):
+    """A dialog that builds a step and previews it. ⏎ (or Ctrl+S) previews; Esc cancels."""
+
+    BINDINGS = [
+        Binding("escape", "dismiss(None)", "Cancel"),
+        Binding("ctrl+s", "submit", "Preview", priority=True),
+    ]
+
+    DEFAULT_CSS = """
+    StepForm { align: center middle; }
+    StepForm > Vertical {
+        width: 64; max-width: 100%; height: auto; max-height: 100%;
+        border: thick $accent; border-title-color: $accent; border-title-style: bold;
+        background: $surface; padding: 0 1;
+    }
+    StepForm .hint { color: $text-muted; }
+    StepForm .section { margin-top: 1; }
+    StepForm OptionList {
+        height: auto; max-height: 10; border: none; padding: 0; background: $surface;
+    }
+    StepForm Input { background: $boost; }
+    StepForm RadioSet { layout: horizontal; width: auto; background: $surface; }
+    StepForm RadioSet > RadioButton { width: auto; margin-right: 3; }
+    StepForm Checkbox { background: $surface; }
+    StepForm #form-error { color: $error; height: auto; margin-top: 1; }
+    StepForm #form-buttons { height: auto; align-horizontal: right; margin-top: 1; }
+    StepForm Button { margin-left: 2; min-width: 10; }
+    StepForm #form-cancel { background: $panel-lighten-1; }
+    """
+
+    def __init__(self, title: str, preview: Callable[[Step], Any]) -> None:
+        super().__init__()
+        self._title = title
+        self._preview = preview
+
+    def compose(self) -> ComposeResult:
+        dialog = Vertical()
+        dialog.border_title = self._title
+        with dialog:
+            yield from self.fields()
+            yield Static("", id="form-error")
+            with Horizontal(id="form-buttons"):
+                yield Button("Cancel", id="form-cancel", compact=True)
+                yield Button("Preview (⏎)", variant="primary", id="form-preview", compact=True)
+
+    def fields(self) -> ComposeResult:
+        """The form's own widgets."""
+        yield from ()
+
+    def build(self) -> Step:
+        """The step the form describes (raise StepError to show a problem)."""
+        raise NotImplementedError
+
+    def on_mount(self) -> None:
+        self.query_one("#form-error").display = False
+        for options in self.query(OptionList):
+            if options.highlighted is None:
+                options.action_first()
+        self.query_one("Input, OptionList").focus()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        event.stop()
+        self.action_submit()
+
+    @on(Checkbox.Changed)
+    @on(Input.Changed)
+    @on(OptionList.OptionHighlighted)
+    @on(RadioSet.Changed)
+    def _hide_error(self) -> None:
+        """Hide the last error once the form changes, as it may not apply now."""
+        self.query_one("#form-error").display = False
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        event.stop()
+        self.action_submit()
+
+    def on_button_pressed(self, event: Button.Pressed) -> None:
+        event.stop()
+        if event.button.id == "form-cancel":
+            self.dismiss(None)
+        else:
+            self.action_submit()
+
+    def action_submit(self) -> None:
+        try:
+            step = self.build()
+            step.validate()
+            diff = self._preview(step)
+        except (StepError, ValueError) as e:
+            error = self.query_one("#form-error", Static)
+            # Polars' messages go on with advice; the first line says what went wrong
+            error.update(Text(str(e).strip().splitlines()[0]))
+            error.display = True
+            return
+        self.dismiss((step, diff))
+
+
+class CastForm(StepForm):
+    """Change the type of one or more columns."""
+
+    def __init__(
+        self,
+        columns: list[str],
+        dtypes: list[pl.DataType],
+        preview: Callable[[Step], Any],
+        *,
+        suggestion: str | None = None,
+    ) -> None:
+        super().__init__(f"Change type: {_subject(columns)}", preview)
+        self._columns = columns
+        self._current = {dtype_name(d) for d in dtypes}
+        self._dtypes = dtypes
+        self._suggestion = suggestion
+
+    def fields(self) -> ComposeResult:
+        if len(self._columns) == 1:
+            now = f"{self._columns[0]} is {short_type(self._dtypes[0])} now"
+        else:
+            now = ", ".join(f"{c} ({short_type(d)})" for c, d in zip(self._columns, self._dtypes))
+        if self._suggestion:
+            now += f" · its values look like {self._suggestion}"
+        yield Label(now, classes="hint")
+        options = []
+        for name, about in CAST_TYPES:
+            current = self._current == {name}
+            label = Text.assemble((f"{name:<12}", "bold"), (about, "dim"))
+            if current:
+                label.append("  (now)", "dim italic")
+            options.append(Option(label, id=name, disabled=current))
+        yield OptionList(*options, id="cast-types", classes="section")
+        yield Checkbox(
+            "Strict: stop if a value doesn't fit (else it's null)",
+            True,
+            id="cast-strict",
+            compact=True,
+        )
+
+    def on_mount(self) -> None:
+        types = self.query_one("#cast-types", OptionList)
+        names = [name for name, _ in CAST_TYPES]
+        start = self._suggestion if self._suggestion in names else None
+        if start is None:
+            start = next(n for n in ("String", "Float64", "Int64") if self._current != {n})
+        types.highlighted = names.index(start)
+
+    def build(self) -> Step:
+        types = self.query_one("#cast-types", OptionList)
+        if types.highlighted is None:
+            raise StepError("Pick a type")
+        target = types.get_option_at_index(types.highlighted).id
+        params: dict[str, Any] = {"columns": {c: target for c in self._columns}}
+        if not self.query_one("#cast-strict", Checkbox).value:
+            params["strict"] = False
+        return Step("cast", params)
+
+
+class FillForm(StepForm):
+    """Fill nulls with a value, or from the row above (down) or below (up)."""
+
+    def __init__(
+        self,
+        columns: list[str],
+        dtypes: list[pl.DataType],
+        preview: Callable[[Step], Any],
+        *,
+        sort: list[tuple[str, bool]] | None = None,
+        nulls: int | None = None,
+    ) -> None:
+        super().__init__(f"Fill nulls: {_subject(columns)}", preview)
+        self._columns = columns
+        self._dtypes = dtypes
+        self._sort = sort or []
+        self._nulls = nulls
+        self._choice = "value"
+
+    def fields(self) -> ComposeResult:
+        if self._nulls is not None:
+            nulls = f"{self._nulls:,} null{'s' if self._nulls != 1 else ''}"
+            yield Label(f"{nulls} in {self._columns[0]}", classes="hint")
+        yield Label("Fill with a value", classes="section")
+        yield Input(placeholder="Type a value, then ⏎", id="fill-value", compact=True)
+        yield Label("Or fill from the next row with a value", classes="section")
+        down = Text.assemble(("Down  ", "bold"), ("each null takes the value above it", "dim"))
+        up = Text.assemble(("Up    ", "bold"), ("each null takes the value below it", "dim"))
+        yield OptionList(Option(down, id="down"), Option(up, id="up"), id="fill-strategy")
+        if self._sort:
+            order = ", ".join(f"{c} {'↓' if d else '↑'}" for c, d in self._sort)
+            yield Label(f"Above and below as the view is sorted ({order})", classes="hint")
+
+    def on_descendant_focus(self, event: DescendantFocus) -> None:
+        if isinstance(event.widget, Input):
+            self._choice = "value"
+        elif isinstance(event.widget, OptionList):
+            self._choice = self._highlighted_strategy()
+
+    def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        if event.option_list.has_focus:
+            self._choice = event.option.id or "down"
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        # (Textual then calls StepForm's handler, which submits)
+        self._choice = event.option.id or "down"
+
+    def _highlighted_strategy(self) -> str:
+        options = self.query_one("#fill-strategy", OptionList)
+        index = options.highlighted if options.highlighted is not None else 0
+        return options.get_option_at_index(index).id or "down"
+
+    def build(self) -> Step:
+        params: dict[str, Any] = {"columns": list(self._columns)}
+        if self._choice == "value":
+            text = self.query_one("#fill-value", Input).value
+            if not text.strip():
+                raise StepError("Type a value to fill with (or pick down or up)")
+            dtypes = {str(d) for d in self._dtypes}
+            if len(dtypes) == 1:
+                params["value"] = typed_value(text, self._dtypes[0])
+                params["dtype"] = dtypes.pop()
+            else:
+                params["value"] = text  # Read as each column's type
+            return Step("fill", params)
+        params["strategy"] = self._choice
+        if self._sort:
+            params["order_by"] = [c for c, _ in self._sort]
+            params["descending"] = [d for _, d in self._sort]
+        return Step("fill", params)
+
+
+class DedupeForm(StepForm):
+    """Remove duplicate rows, matching on every column or the selected ones."""
+
+    DEFAULT_CSS = """
+    DedupeForm #dedupe-keep-row { height: auto; }
+    """
+
+    def __init__(self, columns: list[str], preview: Callable[[Step], Any]) -> None:
+        super().__init__("Remove duplicate rows", preview)
+        self._columns = columns
+
+    def fields(self) -> ComposeResult:
+        yield Label("Rows are duplicates when they match on", classes="hint")
+        shown = ", ".join(self._columns[:6]) + (" …" if len(self._columns) > 6 else "")
+        selected = f"just {shown}" if len(self._columns) == 1 else f"the selected columns: {shown}"
+        yield OptionList(
+            Option(Text("every column", "bold"), id="all"),
+            Option(Text(selected, "bold"), id="selected"),
+            id="dedupe-on",
+        )
+        with Horizontal(classes="section", id="dedupe-keep-row"):
+            yield Label("Keep the  ")
+            with RadioSet(id="dedupe-keep", compact=True):
+                yield RadioButton("first", value=True, name="first")
+                yield RadioButton("last", name="last")
+        yield Label("of each set of duplicates, in the data's order", classes="hint")
+
+    def build(self) -> Step:
+        on = self.query_one("#dedupe-on", OptionList)
+        keep = self.query_one("#dedupe-keep", RadioSet).pressed_button
+        params: dict[str, Any] = {"keep": keep.name if keep is not None else "first"}
+        if on.highlighted is not None and on.get_option_at_index(on.highlighted).id == "selected":
+            params = {"columns": list(self._columns), **params}
+        return Step("dedupe", params)
+
+
+__all__ = ["CAST_TYPES", "CastForm", "DedupeForm", "FillForm", "StepForm", "suggest_type"]
