@@ -1,7 +1,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/rich-iannone/sweet-data/main/assets/readme/hero.dark.svg">
-    <img src="https://raw.githubusercontent.com/rich-iannone/sweet-data/main/assets/readme/hero.light.svg" width="100%" alt="The Sweet Data wordmark: Sweet's candy-colored logo, its letters dropping in one at a time, with 'data' typed beside it, over a grid of cells lighting up. Below: 'Fast, friendly data viewing and editing, right in your terminal', then 'Ten million rows in under a second, every change previewed, agents that show their work', what it opens (Parquet, CSV, Excel, JSON, Arrow, S3, GCS and Azure, Hugging Face, and live streams), and pip install sweet-data.">
+    <img src="https://raw.githubusercontent.com/rich-iannone/sweet-data/main/assets/readme/hero.light.svg" width="100%" alt="The Sweet Data logo: pink icing slides onto a square and pours down it in drips that make a bar chart, a drop falls from the last one, and the letters of 'sweet data' drop in beside it, over a grid of cells lighting up. Below: 'Fast, friendly data viewing and editing, right in your terminal', then 'Ten million rows in under a second, every change previewed, agents that show their work', what it opens (Parquet, CSV, Excel, JSON, Arrow, S3, GCS and Azure, Hugging Face, and live streams), and pip install sweet-data.">
   </picture>
 </p>
 
