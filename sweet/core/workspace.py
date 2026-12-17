@@ -305,6 +305,46 @@ class Workspace:
 
         return self
 
+    def amend_step(self, step: Step, *, author: str | None = None) -> "Workspace":
+        """Replace the step just applied to the active sheet, without a new undo entry.
+
+        Repeated small edits (moving a column one place at a time) become one step,
+        which one undo reverses.
+
+        Raises:
+            ValueError: If the last change wasn't a step on the active sheet, or the new
+                step fails.
+        """
+        if author is not None:
+            step.author = author
+        sheet = self._require_active_sheet()
+        op = self._journal[-1] if self._journal else None
+        if (
+            op is None
+            or op.sheet != sheet.name
+            or op.transform_step is None
+            or op.steps_snapshot is not None
+            or not sheet.transform_steps
+            or sheet.transform_steps[-1] is not op.transform_step
+        ):
+            raise ValueError("The last change isn't a step that can be amended")
+
+        lazy = isinstance(op.snapshot, pl.LazyFrame)
+        new_df = step.apply(op.snapshot)
+        if lazy:
+            self._probe(step, new_df)
+        schema = new_df.collect_schema() if lazy else new_df.schema
+        transform_step = self._transform_step(step, schema, op.input_hash)
+        sheet.frame = new_df
+        sheet.transform_steps[-1] = transform_step
+        op.transform_step = transform_step
+        op.step = step.to_dict()
+        op.expr = transform_step.metadata.get("op_expr", transform_step.expr)
+        op.output_hash = "" if lazy else compute_dataframe_hash(new_df)
+        op.timestamp = datetime.now(timezone.utc)
+        self._audit("amend", sheet.name, {"operation": op.id, "step": op.step}, author=step.author)
+        return self
+
     def record_manual(
         self, df: pl.DataFrame, *, description: str = "Manual edit", author: str = "human"
     ) -> "Workspace":
