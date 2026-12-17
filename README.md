@@ -80,6 +80,14 @@ renames one (or double-click its header), `<` and `>` move columns, and `d` drop
 the view shows), and `D` removes duplicate rows. These three show what they'd change
 before you accept it, as `n` does.
 
+Select a block of cells with `Shift` and the arrow keys: `Enter` sets every cell in it,
+`Del` clears them to null, and `y` copies them as tab-separated text (spreadsheets paste
+it as cells). Pasting (`Cmd+V`, or `Ctrl+V`) puts a value into the selected cells, and a
+table copied from a spreadsheet or a web page into the cells at the cursor, as new rows
+(matched by column name), or as a new sheet. Press `/` to find values (text, whole cells,
+or a regular expression) in the sheet or the selected columns; replacing them shows the
+change first, as `n` does.
+
 The previous spreadsheet UI (with the AI chat panel and database browser) is still
 available with `sweet --classic`.
 

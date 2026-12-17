@@ -37,7 +37,9 @@ STEP_HELP = (
     "cast {columns: {col: type}}, rename {mapping}, select {columns}, drop {columns}, "
     "move {columns, before|after: col | to: first/last}, fill {columns, value | strategy: "
     "down/up}, dedupe {columns?, keep: first/last}, sort {columns, descending}, "
-    "edit_cell {row, column, value}, delete_rows {rows}, insert_row {values, index}, "
+    "edit_cell {row, column, value}, edit_cells {columns, rows (null: a new row), values "
+    "(a list per row) | value}, replace {columns, find, replace (null: set null), match: "
+    "text/cell/regex, ignore_case}, delete_rows {rows}, insert_row {values, index}, "
     "sql {query} (table name: df), polars {code}. Prefer `sql` "
     'expressions (e.g. {"kind": "filter", "params": {"sql": "amount > 0"}}): '
     "they export to both Polars and SQL."

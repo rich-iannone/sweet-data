@@ -66,4 +66,21 @@ def signups(path: Path) -> None:
     pl.DataFrame(rows).write_parquet(path)
 
 
-FILES = {"orders.parquet": orders, "readings.parquet": readings, "signups.parquet": signups}
+def cities(path: Path) -> None:
+    """Five cities, two with no country."""
+    pl.DataFrame(
+        {
+            "city": ["Buenos Aires", "Córdoba", "Rosario", "Santiago", "Valparaíso"],
+            "country": ["Argentina", None, None, "Chile", "Chile"],
+            "population": [3_120_612, 1_329_604, 1_193_605, 6_903_479, 296_655],
+            "area_km2": [203.0, 576.0, 178.7, 641.4, 401.6],
+        }
+    ).write_parquet(path)
+
+
+FILES = {
+    "orders.parquet": orders,
+    "readings.parquet": readings,
+    "signups.parquet": signups,
+    "cities.parquet": cities,
+}

@@ -1,0 +1,176 @@
+title: "Sweet R1 · PR 3: find, replace, and working with cells"
+summary: >
+  `/` opens a find bar that marks every match and steps through them, and replaces them
+  with a preview to accept or reject. A selected block of cells can be set (`Enter`),
+  cleared (`Del`), and copied (`y`) as tab-separated text that spreadsheets paste as
+  cells. Pasting (Cmd+V, or Ctrl+V) puts a value into every selected cell, and a table,
+  from a spreadsheet or a web page, into the cells at the cursor, as new rows matched by
+  column name, or as a new sheet.
+base: main
+data: data.py
+
+scenes:
+  - id: find
+    title: Find with /
+    note: >
+      `/` opens the find bar. It searches as you type, marks every match in the grid, and
+      moves the cursor to the first one from where it was. `Enter` or `↓` goes to the next
+      match and `↑` to the one before, wrapping around; the count says which match the
+      cursor is on. `Esc` closes the bar.
+    size: [110, 26]
+    open: [orders.parquet]
+    compare: true
+    steps:
+      - press: slash
+        caption: >
+          `/` opens the find bar under the grid, searching every column. Before, `/` did
+          nothing.
+        highlight: FindBar
+      - type: South
+        caption: >
+          Typing `South` marks the 50 matches in `region` and moves the cursor to the first,
+          on row 2: match **1 of 50**.
+        highlight: [{column: region}, {match: "1 of 50"}]
+        compare: false
+      - press: enter enter
+        caption: "`Enter` twice goes two matches on: row 10, match **3 of 50**."
+        highlight: {match: "3 of 50"}
+        compare: false
+      - press: up up up
+        caption: >
+          `↑` goes back: past the first match, it wraps to the last one, on row 198 (**50 of
+          50**).
+        highlight: {match: "50 of 50"}
+        compare: false
+      - press: escape
+        caption: "`Esc` closes the bar and the marks go."
+        compare: false
+
+  - id: replace
+    title: Replace in the selected columns, with a preview
+    note: >
+      With cells selected, the find bar searches only their columns. `Tab` moves through
+      the options (Match case, Whole cell, Regex) to the replacement, and `Enter` there
+      previews replacing every match. `a` accepts it as a step; `r` rejects it.
+    size: [110, 26]
+    open: [orders.parquet]
+    setup: right right
+    steps:
+      - press: shift+down slash
+        caption: >
+          With cells of `region` selected, the bar searches only `region`, as its
+          placeholder says.
+        highlight: FindBar
+      - type: North
+        still: false
+      - press: tab tab tab tab
+        caption: >
+          `North` matches 50 cells. Four `Tab`s pass the options and reach the replacement,
+          where `Enter` previews (and `∅` would replace with null).
+        highlight: FindBar
+      - type: N
+        still: false
+      - press: enter
+        caption: >
+          The preview marks the 50 changed cells and names the step to come: **Replace:
+          "North" → "N" in region (any case)**. Under the cursor, the status line shows the
+          old value.
+        highlight: [{column: region}, {match: "was North"}]
+      - press: a
+        caption: "`a` accepts it: 50 cells are now `N`, in one step that `u` undoes."
+        highlight: {column: region}
+
+  - id: cells
+    title: Set, copy, and clear a block of cells
+    note: >
+      `Enter` with a block selected sets every cell in it, each read as its column's type.
+      `y` copies the block as tab-separated text (a spreadsheet pastes it as cells), and
+      `Del` (or `⌫`) clears it to null. Each change is one step.
+    size: [110, 26]
+    open: [orders.parquet]
+    setup: right right right
+    compare: true
+    steps:
+      - press: shift+down shift+down shift+down shift+right enter
+        caption: >
+          With 4 rows × 2 columns of `amount` and `quantity` selected, `Enter` asks for a
+          value for all 8 cells. Before, it edited only the cell under the cursor.
+        highlight: PromptScreen
+      - type: "0"
+        still: false
+      - press: enter
+        caption: >
+          All 8 cells are `0`: a decimal in `amount` and a whole number in `quantity`, as
+          one step. Before, only the cursor's cell changed.
+        highlight: [{column: amount}, {column: quantity}]
+      - press: u y
+        caption: >
+          `u` undoes it, and `y` copies the block: **Copied 8 cells (4 rows × 2 columns)**,
+          as tab-separated text. Before, `y` did nothing.
+        highlight: Toast
+        compare: false
+      - press: delete
+        caption: >
+          `Del` clears the block to null, in one step: 4 of the 200 values in each column are
+          now null (**2% ∅**).
+        highlight: [{column: amount}, {column: quantity}]
+        compare: false
+
+  - id: paste
+    title: Paste values and tables
+    note: >
+      A pasted value goes into every selected cell. A pasted table opens a dialog that
+      shows it as Sweet reads it (column names, footnote marks and a web page's title
+      dropped) and where it can go: into the cells at the cursor, as new rows (columns
+      matched by name, in any case), or as a new sheet with a type for each column. Sweet
+      picks the likeliest; pasting changes the data at once, and `u` undoes it.
+    size: [110, 26]
+    open: [cities.parquet]
+    setup: down right
+    compare: true
+    steps:
+      - press: shift+down
+        still: false
+      - paste: "Argentina"
+        caption: >
+          Pasting `Argentina` with two `country` cells selected fills both. Before, a paste
+          did nothing.
+        highlight: {column: country}
+      - press: up right
+        still: false
+      - paste: "1,505,250\t576.1\n1,348,725\t178.7\n"
+        caption: >
+          Two rows of two cells, copied from a spreadsheet: the dialog shows them and
+          offers the cells at the cursor, rows 2–3, `population` to `area_km2`.
+        highlight: PasteScreen
+        compare: false
+      - press: enter
+        caption: >
+          They're pasted, read as numbers despite the thousands separators, and the pasted
+          block is selected.
+        highlight: [{column: population}, {column: area_km2}]
+        compare: false
+      - paste: "Largest cities in South America\nRank\tCity\tCountry\tPopulation\tArea (km²)\n1\tSão Paulo[a]\tBrazil\t12,325,232\t1,521.1\n2\tLima\tPeru\t9,943,800\t2,672.3\n3\tBogotá\tColombia\t7,968,095\t1,587\n"
+        caption: >
+          A table from a web page: its title and the footnote mark `[a]` are dropped, and
+          three of its column names match the sheet's, so new rows is the choice offered.
+        highlight: PasteScreen
+        compare: false
+      - press: enter
+        caption: >
+          Three new rows, with `City`, `Country` and `Population` in the sheet's columns
+          (`Rank` and `Area (km²)` have no column to go in).
+        highlight: [{match: "São Paulo"}, {match: "Lima "}, {match: "Bogotá"}]
+        compare: false
+      - paste: "Largest cities in South America\nRank\tCity\tCountry\tPopulation\tArea (km²)\n1\tSão Paulo[a]\tBrazil\t12,325,232\t1,521.1\n2\tLima\tPeru\t9,943,800\t2,672.3\n3\tBogotá\tColombia\t7,968,095\t1,587\n"
+        still: false
+        compare: false
+      - press: down
+        still: false
+        compare: false
+      - press: enter
+        caption: >
+          The same table as a new sheet, **pasted**, keeps every column, each with its own
+          type: `Rank` and `Population` whole numbers, `Area (km²)` decimals.
+        highlight: [{match: "cities +pasted"}, Toast]
+        compare: false

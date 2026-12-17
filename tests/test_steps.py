@@ -81,6 +81,7 @@ class TestRegistry:
         for kind in [
             "filter", "sort", "select", "drop", "rename", "move", "cast", "fill",
             "mutate", "edit_cell", "insert_row", "delete_rows", "dedupe", "polars", "sql",
+            "replace", "edit_cells",
         ]:  # fmt: skip
             assert kind in STEP_TYPES
 
@@ -110,6 +111,64 @@ POLARS_CASES = [
     Step("insert_row", {"values": {"name": "Eve", "age": 40}}),
     Step("insert_row", {"values": {"name": "Zed"}, "index": 1}),
     Step("delete_rows", {"rows": [0, 2]}),
+    Step("replace", {"columns": ["city"], "find": "NY", "replace": "New York"}),
+    Step(
+        "replace", {"columns": ["name", "city"], "find": "a", "replace": "$0", "ignore_case": True}
+    ),
+    Step(
+        "replace",
+        {"columns": ["name"], "find": r"^(\w)(\w+)$", "replace": "$2-$1", "match": "regex"},
+    ),
+    Step("replace", {"columns": ["city"], "find": "N", "replace": None}),
+    Step(
+        "replace",
+        {
+            "columns": ["city"],
+            "find": "nyc",
+            "replace": "Big Apple",
+            "match": "cell",
+            "ignore_case": True,
+            "dtypes": {"city": "String"},
+        },
+    ),
+    Step(
+        "replace",
+        {
+            "columns": ["age"],
+            "find": "25",
+            "replace": "26",
+            "match": "cell",
+            "dtypes": {"age": "Int64"},
+        },
+    ),
+    Step("replace", {"columns": ["age"], "find": "25", "replace": "", "match": "cell"}),
+    Step(
+        "edit_cells",
+        {
+            "columns": ["age", "city"],
+            "rows": [3, 1],
+            "values": [["40", "Boston"], [41, None]],
+            "dtypes": ["Int64", "String"],
+        },
+    ),
+    Step(
+        "edit_cells", {"columns": ["revenue"], "rows": [0, 2], "value": None, "dtypes": ["Float64"]}
+    ),
+    Step("edit_cells", {"columns": ["name", "city"], "rows": [0, 1], "value": "X"}),
+    Step("edit_cells", {"columns": ["age"], "rows": [2], "values": [["50"]]}),
+    Step(
+        "edit_cells",
+        {
+            "columns": ["name", "age"],
+            "rows": [None, None],
+            "values": [["Eve", "40"], ["Fay", ""]],
+            "dtypes": ["String", "Int64"],
+        },
+    ),
+    Step(
+        "edit_cells",
+        {"columns": ["age"], "rows": [2, None], "values": [["1"], [" 2 "]], "dtypes": ["Int64"]},
+    ),
     Step("polars", {"code": "df.head(2)"}),
     Step("sql", {"query": "SELECT name, age * 10 AS a10 FROM df ORDER BY name"}),
 ]
@@ -166,6 +225,49 @@ FILL_CASES = [
     Step("edit_cell", {"row": 1, "column": "when", "value": "2027-03-04", "dtype": "Date"}),
     Step("edit_cell", {"row": 1, "column": "ok", "value": True, "dtype": "Boolean"}),
     Step("edit_cell", {"row": 0, "column": "x", "value": None, "dtype": "Int64"}),
+    Step(
+        "edit_cells",
+        {
+            "columns": ["when", "ok"],
+            "rows": [1, 2],
+            "values": [["2027-01-01", "yes"], ["", "false"]],
+            "dtypes": ["Date", "Boolean"],
+        },
+    ),
+    Step(
+        "edit_cells",
+        {"columns": ["when"], "rows": [0, None], "value": " 2027-05-06", "dtypes": ["Date"]},
+    ),
+    Step(
+        "edit_cells",
+        {"columns": ["x", "s"], "rows": [4], "value": "", "dtypes": ["Int64", "String"]},
+    ),
+    Step(
+        "replace",
+        {
+            "columns": ["when"],
+            "find": "2026-01-02",
+            "replace": "2026-02-01",
+            "match": "cell",
+            "dtypes": {"when": "Date"},
+        },
+    ),
+    Step(
+        "replace",
+        {
+            "columns": ["ok"],
+            "find": "true",
+            "replace": "no",
+            "match": "cell",
+            "dtypes": {"ok": "Boolean"},
+        },
+    ),
+    Step("replace", {"columns": ["x", "k"], "find": "1", "replace": "10", "match": "cell"}),
+    Step(
+        "replace",
+        {"columns": ["d"], "find": r"(\d+)-(\d+)-(\d+)", "replace": "$3/$2/$1", "match": "regex"},
+    ),
+    Step("replace", {"columns": ["s", "b"], "find": "A", "replace": None, "ignore_case": True}),
 ]
 
 
@@ -174,6 +276,22 @@ def test_polars_rendering_matches_apply_with_nulls_and_text(step, gaps):
     expected = step.apply(gaps)
     assert_frame_equal(run_code(step.to_polars(), gaps), expected)
     assert_frame_equal(run_statements(step.to_polars_statements(), gaps), expected)
+
+
+def test_edit_datetime_cells_with_their_full_type():
+    df = pl.DataFrame({"at": [dt.datetime(2026, 1, 1, 9, 30), None]})
+    step = Step(
+        "edit_cells",
+        {
+            "columns": ["at"],
+            "rows": [1, None],
+            "values": [["2026-02-03 04:05"], ["2026-02-04"]],
+            "dtypes": [str(df.schema["at"])],
+        },
+    )
+    out = step.apply(df)
+    assert out["at"].to_list()[1:] == [dt.datetime(2026, 2, 3, 4, 5), dt.datetime(2026, 2, 4)]
+    assert_frame_equal(run_code(step.to_polars(), df), out)
 
 
 def test_edit_datetime_cell_with_its_full_type():
@@ -240,6 +358,89 @@ def test_fill_sql_matches_apply(step, gaps):
     assert_frame_equal(actual, step.apply(gaps).sort("k"), check_dtypes=False)
 
 
+@pytest.fixture
+def words():
+    return pl.DataFrame(
+        {
+            "id": [1, 2, 3, 4],
+            "name": ["Alice", "bob", "CHARLIE", None],
+            "city": ["NYC", "LA", "nyc", "Chicago"],
+            "age": [30, 25, 35, None],
+            "on": [dt.date(2026, 1, 2), None, dt.date(2026, 1, 3), dt.date(2026, 1, 2)],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        Step("replace", {"columns": ["name", "city"], "find": "c", "replace": "k"}),
+        Step("replace", {"columns": ["name"], "find": "c", "replace": "k", "ignore_case": True}),
+        Step(
+            "replace", {"columns": ["name"], "find": "a.", "replace": "$x\\", "ignore_case": True}
+        ),
+        Step(
+            "replace",
+            {"columns": ["name"], "find": r"^(\w)(\w*)$", "replace": "$2${1}", "match": "regex"},
+        ),
+        Step(
+            "replace", {"columns": ["name"], "find": "[aeiou]", "replace": "$$\\", "match": "regex"}
+        ),
+        Step("replace", {"columns": ["city"], "find": "ny", "replace": None, "ignore_case": True}),
+        Step("replace", {"columns": ["city"], "find": "LA", "replace": None}),
+        Step("replace", {"columns": ["name"], "find": "^b", "replace": None, "match": "regex"}),
+        Step(
+            "replace",
+            {
+                "columns": ["city"],
+                "find": "nyc",
+                "replace": "New York",
+                "match": "cell",
+                "ignore_case": True,
+                "dtypes": {"city": "String"},
+            },
+        ),
+        Step(
+            "replace",
+            {
+                "columns": ["city"],
+                "find": "nyc",
+                "replace": "",
+                "match": "cell",
+                "dtypes": {"city": "String"},
+            },
+        ),
+        Step(
+            "replace",
+            {
+                "columns": ["age"],
+                "find": " 25",
+                "replace": "",
+                "match": "cell",
+                "dtypes": {"age": "Int64"},
+            },
+        ),
+        Step(
+            "replace",
+            {
+                "columns": ["on"],
+                "find": "2026-01-02",
+                "replace": "2027-01-01",
+                "match": "cell",
+                "dtypes": {"on": "Date"},
+            },
+        ),
+    ],
+    ids=lambda s: s.label,
+)
+def test_replace_sql_matches_apply(step, words):
+    conn = duckdb.connect()
+    conn.register("input", words.to_arrow())
+    sql = step.to_sql('"input"', words.columns)
+    actual = pl.from_arrow(conn.sql(f"SELECT * FROM ({sql}) ORDER BY id").to_arrow_table())
+    assert_frame_equal(actual, step.apply(words), check_dtypes=False)
+
+
 @pytest.mark.parametrize(
     "step",
     [
@@ -250,8 +451,14 @@ def test_fill_sql_matches_apply(step, gaps):
         Step("fill", {"columns": ["age"], "strategy": "down"}),
         Step("dedupe", {}),
         Step("polars", {"code": "df.head(1)"}),
+        Step("edit_cells", {"columns": ["age"], "rows": [0], "value": 1}),
+        Step("replace", {"columns": ["age"], "find": "1", "replace": "2", "match": "cell"}),
+        Step(
+            "replace",
+            {"columns": ["name"], "find": "(?P<a>A)", "replace": "${a}", "match": "regex"},
+        ),
     ],
-    ids=lambda s: s.kind,
+    ids=lambda s: s.label,
 )
 def test_non_sql_steps_raise_not_exportable(step, df):
     with pytest.raises(NotExportable, match="can't be exported to SQL"):
@@ -360,6 +567,160 @@ class TestStepBehavior:
             Step("fill", {"columns": ["x"]}).apply(gaps)
         with pytest.raises(StepError, match="strategy must be"):
             Step("fill", {"columns": ["x"], "strategy": "sideways"}).apply(gaps)
+
+    def test_replace_text_in_cells(self, words):
+        out = Step("replace", {"columns": ["name"], "find": "a", "replace": "4"}).apply(words)
+        assert out["name"].to_list() == ["Alice", "bob", "CHARLIE", None]  # Matching case
+        step = Step(
+            "replace",
+            {"columns": ["name", "city"], "find": "c", "replace": "*", "ignore_case": True},
+        )
+        out = step.apply(words.lazy()).collect()
+        assert out["name"].to_list() == ["Ali*e", "bob", "*HARLIE", None]
+        assert out["city"].to_list() == ["NY*", "LA", "ny*", "*hi*ago"]
+        # Regex metacharacters in text are literal, and so is $ in the replacement
+        step = Step(
+            "replace", {"columns": ["name"], "find": ".", "replace": "$1", "ignore_case": True}
+        )
+        assert step.apply(pl.DataFrame({"name": ["a.b"]}))["name"][0] == "a$1b"
+
+    def test_replace_regex_groups_and_null(self, words):
+        step = Step(
+            "replace",
+            {"columns": ["name"], "find": r"^(\w)(\w*)$", "replace": "$2$1", "match": "regex"},
+        )
+        assert step.apply(words)["name"].to_list() == ["liceA", "obb", "HARLIEC", None]
+        step = Step(
+            "replace", {"columns": ["city"], "find": "ny", "replace": None, "ignore_case": True}
+        )
+        assert step.apply(words)["city"].to_list() == [None, "LA", None, "Chicago"]
+
+    def test_replace_whole_cells_reads_each_columns_type(self, words):
+        step = Step(
+            "replace", {"columns": ["age"], "find": " 25 ", "replace": "26", "match": "cell"}
+        )
+        assert step.apply(words)["age"].to_list() == [30, 26, 35, None]
+        step = Step("replace", {"columns": ["age"], "find": "30", "replace": "", "match": "cell"})
+        assert step.apply(words)["age"].to_list() == [None, 25, 35, None]
+        step = Step(
+            "replace",
+            {
+                "columns": ["city"],
+                "find": "NYC",
+                "replace": "",
+                "match": "cell",
+                "ignore_case": True,
+            },
+        )
+        assert step.apply(words)["city"].to_list() == ["", "LA", "", "Chicago"]  # Text stays text
+        step = Step(
+            "replace",
+            {"columns": ["on"], "find": "2026-01-02", "replace": "2027-06-01", "match": "cell"},
+        )
+        assert step.apply(words)["on"].to_list()[::3] == [dt.date(2027, 6, 1)] * 2
+
+    def test_replace_validation(self, words):
+        for params, error in [
+            (
+                {"find": "1", "replace": "2", "columns": ["age", "name"]},
+                r"text columns only \(age isn't\)",
+            ),
+            ({"find": "", "replace": "x", "columns": ["name"]}, "Type the text to find"),
+            (
+                {"find": "(a", "replace": "x", "columns": ["name"], "match": "regex"},
+                "unclosed group",
+            ),
+            ({"find": "a", "replace": "x", "columns": ["name"], "match": "glob"}, "match must be"),
+            ({"find": "a", "replace": 1, "columns": ["name"]}, "'replace' must be text"),
+            (
+                {"find": "abc", "replace": "1", "columns": ["age"], "match": "cell"},
+                r"'abc' .* \(age\)",
+            ),
+            (
+                {"find": "25", "replace": "x", "columns": ["age"], "match": "cell"},
+                r"'x' .* \(age\)",
+            ),
+        ]:
+            with pytest.raises(StepError, match=error):
+                Step("replace", params).apply(words)
+
+    def test_replace_labels(self):
+        cols = ["a", "b", "c", "d", "e"]
+        assert (
+            Step("replace", {"columns": ["a"], "find": "x", "replace": "y"}).label
+            == 'Replace: "x" → "y" in a'
+        )
+        assert (
+            Step(
+                "replace", {"columns": cols, "find": "x", "replace": None, "ignore_case": True}
+            ).label
+            == 'Replace: "x" → null in a, b, c and 2 more (any case)'
+        )
+        assert (
+            Step("replace", {"columns": ["a"], "find": "^x", "replace": "", "match": "regex"}).label
+            == 'Replace: /^x/ → "" in a'
+        )
+        assert (
+            Step("replace", {"columns": ["a"], "find": "0", "replace": "1", "match": "cell"}).label
+            == 'Replace: cells "0" → "1" in a'
+        )
+
+    def test_edit_cells_sets_a_block(self, df):
+        step = Step(
+            "edit_cells",
+            {"columns": ["age", "city"], "rows": [2, 0], "values": [["36", "Boston"], [31, ""]]},
+        )
+        out = step.apply(df)
+        assert out["age"].to_list() == [31, 25, 36, 28]
+        assert out["city"].to_list() == ["", "LA", "Boston", "Chicago"]
+        assert step.label == "Edit 4 cells in age, city"
+        assert not step.stateful
+        # Lazily too, with new rows at the end
+        step = Step(
+            "edit_cells",
+            {
+                "columns": ["name", "age"],
+                "rows": [1, None],
+                "values": [["Bo", None], ["Eve", "40"]],
+            },
+        )
+        out = step.apply(df.lazy()).collect()
+        assert out["name"].to_list() == ["Alice", "Bo", "Charlie", "Diana", "Eve"]
+        assert out["age"].to_list() == [30, None, 35, 28, 40]
+        assert out["city"][4] is None
+        assert step.stateful
+        assert step.label == "Edit 2 cells in name, age and add 1 row"
+
+    def test_edit_cells_broadcasts_a_value(self, df):
+        step = Step("edit_cells", {"columns": ["age", "revenue"], "rows": [0, 3], "value": " 1 "})
+        out = step.apply(df)
+        assert out["age"].to_list() == [1, 25, 35, 1]
+        assert out["revenue"].to_list() == [1.0, -5.0, 250.0, 1.0]
+        assert step.label == "Set 4 cells in age, revenue to ' 1 '"
+        clear = Step("edit_cells", {"columns": ["age", "city"], "rows": [1], "value": None})
+        assert clear.apply(df).row(1) == ("Bob", None, None, -5.0)
+        assert clear.label == "Clear 2 cells in age, city"
+        rows = Step(
+            "edit_cells", {"columns": ["name"], "rows": [None, None], "values": [["A"], ["B"]]}
+        )
+        assert rows.label == "Add 2 rows"
+
+    def test_edit_cells_validation(self, df):
+        for params, error in [
+            (
+                {"columns": ["age"], "rows": [0], "values": [["abc"]]},
+                r"'abc' isn't a valid Int64 \(age\)",
+            ),
+            ({"columns": ["age"], "rows": [9], "value": 1}, r"Row 9 is out of range \(0..3\)"),
+            ({"columns": ["age"], "rows": [0, 0], "value": 1}, "more than once"),
+            ({"columns": ["age"], "rows": [], "value": 1}, "at least one row"),
+            ({"columns": ["age"], "rows": [0], "values": [[1, 2]]}, r"a list per row \(1 row\)"),
+            ({"columns": ["age"], "rows": [0]}, "needs 'values'"),
+            ({"columns": ["age"], "rows": [0], "value": 1, "dtypes": []}, "a type for each column"),
+            ({"columns": ["nope"], "rows": [0], "value": 1}, "not found: nope"),
+        ]:
+            with pytest.raises(StepError, match=error):
+                Step("edit_cells", params).apply(df)
 
     def test_cast_parses_text(self, gaps):
         out = Step("cast", {"columns": {"d": "Date", "b": "Boolean"}, "strict": False}).apply(gaps)

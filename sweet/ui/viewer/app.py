@@ -7,21 +7,33 @@ journaled step; sorting is a view (it becomes a step when data is saved).
 
 from __future__ import annotations
 
+import datetime as dt
 import io
 import time
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
 import polars as pl
 from rich.markup import escape
-from textual import work
+from textual import events, work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
 from textual.events import Resize
 from textual.widget import Widget
 from textual.widgets import Footer, Static, Tab, Tabs
 
+from ...core.clipboard import (
+    PastedTable,
+    clean_number,
+    parse_table,
+    read_clipboard,
+    table_frame,
+    to_tsv,
+    write_clipboard,
+)
 from ...core.diff import STATUS
+from ...core.find import count_matches, match_expr, next_match
 from ...core.io import write_file
 from ...core.pipeline import PIPELINE_SUFFIX
 from ...core.steps import Step, StepError, dtype_name, typed_value, value_filter_step
@@ -33,8 +45,10 @@ from ...core.stream import LIVE_SEQ, is_stream_target
 from ...session.server import SessionServer
 from .commands import COMMANDS, COMMANDS_BY_ID, SweetCommands, bindings
 from .data_view import DataView, format_value, short_type
+from .find import FindBar
 from .forms import CastForm, DedupeForm, FillForm, suggest_type
 from .panels import ConfirmScreen, Inspector, OverviewScreen, PromptScreen
+from .paste import PasteScreen, cell_columns, row_columns
 from .steps_panel import ComposerScreen, StepsPanel
 
 #: The actions of registry commands (without arguments)
@@ -70,24 +84,30 @@ class ViewerApp(App):
     #: drawer over the grid instead (one at a time).
     GRID_MIN_WIDTH = 40
 
-    #: Commands only the person may run (agents get an error)
+    #: Commands only the person may run (agents get an error). The clipboard is theirs.
     HUMAN_ONLY = frozenset(
         {"preview.accept", "preview.reject", "agent.mode", "agent.stop", "policy.mask_column",
-         "policy.mask_pii", "demo.resume", "app.quit", "file.open", "file.save"}
+         "policy.mask_pii", "demo.resume", "app.quit", "file.open", "file.save", "edit.copy",
+         "edit.paste"}
     )  # fmt: skip
     #: Commands that change data (agents need 'auto' mode)
     DATA_COMMANDS = frozenset(
-        {"edit.cell", "filter.equal", "filter.exclude", "column.drop", "history.undo",
-         "history.redo", "step.new", "row.insert_below", "row.insert_above", "row.delete",
-         "row.dedupe", "column.add", "column.rename", "column.cast", "column.fill",
-         "column.move_left", "column.move_right", "column.move_first", "column.move_last"}
+        {"edit.cell", "edit.clear", "edit.paste", "filter.equal", "filter.exclude",
+         "column.drop", "history.undo", "history.redo", "step.new", "row.insert_below",
+         "row.insert_above", "row.delete", "row.dedupe", "column.add", "column.rename",
+         "column.cast", "column.fill", "column.move_left", "column.move_right",
+         "column.move_first", "column.move_last"}
     )  # fmt: skip
-    #: Rows `x` deletes at most (more is a job for a filter)
-    MAX_DELETE = 10_000
+    #: Rows a key deletes, sets, clears, copies, or pastes at most (more is a job for a
+    #: step, or for saving the data)
+    MAX_ROWS = 10_000
     #: Actions of commands that work before any data is open (the rest are hidden)
     NO_DATA_ACTIONS = frozenset(
-        {"open_file", "quit", "agent_mode", "stop_agents", "resume_agent"}
+        {"open_file", "quit", "agent_mode", "stop_agents", "resume_agent", "paste"}
     )  # fmt: skip
+    #: Read and write the system clipboard (pbcopy and pbpaste, say) as well as the
+    #: terminal's. Tests and demo recordings turn it off.
+    system_clipboard = True
 
     def __init__(
         self,
@@ -135,6 +155,14 @@ class ViewerApp(App):
         self._last_panel: Widget | None = None  # The side panel opened most recently
         # Moving columns with < and >: (the move step's id, the column order before it)
         self._move_run: tuple[str, list[str]] | None = None
+        # The find bar's search: the columns it searches (None for all), where the
+        # cursor was when it opened, a count of searches (to drop stale results), and the
+        # last result: the match the cursor went to and how many there are
+        self._find_scope: list[str] | None = None
+        self._find_origin = (0, 0)
+        self._find_generation = 0
+        self._find_at: tuple[int, int] | None = None
+        self._find_total: int | None = None
 
     # -- layout -------------------------------------------------------------------
 
@@ -146,6 +174,7 @@ class ViewerApp(App):
             yield DataView(id="grid")
             yield Static("Open a file with [b]Ctrl+O[/b], or run [b]sweet <path>[/b]", id="empty")
             yield Inspector(id="inspector", classes="hidden")
+        yield FindBar(id="find", classes="hidden")
         yield Static("", id="agent-strip", classes="hidden")
         yield Static("", id="status")
         yield Footer()
@@ -161,6 +190,10 @@ class ViewerApp(App):
     @property
     def steps_panel(self) -> StepsPanel:
         return self.query_one("#steps", StepsPanel)
+
+    @property
+    def find_bar(self) -> FindBar:
+        return self.query_one("#find", FindBar)
 
     @property
     def view(self) -> TableView | None:
@@ -306,6 +339,8 @@ class ViewerApp(App):
         self.call_after_refresh(self._sync_tab, name)
 
     def _activate_sheet(self, name: str) -> None:
+        if name != self.sheet:
+            self._close_find()
         self.sheet = name
         self.workspace._workbook.set_current_sheet(name)
         self.grid.set_view(self.views[name])
@@ -347,6 +382,8 @@ class ViewerApp(App):
         self._update_steps_panel()
         self._count_rows(view)
         self._compute_stats(view)
+        if not self.find_bar.has_class("hidden"):
+            self._find()  # The matches (and their count) may have changed
 
     @work(thread=True, exclusive=True, group="count", exit_on_error=False)
     def _count_rows(self, view: TableView) -> None:
@@ -453,6 +490,8 @@ class ViewerApp(App):
         if view is not None and view.sheet in self._following:
             # Following stops when you move away from the newest row, and resumes at it
             self._following[view.sheet] = self.grid.cursor_row >= self.grid.total_rows - 1
+        if self._find_total and (event.row, event.column) != self._find_at:
+            self.find_bar.show_count(_plural(self._find_total, "match", "matches"))
         self._update_status()
         self._update_inspector()
         self._share_selection()
@@ -556,38 +595,66 @@ class ViewerApp(App):
         return int(found.item()) if found.height else row_id
 
     def action_edit_cell(self) -> None:
-        column = self.grid.current_column
-        row = self.grid.current_row()
+        grid = self.grid
+        column = grid.current_column
+        row = grid.current_row()
         if column is None or row is None or not self._require_live():
             return
-        row_id = int(row[ROW_ID])
-        dtype = self.view.schema[column]
+        r0, r1, c0, c1 = grid.selection
+        if (r0, c0) != (r1, c1):
+            rows = min(r1 + 1, grid.total_rows) - r0
+            if rows > self.MAX_ROWS:
+                self._selected_rows("change")  # Says why not
+                return
+            size = f"{_plural(rows, 'row')} × {_plural(c1 - c0 + 1, 'column')}"
+            prompt = f"Set {rows * (c1 - c0 + 1):,} cells ({size}) · ∅ for null"
+            self.push_screen(PromptScreen(prompt), self._set_cells)
+            return
         current = row.get(column)
-
-        def done(text: str | None) -> None:
-            if text is None:
-                return
-            if text == "∅" or (text == "" and dtype != pl.String):
-                self._edit_cell(row_id, column, None, dtype)
-                return
-            try:
-                value = typed_value(text, dtype)
-            except StepError:
-                self._edit_with_new_type(row_id, column, text, dtype)
-                return
-            if dtype == pl.String and _type_for(text) != "String" and self._all_null(column):
-                # The first value in an empty text column (a new one, say) sets its type
-                self._edit_with_new_type(row_id, column, text, dtype, ask=False)
-                return
-            self._edit_cell(row_id, column, value, dtype)
-
         shown = "" if current is None else str(current)
         self.push_screen(
-            PromptScreen(
-                f"Edit [b]{column}[/b] (row {self.grid.cursor_row + 1:,}) · ∅ for null", shown
-            ),
-            done,
+            PromptScreen(f"Edit [b]{column}[/b] (row {grid.cursor_row + 1:,}) · ∅ for null", shown),
+            self._set_cells,
         )
+
+    def _set_cells(self, text: str | None) -> None:
+        """Set the selected cells (or the cell under the cursor) to `text`, read as each
+        column's type; ∅ is null. A value that doesn't fit one column offers to change
+        the column's type."""
+        if text is None or not self._require_live():
+            return
+        rows = self._selected_rows("change")
+        columns = self._selected_columns()
+        if not rows or not columns:
+            return
+        dtypes = [self.view.schema[c] for c in columns]
+        value = None if text == "∅" else text
+        one = len(rows) == 1 and len(columns) == 1
+
+        def edit(types: list[pl.DataType]) -> bool:
+            if one:
+                cell = value
+                if cell is not None:
+                    blank = not cell.strip() and types[0] != pl.String
+                    cell = None if blank else typed_value(cell, types[0])
+                return self._edit_cell(rows[0], columns[0], cell, types[0])
+            params = {"columns": columns, "rows": rows, "value": value}
+            return self.apply_step(
+                Step("edit_cells", {**params, "dtypes": [str(t) for t in types]})
+            )
+
+        if value is not None and len(columns) == 1 and (value.strip() or dtypes[0] == pl.String):
+            column, dtype = columns[0], dtypes[0]
+            try:
+                typed_value(value, dtype)
+            except StepError:
+                self._edit_with_new_type(column, value, dtype, lambda new: edit([new]))
+                return
+            if dtype == pl.String and _type_for(value) != "String" and self._all_null(column):
+                # The first value in an empty text column (a new one, say) sets its type
+                self._edit_with_new_type(column, value, dtype, lambda new: edit([new]), ask=False)
+                return
+        edit(dtypes)
 
     def _edit_cell(self, row_id: int, column: str, value: Any, dtype: pl.DataType) -> bool:
         return self.apply_step(
@@ -597,16 +664,22 @@ class ViewerApp(App):
         )
 
     def _edit_with_new_type(
-        self, row_id: int, column: str, text: str, dtype: pl.DataType, *, ask: bool = True
+        self,
+        column: str,
+        text: str,
+        dtype: pl.DataType,
+        edit: Callable[[pl.DataType], bool],
+        *,
+        ask: bool = True,
     ) -> None:
-        """Change `column` to a type `text` fits (asking first, with `ask`), then edit."""
+        """Change `column` to a type `text` fits (asking first, with `ask`), then make the
+        edit (`edit(new type)`, which says if it worked)."""
         new = _type_for(text)
-        new_dtype = getattr(pl, new)
 
         def convert(ok: bool | None) -> None:
             if not ok or not self.apply_step(Step("cast", {"columns": {column: new}})):
                 return
-            if not self._edit_cell(row_id, column, typed_value(text, new_dtype), new_dtype):
+            if not edit(getattr(pl, new)):
                 self._history("undo")  # Don't leave the type changed for nothing
             elif not ask:
                 self.notify(f"{column} is now {new}")
@@ -622,6 +695,357 @@ class ViewerApp(App):
             ),
             convert,
         )
+
+    def _selected_rows(self, verb: str) -> list[int] | None:
+        """Where the selected rows (or the cursor's) are in the data, in the view's order;
+        None if there are more than `MAX_ROWS` (saying so, for what `verb` would do)."""
+        grid = self.grid
+        r0, r1, _, _ = grid.selection
+        count = min(r1 + 1, grid.total_rows) - r0
+        if count <= 0:
+            return None
+        if count > self.MAX_ROWS:
+            instead = {
+                "delete": "filter them out (! or n)",
+                "copy": "save the data (w)",
+            }.get(verb, "use a step (n)")
+            self.notify(
+                f"That's {count:,} rows; to {verb} more than {self.MAX_ROWS:,}, {instead}",
+                severity="warning",
+                timeout=8,
+            )
+            return None
+        return [int(r) for r in self.view.fetch(r0, count)[ROW_ID].to_list()]
+
+    def action_clear_cells(self) -> None:
+        """Set the selected cells (or the cell under the cursor) to null."""
+        if not self._require_live():
+            return
+        rows = self._selected_rows("clear")
+        columns = self._selected_columns()
+        if not rows or not columns:
+            return
+        schema = self.view.schema
+        if len(rows) == 1 and len(columns) == 1:
+            self._edit_cell(rows[0], columns[0], None, schema[columns[0]])
+            return
+        dtypes = [str(schema[c]) for c in columns]
+        params = {"columns": columns, "rows": rows, "value": None, "dtypes": dtypes}
+        self.apply_step(Step("edit_cells", params))
+
+    def action_copy_cells(self) -> None:
+        """Copy the selected cells (or the cell under the cursor) as tab-separated text,
+        which spreadsheets paste as cells."""
+        grid, view = self.grid, self.view
+        if view is None or grid.current_column is None:
+            return
+        r0, r1, c0, c1 = grid.selection
+        count = min(r1 + 1, grid.total_rows) - r0
+        if count <= 0:
+            return
+        if count > self.MAX_ROWS:
+            self._selected_rows("copy")  # Says why not
+            return
+        columns = grid.columns[c0 : c1 + 1]
+        rows = [
+            [_copy_text(v) for v in row] for row in view.fetch(r0, count).select(columns).rows()
+        ]
+        text = rows[0][0] if count == 1 and len(columns) == 1 else to_tsv(rows)
+        self.copy_to_clipboard(text)
+        if self.system_clipboard:
+            write_clipboard(text)
+        cells = "1 cell" if len(rows) * len(columns) == 1 else _cells(count, len(columns))
+        self.notify(f"Copied {cells}")
+
+    def action_paste(self) -> None:
+        """Paste the clipboard (the system's, or else what Sweet copied last)."""
+        text = read_clipboard() if self.system_clipboard else None
+        if text is None:
+            text = self.clipboard
+        if not text:
+            self.notify("The clipboard is empty", severity="warning")
+            return
+        self.paste(text)
+
+    def on_paste(self, event: events.Paste) -> None:
+        """Text pasted into the terminal (Cmd+V, say) goes into the grid."""
+        if self.screen.is_modal or (self.focused is not None and self.focused is not self.grid):
+            return
+        event.stop()
+        self.paste(event.text)
+
+    def paste(self, text: str) -> None:
+        """Paste `text`: a value sets the selected cells; a table (from a spreadsheet or
+        a web page) asks where it goes."""
+        table = parse_table(text)
+        view = self.view
+        if table is None:
+            value = text.strip("\r\n")
+            if not value.strip():
+                return
+            if view is None:
+                self.notify("Paste a table (rows and columns) to open it as a sheet")
+            else:
+                self._set_cells(value)
+            return
+        why_not = ""
+        if view is None:
+            why_not = "no sheet is open"
+        elif self._pending is not None:
+            why_not = "not into a preview"
+        elif view.at_step is not None:
+            why_not = "not into an earlier step"
+        r0, _, c0, _ = self.grid.selection
+        self.push_screen(
+            PasteScreen(
+                table,
+                lambda place, header: self._paste_table(table, place, header),
+                columns=None if why_not else self.grid.columns,
+                start=(r0, c0),
+                max_rows=self.MAX_ROWS,
+                why_not=why_not,
+            )
+        )
+
+    def _paste_table(self, table: PastedTable, place: str, header: bool) -> None:
+        """Paste `table` into the cells at the cursor, as new rows, or as a new sheet.
+
+        Raises:
+            StepError: If it doesn't fit (the paste dialog shows why).
+        """
+        body = table.body(header)
+        if place == "sheet":
+            name = self.workspace._unique_sheet_name("pasted")
+            self.workspace.load_df(table_frame(table, header), name=name)
+            self._add_sheet_view(name)
+            self.notify(f"Pasted {_cells(len(body), table.num_cols)} as the sheet {name}")
+            return
+        grid, view = self.grid, self.view
+        schema = view.schema
+        r0, _, c0, _ = grid.selection
+        if place == "cells":
+            columns = cell_columns(table, grid.columns, c0)
+            picks = list(enumerate(columns))
+            found = view.fetch(r0, len(body))[ROW_ID].to_list()
+            rows = [int(r) for r in found] + [None] * (len(body) - len(found))
+            about = f"Paste {_cells(len(body), len(columns))} at row {r0 + 1:,}"
+        else:
+            picks = list(row_columns(table, header, grid.columns).items())
+            columns = [c for _, c in picks]
+            rows = [None] * len(body)
+            about = f"Paste {_plural(len(body), 'row')} at the end"
+        values = [[_pasted_value(row[j], schema[c]) for j, c in picks] for row in body]
+        params = {"columns": columns, "rows": rows, "values": values}
+        step = Step(
+            "edit_cells",
+            {**params, "dtypes": [str(schema[c]) for c in columns]},
+            description=about,
+        )
+        before = view.row_count() if place == "rows" else 0
+        self.workspace.apply_step(step)  # (Raises, for the dialog to show)
+        view.invalidate()
+        self._data_changed()
+        # Select what was pasted
+        if place == "cells":
+            first, last = (r0, c0), (r0 + len(body) - 1, c0 + len(columns) - 1)
+        else:
+            places = [grid.columns.index(c) for c in columns]
+            first, last = (before, min(places)), (before + len(body) - 1, max(places))
+        if view.sort:
+            grid.move_cursor(row=first[0], column=first[1])
+            return
+        grid.count_rows()
+        grid.move_cursor(row=last[0], column=last[1])
+        grid.move_cursor(row=first[0], column=first[1], extend=True)
+
+    # -- find and replace ----------------------------------------------------------
+
+    def action_find(self, replace: bool = False) -> None:
+        """Open the find bar (in the replacement, with `replace`). It searches the
+        selected columns, or every column."""
+        grid = self.grid
+        if self.view is None:
+            return
+        bar = self.find_bar
+        if bar.has_class("hidden"):
+            _, _, c0, c1 = grid.selection
+            self._find_scope = grid.columns[c0 : c1 + 1] if grid.anchor is not None else None
+            self._find_origin = (grid.cursor_row, grid.cursor_column)
+        scope = self._find_scope
+        bar.open("every column" if scope is None else _listed(scope), replace=replace)
+        self._find()
+
+    def _find_columns(self) -> list[str]:
+        columns = self.grid.columns
+        if self._find_scope is None:
+            return columns
+        return [c for c in self._find_scope if c in columns]
+
+    def _find_exprs(self) -> dict[str, pl.Expr]:
+        """The find bar's search, as a `match_expr` per column it can match in.
+
+        Raises:
+            StepError: If the search is an invalid regular expression.
+        """
+        bar, schema = self.find_bar, self.view.schema
+        if not bar.query:
+            return {}
+        exprs = {}
+        for column in self._find_columns():
+            expr = match_expr(
+                column, schema[column], bar.query, match=bar.match, ignore_case=bar.ignore_case
+            )
+            if expr is not None:
+                exprs[column] = expr
+        return exprs
+
+    def _find(self, jump: str | None = None) -> None:
+        """Search (again, after the search or the data changed), marking the matches and
+        counting them. With `jump`, go to a match: the "first" from where the cursor was
+        when the bar opened, or the "next" or "previous" one from the cursor."""
+        self._find_generation += 1
+        self._find_total = None
+        bar, grid, view = self.find_bar, self.grid, self.view
+        if view is None:
+            return
+        try:
+            exprs = self._find_exprs()
+        except StepError as e:
+            grid.set_find(None)
+            bar.show_count("")
+            bar.show_note(str(e))
+            return
+        bar.show_note()
+        grid.set_find(exprs)
+        if not bar.query:
+            bar.show_count("")
+        elif not exprs:
+            bar.show_count("no matches", none=True)
+        else:
+            bar.show_count("…")
+            at = self._find_origin if jump == "first" else (grid.cursor_row, grid.cursor_column)
+            self._search(view, exprs, grid.columns, at, jump, self._find_generation)
+
+    @work(thread=True, exclusive=True, group="find", exit_on_error=False)
+    def _search(
+        self,
+        view: TableView,
+        exprs: dict[str, pl.Expr],
+        columns: list[str],
+        at: tuple[int, int],
+        jump: str | None,
+        generation: int,
+    ) -> None:
+        try:
+            frame = view.frame()
+            target = None
+            if jump is not None:
+                backwards, inclusive = jump == "previous", jump == "first"
+                target = next_match(
+                    frame, exprs, columns, at, backwards=backwards, inclusive=inclusive
+                )
+                if target is not None:
+                    view.row_count()  # The cursor goes no further than rows known to exist
+            total, which = count_matches(frame, exprs, columns, at=target or at)
+        except Exception as e:  # Reading data can fail (bad values, network)
+            message = str(e).strip().splitlines()[0][:200]
+            self.call_from_thread(self._found, view, generation, None, None, message)
+            return
+        self.call_from_thread(self._found, view, generation, target, total, which)
+
+    def _found(
+        self,
+        view: TableView,
+        generation: int,
+        target: tuple[int, int] | None,
+        total: int | None,
+        which: int | str | None,
+    ) -> None:
+        if generation != self._find_generation or view is not self.view:
+            return  # A search since, or another sheet
+        bar, grid = self.find_bar, self.grid
+        if total is None:
+            bar.show_count("")
+            bar.show_note(f"Couldn't search: {which}")
+            return
+        if target is not None:
+            grid._update_virtual_size()
+            grid.move_cursor(row=target[0], column=target[1])
+        self._find_at = target or (grid.cursor_row, grid.cursor_column)
+        self._find_total = total
+        if not total:
+            bar.show_count("no matches", none=True)
+        elif which is not None:
+            bar.show_count(f"{which:,} of {total:,}")
+        else:
+            bar.show_count(_plural(total, "match", "matches"))
+
+    def on_find_bar_changed(self, event: FindBar.Changed) -> None:
+        self._find("first")
+
+    def on_find_bar_next(self, event: FindBar.Next) -> None:
+        self._find("previous" if event.backwards else "next")
+
+    def on_find_bar_closed(self, event: FindBar.Closed) -> None:
+        self._close_find()
+
+    def on_find_bar_replace(self, event: FindBar.Replace) -> None:
+        """Preview replacing every match: in text columns (whole cells: in columns that
+        can hold the value)."""
+        bar, view = self.find_bar, self.view
+        if view is None or not self._require_live():
+            return
+        query, match = bar.query, bar.match
+        if not query:
+            bar.show_note("Type the text to find")
+            return
+        schema = view.schema
+        columns = self._find_columns()
+        if match == "cell":
+            fits = [match_expr(c, schema[c], query, match="cell") is not None for c in columns]
+            targets = [c for c, fit in zip(columns, fits) if fit]
+        else:
+            targets = [c for c in columns if schema[c] == pl.String]
+        if not targets:
+            if match == "cell":
+                bar.show_note(f"No column searched can hold {query!r}")
+            else:
+                bar.show_note("Text is replaced in text columns, and none is searched")
+            return
+        params: dict[str, Any] = {
+            "columns": targets,
+            "find": query,
+            "replace": event.replacement,
+            "match": match,
+            "ignore_case": bar.ignore_case,
+        }
+        if match == "cell":
+            params["dtypes"] = {c: str(schema[c]) for c in targets}
+        step = Step("replace", params)
+        try:
+            step.validate()
+            diff = self.workspace.preview_step(step, sheet_name=view.sheet)
+        except (StepError, ValueError) as e:
+            bar.show_note(str(e).strip().splitlines()[0])
+            return
+        left_out = [c for c in columns if c not in targets]
+        self._close_find()
+        self._start_preview(("add", step, step.label), diff)
+        if left_out and self._find_scope is not None:
+            why = (
+                f"{query!r} isn't a value they can hold" if match == "cell" else "they aren't text"
+            )
+            self.notify(f"Left out {_listed(left_out)}: {why}")
+
+    def _close_find(self) -> None:
+        bar = self.find_bar
+        if bar.has_class("hidden"):
+            return
+        bar.add_class("hidden")
+        self._find_generation += 1
+        self._find_total = None
+        self.grid.set_find(None)
+        self.grid.focus()
 
     def _all_null(self, column: str) -> bool:
         stats = self.view.cached_stats(column)
@@ -647,20 +1071,9 @@ class ViewerApp(App):
     def action_delete_rows(self) -> None:
         if not self._require_live():
             return
-        r0, r1, _, _ = self.grid.selection
-        count = min(r1 + 1, self.grid.total_rows) - r0
-        if count <= 0:
-            return
-        if count > self.MAX_DELETE:
-            self.notify(
-                f"That's {count:,} rows; to delete more than {self.MAX_DELETE:,}, "
-                "filter them out (! or n)",
-                severity="warning",
-                timeout=8,
-            )
-            return
-        rows = self.view.fetch(r0, count)[ROW_ID].to_list()
-        if self.apply_step(Step("delete_rows", {"rows": sorted(int(r) for r in rows)})):
+        r0 = self.grid.selection[0]
+        rows = self._selected_rows("delete")
+        if rows and self.apply_step(Step("delete_rows", {"rows": sorted(rows)})):
             self.grid.move_cursor(row=r0)
 
     def action_add_column(self) -> None:
@@ -1112,7 +1525,9 @@ class ViewerApp(App):
 
         Either way, the grid gets focus.
         """
-        if self._close_drawer():
+        if not self.find_bar.has_class("hidden"):
+            self._close_find()  # One thing per press
+        elif self._close_drawer():
             pass  # One thing per press: the next Esc leaves the preview or time travel
         elif self._pending is not None:
             self.action_reject()
@@ -1435,6 +1850,15 @@ class ViewerApp(App):
                 else [],
             }
         )
+        bar = self.find_bar
+        if not bar.has_class("hidden"):
+            state["find"] = {
+                "query": bar.query,
+                "match": bar.match,
+                "ignore_case": bar.ignore_case,
+                "columns": self._find_columns(),
+                "matches": self._find_total,
+            }
         return state
 
 
@@ -1445,6 +1869,42 @@ def _type_for(text: str) -> str:
     if kind is None or (kind == "Boolean" and text.strip().lower() not in ("true", "false")):
         return "String"
     return kind
+
+
+def _plural(count: int, word: str, words: str | None = None) -> str:
+    return f"{count:,} {word if count == 1 else words or word + 's'}"
+
+
+def _cells(rows: int, columns: int) -> str:
+    """E.g. "6 cells (3 rows × 2 columns)"."""
+    size = f"{_plural(rows, 'row')} × {_plural(columns, 'column')}"
+    return f"{_plural(rows * columns, 'cell')} ({size})"
+
+
+def _listed(names: list[str], limit: int = 3) -> str:
+    """Names for a sentence: "a", "a and b", or "a, b, c and 2 more"."""
+    if len(names) > limit:
+        return ", ".join(names[:limit]) + f" and {len(names) - limit} more"
+    return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
+
+
+def _copy_text(value: Any) -> str:
+    """A cell's value as copied text, as it's typed into a cell (null is empty)."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, dt.datetime):
+        return value.isoformat(sep=" ")
+    return str(value)
+
+
+def _pasted_value(text: str, dtype: pl.DataType) -> str | None:
+    """A pasted cell's text for a column of `dtype`: blank is null, and numbers lose
+    thousands separators (and read "−" as a minus)."""
+    if not text.strip():
+        return None
+    return clean_number(text) if dtype.is_numeric() else text
 
 
 def _short_path(path: str, limit: int = 60) -> str:

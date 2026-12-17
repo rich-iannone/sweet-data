@@ -20,6 +20,7 @@ from rich.cells import get_character_cell_size
 from rich.color import Color, blend_rgb
 from rich.style import Style
 from rich.terminal_theme import DEFAULT_TERMINAL_THEME
+from textual import events
 
 #: Recording time between keys of one step, per typed character, and on a captioned step
 KEY_GAP = 0.45
@@ -39,7 +40,8 @@ KEY_LABELS = {
     "right": "→", "left": "←", "up": "↑", "down": "↓", "escape": "Esc", "enter": "Enter",
     "tab": "Tab", "space": "Space", "backspace": "⌫", "pageup": "PgUp", "pagedown": "PgDn",
     "home": "Home", "end": "End", "plus": "+", "minus": "-", "equals_sign": "=",
-    "less_than_sign": "<", "greater_than_sign": ">", "exclamation_mark": "!",
+    "less_than_sign": "<", "greater_than_sign": ">", "exclamation_mark": "!", "slash": "/",
+    "delete": "Del",
 }  # fmt: skip
 
 
@@ -286,13 +288,14 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
 
     size = tuple(scene.get("size", (100, 30)))
     app = ViewerApp([str(workdir / name) for name in scene.get("open", [])])
+    app.system_clipboard = False  # Recording never reads or writes the real clipboard
     shots: list[dict[str, Any]] = []
     steps: list[dict[str, Any]] = []
     t = 0.0
     previous = os.getcwd()
     os.chdir(workdir)  # The top bar shows paths relative to the working directory
     try:
-        async with app.run_test(size=size) as pilot:
+        async with app.run_test(size=size, notifications=True) as pilot:
             await settle(pilot)
             fg = _hex(app.screen.rich_style.color, "#e0e0e0")
             bg = _hex(app.screen.rich_style.bgcolor, "#121212")
@@ -315,6 +318,8 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
             t += scene.get("intro", 1.5)
 
             for step in scene.get("steps", []):
+                # A toast lasts about as long as a step shows, not as long as recording takes
+                app.clear_notifications()
                 start, keys = t, []
                 if "resize" in step:
                     await pilot.resize_terminal(*step["resize"])
@@ -335,6 +340,12 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                         t += TYPE_GAP
                         cells = shot()
                     await settle(pilot, 0.1)
+                    cells = shot()
+                if "paste" in step:
+                    # As the terminal delivers Cmd+V (a bracketed paste)
+                    app.post_message(events.Paste(step["paste"]))
+                    await settle(pilot)
+                    keys.append("Cmd+V")
                     cells = shot()
                 if "click" in step:
                     await pilot.click(step["click"])
