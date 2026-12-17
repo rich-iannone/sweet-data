@@ -24,6 +24,7 @@ from textual.scroll_view import ScrollView
 from textual.strip import Strip
 
 from ...core.diff import STATUS, changed_column, old_column
+from ...core.find import matches_in
 from ...core.stats import column_kind
 from ...core.view import ROW_ID, TableView
 
@@ -138,6 +139,7 @@ class DataView(ScrollView, can_focus=True):
         "dataview--header-added",
         "dataview--header-removed",
         "dataview--selection",
+        "dataview--match",
         "dataview--badge",
     }
 
@@ -162,6 +164,7 @@ class DataView(ScrollView, can_focus=True):
     DataView > .dataview--header-added { color: $success; text-style: bold underline; }
     DataView > .dataview--header-removed { color: $error; text-style: bold strike; }
     DataView > .dataview--selection { background: $accent 30%; }
+    DataView > .dataview--match { background: $primary 60%; color: $text; }
     DataView > .dataview--badge { color: $warning; text-style: bold; }
     """
 
@@ -240,17 +243,21 @@ class DataView(ScrollView, can_focus=True):
         self._pending: set[tuple[int, int]] = set()  # (version, chunk) being fetched
         self._rows_hint = 0  # Rows known to exist (before the full count is known)
         self._widths_version = -1
+        # A search's matches: {column: match_expr}, and the matches found per chunk
+        self._find: dict[str, pl.Expr] | None = None
+        self._found: dict[tuple[int, int], dict[str, set[int]]] = {}
         if view is not None:
             self.set_view(view)
 
     # -- public API ----------------------------------------------------------------
 
     def set_view(self, view: TableView) -> None:
-        """Show `view`, resetting the cursor and scroll position."""
+        """Show `view`, resetting the cursor, selection, and scroll position."""
         self.view = view
         self._rows_hint = 0
         self.cursor_row = 0
         self.cursor_column = 0
+        self.anchor = None
         self.scroll_to(0, 0, animate=False)
         self.reload()
 
@@ -271,6 +278,13 @@ class DataView(ScrollView, can_focus=True):
         self._update_virtual_size()
         self.cursor_row = min(self.cursor_row, max(self.total_rows - 1, 0))
         self.cursor_column = min(self.cursor_column, max(len(self._columns) - 1, 0))
+        self.refresh()
+
+    def set_find(self, exprs: dict[str, pl.Expr] | None) -> None:
+        """Mark the cells a search matches (`exprs` maps columns to `match_expr`s), or
+        none."""
+        self._find = exprs or None
+        self._found = {}
         self.refresh()
 
     @property
@@ -490,6 +504,29 @@ class DataView(ScrollView, can_focus=True):
             self.refresh()
             self.post_message(self.RowsLoaded())
 
+    def _matches(self, index: int) -> set[str]:
+        """The columns a search matches in row `index` (from cached rows)."""
+        view = self.view
+        if self._find is None or view is None:
+            return set()
+        chunk = index // view.chunk_size
+        key = (view.version, chunk)
+        found = self._found.get(key)
+        if found is None:
+            rows = view.cached_chunk(chunk)
+            if rows is None:
+                return set()
+            exprs = {c: e for c, e in self._find.items() if c in rows.columns}
+            try:
+                found = matches_in(rows, exprs)
+            except Exception:  # A search made for other data (it changes as you type)
+                found = {}
+            if len(self._found) >= 64:
+                self._found.clear()
+            self._found[key] = found
+        offset = index % view.chunk_size
+        return {c for c, hits in found.items() if offset in hits}
+
     # -- rendering ----------------------------------------------------------------
 
     def render_line(self, y: int) -> Strip:
@@ -591,6 +628,7 @@ class DataView(ScrollView, can_focus=True):
         row = self._row(index)
         base = self.rich_style
         is_cursor_row = index == self.cursor_row
+        matched = self._matches(index) if row is not None else set()
         row_style = (
             base + self.get_component_rich_style("dataview--cursor-row") if is_cursor_row else base
         )
@@ -623,6 +661,8 @@ class DataView(ScrollView, can_focus=True):
                 color = self.highlight_lookup(row, name)
                 if color:
                     style = style + Style(bgcolor=self.HIGHLIGHT_COLORS.get(color, color))
+            if name in matched:
+                style = style + self.get_component_rich_style("dataview--match")
             if self._selected(index, i):
                 style = style + self.get_component_rich_style("dataview--selection")
             style = row_style + style
