@@ -96,6 +96,21 @@ async def test_scrolls_to_the_bottom(trips):
         assert app.grid.current_row()["trip_id"] == 0
 
 
+async def test_loads_rows_a_page_beyond_the_screen(trips):
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.grid.move_cursor(row=2000)
+        await settle(pilot)
+        app.grid.move_cursor(row=1030)  # The top row, in chunk 4 (rows 1,024 to 1,279)
+        await settle(pilot)
+        top, page = int(app.grid.scroll_y), app.grid._viewport.height - HEADER_LINES
+        above, below = top - page, top + 3 * page - 1
+        assert top == 1030 and above // app.view.chunk_size == 3
+        # A page above and two below are loaded before they're on screen
+        assert app.view.row(above) is not None and app.view.row(below) is not None
+
+
 async def test_sort_is_a_view(trips):
     app = ViewerApp([str(trips)], lazy=True)
     async with app.run_test(size=SIZE) as pilot:
