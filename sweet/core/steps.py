@@ -450,13 +450,66 @@ def _parse_text_code(expr: str, dtype: str, strict: bool) -> str:
 
 
 def cast_expr(
-    expr: pl.Expr, source: pl.DataType, target: pl.DataType, *, strict: bool = True
+    expr: pl.Expr,
+    source: pl.DataType,
+    target: pl.DataType,
+    *,
+    strict: bool = True,
+    numbers: bool = False,
 ) -> pl.Expr:
     """`expr` (of type `source`) as `target`. Text is parsed as dates, times, and booleans
-    (which Polars won't cast it to), as SQL's CAST does."""
+    (which Polars won't cast it to), as SQL's CAST does. With `numbers`, text cast to a
+    number is read for the number in it (see `number_text`)."""
+    if source == pl.String and numbers and target.is_numeric():
+        text = number_text(expr)
+        if strict:  # Text with no number in it fails, as it does without `numbers`
+            text = pl.coalesce(text, expr)
+        return text.cast(target, strict=strict)
     if source == pl.String and dtype_name(target) in _PARSED_TYPES:
         return _parse_text(expr, target, strict)
     return expr.cast(target, strict=strict)
+
+
+# Reading numbers in text: "(7)" as accounts write -7, then without currency signs, spaces,
+# and thousands separators, the first number
+_ACCOUNTING = r"^\((.*)\)$"
+_NUMBER_NOISE = r"[\s$€£¥₹]"
+_THOUSANDS_SEP = r",(\d{3})"
+_FIRST_NUMBER = r"(-?(?:\d+(?:\.\d+)?|\.\d+))"
+
+
+def number_text(expr: pl.Expr) -> pl.Expr:
+    """The number in text, as text a cast reads: "$1,234.50" is 1234.50, "12%" is 12,
+    "-€5" is -5, "1 234 kg" is 1234, and "(7)" (as accounts write it) is -7. Null where
+    there's no number."""
+    return (
+        expr.str.strip_chars()
+        .str.replace_all("−", "-", literal=True)
+        .str.replace(_ACCOUNTING, "-${1}")
+        .str.replace_all(_NUMBER_NOISE, "")
+        .str.replace_all(_THOUSANDS_SEP, "${1}")
+        .str.extract(_FIRST_NUMBER, 1)
+    )
+
+
+def _number_text_code(expr: str) -> str:
+    """Polars code for `number_text`."""
+    return (
+        f"{expr}.str.strip_chars().str.replace_all('−', '-', literal=True)"
+        f".str.replace({_ACCOUNTING!r}, '-${{1}}')"
+        f".str.replace_all({_NUMBER_NOISE!r}, '')"
+        f".str.replace_all({_THOUSANDS_SEP!r}, '${{1}}')"
+        f".str.extract({_FIRST_NUMBER!r}, 1)"
+    )
+
+
+def _number_text_sql(expr: str) -> str:
+    """DuckDB SQL for `number_text` (over `expr` as text)."""
+    text = f"replace(trim(CAST({expr} AS VARCHAR)), '−', '-')"
+    text = f"regexp_replace({text}, '{_ACCOUNTING}', '-\\1')"
+    text = f"regexp_replace({text}, '{_NUMBER_NOISE}', '', 'g')"
+    text = f"regexp_replace({text}, '{_THOUSANDS_SEP}', '\\1', 'g')"
+    return f"NULLIF(regexp_extract({text}, '{_FIRST_NUMBER}', 1), '')"
 
 
 def literal(value: Any, dtype: pl.DataType) -> pl.Expr:
@@ -845,7 +898,9 @@ def _at_code(params: dict[str, Any]) -> str:
 
 @step_type("cast")
 class CastStep(StepType):
-    """Change column types. Params: `columns` ({name: dtype}), optional `strict` (default True)."""
+    """Change column types. Params: `columns` ({name: dtype}), optional `strict` (default
+    True), and optional `numbers` (default False): text cast to a number is read for the
+    number in it, so "$1,234.50" is 1234.5 (see `number_text`)."""
 
     required = ("columns",)
 
@@ -859,13 +914,10 @@ class CastStep(StepType):
     def apply(self, df, params):
         mapping = params["columns"]
         _require_columns(df, list(mapping))
-        strict = params.get("strict", True)
+        options = {"strict": params.get("strict", True), "numbers": params.get("numbers", False)}
         schema = frame_schema(df)
         return df.with_columns(
-            [
-                cast_expr(pl.col(c), schema[c], parse_dtype(t), strict=strict)
-                for c, t in mapping.items()
-            ]
+            [cast_expr(pl.col(c), schema[c], parse_dtype(t), **options) for c, t in mapping.items()]
         )
 
     def to_polars(self, params):
@@ -875,38 +927,52 @@ class CastStep(StepType):
         for c, t in params["columns"].items():
             col = f"pl.col({json.dumps(c)})"
             cast = f"{col}.cast(pl.{normalize_dtype_name(t)}{suffix})"
-            if dtype_name(parse_dtype(t)) in _PARSED_TYPES:
+            parse = None
+            if params.get("numbers") and parse_dtype(t).is_numeric():
+                parse = _number_text_code(col)
+                if strict:
+                    parse = f"pl.coalesce({parse}, {col})"
+                parse = f"{parse}.cast(pl.{normalize_dtype_name(t)}{suffix})"
+            elif dtype_name(parse_dtype(t)) in _PARSED_TYPES:
                 # Polars parses text to these types rather than casting it
                 parse = _parse_text_code(col, t, strict)
+            if parse is not None:
                 cast = f"({parse} if df.collect_schema()[{json.dumps(c)}] == pl.String else {cast})"
             casts.append(cast)
         return f"df.with_columns([{', '.join(casts)}])"
 
     def to_sql(self, params, input_ref, columns):
-        fn = "CAST" if params.get("strict", True) else "TRY_CAST"
+        strict = params.get("strict", True)
+        fn = "CAST" if strict else "TRY_CAST"
         parts = []
         for c, t in params["columns"].items():
             sql_type = _SQL_TYPES.get(normalize_dtype_name(t))
             if sql_type is None:
                 return None
-            parts.append(f"{fn}({q(c)} AS {sql_type}) AS {q(c)}")
+            value = q(c)
+            if params.get("numbers") and parse_dtype(t).is_numeric():
+                # (SQL here can't see the column's type, so any column is read as text)
+                value = _number_text_sql(q(c))
+                if strict:
+                    value = f"COALESCE({value}, CAST({q(c)} AS VARCHAR))"
+            parts.append(f"{fn}({value} AS {sql_type}) AS {q(c)}")
         return f"SELECT * REPLACE ({', '.join(parts)}) FROM {input_ref}"
 
     def describe(self, params):
-        return "Cast: " + ", ".join(
-            f"{c} → {normalize_dtype_name(t)}" for c, t in params["columns"].items()
-        )
+        casts = ", ".join(f"{c} → {normalize_dtype_name(t)}" for c, t in params["columns"].items())
+        return f"Cast: {casts}" + (" (numbers in text)" if params.get("numbers") else "")
 
     def explain(self, df, params):
         """The first value a strict cast met that doesn't fit, and how many others don't."""
         if not params.get("strict", True):
             return None
+        numbers = params.get("numbers", False)
         schema = frame_schema(df)
         for c, t in params["columns"].items():
             col = pl.col(c)
             misfit = (
                 col.is_not_null()
-                & cast_expr(col, schema[c], parse_dtype(t), strict=False).is_null()
+                & cast_expr(col, schema[c], parse_dtype(t), strict=False, numbers=numbers).is_null()
             )
             value, n = (
                 df.lazy()

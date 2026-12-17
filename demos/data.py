@@ -79,6 +79,28 @@ def cities(path: Path) -> None:
     ).write_parquet(path)
 
 
+def invoice(path: Path) -> None:
+    """Invoice lines as a spreadsheet exports them: money, percentages, and weights as
+    text, with a refund in accounting parentheses."""
+    pl.DataFrame(
+        {
+            "item": ["Teapot", "Mug", "Kettle", "Tea tin", "Strainer", "Tray", "Cozy", "Urn"],
+            "amount": [
+                "$1,234.50",
+                "$9.50",
+                "$59.00",
+                "($14.25)",
+                "$6.75",
+                "$2,016.00",
+                "$18.40",
+                "$3,450.00",
+            ],
+            "discount": ["15%", "0%", "10%", "0%", "5%", "20%", "0%", "12%"],
+            "weight": ["1,250 g", "310 g", "980 g", "120 g", "45 g", "2,400 g", "90 g", "6,800 g"],
+        }
+    ).write_csv(path)
+
+
 def shop_duckdb(path: Path) -> None:
     """A shop: customers, orders, and products, and a view of the biggest spenders."""
     import duckdb
@@ -149,6 +171,7 @@ FILES = {
     "readings.parquet": readings,
     "signups.parquet": signups,
     "cities.parquet": cities,
+    "invoice.csv": invoice,
     "shop.duckdb": shop_duckdb,
     "app.sqlite": shop_sqlite,
 }

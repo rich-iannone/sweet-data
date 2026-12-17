@@ -32,7 +32,7 @@ from ...core.clipboard import (
     to_tsv,
     write_clipboard,
 )
-from ...core.databases import is_database_source
+from ...core.databases import SERVERS, database_format, is_database_source, redact
 from ...core.diff import STATUS
 from ...core.find import count_matches, match_expr, next_match
 from ...core.io import write_file
@@ -42,13 +42,14 @@ from ...core.view import ROW_ID, TableView
 from ...core.workspace import Workspace
 from ...core.policy import Policy
 from ...core.session import Selection, Session
+from ...core.sources import open_sources
 from ...core.stream import LIVE_SEQ, is_stream_target
 from ...session.server import SessionServer
 from .commands import COMMANDS, COMMANDS_BY_ID, SweetCommands, bindings
 from .data_view import DataView, format_value, short_type
 from .find import FindBar
-from .forms import CastForm, DedupeForm, FillForm, suggest_type
-from .panels import ConfirmScreen, Inspector, OverviewScreen, PromptScreen
+from .forms import CastForm, DedupeForm, FillForm, suggest_numbers, suggest_type
+from .panels import ConfirmScreen, Inspector, OverviewScreen, PromptScreen, QuitScreen
 from .paste import PasteScreen, cell_columns, row_columns
 from .steps_panel import ComposerScreen, StepsPanel
 
@@ -75,7 +76,8 @@ class ViewerApp(App):
     #grid { width: 1fr; height: 1fr; }
     #status { height: 1; background: $panel; color: $text-muted; padding: 0 1; }
     #empty {
-        width: 1fr; height: 1fr; content-align: center middle; color: $text-muted;
+        width: 1fr; height: 1fr; content-align: center middle; text-align: center;
+        color: $text-muted;
     }
     #agent-strip { height: 1; background: $primary-darken-2; color: $text; padding: 0 1; }
     #agent-strip.hidden { display: none; }
@@ -89,8 +91,8 @@ class ViewerApp(App):
     #: SQL in a database would read around the columns masked from agents.
     HUMAN_ONLY = frozenset(
         {"preview.accept", "preview.reject", "agent.mode", "agent.stop", "policy.mask_column",
-         "policy.mask_pii", "demo.resume", "app.quit", "file.open", "file.query", "file.save",
-         "edit.copy", "edit.paste"}
+         "policy.mask_pii", "demo.resume", "app.quit", "file.open", "file.database",
+         "file.query", "file.save", "edit.copy", "edit.paste"}
     )  # fmt: skip
     #: Commands that change data (agents need 'auto' mode)
     DATA_COMMANDS = frozenset(
@@ -98,15 +100,18 @@ class ViewerApp(App):
          "column.drop", "history.undo", "history.redo", "step.new", "row.insert_below",
          "row.insert_above", "row.delete", "row.dedupe", "column.add", "column.rename",
          "column.cast", "column.fill", "column.move_left", "column.move_right",
-         "column.move_first", "column.move_last"}
+         "column.move_first", "column.move_last", "sheet.new"}
     )  # fmt: skip
     #: Rows a key deletes, sets, clears, copies, or pastes at most (more is a job for a
     #: step, or for saving the data)
     MAX_ROWS = 10_000
     #: Actions of commands that work before any data is open (the rest are hidden)
     NO_DATA_ACTIONS = frozenset(
-        {"open_file", "quit", "agent_mode", "stop_agents", "resume_agent", "paste"}
+        {"open_file", "open_database", "new_sheet", "quit", "agent_mode", "stop_agents",
+         "resume_agent", "paste"}
     )  # fmt: skip
+    #: A new sheet's size: columns column_1, column_2, ... (text until a value is typed)
+    NEW_SHEET = (5, 10)
     #: Read and write the system clipboard (pbcopy and pbpaste, say) as well as the
     #: terminal's. Tests and demo recordings turn it off.
     system_clipboard = True
@@ -165,6 +170,10 @@ class ViewerApp(App):
         self._find_generation = 0
         self._find_at: tuple[int, int] | None = None
         self._find_total: int | None = None
+        # Each sheet's steps (see `_saved_as`) when it opened or was last saved, as data or
+        # as a pipeline that replays it; None for pasted data that's never been saved
+        self._saved: dict[str, tuple[str, ...] | None] = {}
+        self._quit_confirm: QuitScreen | None = None  # Asking to quit without saving
 
     # -- layout -------------------------------------------------------------------
 
@@ -174,7 +183,12 @@ class ViewerApp(App):
         with Horizontal(id="main"):
             yield StepsPanel(id="steps", classes="hidden")
             yield DataView(id="grid")
-            yield Static("Open a file with [b]Ctrl+O[/b], or run [b]sweet <path>[/b]", id="empty")
+            yield Static(
+                "Open a file with [b]Ctrl+O[/b], or run [b]sweet <path>[/b]\n"
+                "[b]Ctrl+N[/b] starts an empty sheet to type into\n"
+                "[dim]Ctrl+P › Open database… connects to Postgres or MySQL[/dim]",
+                id="empty",
+            )
             yield Inspector(id="inspector", classes="hidden")
         yield FindBar(id="find", classes="hidden")
         yield Static("", id="agent-strip", classes="hidden")
@@ -327,8 +341,18 @@ class ViewerApp(App):
                 on_skip=lambda t, e: skipped.update({t: str(e)}),
             )
         except Exception as e:
-            self.notify(f"Couldn't open {target}: {e}", severity="error", timeout=8)
+            self.notify(
+                f"Couldn't open {escape(redact(target))}: {escape(redact(str(e)))}",
+                severity="error",
+                timeout=8,
+            )
             return False
+        self._show_opened(names, skipped)
+        return True
+
+    def _show_opened(self, names: list[str], skipped: dict[str, str]) -> None:
+        """Add views of just-opened sheets, showing the first (and say what a database
+        opened, and which of its tables it `skipped`)."""
         for name in names:
             self._add_sheet_view(name, show=name == names[0])
         source = self.workspace._sources[names[0]]
@@ -342,10 +366,56 @@ class ViewerApp(App):
             )
         for name, error in skipped.items():
             self.notify(f"Skipped table {name}: {error}", severity="warning", timeout=8)
-        return True
+
+    def action_open_database(self) -> None:
+        self.push_screen(
+            PromptScreen(
+                "Open a database: a postgres:// or mysql:// connection string, or a DuckDB "
+                "or SQLite file\n[dim]Each of its tables and views opens as a sheet[/dim]",
+                placeholder="postgres://user:password@host:5432/analytics",
+            ),
+            self._open_database,
+        )
+
+    def _open_database(self, target: str | None) -> None:
+        target = (target or "").strip()
+        if not target:
+            return
+        kind = database_format(target)
+        if kind is None:
+            self.notify(
+                f"{escape(redact(target))} isn't a database: give a postgres:// or mysql:// "
+                "connection string, or a .duckdb, .sqlite, or .db file",
+                severity="warning",
+                timeout=8,
+            )
+        elif kind in SERVERS:
+            self.notify(f"Connecting to {escape(redact(target))}…", timeout=10)
+            self._connect(target)
+        else:
+            self.open_target(target)
+
+    @work(thread=True, group="connect", exit_on_error=False)
+    def _connect(self, target: str) -> None:
+        """Open a database server's tables (off the UI thread: a server can be slow)."""
+        skipped: dict[str, str] = {}
+        try:
+            opened = open_sources(
+                target, lazy=self.lazy, on_skip=lambda t, e: skipped.update({t: str(e)})
+            )
+        except Exception as e:
+            message = f"Couldn't connect to {escape(redact(target))}: {escape(redact(str(e)))}"
+            self.call_from_thread(self.notify, message, severity="error", timeout=10)
+            return
+        self.call_from_thread(self._connected, opened, skipped)
+
+    def _connected(self, opened: list[Any], skipped: dict[str, str]) -> None:
+        self.clear_notifications()  # (The "Connecting…" one)
+        self._show_opened(self.workspace.add_sheets(opened), skipped)
 
     def _add_sheet_view(self, name: str, *, show: bool = True) -> None:
         self.views[name] = TableView(self.workspace, name)
+        self._saved.setdefault(name, self._saved_as(name))
         tabs = self.query_one("#sheets", Tabs)
         tab_id = f"sheet-{len(self.views)}"
         self._tab_sheets[tab_id] = name
@@ -560,6 +630,41 @@ class ViewerApp(App):
         if column in self.grid.columns:
             self.grid.move_cursor(column=column)
             self.grid.focus()
+
+    def action_goto_row(self) -> None:
+        view = self.view
+        if view is None:
+            return
+        known = view.known_row_count
+        rows = f"1 to {known:,}" if known is not None else "from 1"
+        self.push_screen(
+            PromptScreen(f"Go to row ({rows}; -1 is the last)", placeholder="A row number"),
+            self.goto_row,
+        )
+
+    def goto_row(self, text: str | None) -> None:
+        """Move the cursor to row `text` (counting from 1, or back from the end if it's
+        negative), or as near it as there's a row."""
+        text = (text or "").strip()
+        if not text or self.view is None:
+            return
+        try:
+            number = int(text.replace(",", "").replace("_", ""))
+        except ValueError:
+            self.notify(f"{escape(text)} isn't a row number", severity="warning")
+            return
+        grid = self.grid
+        if number < 0 or number > grid.total_rows:
+            grid.count_rows()  # (A lazy view's count may not be known yet)
+        total = grid.total_rows
+        row = number - 1 if number >= 0 else total + number
+        if not 0 <= row < total:
+            self.notify(
+                f"There's no row {number:,} (the sheet has {_plural(total, 'row')})",
+                severity="warning",
+            )
+        grid.move_cursor(row=min(max(row, 0), max(total - 1, 0)))
+        grid.focus()
 
     # -- actions ------------------------------------------------------------------
 
@@ -839,6 +944,7 @@ class ViewerApp(App):
         if place == "sheet":
             name = self.workspace._unique_sheet_name("pasted")
             self.workspace.load_df(table_frame(table, header), name=name)
+            self._saved[name] = None  # (It's only on the clipboard)
             self._add_sheet_view(name)
             self.notify(f"Pasted {_cells(len(body), table.num_cols)} as the sheet {name}")
             return
@@ -1233,13 +1339,15 @@ class ViewerApp(App):
             return
         schema = self.view.schema
         sample = self.view.cached_chunk(0)
-        suggestion = None
+        suggestion, numbers = None, False
         if len(columns) == 1 and sample is not None and schema[columns[0]] == pl.String:
             suggestion = suggest_type(sample[columns[0]])
+            if suggestion is None:
+                suggestion = suggest_numbers(sample[columns[0]])
+                numbers = suggestion is not None
+        dtypes = [schema[c] for c in columns]
         self.push_screen(
-            CastForm(
-                columns, [schema[c] for c in columns], self._form_preview, suggestion=suggestion
-            ),
+            CastForm(columns, dtypes, self._form_preview, suggestion=suggestion, numbers=numbers),
             self._preview_from_form,
         )
 
@@ -1309,6 +1417,24 @@ class ViewerApp(App):
 
         self.push_screen(FileBrowserModal(), lambda path: path and self.open_target(path))
 
+    def action_new_sheet(self) -> None:
+        """Start an empty sheet to type into: a few text columns of nulls."""
+        columns, rows = self.NEW_SHEET
+        name = self.workspace._unique_sheet_name("untitled")
+        frame = pl.DataFrame(
+            {f"column_{i}": [None] * rows for i in range(1, columns + 1)},
+            schema={f"column_{i}": pl.String for i in range(1, columns + 1)},
+        )
+        self.workspace.load_df(frame, name=name)
+        self._saved[name] = ()
+        self._add_sheet_view(name)
+        self.grid.focus()
+        self.notify(
+            f"New sheet [b]{escape(name)}[/b] · ⏎ types into a cell (a column's first value "
+            "sets its type), + adds a row, = a column, R renames one",
+            timeout=8,
+        )
+
     def action_query_database(self) -> None:
         view = self.view
         if view is None:
@@ -1376,6 +1502,7 @@ class ViewerApp(App):
         except Exception as e:
             self.notify(f"Couldn't save {path}: {e}", severity="error", timeout=8)
             return
+        self._mark_saved(view.sheet, "data")
         self.notify(f"Saved {path}")
 
     def action_save_pipeline(self) -> None:
@@ -1403,9 +1530,64 @@ class ViewerApp(App):
         except Exception as e:
             self.notify(f"Couldn't save pipeline: {e}", severity="error", timeout=8)
             return
+        self._mark_saved(self.view.sheet, "pipeline")
         manual = sum(1 for s in pipeline.steps if s.kind == "manual")
         note = f" ({manual} manual edit(s) can't be replayed)" if manual else ""
         self.notify(f"Saved {len(pipeline.steps)} step(s) to {path}{note}")
+
+    # -- quitting ------------------------------------------------------------------------
+
+    def _saved_as(self, name: str) -> tuple[str, ...]:
+        """A sheet's steps, to compare with what it had when last saved."""
+        return tuple(repr(s.to_dict()) for s in self.workspace.steps(name))
+
+    def _mark_saved(self, name: str | None, what: str) -> None:
+        """Note that sheet `name` was saved, as "data" or as code (a pipeline, say). Code
+        only keeps the changes to data read from somewhere, and only if it replays them."""
+        if name not in self.views:
+            return
+        if what != "data":
+            replays = all(s.kind != "manual" for s in self.workspace.steps(name))
+            if not self.workspace._sources.get(name) or not replays:
+                return
+        self._saved[name] = self._saved_as(name)
+
+    def _unsaved(self) -> list[str]:
+        """What quitting would lose: a line for each sheet changed since it was saved."""
+        lines = []
+        for name in self.views:
+            saved, now = self._saved.get(name, ()), self._saved_as(name)
+            if saved is None:
+                lines.append(f"[b]{escape(name)}[/b] · never saved")
+            elif now[: len(saved)] != saved:
+                lines.append(f"[b]{escape(name)}[/b] · changed since it was saved")
+            elif len(now) > len(saved):
+                steps = _plural(len(now) - len(saved), "step")
+                lines.append(f"[b]{escape(name)}[/b] · {steps} not saved")
+        return lines
+
+    async def action_quit(self) -> None:
+        """Quit, asking first if there are changes that aren't saved (q again quits)."""
+        if self._quit_confirm is not None:
+            self.exit()
+            return
+        unsaved = self._unsaved()
+        if not unsaved:
+            self.exit()
+            return
+        shown = unsaved[:6] + ([f"and {len(unsaved) - 6} more"] if len(unsaved) > 6 else [])
+        lines = "\n".join(f"  {line}" for line in shown)
+        self._quit_confirm = QuitScreen(
+            f"[b]Quit without saving?[/b]\n\n{lines}\n\n"
+            "[dim]w saves a sheet's data, and p its steps as a pipeline[/dim]"
+        )
+
+        def done(quit: bool | None) -> None:
+            self._quit_confirm = None
+            if quit:
+                self.exit()
+
+        self.push_screen(self._quit_confirm, done)
 
     # -- steps, previews, and time travel ----------------------------------------------
 
@@ -1615,6 +1797,7 @@ class ViewerApp(App):
             except (StepError, ValueError) as e:
                 self.notify(str(e), severity="error", timeout=8)
                 return
+            self._saved[name] = ()  # (Its steps are saved nowhere yet)
             self._add_sheet_view(name)
             self.notify(f"Branched '{name}' after step {index}")
 
@@ -1764,6 +1947,8 @@ class ViewerApp(App):
             self._update_steps_panel()
         elif event in ("accept", "reject"):
             self._update_steps_panel()
+        elif event == "export":
+            self._mark_saved(data.get("sheet"), "data" if data.get("what") == "data" else "code")
         elif event == "highlight":
             highlight = data.get("highlight")
             if highlight and self.view is not None and highlight["sheet"] == self.view.sheet:

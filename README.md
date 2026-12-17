@@ -70,7 +70,8 @@ That's it: you're in. These are the keys to know, and `Ctrl+P` finds every comma
 | `t` | The steps panel: every change, as code |
 | `u` / `U` | Undo / redo |
 | `w` / `p` | Save the data / save the steps as a pipeline |
-| `q` | Quit |
+| `Ctrl+G` | Go to a row by its number |
+| `q` | Quit (asking first if there are changes you haven't saved) |
 
 ## Open anything, fast
 
@@ -95,11 +96,11 @@ Sweet reads Parquet, CSV, TSV, JSON, NDJSON, Arrow (Feather), Avro, and Excel. L
   </picture>
 </p>
 
-Each edit is one key. `Enter` edits a cell, `+` and `O` insert a row below or above, `x` deletes rows, `=` adds a column (a name, or `name = SQL`), `R` renames one, `<` and `>` move columns, and `d` drops them. `C` changes a column's type, `F` fills its nulls (with a value, or down or up), and `D` removes duplicate rows. Those three show you exactly what they'd change before you press `a` to accept: changed cells are marked and removed rows are struck through. So does `n`, where you write a step of your own in SQL or Polars.
+Each edit is one key. `Enter` edits a cell, `+` and `O` insert a row below or above, `x` deletes rows, `=` adds a column (a name, or `name = SQL`), `R` renames one, `<` and `>` move columns, and `d` drops them. `C` changes a column's type (reading text like "$1,234.50" as the number in it, if you like), `F` fills its nulls (with a value, or down or up), and `D` removes duplicate rows. Those three show you exactly what they'd change before you press `a` to accept: changed cells are marked and removed rows are struck through. So does `n`, where you write a step of your own in SQL or Polars.
 
 Every change lands in the steps panel (`t`). View the data as of any step, switch a step off, edit it, reorder it, remove it, or branch a new sheet from that point, and press `L` to read the steps as SQL instead of Polars.
 
-Working with cells is quick too. Select a block with `Shift` and the arrows: `Enter` sets every cell in it, `Del` clears them, and `y` copies them as tab-separated text that spreadsheets paste as cells. Paste (`Cmd+V` or `Ctrl+V`) puts a value into the selected cells, or a table copied from a spreadsheet or a web page into the cells at the cursor, as new rows matched by column name, or as a new sheet. `/` finds text, whole cells, or a regular expression, and replacing shows you the change first.
+Working with cells is quick too. Select a block with `Shift` and the arrows: `Enter` sets every cell in it, `Del` clears them, and `y` copies them as tab-separated text that spreadsheets paste as cells. Paste (`Cmd+V` or `Ctrl+V`) puts a value into the selected cells, or a table copied from a spreadsheet or a web page into the cells at the cursor, as new rows matched by column name, or as a new sheet. `/` finds text, whole cells, or a regular expression, and replacing shows you the change first. And `Ctrl+N` starts an empty sheet to type into: a column's first value sets its type.
 
 ## Your agent, in your view
 

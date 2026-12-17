@@ -231,7 +231,7 @@ class PromptScreen(ModalScreen[str | None]):
         width: 70; max-width: 100%; height: auto;
         border: thick $accent; background: $surface; padding: 1 2;
     }
-    PromptScreen Label { margin-bottom: 1; }
+    PromptScreen Label { width: 100%; margin-bottom: 1; }
     """
 
     def __init__(self, prompt: str, value: str = "", placeholder: str = "") -> None:
@@ -290,3 +290,12 @@ class ConfirmScreen(ModalScreen[bool]):
 
     def on_button_pressed(self, event: Button.Pressed) -> None:
         self.dismiss(event.button.id == "confirm-yes")
+
+
+class QuitScreen(ConfirmScreen):
+    """Asks before quitting with changes that aren't saved. q (again) quits too."""
+
+    BINDINGS = [Binding("q", "dismiss(True)", "Quit")]
+
+    def __init__(self, message: str) -> None:
+        super().__init__(message, "Quit")

@@ -366,6 +366,8 @@ async def test_empty_screen_hides_data_commands():
         await settle(pilot)
         assert not app.check_action("sort", (False,))
         assert app.check_action("open_file", ()) and app.check_action("quit", ())
+        assert app.check_action("new_sheet", ()) and app.check_action("open_database", ())
+        assert not app.check_action("goto_row", ())
         shown = {b.binding.action for b in app.active_bindings.values()}
         assert "sort(False)" not in shown and "quit" in shown
 
@@ -571,3 +573,131 @@ async def test_proposal_in_panel(trips):
         await settle(pilot)
         assert app.workspace.proposals == []
         assert app.workspace.steps()[0].author == "agent:test"
+
+
+# -----------------------------------------------------------------------------
+# Going to a row, new sheets, and quitting with changes that aren't saved
+# -----------------------------------------------------------------------------
+
+from sweet.core.clipboard import parse_table  # noqa: E402
+from sweet.ui.viewer.panels import QuitScreen  # noqa: E402
+
+
+async def test_go_to_row(trips, monkeypatch):
+    notes = []
+    monkeypatch.setattr(ViewerApp, "notify", lambda self, message, **kw: notes.append(message))
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        await pilot.press("ctrl+g")
+        await settle(pilot)
+        label = str(app.screen.query_one("Label").render())
+        assert "Go to row (1 to 5,000; -1 is the last)" in label
+        await answer_prompt(pilot, "1,000")
+        assert app.grid.cursor_row == 999 and app.grid.has_focus
+        await wait_for(pilot, lambda: app.grid.current_row() is not None)
+        assert app.grid.current_row()["trip_id"] == 999
+        app.goto_row("-2")
+        assert app.grid.cursor_row == N - 2
+        app.goto_row("ten")
+        assert notes[-1] == "ten isn't a row number" and app.grid.cursor_row == N - 2
+        for text, row in (("99999", N - 1), ("0", 0), ("-99999", 0)):
+            app.goto_row(text)
+            assert app.grid.cursor_row == row
+            assert notes[-1].startswith(f"There's no row {int(text):,} (the sheet has 5,000 rows)")
+
+
+async def test_go_to_row_before_the_rows_are_counted(trips, monkeypatch):
+    # (Without the background count, a lazy view's size is unknown until it's needed)
+    monkeypatch.setattr(ViewerApp, "_count_rows", lambda self, view: None)
+    monkeypatch.setattr(ViewerApp, "_compute_stats", lambda self, view: None)
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        assert app.view.known_row_count is None
+        await pilot.press("ctrl+g")
+        await settle(pilot)
+        label = str(app.screen.query_one("Label").render())
+        assert "Go to row (from 1; -1 is the last)" in label
+        await answer_prompt(pilot, "-1")
+        assert app.grid.cursor_row == N - 1
+
+
+async def test_new_sheet_to_type_into(tmp_path):
+    app = ViewerApp([])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        await pilot.press("ctrl+n")
+        await settle(pilot)
+        assert app.sheet == "untitled" and app.grid.display and app.grid.has_focus
+        assert app.grid.columns == [f"column_{i}" for i in range(1, 6)]
+        assert app.view.known_row_count == 10
+        assert app._unsaved() == []  # Nothing in it to lose yet
+        await pilot.press("enter")
+        await answer_prompt(pilot, "12.5")
+        # The first value in a column sets its type
+        assert app.workspace.df["column_1"].to_list()[:2] == [12.5, None]
+        assert app._unsaved() == ["[b]untitled[/b] · 2 steps not saved"]
+        # Its steps saved as a pipeline replay on nothing, so they don't keep it
+        await pilot.press("p")
+        await answer_prompt(pilot, str(tmp_path / "untitled.sweet.yaml"))
+        assert app._unsaved()
+        await pilot.press("w")
+        await answer_prompt(pilot, str(tmp_path / "typed.csv"))
+        assert app._unsaved() == []
+        await pilot.press("ctrl+n")
+        await settle(pilot)
+        assert app.screen_state()["sheets"] == ["untitled", "untitled_2"]
+
+
+async def test_quit_asks_first_about_changes_not_saved(trips, tmp_path):
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.grid.move_cursor(column="vendor")
+        await pilot.press("d")
+        await settle(pilot)
+        await pilot.press("q")
+        await settle(pilot)
+        assert isinstance(app.screen, QuitScreen)
+        message = str(app.screen.query_one("#confirm-message").render())
+        assert "Quit without saving?" in message and "trips · 1 step not saved" in message
+        await pilot.press("escape")
+        await settle(pilot)
+        assert app.is_running and not app.screen.is_modal
+        # Undone back to what was opened, there's nothing to lose
+        await pilot.press("u")
+        await settle(pilot)
+        assert app._unsaved() == []
+        await pilot.press("U")
+        await settle(pilot)
+        assert app._unsaved() == ["[b]trips[/b] · 1 step not saved"]
+        # Steps saved as a pipeline replay on the file, so they're kept
+        await pilot.press("p")
+        await answer_prompt(pilot, str(tmp_path / "trips.sweet.yaml"))
+        assert app._unsaved() == []
+        await pilot.press("u")
+        await settle(pilot)
+        assert app._unsaved() == ["[b]trips[/b] · changed since it was saved"]
+        # As is what an agent exports
+        app.session.export(str(tmp_path / "trips.parquet"), author="agent:test")
+        await settle(pilot)
+        assert app._unsaved() == []
+        await pilot.press("q")
+        await pilot.pause()
+        assert not app.is_running  # Without asking
+
+
+async def test_quit_twice_to_lose_a_pasted_sheet():
+    app = ViewerApp([])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app._paste_table(parse_table("a\tb\n1\t2\n"), "sheet", True)
+        await settle(pilot)
+        assert app._unsaved() == ["[b]pasted[/b] · never saved"]  # (Even unchanged)
+        await pilot.press("q")
+        await settle(pilot)
+        assert isinstance(app.screen, QuitScreen)
+        await pilot.press("q")
+        await pilot.pause()
+        assert not app.is_running

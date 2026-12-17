@@ -8,6 +8,7 @@ accepted or rejected.
 
 from __future__ import annotations
 
+import re
 from collections.abc import Callable
 from typing import Any
 
@@ -31,7 +32,7 @@ from textual.widgets import (
 )
 from textual.widgets.option_list import Option
 
-from ...core.steps import Step, StepError, cast_expr, dtype_name, typed_value
+from ...core.steps import Step, StepError, cast_expr, dtype_name, number_text, typed_value
 from .data_view import short_type
 
 #: Types a column can be changed to, with what each holds
@@ -62,6 +63,27 @@ def suggest_type(sample: pl.Series) -> str | None:
     return None
 
 
+def suggest_numbers(sample: pl.Series) -> str | None:
+    """Int64 or Float64 if all of a text sample is numbers in text (as "$1,234.50", "12%",
+    or "1,234 kg"), with little else in it; else None."""
+    values = sample.drop_nulls()
+    if values.dtype != pl.String or values.len() == 0:
+        return None
+    v = pl.col("v")
+    # (A few characters besides the number, as a currency or a unit, and no more)
+    found = number_text(v).is_not_null() & (v.str.replace_all(r"[\d,.\s]", "").str.len_chars() <= 3)
+    frame = values.to_frame("v")
+    if not frame.select(found.all()).item():
+        return None
+    for name in ("Int64", "Float64"):
+        try:
+            frame.select(cast_expr(v, pl.String, getattr(pl, name), numbers=True))
+        except Exception:
+            continue
+        return name
+    return None
+
+
 def _subject(columns: list[str]) -> str:
     """What a form's title says it works on: the column, or how many."""
     return columns[0] if len(columns) == 1 else f"{len(columns)} columns"
@@ -85,7 +107,7 @@ class StepForm(ModalScreen[tuple[Step, Any] | None]):
         border: thick $accent; border-title-color: $accent; border-title-style: bold;
         background: $surface; padding: 0 1;
     }
-    StepForm .hint { color: $text-muted; }
+    StepForm .hint { width: 100%; color: $text-muted; }
     StepForm .section { margin-top: 1; }
     StepForm OptionList {
         height: auto; max-height: 10; border: none; padding: 0; background: $surface;
@@ -182,19 +204,25 @@ class CastForm(StepForm):
         preview: Callable[[Step], Any],
         *,
         suggestion: str | None = None,
+        numbers: bool = False,
     ) -> None:
+        """`suggestion` is the type the values look like, and `numbers` says they're
+        numbers in text (so the form starts with "Numbers in text" ticked)."""
         super().__init__(f"Change type: {_subject(columns)}", preview)
         self._columns = columns
         self._current = {dtype_name(d) for d in dtypes}
         self._dtypes = dtypes
         self._suggestion = suggestion
+        self._numbers = numbers
 
     def fields(self) -> ComposeResult:
         if len(self._columns) == 1:
             now = f"{self._columns[0]} is {short_type(self._dtypes[0])} now"
         else:
             now = ", ".join(f"{c} ({short_type(d)})" for c, d in zip(self._columns, self._dtypes))
-        if self._suggestion:
+        if self._suggestion and self._numbers:
+            now += f" · its values look like numbers in text ({self._suggestion})"
+        elif self._suggestion:
             now += f" · its values look like {self._suggestion}"
         yield Label(now, classes="hint")
         options = []
@@ -205,6 +233,12 @@ class CastForm(StepForm):
                 label.append("  (now)", "dim italic")
             options.append(Option(label, id=name, disabled=current))
         yield OptionList(*options, id="cast-types", classes="section")
+        yield Checkbox(
+            "Numbers in text: read $1,234.50 as 1234.5, and 12% as 12",
+            self._numbers,
+            id="cast-numbers",
+            compact=True,
+        )
         yield Checkbox(
             "Strict: stop if a value doesn't fit (else it's null)",
             True,
@@ -219,16 +253,41 @@ class CastForm(StepForm):
         if start is None:
             start = next(n for n in ("String", "Float64", "Int64") if self._current != {n})
         types.highlighted = names.index(start)
+        self._show_numbers(start)
 
-    def build(self) -> Step:
+    def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
+        self._show_numbers(event.option.id)
+
+    def _show_numbers(self, target: str | None) -> None:
+        """Offer "Numbers in text" for text columns changing to a number."""
+        text = any(d == pl.String for d in self._dtypes)
+        self.query_one("#cast-numbers").display = text and target in ("Int64", "Float64")
+
+    def _target(self) -> str:
         types = self.query_one("#cast-types", OptionList)
         if types.highlighted is None:
             raise StepError("Pick a type")
-        target = types.get_option_at_index(types.highlighted).id
+        return types.get_option_at_index(types.highlighted).id
+
+    def build(self) -> Step:
+        target = self._target()
         params: dict[str, Any] = {"columns": {c: target for c in self._columns}}
+        numbers = self.query_one("#cast-numbers", Checkbox)
+        if numbers.display and numbers.value:
+            params["numbers"] = True
         if not self.query_one("#cast-strict", Checkbox).value:
             params["strict"] = False
         return Step("cast", params)
+
+    def show_error(self, error: Exception) -> None:
+        super().show_error(error)
+        numbers = self.query_one("#cast-numbers", Checkbox)
+        first = str(error).strip().splitlines()[0]
+        # (As "'$1,234' in amount doesn't fit Int64": a value with a number in it)
+        misfit = re.search(r"'([^']*)' in .* doesn't fit", first)
+        if numbers.display and not numbers.value and misfit and re.search(r"\d", misfit[1]):
+            hint = "Tick “Numbers in text” to read the number in each value"
+            self.query_one("#form-error", Static).update(Text(f"{first}\n{hint}"))
 
 
 class FillForm(StepForm):
@@ -339,4 +398,12 @@ class DedupeForm(StepForm):
         return Step("dedupe", params)
 
 
-__all__ = ["CAST_TYPES", "CastForm", "DedupeForm", "FillForm", "StepForm", "suggest_type"]
+__all__ = [
+    "CAST_TYPES",
+    "CastForm",
+    "DedupeForm",
+    "FillForm",
+    "StepForm",
+    "suggest_numbers",
+    "suggest_type",
+]

@@ -1,0 +1,213 @@
+title: "Sweet R1 · PR 6: the rest of the classic UI"
+summary: >
+  The last of what the classic UI could do, now in the viewer. **Change type** (`C`) reads
+  numbers in text like "$1,234.50" and "15%". **Ctrl+G** goes to a row by its number.
+  **Ctrl+N** starts an empty sheet to type into. Quitting with changes that aren't saved
+  asks first. And **Open database…** in the palette connects to a Postgres or MySQL server,
+  or opens a DuckDB or SQLite file, from inside the app (before, only `--db` could).
+base: main
+data: data.py
+
+scenes:
+  - id: numbers
+    title: Read the numbers in text like "$1,234.50"
+    note: >
+      Spreadsheets export money, percentages, and weights as text. Changing such a column's
+      type to a number now offers **Numbers in text**, which reads the number in each value:
+      currency signs, spaces, and thousands commas are dropped, and a refund in accounting
+      parentheses is negative. It's an option on the `cast` step, so the pipeline, its
+      Polars code, and its SQL all do the same.
+    size: [120, 24]
+    open: [invoice.csv]
+    setup: right
+    compare: true
+    steps:
+      - press: C
+        caption: >
+          Changing the type of **amount**, the form says its values look like numbers in
+          text (Float64), and starts with **Numbers in text** ticked. Before, it had no such
+          option and suggested nothing.
+        highlight: ["CastForm .hint", "#cast-numbers"]
+      - press: enter
+        caption: >
+          The preview changes **amount** to `f64`. Before, the same cast stopped with an
+          error: '$1,234.50' in amount doesn't fit Float64.
+        highlight: [{column: amount}]
+      - press: a
+        compare: false
+        caption: >
+          Applied: "$1,234.50" is 1,234.5, and the refund "($14.25)" is -14.25.
+        highlight: [{column: amount}]
+      - press: right C enter a
+        still: false
+        compare: false
+      - press: right C enter a
+        still: false
+        compare: false
+      - press: t
+        compare: false
+        caption: >
+          The same for **discount** ("15%" is 15, as Int64) and **weight** ("1,250 g" is
+          1,250). Each is one step, labeled **(numbers in text)**.
+        highlight: [StepsPanel, {column: discount}, {column: weight}]
+
+  - id: goto
+    title: Ctrl+G goes to a row by its number
+    note: >
+      Ctrl+G asks for a row number and moves the cursor there: from 1, or from the end with
+      a negative number (-1 is the last row). A number past the end goes to the last row,
+      with a warning. The classic UI did this with `:row`; `:` is kept for R2's command line.
+    size: [100, 24]
+    open: [readings.parquet]
+    compare: true
+    steps:
+      - press: ctrl+g
+        wait: 0.3
+        caption: >
+          It asks which row, and says how many there are. Before, Ctrl+G did nothing.
+        highlight: PromptScreen
+      - type: "750"
+        still: false
+        compare: false
+      - press: enter
+        compare: false
+        caption: >
+          The cursor is on row 750 (`reading_id` 749, as ids count from 0).
+        highlight: [{match: "750 +749"}, "#status"]
+      - press: ctrl+g
+        still: false
+        compare: false
+      - type: "5000"
+        still: false
+        compare: false
+      - press: enter
+        compare: false
+        caption: >
+          There's no row 5,000, so it goes to the last row, 1,000, and says so.
+        highlight: [Toast]
+
+  - id: new
+    title: Ctrl+N starts an empty sheet to type into
+    note: >
+      Ctrl+N opens a sheet named **untitled**: five text columns and ten empty rows, even
+      with nothing else open. A column's first value sets its type, `+` adds a row, `=` a
+      column, and `R` renames one. The empty screen says so, and points to Open database….
+    size: [100, 24]
+    compare: true
+    steps:
+      - wait: 0.2
+        caption: >
+          The empty screen now offers Ctrl+N, and Open database… in the palette, besides
+          Ctrl+O.
+        highlight: [{match: "Ctrl\\+N starts an empty sheet to type into"},
+                    {match: "Ctrl\\+P › Open database… connects to Postgres or MySQL"}]
+      - press: ctrl+n
+        caption: >
+          A sheet named **untitled** opens, five text columns by ten empty rows, with the
+          cursor in its first cell. Before, Ctrl+N did nothing.
+        highlight: [Toast]
+      - press: enter
+        still: false
+        compare: false
+      - type: Teapot
+        still: false
+        compare: false
+      - press: enter right enter
+        still: false
+        compare: false
+      - type: "34.50"
+        still: false
+        compare: false
+      - press: enter
+        compare: false
+        caption: >
+          Typing "Teapot" and then 34.50 fills two cells, and **column_2** is now `f64`, the
+          type of its first value.
+        highlight: [{column: column_1}, {column: column_2}]
+      - press: left R
+        still: false
+        compare: false
+      - type: item
+        still: false
+        compare: false
+      - press: enter right R
+        still: false
+        compare: false
+      - type: price
+        still: false
+        compare: false
+      - press: enter
+        compare: false
+        caption: >
+          Renamed with `R`, the columns are **item** and **price**. Every edit is a step, so
+          `u` undoes it and `p` saves the sheet's steps as a pipeline.
+        highlight: [{column: item}, {column: price}]
+
+  - id: quit
+    title: Quitting asks first when changes aren't saved
+    note: >
+      `q` (or Ctrl+Q) with changes that aren't saved asks first, and lists the sheets. A
+      sheet counts as saved once its data is saved (`w`), or its steps as a pipeline (`p`)
+      or code, by you or an agent, and when undo takes it back to what was saved. A pasted
+      sheet has never been saved.
+    size: [100, 24]
+    open: [cities.parquet, orders.parquet]
+    steps:
+      - press: x
+        still: false
+      - press: right_square_bracket d
+        still: false
+      - press: q
+        caption: >
+          With a row deleted from **orders** and the **city** column dropped from
+          **cities**, quitting asks first and lists both. `q` or ⏎ again quits, and Esc
+          stays. Before, `q` quit at once, and the changes were lost.
+        highlight: QuitScreen
+      - press: escape
+        caption: Esc goes back to the sheets, as they were.
+        highlight: [Tabs]
+      - press: w
+        still: false
+      - press: enter
+        wait: 0.3
+        caption: >
+          `w` saves **cities**, as the cities_sweet.parquet it offers.
+        highlight: [Toast]
+      - press: q
+        caption: >
+          Now quitting lists only **orders**.
+        highlight: QuitScreen
+
+  - id: database
+    title: Open database… connects from inside the app
+    note: >
+      **Open database…** (in the palette, Ctrl+P) takes a `postgres://` or `mysql://`
+      connection string, or a DuckDB or SQLite file, and opens each table and view as a
+      sheet. A server connects in the background, with a "Connecting…" toast, and no message
+      shows its password. Before, a server could only be opened with `sweet --db`.
+    size: [100, 26]
+    files: [shop.duckdb]
+    compare: true
+    steps:
+      - press: ctrl+p
+        still: false
+      - type: database
+        caption: >
+          Typing `database` in the palette finds **Open database…**, even with nothing open.
+          Before, it found only Query database…, which needs a database's sheet.
+        highlight: [{match: "Open database…"}]
+      - press: enter
+        compare: false
+        caption: >
+          It asks for a connection string or a database file. The placeholder shows the
+          form a connection string takes.
+        highlight: PromptScreen
+      - type: shop.duckdb
+        still: false
+        compare: false
+      - press: enter
+        wait: 0.5
+        compare: false
+        caption: >
+          shop.duckdb opens as four sheets: its tables, then its view.
+        highlight: [Tabs]

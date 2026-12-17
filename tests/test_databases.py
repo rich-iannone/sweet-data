@@ -518,3 +518,87 @@ async def test_viewer_query_needs_a_database(tmp_path, monkeypatch):
         app.run_command("file.query")
         await settle(pilot)
         assert "isn't from a database" in notes[-1]
+
+
+async def test_viewer_opens_a_database_from_the_palette(shop_duckdb, tmp_path, monkeypatch):
+    from sweet.ui.viewer import ViewerApp
+    from sweet.ui.viewer import app as viewer_app
+    from sweet.ui.viewer.panels import PromptScreen
+
+    from .test_viewer import SIZE, answer_prompt, settle
+
+    notes = []
+    monkeypatch.setattr(ViewerApp, "notify", lambda self, message, **kw: notes.append(message))
+    # A server (here, the DuckDB file standing in for one) is opened off the UI thread
+    asked = []
+
+    def server(target, **kw):
+        asked.append(target)
+        if "down" in target:
+            raise ValueError(f"Can't reach {target}")
+        return open_sources(str(shop_duckdb), **kw)
+
+    monkeypatch.setattr(viewer_app, "open_sources", server)
+    app = ViewerApp([])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.run_command("file.database")  # (With no data open, too)
+        await settle(pilot)
+        assert isinstance(app.screen, PromptScreen)
+        await answer_prompt(pilot, "postgres://ana:s3cret@db.example.com/shop")
+        await settle(pilot)
+        assert asked == ["postgres://ana:s3cret@db.example.com/shop"]
+        assert app.screen_state()["sheets"] == [
+            "customers",
+            "orders",
+            "staging.events",
+            "big_orders",
+        ]
+        assert notes[0] == "Connecting to postgres://ana:***@db.example.com/shop…"
+        assert "Opened 4 tables from shop.duckdb" in notes[-1]
+
+        # A server that can't be reached: an error, without the password
+        app.run_command("file.database")
+        await settle(pilot)
+        await answer_prompt(pilot, "mysql://ana:s3cret@down.example.com/shop")
+        await settle(pilot)
+        assert notes[-1].startswith("Couldn't connect to mysql://ana:***@down.example.com/shop")
+        assert all("s3cret" not in note for note in notes)
+        assert len(app.views) == 4
+
+        # A file opens as `sweet` opens it; anything else isn't a database
+        app.run_command("file.database")
+        await settle(pilot)
+        await answer_prompt(pilot, str(tmp_path / "notes.txt"))
+        assert "notes.txt isn't a database" in notes[-1]
+        sqlite = tmp_path / "small.sqlite"
+        con = sqlite3.connect(sqlite)
+        con.execute("CREATE TABLE things (id INTEGER)")
+        con.execute("INSERT INTO things VALUES (1), (2)")
+        con.commit()
+        con.close()
+        app.run_command("file.database")
+        await settle(pilot)
+        await answer_prompt(pilot, str(sqlite))
+        assert app.sheet == "things" and app.view.known_row_count == 2
+        assert len(asked) == 2  # (Not opened as a server)
+
+
+async def test_viewer_hides_passwords_when_a_server_fails(monkeypatch):
+    from sweet.core import sources
+    from sweet.ui.viewer import ViewerApp
+
+    from .test_viewer import SIZE, settle
+
+    def refuse(target, **kw):
+        raise ValueError(f"Connection to {target} refused")
+
+    notes = []
+    monkeypatch.setattr(ViewerApp, "notify", lambda self, message, **kw: notes.append(message))
+    monkeypatch.setattr(sources, "open_sources", refuse)  # (What `read_sheets` calls)
+    app = ViewerApp(["postgres://ana:s3cret@db.example.com/shop"])  # As `sweet --db` opens it
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        assert not app.views
+        assert notes[-1].startswith("Couldn't open postgres://ana:***@db.example.com/shop")
+        assert all("s3cret" not in note for note in notes)

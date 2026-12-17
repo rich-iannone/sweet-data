@@ -7,7 +7,7 @@ import pytest
 
 from sweet.ui.viewer import ViewerApp
 from sweet.ui.viewer.data_view import DataView
-from sweet.ui.viewer.forms import CastForm, DedupeForm, FillForm, suggest_type
+from sweet.ui.viewer.forms import CastForm, DedupeForm, FillForm, suggest_numbers, suggest_type
 from sweet.ui.viewer.panels import ConfirmScreen, PromptScreen
 
 from .test_viewer import N, SIZE, answer_prompt, settle, trips  # noqa: F401
@@ -160,6 +160,7 @@ async def test_strict_cast_errors_in_the_form(messy):
         assert app.screen is form  # "abc" isn't a number
         error = form.query_one("#form-error")
         assert error.display and "'abc' in amount doesn't fit Int64" in str(error.render())
+        assert "Numbers in text" not in str(error.render())  # (No number in "abc" to read)
         form.query_one("#cast-strict").value = False
         await settle(pilot)
         assert not error.display  # The error may not apply now
@@ -322,3 +323,65 @@ def test_suggest_type():
     assert suggest_type(pl.Series(["2026-01-01 10:00"])) == "Datetime"
     assert suggest_type(pl.Series(["x", "1"])) is None
     assert suggest_type(pl.Series([1, 2])) is None
+
+
+def test_suggest_numbers():
+    assert suggest_numbers(pl.Series(["$1,234.50", None, "$3"])) == "Float64"
+    assert suggest_numbers(pl.Series(["$1,234", "12%", "(7)"])) == "Int64"
+    assert suggest_numbers(pl.Series(["12 kg", "€5"])) == "Int64"
+    assert suggest_numbers(pl.Series(["about 20 dollars"])) is None  # Too much else
+    assert suggest_numbers(pl.Series(["abc", "$1"])) is None
+    assert suggest_numbers(pl.Series([None], dtype=pl.String)) is None
+    assert suggest_numbers(pl.Series([1, 2])) is None
+
+
+async def test_cast_reads_numbers_in_text(tmp_path):
+    path = tmp_path / "prices.csv"
+    pl.DataFrame(
+        {
+            "price": ["$1,234.50", "$12", None, "$7.25"],
+            "note": ["$10", "about 20 dollars", None, "3"],
+        }
+    ).write_csv(path)
+    app = ViewerApp([str(path)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.grid.move_cursor(column="price")
+        await pilot.press("C")
+        await settle(pilot)
+        form = app.screen
+        # Money looks like numbers in text: Float64, with "Numbers in text" ticked
+        assert "numbers in text (Float64)" in str(form.query_one(".hint").render())
+        assert form.query_one("#cast-types").highlighted_option.id == "Float64"
+        numbers = form.query_one("#cast-numbers")
+        assert numbers.display and numbers.value
+        types = form.query_one("#cast-types")
+        types.highlighted = [o.id for o in types.options].index("Date")
+        await settle(pilot)
+        assert not numbers.display  # Only for numbers
+        types.highlighted = [o.id for o in types.options].index("Float64")
+        await settle(pilot)
+        await pilot.press("ctrl+s")
+        await settle(pilot)
+        await pilot.press("a")
+        await settle(pilot)
+        assert app.workspace.df["price"].to_list() == [1234.5, 12.0, None, 7.25]
+        assert steps(app) == ["Cast: price → Float64 (numbers in text)"]
+
+        # Not offered ticked, a failed cast suggests it if a misfit has a number in it
+        app.grid.move_cursor(column="note")
+        await pilot.press("C")
+        await settle(pilot)
+        form = app.screen
+        numbers = form.query_one("#cast-numbers")
+        assert numbers.display and not numbers.value
+        await pilot.press("ctrl+s")
+        await settle(pilot)
+        error = str(form.query_one("#form-error").render())
+        assert "'$10' in note doesn't fit Float64" in error and "Numbers in text" in error
+        numbers.value = True
+        await pilot.press("ctrl+s")
+        await settle(pilot)
+        await pilot.press("a")
+        await settle(pilot)
+        assert app.workspace.df["note"].to_list() == [10.0, 20.0, None, 3.0]

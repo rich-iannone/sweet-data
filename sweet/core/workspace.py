@@ -846,6 +846,14 @@ class Workspace:
             query=query,
             on_skip=on_skip,
         )
+        return self.add_sheets(opened, name)
+
+    def add_sheets(self, opened: list[Any], name: str | None = None) -> list[str]:
+        """Add what `sources.open_sources()` opened as sheets, and return their names.
+
+        (So the opening, which can be slow for a database server, can happen elsewhere, as
+        on a thread.) `name` names the sheet only when there's one; the first becomes active.
+        """
         names = [self._add_opened(o, name if len(opened) == 1 else None) for o in opened]
         self._workbook.set_current_sheet(names[0])
         return names

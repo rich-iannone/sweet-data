@@ -358,6 +358,36 @@ def test_fill_sql_matches_apply(step, gaps):
     assert_frame_equal(actual, step.apply(gaps).sort("k"), check_dtypes=False)
 
 
+MONEY = ["$1,234.50", "12%", "-€5", "(7)", "USD 1 234", None, "+3", "12.", "−4.25", " 42 kg"]
+
+
+def test_cast_reads_numbers_in_text():
+    df = pl.DataFrame({"k": range(len(MONEY)), "v": MONEY, "n": range(len(MONEY))})
+    step = Step("cast", {"columns": {"v": "Float64", "n": "Float64"}, "numbers": True})
+    out = step.apply(df)
+    assert out["v"].to_list() == [1234.5, 12.0, -5.0, -7.0, 1234.0, None, 3.0, 12.0, -4.25, 42.0]
+    assert out["n"].dtype == pl.Float64  # A number column is just cast
+    assert step.label == "Cast: v → Float64, n → Float64 (numbers in text)"
+    assert_frame_equal(run_code(step.to_polars(), df), out)
+    assert_frame_equal(run_statements(step.to_polars_statements(), df), out)
+    conn = duckdb.connect()
+    conn.register("input", df.to_arrow())
+    sql = step.to_sql('"input"', df.columns)
+    actual = pl.from_arrow(conn.sql(f"SELECT * FROM ({sql}) ORDER BY k").to_arrow_table())
+    assert_frame_equal(actual, out, check_dtypes=False)
+    # Whole numbers, and text with no number in it: strictly an error, else null
+    whole = Step("cast", {"columns": {"v": "Int64"}, "numbers": True})
+    assert whole.apply(pl.DataFrame({"v": ["$1,234", "12%"]}))["v"].to_list() == [1234, 12]
+    with pytest.raises(StepError, match=r"'\$1,234.50' in v doesn't fit Int64"):
+        whole.apply(df)
+    bad = pl.DataFrame({"v": ["$5", "N/A"]})
+    with pytest.raises(StepError, match=r"'N/A' in v doesn't fit Float64$"):
+        Step("cast", {"columns": {"v": "Float64"}, "numbers": True}).apply(bad)
+    lenient = Step("cast", {"columns": {"v": "Float64"}, "numbers": True, "strict": False})
+    assert lenient.apply(bad)["v"].to_list() == [5.0, None]
+    assert run_code(lenient.to_polars(), bad)["v"].to_list() == [5.0, None]
+
+
 @pytest.fixture
 def words():
     return pl.DataFrame(
