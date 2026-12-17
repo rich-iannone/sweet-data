@@ -232,6 +232,13 @@ class TestPermissions:
         with pytest.raises(SessionError):
             session.highlight(column="nope", author=AGENT)
 
+    def test_highlights_on_rows_go_when_rows_change(self, session):
+        # Row highlights are by position, so once a step moves rows they'd point elsewhere
+        session.highlight(row=1, column="amount", note="negative", author=AGENT)
+        session.highlight(column="name", author=AGENT)
+        session.propose_step(Step("filter", {"sql": "amount > 0"}), author="human")
+        assert [h.kind for h in session.highlights.values()] == ["column"]
+
     def test_view_options(self, session):
         out = session.view(where="amount > 0", sort=["-amount"], columns=["name"], author=AGENT)
         assert out["total_rows"] == 2 and [r["name"] for r in out["rows"]] == ["Cy", "Ann"]
