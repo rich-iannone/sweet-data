@@ -1,6 +1,5 @@
 import os
 import sys
-import tempfile
 from pathlib import Path
 
 import click
@@ -70,7 +69,6 @@ def _keep_piped_stdin() -> int | None:
 @click.option(
     "--db", type=str, help="Database to open (e.g. postgres://user:pass@host:5432/db, or a file)"
 )
-@click.option("--classic", is_flag=True, help="Use the classic spreadsheet UI")
 @click.option(
     "--lazy/--eager",
     default=None,
@@ -87,7 +85,6 @@ def main(
     ctx,
     file: str | None,
     db: str | None,
-    classic: bool,
     lazy: bool | None,
     session_name: str | None,
     no_session: bool,
@@ -113,7 +110,7 @@ def main(
     targets = list(ctx.meta.get("sweet_targets", []))
     if file:
         targets.insert(0, file)
-    if db and not classic:
+    if db:
         targets.append(db)
 
     try:
@@ -126,10 +123,6 @@ def main(
             stdin_data = _read_piped_stdin()
             if stdin_data is not None and not targets:
                 targets = ["-"]
-
-        if classic:
-            _run_classic(targets, db, stdin_data)
-            return
 
         from .ui.viewer import run_viewer
 
@@ -193,25 +186,6 @@ def sessions_cmd():
         return
     for info in found:
         click.echo(f"  {info.name:<20} pid {info.pid:<7} {info.cwd}  {info.title}")
-
-
-def _run_classic(targets: list[str], db: str | None, stdin_data: bytes | None) -> None:
-    """Launch the classic UI (one file or database at a time)."""
-    from .ui.app import run_app
-
-    if db:
-        run_app(startup_db=db)
-        return
-    target = targets[0] if targets else None
-    if target == "-" and stdin_data is not None:
-        with tempfile.NamedTemporaryFile(mode="wb", suffix=".csv", delete=False) as f:
-            f.write(stdin_data)
-        try:
-            run_app(startup_file=f.name)
-        finally:
-            Path(f.name).unlink(missing_ok=True)
-        return
-    run_app(startup_file=target)
 
 
 # ---------------------------------------------------------------------------
