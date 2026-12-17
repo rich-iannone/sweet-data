@@ -126,7 +126,16 @@ class Session:
             view = self._views.get(sheet)
             if view is not None:
                 view.invalidate()
+            self._forget_rows(sheet)
         self.emit(event, **details)
+
+    def _forget_rows(self, sheet: str) -> None:
+        """Drop the highlights on `sheet`'s rows, which point at positions a change may move."""
+        stale = [h.id for h in self.highlights.values() if h.sheet == sheet and h.row is not None]
+        for key in stale:
+            del self.highlights[key]
+        if stale:
+            self.emit("highlight", cleared=stale)
 
     # -- helpers ------------------------------------------------------------------
 
