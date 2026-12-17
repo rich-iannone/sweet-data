@@ -14,6 +14,7 @@ from typing import TYPE_CHECKING
 
 from textual.binding import Binding
 from textual.command import DiscoveryHit, Hit, Hits, Provider
+from textual.markup import escape
 
 if TYPE_CHECKING:
     from .app import ViewerApp
@@ -78,6 +79,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("history.undo", "Undo", "undo", "u", "Undo the last change", True),
     Command("history.redo", "Redo", "redo", "U", "Redo the last undone change"),
     Command("file.open", "Open file…", "open_file", "ctrl+o", "Open another file as a new sheet"),
+    Command("file.query", "Query database…", "query_database", None, "Run SQL in the sheet's database and open the rows as a new sheet"),
     Command("file.save", "Save data as…", "save_data", "w", "Write the current sheet to a file"),
     Command("file.pipeline", "Save pipeline as…", "save_pipeline", "p", "Save every step as a replayable .sweet.yaml file"),
     Command("sheet.next", "Next sheet", "sheet(1)", "right_square_bracket", "Switch to the next sheet", key_display="]"),
@@ -114,7 +116,8 @@ class SweetCommands(Provider):
 
     def _entries(self) -> list[tuple[str, str, object]]:
         entries = [
-            (c.title, f"{c.help}  [{c.key_display or c.key or 'no key'}]", c.action)
+            # (Escaped: the palette reads help as markup, and "[/]" would close a tag)
+            (c.title, escape(f"{c.help}  [{c.key_display or c.key or 'no key'}]"), c.action)
             for c in COMMANDS
         ]
         grid = getattr(self._app, "grid", None)

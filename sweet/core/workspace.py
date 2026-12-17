@@ -140,6 +140,7 @@ class Workspace:
         self._proposals: dict[str, Proposal] = {}
         self._live: dict[str, Any] = {}  # sheet -> LiveTable (for streaming sheets)
         self._streams: dict[str, Any] = {}  # sheet -> StreamSource
+        self._databases: dict[str, Any] = {}  # database path or URI -> Database
 
     # -------------------------------------------------------------------------
     # Properties
@@ -790,11 +791,14 @@ class Workspace:
         format: str | None = None,
         lazy: bool | None = None,
         stdin: Any = None,
+        table: str | None = None,
+        query: str | None = None,
     ) -> "Workspace":
-        """Open a file, glob, directory, remote URL, or stdin ("-") as a new active sheet.
+        """Open a file, glob, directory, remote URL, database, or stdin ("-") as new sheets.
 
         Large, remote, and multi-file sources are opened lazily: nothing is read
         until rows or statistics are requested, and steps extend the query plan.
+        A database opens as one sheet per table and view (see `read_sheets()`).
 
         Args:
             target: What to open (see `sweet.core.sources.open_source`).
@@ -802,25 +806,94 @@ class Workspace:
             format: Override format detection.
             lazy: Force lazy or eager loading.
             stdin: Binary stream to read when `target` is "-".
+            table: For a database, open only this table or view.
+            query: For a database, open the rows of this SELECT (in its own SQL) instead.
 
         Returns:
             self (for method chaining).
         """
-        from .sources import open_source
+        self.read_sheets(
+            target, name=name, format=format, lazy=lazy, stdin=stdin, table=table, query=query
+        )
+        return self
 
-        opened = open_source(str(target), format=format, lazy=lazy, stdin=stdin)
+    def read_sheets(
+        self,
+        target: str | Path,
+        *,
+        name: str | None = None,
+        format: str | None = None,
+        lazy: bool | None = None,
+        stdin: Any = None,
+        table: str | None = None,
+        query: str | None = None,
+        on_skip: Callable[[str, Exception], None] | None = None,
+    ) -> list[str]:
+        """Open `target` (as `read()` does) and return the new sheets' names.
+
+        A database opens as one sheet per table and view, each named for its table
+        (`name` names the sheet only when there's one); the first becomes active.
+        `on_skip(table, error)` hears of tables that can't be read (without it, they raise).
+        """
+        from .sources import open_sources
+
+        opened = open_sources(
+            str(target),
+            format=format,
+            lazy=lazy,
+            stdin=stdin,
+            table=table,
+            query=query,
+            on_skip=on_skip,
+        )
+        names = [self._add_opened(o, name if len(opened) == 1 else None) for o in opened]
+        self._workbook.set_current_sheet(names[0])
+        return names
+
+    def query_database(
+        self, sql: str, sheet: str | None = None, *, lazy: bool | None = None
+    ) -> str:
+        """Run `sql` (one SELECT) in the database `sheet` came from; the rows open as a sheet.
+
+        The new sheet (named "query") becomes active; its name is returned. The query is in
+        the database's own SQL (DuckDB's, SQLite's, Postgres's, ...), over all its tables.
+
+        Raises:
+            ValueError: If the sheet isn't from a database, or the query fails.
+        """
+        from .databases import connect, is_database_source
+        from .sources import OpenedSource
+
+        name = sheet or self.current_sheet_name
+        source = self._sources.get(name or "", {})
+        if not is_database_source(source):
+            raise ValueError(f"Sheet '{name}' isn't from a database")
+        where = source.get("path") or source.get("uri")
+        db = self._databases.get(where) or connect(where, source["format"])
+        if lazy is None:
+            lazy = self._workbook.sheets[name].is_lazy
+        frame = db.read(query=sql, lazy=lazy)
+        new = self._add_opened(OpenedSource(frame, "query", db.source(query=sql), database=db))
+        self._workbook.set_current_sheet(new)
+        if not lazy:
+            db.close()
+        return new
+
+    def _add_opened(self, opened: Any, name: str | None = None) -> str:
+        """Add an `OpenedSource` as a new sheet; returns its (unique) name."""
         name = self._unique_sheet_name(name or opened.name)
         sheet = Sheet(name=name, df=None, lf=None)
         sheet.frame = opened.frame
         sheet.base = opened.frame
         self._workbook.sheets[name] = sheet
-        self._workbook.set_current_sheet(name)
 
         schema = opened.frame.collect_schema() if opened.lazy else opened.frame.schema
         self._sources[name] = {
             **opened.source,
             "schema": {c: str(t) for c, t in schema.items()},
         }
+        if opened.database is not None:
+            self._databases[opened.database.label] = opened.database
         if "path" in opened.source:
             self._source_file = opened.source["path"]
         self._record_operation(
@@ -829,7 +902,7 @@ class Workspace:
             metadata={**opened.source, "lazy": opened.lazy},
             output_hash="" if opened.lazy else compute_dataframe_hash(opened.frame),
         )
-        return self
+        return name
 
     # -------------------------------------------------------------------------
     # Live (streaming) sheets

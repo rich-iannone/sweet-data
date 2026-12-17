@@ -61,8 +61,8 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="open",
-        description="Open a file, glob, directory, or URL as a new sheet (Parquet, CSV, JSON, Excel, s3://, hf://, ...). follow=true (or a ws:// URL) opens it live: new rows keep arriving.",
-        inputSchema=_obj({"target": S, "name": S, "follow": B}, ["target"]),
+        description="Open a file, glob, directory, or URL as a new sheet (Parquet, CSV, JSON, Excel, s3://, hf://, ...). follow=true (or a ws:// URL) opens it live: new rows keep arriving. A database (.duckdb, .sqlite, or a postgres:// or mysql:// URL) opens a sheet per table and view, read-only; pass table to open just one.",
+        inputSchema=_obj({"target": S, "name": S, "follow": B, "table": S}, ["target"]),
     ),
     Tool(
         name="sheets",

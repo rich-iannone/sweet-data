@@ -68,7 +68,7 @@ def _keep_piped_stdin() -> int | None:
 @click.version_option()
 @click.option("--file", "-f", type=str, help="Data to open (same as a positional TARGET)")
 @click.option(
-    "--db", type=str, help="Connect to remote database (e.g., mysql://user:pass@host:port/db)"
+    "--db", type=str, help="Database to open (e.g. postgres://user:pass@host:5432/db, or a file)"
 )
 @click.option("--classic", is_flag=True, help="Use the classic spreadsheet UI")
 @click.option(
@@ -97,10 +97,11 @@ def main(
     """Sweet: look at, understand, and reshape data in your terminal.
 
     \b
-    Open files, globs, directories, URLs, or stdin:
+    Open files, globs, directories, URLs, databases, or stdin:
         sweet data.parquet
         sweet 'logs/2026-*.csv' customers.xlsx
         sweet s3://bucket/events/
+        sweet shop.duckdb app.sqlite postgres://user:pass@host/db
         cat data.csv | sweet
 
     Or run a subcommand (see below).
@@ -112,6 +113,8 @@ def main(
     targets = list(ctx.meta.get("sweet_targets", []))
     if file:
         targets.insert(0, file)
+    if db and not classic:
+        targets.append(db)
 
     try:
         stdin_data, stdin_fd = None, None
@@ -124,9 +127,7 @@ def main(
             if stdin_data is not None and not targets:
                 targets = ["-"]
 
-        from .core.sources import is_database_file
-
-        if classic or db or any(is_database_file(t) for t in targets):
+        if classic:
             _run_classic(targets, db, stdin_data)
             return
 
@@ -1534,17 +1535,28 @@ def _replay_pipeline(
 
     from .core.io import write_file
     from .core.pipeline import Pipeline
-    from .core.sources import open_source
+    from .core.sources import is_database, open_source
     from .core.steps import StepError
 
     start = time.perf_counter()
     pipeline = Pipeline.load(pipeline_file)
-    target = input_path or (pipeline.source or {}).get("path")
+    source = pipeline.source or {}
+    target = input_path or source.get("path") or source.get("uri")
     if target is None:
         raise click.ClickException("The pipeline has no file source; pass --input")
+    if "***" in target:
+        raise click.ClickException(
+            f"The pipeline's source ({target}) has its password removed; "
+            "pass the connection string with --input"
+        )
     try:
+        # A database input is read at the pipeline's table (or query), even a new one
+        database = is_database(target)
         opened = open_source(
-            target, format=None if input_path else (pipeline.source or {}).get("format")
+            target,
+            format=None if input_path else source.get("format"),
+            table=source.get("table") if database else None,
+            query=source.get("query") if database else None,
         )
         drift = _schema_drift(pipeline.schema, opened.frame)
         result = pipeline.run(opened.frame)

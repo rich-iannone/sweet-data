@@ -32,11 +32,12 @@ from ...core.clipboard import (
     to_tsv,
     write_clipboard,
 )
+from ...core.databases import is_database_source
 from ...core.diff import STATUS
 from ...core.find import count_matches, match_expr, next_match
 from ...core.io import write_file
 from ...core.pipeline import PIPELINE_SUFFIX
-from ...core.steps import Step, StepError, dtype_name, typed_value, value_filter_step
+from ...core.steps import Step, StepError, dtype_name, q, typed_value, value_filter_step
 from ...core.view import ROW_ID, TableView
 from ...core.workspace import Workspace
 from ...core.policy import Policy
@@ -84,11 +85,12 @@ class ViewerApp(App):
     #: drawer over the grid instead (one at a time).
     GRID_MIN_WIDTH = 40
 
-    #: Commands only the person may run (agents get an error). The clipboard is theirs.
+    #: Commands only the person may run (agents get an error). The clipboard is theirs, and
+    #: SQL in a database would read around the columns masked from agents.
     HUMAN_ONLY = frozenset(
         {"preview.accept", "preview.reject", "agent.mode", "agent.stop", "policy.mask_column",
-         "policy.mask_pii", "demo.resume", "app.quit", "file.open", "file.save", "edit.copy",
-         "edit.paste"}
+         "policy.mask_pii", "demo.resume", "app.quit", "file.open", "file.query", "file.save",
+         "edit.copy", "edit.paste"}
     )  # fmt: skip
     #: Commands that change data (agents need 'auto' mode)
     DATA_COMMANDS = frozenset(
@@ -297,10 +299,11 @@ class ViewerApp(App):
 
     # -- sheets -------------------------------------------------------------------
 
-    def open_target(self, target: str, follow: bool = False) -> bool:
+    def open_target(self, target: str, follow: bool = False, table: str | None = None) -> bool:
         """Open `target` as a new sheet and show it. Returns False on failure.
 
-        With `follow` (or a ws:// URL), the sheet is live and keeps updating.
+        With `follow` (or a ws:// URL), the sheet is live and keeps updating. A database
+        opens a sheet for each table and view (or just `table`), showing the first.
         """
         if follow or is_stream_target(target):
             try:
@@ -314,22 +317,42 @@ class ViewerApp(App):
             self._add_sheet_view(name)
             return True
         stdin = io.BytesIO(self.stdin_data) if target == "-" and self.stdin_data else None
+        skipped: dict[str, str] = {}
         try:
-            self.workspace.read(target, lazy=self.lazy, stdin=stdin)
+            names = self.workspace.read_sheets(
+                target,
+                lazy=self.lazy,
+                stdin=stdin,
+                table=table,
+                on_skip=lambda t, e: skipped.update({t: str(e)}),
+            )
         except Exception as e:
             self.notify(f"Couldn't open {target}: {e}", severity="error", timeout=8)
             return False
-        self._add_sheet_view(self.workspace.current_sheet_name)
+        for name in names:
+            self._add_sheet_view(name, show=name == names[0])
+        source = self.workspace._sources[names[0]]
+        if is_database_source(source):
+            where = Path(source["path"]).name if "path" in source else source["uri"]
+            opened = f"{len(names)} tables" if len(names) > 1 else f"[b]{escape(names[0])}[/b]"
+            self.notify(
+                f"Opened {opened} from {escape(where)}"
+                " · [b]Ctrl+P[/b] › Query database… runs SQL there",
+                timeout=6,
+            )
+        for name, error in skipped.items():
+            self.notify(f"Skipped table {name}: {error}", severity="warning", timeout=8)
         return True
 
-    def _add_sheet_view(self, name: str) -> None:
+    def _add_sheet_view(self, name: str, *, show: bool = True) -> None:
         self.views[name] = TableView(self.workspace, name)
         tabs = self.query_one("#sheets", Tabs)
         tab_id = f"sheet-{len(self.views)}"
         self._tab_sheets[tab_id] = name
         tabs.add_tab(Tab(name, id=tab_id))
         tabs.set_class(len(self.views) < 2, "hidden")
-        self.show_sheet(name)
+        if show:
+            self.show_sheet(name)
         self._update_empty_state()
 
     def show_sheet(self, name: str) -> None:
@@ -408,8 +431,7 @@ class ViewerApp(App):
         view = self.view
         if view is None:
             return
-        source = self.workspace._sources.get(view.sheet, {})
-        where = source.get("path") or source.get("uri") or view.sheet
+        where = _source_where(self.workspace._sources.get(view.sheet, {}), view.sheet)
         rows = view.known_row_count
         shape = f"{rows:,}" if rows is not None else "counting…"
         mode = "lazy" if view.is_lazy else "in memory"
@@ -440,12 +462,12 @@ class ViewerApp(App):
             error = f"  [b $error]{table.error}[/]" if table.error else ""
             topbar.update(
                 f"{live}  [b]{view.sheet}[/b]  {shape} rows × {len(self.grid.columns)} cols"
-                f"  [dim]{table.total:,} ingested{step_text}   {_short_path(where)}[/dim]{error}"
+                f"  [dim]{table.total:,} ingested{step_text}   {escape(where)}[/dim]{error}"
             )
             return
         topbar.update(
             f"[b]{view.sheet}[/b]  {shape} rows × {len(self.grid.columns)} cols"
-            f"  [dim]{mode}{step_text}   {_short_path(where)}[/dim]"
+            f"  [dim]{mode}{step_text}   {escape(where)}[/dim]"
         )
 
     def _update_status(self) -> None:
@@ -1287,12 +1309,50 @@ class ViewerApp(App):
 
         self.push_screen(FileBrowserModal(), lambda path: path and self.open_target(path))
 
+    def action_query_database(self) -> None:
+        view = self.view
+        if view is None:
+            return
+        source = self.workspace._sources.get(view.sheet, {})
+        if not is_database_source(source):
+            self.notify(
+                "This sheet isn't from a database: open a DuckDB or SQLite file "
+                "(or a postgres:// or mysql:// server) to run SQL in it",
+                severity="warning",
+                timeout=6,
+            )
+            return
+        kind = {"duckdb": "DuckDB", "sqlite": "SQLite", "postgres": "Postgres", "mysql": "MySQL"}
+        where = Path(source["path"]).name if "path" in source else source["uri"]
+        table = source.get("table")
+        default = f"SELECT * FROM {q(table)}" if table else source.get("query", "")
+        self.push_screen(
+            PromptScreen(
+                f"A SELECT to run in [b]{escape(where)}[/b] ({kind[source['format']]} SQL)\n"
+                "[dim]Over any of its tables; the rows open as a new sheet[/dim]",
+                default,
+            ),
+            self._query_database,
+        )
+
+    def _query_database(self, sql: str | None) -> None:
+        if not sql or not sql.strip() or self.view is None:
+            return
+        try:
+            name = self.workspace.query_database(sql, self.view.sheet, lazy=self.lazy)
+        except Exception as e:
+            self.notify(f"Query failed: {e}", severity="error", timeout=8)
+            return
+        self._add_sheet_view(name)
+
     def action_save_data(self) -> None:
         view = self.view
         if not self._require_live():
             return
-        source = self.workspace._sources.get(view.sheet, {}).get("path", "")
-        suffix = Path(source).suffix if source and "*" not in source else ".parquet"
+        source = self.workspace._sources.get(view.sheet, {})
+        # (Data from a database saves as Parquet: Sweet doesn't write into databases)
+        path = "" if is_database_source(source) else source.get("path", "")
+        suffix = Path(path).suffix if path and "*" not in path else ".parquet"
         default = f"{view.sheet}_sweet{suffix or '.parquet'}"
         self.push_screen(PromptScreen("Save data as", default), self._save_data_to)
 
@@ -1322,8 +1382,14 @@ class ViewerApp(App):
         view = self.view
         if view is None:
             return
-        source = self.workspace._sources.get(view.sheet, {}).get("path")
-        stem = Path(source).with_suffix("") if source and "*" not in source else Path(view.sheet)
+        source = self.workspace._sources.get(view.sheet, {})
+        path = source.get("path")
+        if is_database_source(source) and path:
+            stem = Path(path).parent / view.sheet  # (A pipeline per table, beside the database)
+        elif path and "*" not in path:
+            stem = Path(path).with_suffix("")
+        else:
+            stem = Path(view.sheet)
         self.push_screen(
             PromptScreen("Save pipeline as", f"{stem}{PIPELINE_SUFFIX}"), self._save_pipeline_to
         )
@@ -1349,7 +1415,7 @@ class ViewerApp(App):
         if panel.has_class("hidden") or view is None:
             return
         source = self.workspace._sources.get(view.sheet, {})
-        where = _short_path(source.get("path") or source.get("uri") or view.sheet, 34)
+        where = _source_where(source, view.sheet, 34, detail=True)
         proposals = [
             (p.id, p.step, p.author) for p in self.workspace.proposals if p.sheet == view.sheet
         ]
@@ -1905,6 +1971,22 @@ def _pasted_value(text: str, dtype: pl.DataType) -> str | None:
     if not text.strip():
         return None
     return clean_number(text) if dtype.is_numeric() else text
+
+
+def _source_where(
+    source: dict[str, Any], sheet: str, limit: int = 60, *, detail: bool = False
+) -> str:
+    """Where a sheet's data came from, to show: its file or URI (shortened to `limit`).
+
+    With `detail`, a database's table, or the query (on a line of its own).
+    """
+    where = _short_path(source.get("path") or source.get("uri") or sheet, limit)
+    if not is_database_source(source):
+        return where
+    if source.get("query") is not None:
+        query = " ".join(source["query"].split())
+        return f"SQL on {where}" + (f"\n   {query}" if detail else "")
+    return f"{where} › {source['table']}" if detail else where
 
 
 def _short_path(path: str, limit: int = 60) -> str:

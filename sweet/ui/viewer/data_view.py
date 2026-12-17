@@ -34,8 +34,8 @@ MAX_WIDTH = 32
 SEPARATOR = " │ "
 
 _SHORT_TYPES = {
-    "Int8": "i8", "Int16": "i16", "Int32": "i32", "Int64": "i64",
-    "UInt8": "u8", "UInt16": "u16", "UInt32": "u32", "UInt64": "u64",
+    "Int8": "i8", "Int16": "i16", "Int32": "i32", "Int64": "i64", "Int128": "i128",
+    "UInt8": "u8", "UInt16": "u16", "UInt32": "u32", "UInt64": "u64", "UInt128": "u128",
     "Float32": "f32", "Float64": "f64", "String": "str", "Boolean": "bool",
     "Date": "date", "Time": "time", "Categorical": "cat", "Null": "null",
 }  # fmt: skip

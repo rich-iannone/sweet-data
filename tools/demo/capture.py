@@ -44,7 +44,7 @@ KEY_LABELS = {
     "tab": "Tab", "space": "Space", "backspace": "⌫", "pageup": "PgUp", "pagedown": "PgDn",
     "home": "Home", "end": "End", "plus": "+", "minus": "-", "equals_sign": "=",
     "less_than_sign": "<", "greater_than_sign": ">", "exclamation_mark": "!", "slash": "/",
-    "delete": "Del",
+    "delete": "Del", "left_square_bracket": "[", "right_square_bracket": "]",
 }  # fmt: skip
 
 

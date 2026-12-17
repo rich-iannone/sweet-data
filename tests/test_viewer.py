@@ -290,7 +290,7 @@ def test_formatting_helpers():
     assert format_value(0.1 + 0.2) == "0.3"
     assert format_value(float("nan")) == "NaN"
     assert format_value("a\nb") == "a↵b"
-    assert short_type(pl.Int64) == "i64"
+    assert short_type(pl.Int64) == "i64" and short_type(pl.Int128) == "i128"
     assert short_type(pl.Datetime("us")) == "datetime"
     assert HEADER_LINES == 4
     # A null in 200 rows isn't 0%, nor are 199 nulls 100%

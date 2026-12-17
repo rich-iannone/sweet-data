@@ -57,11 +57,18 @@ def test_piped_stdin(launched):
     assert kw["stdin_data"] == b"x,y\n1,2\n"
 
 
-def test_classic_and_databases(launched):
+def test_classic(launched):
     run("--classic", "a.csv")
-    run("warehouse.duckdb")
-    run("--db", "postgres://host/db")
-    assert [c[0] for c in launched] == ["classic", "classic", "classic"]
+    run("--classic", "--db", "postgres://host/db")
+    assert [c[0] for c in launched] == ["classic", "classic"]
+    assert launched[1][2] == "postgres://host/db"
+
+
+def test_databases_open_in_the_viewer(launched):
+    run("warehouse.duckdb", "app.sqlite")
+    run("--db", "postgres://host/db", "a.csv")
+    assert launched[0][:2] == ("viewer", ["warehouse.duckdb", "app.sqlite"])
+    assert launched[1][:2] == ("viewer", ["a.csv", "postgres://host/db"])
 
 
 def test_subcommands_still_work(launched, tmp_path):

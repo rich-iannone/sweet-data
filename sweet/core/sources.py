@@ -13,12 +13,16 @@ Examples of targets::
     hf://datasets/org/name         # all Parquet files in a Hugging Face dataset
     https://example.com/data.csv
     -                              # stdin
+
+A database (a DuckDB or SQLite file, or a ``postgres://`` or ``mysql://`` server) opens
+as one frame per table and view with `open_sources()`; see `sweet.core.databases`.
 """
 
 from __future__ import annotations
 
 import io as _io
 import sys
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, BinaryIO
@@ -26,19 +30,21 @@ from urllib.parse import urlparse
 
 import polars as pl
 
+from .databases import FORMATS as DATABASE_FORMATS
+from .databases import Database, connect, database_format
 from .io import READERS, format_for_path
 
 REMOTE_SCHEMES = (
     "s3", "s3a", "gs", "gcs", "az", "abfs", "abfss", "azure", "hf", "http", "https",
 )  # fmt: skip
 GLOB_CHARS = frozenset("*?[")
-DATABASE_EXTENSIONS = (".db", ".sqlite", ".sqlite3", ".duckdb", ".ddb")
 
 #: Local files smaller than this are read into memory instead of scanned lazily.
 EAGER_THRESHOLD_BYTES = 64 * 1024 * 1024
 
-#: Compressed columnar formats expand a lot in memory, so they get a lower cutoff.
-COMPRESSED_FORMATS = {"parquet": 8, "ipc": 4}  # format -> divisor of the threshold
+#: Compressed columnar formats (DuckDB's too) expand a lot in memory, and SQLite is read
+#: row by row through Python, so they get lower cutoffs.
+COMPRESSED_FORMATS = {"parquet": 8, "ipc": 4, "duckdb": 8, "sqlite": 4}  # format -> divisor
 
 
 @dataclass
@@ -48,12 +54,15 @@ class OpenedSource:
     Attributes:
         frame: A LazyFrame (lazy) or DataFrame (eager).
         name: A sheet name derived from the target.
-        source: Provenance, recorded in pipelines (``{"path": ..., "format": ...}``).
+        source: Provenance, recorded in pipelines (``{"path": ..., "format": ...}``, and
+            for a database, its ``"table"`` or ``"query"``).
+        database: The database the frame came from, if any (to run more queries in).
     """
 
     frame: pl.DataFrame | pl.LazyFrame
     name: str
     source: dict[str, Any]
+    database: Database | None = None
 
     @property
     def lazy(self) -> bool:
@@ -65,8 +74,48 @@ def is_remote(target: str) -> bool:
     return scheme in REMOTE_SCHEMES
 
 
-def is_database_file(target: str) -> bool:
-    return Path(target).suffix.lower() in DATABASE_EXTENSIONS
+def is_database(target: str) -> bool:
+    """Whether `target` is a database file or connection string."""
+    return target != "-" and not (GLOB_CHARS & set(target)) and bool(database_format(target))
+
+
+def open_sources(
+    target: str,
+    *,
+    format: str | None = None,
+    lazy: bool | None = None,
+    stdin: BinaryIO | None = None,
+    eager_threshold: int = EAGER_THRESHOLD_BYTES,
+    table: str | None = None,
+    query: str | None = None,
+    on_skip: Callable[[str, Exception], None] | None = None,
+) -> list[OpenedSource]:
+    """Open `target` as frames: one, or one per table and view of a database.
+
+    Takes `open_source()`'s arguments, and:
+
+    Args:
+        on_skip: Called with (table, error) for each of a database's tables that can't
+            be read; the rest still open. Without it, such a table raises.
+
+    Raises:
+        ValueError: If a database has no tables (or none can be read).
+    """
+    fmt = _database_format(target, format)
+    if fmt is None:
+        opened = open_source(
+            target, format=format, lazy=lazy, stdin=stdin, eager_threshold=eager_threshold
+        )
+        return [opened]
+    return _open_database(
+        target,
+        fmt,
+        lazy=lazy,
+        eager_threshold=eager_threshold,
+        table=table,
+        query=query,
+        on_skip=on_skip,
+    )
 
 
 def open_source(
@@ -76,23 +125,40 @@ def open_source(
     lazy: bool | None = None,
     stdin: BinaryIO | None = None,
     eager_threshold: int = EAGER_THRESHOLD_BYTES,
+    table: str | None = None,
+    query: str | None = None,
 ) -> OpenedSource:
     """Open `target` as a frame.
 
     Args:
-        target: Path, glob, directory, remote URL, or "-" for stdin.
-        format: Registered reader name, to override detection by extension.
+        target: Path, glob, directory, remote URL, database, or "-" for stdin.
+        format: Registered reader name (or kind of database), to override detection.
         lazy: Force lazy (True) or eager (False) loading. By default, remote,
-            glob, and directory targets and large local files are lazy.
+            glob, and directory targets, database servers, and large local files are lazy.
         stdin: Stream to read for "-" (defaults to `sys.stdin.buffer`).
         eager_threshold: Size below which local files are read eagerly.
+        table: For a database, the table or view to open (needed if it has several).
+        query: For a database, a SELECT to run there (in its own SQL), opened instead.
 
     Raises:
         FileNotFoundError: If a local target doesn't exist.
-        ValueError: If the format can't be determined or isn't supported.
+        ValueError: If the format can't be determined or isn't supported, or a
+            database has several tables and none was picked.
     """
     if target == "-":
         return _open_stdin(stdin or sys.stdin.buffer, format)
+    fmt = _database_format(target, format)
+    if fmt is not None:
+        opened = _open_database(
+            target,
+            fmt,
+            lazy=lazy,
+            eager_threshold=eager_threshold,
+            table=table,
+            query=query,
+            only=True,
+        )
+        return opened[0]
     if is_remote(target):
         return _open_remote(target, format, lazy)
 
@@ -105,10 +171,6 @@ def open_source(
         return OpenedSource(_scan(target, fmt), name, {"path": target, "format": fmt})
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")
-    if is_database_file(target):
-        raise ValueError(
-            f"{path.name} is a database file; open it with `sweet --classic {target}` for now"
-        )
 
     fmt = format or _format_or_csv(path)
     reader = READERS.get(fmt)
@@ -119,6 +181,55 @@ def open_source(
     if lazy and reader.scan is not None:
         return OpenedSource(reader.scan(str(path)), path.stem, source)
     return OpenedSource(reader.read(path), path.stem, source)
+
+
+def _database_format(target: str, format: str | None) -> str | None:
+    if format is not None:
+        return format if format in DATABASE_FORMATS else None
+    return database_format(target) if is_database(target) else None
+
+
+def _open_database(
+    target: str,
+    fmt: str,
+    *,
+    lazy: bool | None,
+    eager_threshold: int,
+    table: str | None,
+    query: str | None,
+    only: bool = False,
+    on_skip: Callable[[str, Exception], None] | None = None,
+) -> list[OpenedSource]:
+    """Open a database's `table`, or `query`, or (unless `only`) every table and view."""
+    db = connect(target, fmt)
+    if lazy is None:
+        size = db.size()
+        lazy = size is None or size >= eager_threshold // COMPRESSED_FORMATS.get(fmt, 1)
+    if query is not None or table is not None:
+        tables = [table]
+    else:
+        tables = db.tables()
+        if not tables:
+            raise ValueError(f"{db.label} has no tables")
+        if only and len(tables) > 1:
+            listed = ", ".join(tables[:12]) + (", …" if len(tables) > 12 else "")
+            raise ValueError(f"{db.label} has {len(tables)} tables ({listed}); pick one")
+    opened = []
+    for name in tables:
+        try:
+            frame = db.read(name, query=query, lazy=lazy)
+        except Exception as e:
+            if on_skip is None or len(tables) == 1:
+                raise
+            on_skip(name, e)
+            continue
+        source = db.source(name, query=query)
+        opened.append(OpenedSource(frame, name or "query", source, database=db))
+    if not opened:
+        raise ValueError(f"None of the tables in {db.label} could be read")
+    if not lazy:
+        db.close()  # (Until it's queried again)
+    return opened
 
 
 def _format_or_csv(path: Path) -> str:
