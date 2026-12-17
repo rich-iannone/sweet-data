@@ -1,0 +1,49 @@
+title: "Sweet Data's new README, and highlights that go with their rows"
+summary: >
+  The README is rewritten around what Sweet Data does best: opening data fast, editing it in
+  previewed steps, and an agent working in your view. Its animated figures are drawn by
+  `python -m tools.readme` from real recordings of the viewer, in light and dark. Recording
+  the agent scene showed a bug: an agent's highlights on rows stayed where they were when a
+  step removed or reordered rows, so they ended up on the wrong rows. Now a step that changes
+  the sheet's rows clears them. Excel files also open in a fresh install: fastexcel and
+  XlsxWriter are now dependencies.
+base: main
+data: ../tools/readme/data.py
+
+scenes:
+  - id: highlights
+    title: Highlights go when their rows do
+    note: >
+      An agent highlights the six refunds in `fare` and proposes a step that drops them. When
+      the step is accepted, the rows the highlights were on are gone. Before, the highlights
+      stayed at the same row positions, now on six other fares. Now any step that changes the
+      rows (and undo and redo) clears the highlights on rows; column highlights stay.
+    size: [100, 28]
+    open: [fares.parquet]
+    compare: true
+    steps:
+      - agent:
+          - highlight: {row: 2, column: fare, color: red, note: &note "6 fares below zero, no tips"}
+          - highlight: {row: 5, column: fare, color: red, note: *note}
+          - highlight: {row: 8, column: fare, color: red, note: *note}
+          - highlight: {row: 12, column: fare, color: red, note: *note}
+          - highlight: {row: 15, column: fare, color: red, note: *note}
+          - highlight: {row: 17, column: fare, color: red, note: *note}
+        caption: An agent highlights the six negative fares in red, with a note.
+        highlight: {column: fare}
+        compare: false
+      - agent:
+          - propose_step: {step: {kind: filter, params: {sql: "fare >= 0"}}}
+        caption: It proposes a step that keeps the fares of zero or more.
+        still: false
+      - press: t down enter
+        caption: "The proposal, previewed in the steps panel: the six rows are struck out."
+        highlight: {selector: StepsPanel}
+        compare: false
+      - press: a
+        caption: >
+          Accepted, and the six rows are gone. Before, the red highlights stayed at the same
+          positions, now on six ordinary fares (8.54, 8.75, 8.04, 5.72, 10.92, and 14.75).
+          Now they go with their rows.
+        highlight: {column: fare}
+        hold: 3
