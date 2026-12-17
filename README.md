@@ -1,289 +1,235 @@
-![Sweet](assets/sweet-logo.svg)
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/rich-iannone/sweet-data/main/assets/readme/hero.dark.svg">
+    <img src="https://raw.githubusercontent.com/rich-iannone/sweet-data/main/assets/readme/hero.light.svg" width="100%" alt="The Sweet Data wordmark: Sweet's candy-colored logo, its letters dropping in one at a time, with 'data' typed beside it, over a grid of cells lighting up. Below: 'Fast, friendly data viewing and editing, right in your terminal', then 'Ten million rows in under a second, every change previewed, agents that show their work', what it opens (Parquet, CSV, Excel, JSON, Arrow, S3, GCS and Azure, Hugging Face, and live streams), and pip install sweet-data.">
+  </picture>
+</p>
 
-_The agent-native data workbench for your terminal_
+<p align="center">
+<a href="https://pypi.org/project/sweet-data/"><img src="https://img.shields.io/pypi/v/sweet-data?logo=python&logoColor=white&color=orange" alt="PyPI"></a>
+<a href="https://pypi.org/project/sweet-data/"><img src="https://img.shields.io/pypi/pyversions/sweet-data.svg" alt="Python versions"></a>
+<a href="https://pepy.tech/projects/sweet-data"><img src="https://static.pepy.tech/badge/sweet-data" alt="Downloads"></a>
+<a href="https://choosealicense.com/licenses/mit/"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License"></a>
+<a href="https://github.com/rich-iannone/sweet-data/actions/workflows/ci.yaml"><img src="https://github.com/rich-iannone/sweet-data/actions/workflows/ci.yaml/badge.svg?branch=main" alt="CI"></a>
+</p>
 
-<div align="left">
+<p align="center">
+  <a href="#quick-start"><strong>Quick Start</strong></a> ·
+  <a href="#open-anything-fast">Open</a> ·
+  <a href="#edit-in-steps-you-can-see">Edit</a> ·
+  <a href="#your-agent-in-your-view">Agents</a> ·
+  <a href="#live-data">Live data</a> ·
+  <a href="#pipelines-and-the-command-line">Pipelines</a> ·
+  <a href="https://github.com/rich-iannone/sweet-data/blob/main/integrations/README.md">Agent setup</a>
+</p>
 
-[![Python Versions](https://img.shields.io/pypi/pyversions/sweet-data.svg)](https://pypi.python.org/pypi/sweet-data)
-[![PyPI](https://img.shields.io/pypi/v/sweet-data)](https://pypi.org/project/sweet-data/#history)
-[![PyPI Downloads](https://static.pepy.tech/badge/sweet-data)](https://pepy.tech/projects/sweet-data)
-[![License](https://img.shields.io/github/license/rich-iannone/sweet-data)](https://img.shields.io/github/license/rich-iannone/sweet-data)
+**Sweet Data** puts your data on screen the moment you ask for it. Point the `sweet` command at a Parquet file with ten million rows, a folder of CSVs, a bucket in S3, or a live feed, and the first rows are up in under a second, each column headed by its type, its share of nulls, and a sparkline of its values.
 
-[![CI Build](https://github.com/rich-iannone/sweet-data/actions/workflows/ci.yaml/badge.svg)](https://github.com/rich-iannone/sweet-data/actions/workflows/ci.yaml)
-[![Repo Status](https://www.repostatus.org/badges/latest/active.svg)](https://www.repostatus.org/#active)
-[![Contributor Covenant](https://img.shields.io/badge/Contributor%20Covenant-v2.1%20adopted-ff69b4.svg)](https://www.contributor-covenant.org/version/2/1/code_of_conduct.html)
+Then work with it, right there. Sort, filter, fix types, fill gaps, and drop duplicates with single keys, and see each change as a preview before it happens. Every change is a step: undo it, switch it off, reorder it, replay it on next month's file, or export the lot as Polars, SQL, or a dbt model. And when you'd like a hand, your agent (Claude Code, Cursor, or any MCP client) works in the same view you're looking at. You see what it reads and what it points at, and nothing it suggests touches your data until you accept it.
 
-</div>
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/rich-iannone/sweet-data/main/assets/readme/open.dark.svg">
+    <img src="https://raw.githubusercontent.com/rich-iannone/sweet-data/main/assets/readme/open.light.svg" width="100%" alt="A terminal where 'sweet trips.parquet' is typed, and Sweet shows the first of ten million taxi trips in under a second, each column headed by its type and a sparkline. The inspector opens on the fare column with its distribution over every row; then the trips are filtered to Brooklyn (1,800,536 rows), sorted by fare, and the filter is undone, leaving all ten million sorted.">
+  </picture>
+</p>
 
-Sweet is the only data tool that is simultaneously **interactive** (human-friendly TUI), **programmable** (Python SDK), **agent-native** (MCP server), and **pipeline-aware** (reproducible transforms that export to production code). It's a terminal-native data workspace designed from the ground up to be operated by both humans and AI agents with the same fidelity.
+## Installation
 
-Load a dataset, ask an agent to clean it, visually inspect the results, branch off an experiment, and ship a reproducible pipeline — all without leaving your terminal.
-
-## Four Surfaces, One Engine
-
+```bash
+pip install sweet-data
 ```
-┌──────────────────────────────────────────────────────────────┐
-│                       SWEET PLATFORM                          │
-├──────────┬──────────┬────────────┬───────────────────────────┤
-│  TUI     │   MCP    │  Python    │  HTTP API                 │
-│ (human)  │ (agents) │   SDK      │ (automation)              │
-├──────────┴──────────┴────────────┴───────────────────────────┤
-│                    WORKSPACE ENGINE                           │
-│  Polars · DuckDB · undo/redo · profiling · quality rules     │
-│  contracts · versioning · codegen · connectors · agents      │
-└──────────────────────────────────────────────────────────────┘
-```
 
-| Surface | For | Launch |
-|---------|-----|--------|
-| **TUI** | Interactive exploration and editing | `sweet data.parquet` |
-| **MCP Server** | AI agents (Claude, Copilot, Cursor, custom) | `sweet mcp` |
-| **Python SDK** | Scripts, notebooks, programmatic workflows | `from sweet import Workspace` |
-| **HTTP API** | Automation, dashboards, remote access | `sweet serve --http` |
+Sweet Data needs Python 3.12 or newer. It's `sweet-data` on PyPI, it installs the `sweet` command, and in Python it's `import sweet`. To keep the command in an environment of its own, use `uv tool install sweet-data` or `pipx install sweet-data`.
 
-All four surfaces drive the same workspace engine — same transforms, same undo/redo, same quality rules.
+A few extras add what not everyone needs:
+
+| Extra | Adds |
+|-------|------|
+| `sweet-data[mcp]` | `sweet mcp`, the server agents connect through |
+| `sweet-data[stream]` | WebSocket feeds (`sweet wss://...`) |
+| `sweet-data[http]` | `sweet serve --http`, a REST API |
 
 ## Quick Start
 
 ```bash
-pip install sweet-data
-sweet
+sweet trips.parquet
 ```
 
-### As a human
+That's it: you're in. These are the keys to know, and `Ctrl+P` finds every command by name.
 
-Open anything. Large, remote, and multi-file data is scanned lazily, so it appears
-immediately:
+| Key | Does |
+|-----|------|
+| `←` `↓` `↑` `→` | Move around (or `h` `j` `k` `l`); `Shift` with an arrow selects |
+| `i` / `o` | The column inspector (statistics over every row) / an overview of every column |
+| `s` / `S` | Sort ascending / descending |
+| `f` / `!` | Keep / drop the rows with the value under the cursor |
+| `/` | Find (and replace) |
+| `Enter` | Edit the cell |
+| `n` | Write a step in SQL or Polars, previewed first |
+| `t` | The steps panel: every change, as code |
+| `u` / `U` | Undo / redo |
+| `w` / `p` | Save the data / save the steps as a pipeline |
+| `q` | Quit |
+
+## Open anything, fast
 
 ```bash
 sweet sales.csv
-sweet 'logs/2026-*.parquet' customers.xlsx   # several sheets
-sweet exports/                               # a directory (e.g. hive-partitioned Parquet)
-sweet s3://bucket/events/*.parquet
-sweet hf://datasets/org/name
+sweet 'logs/2026-*.parquet' customers.xlsx   # a glob and a workbook, as two sheets
+sweet exports/                               # a directory (hive-partitioned Parquet, say)
+sweet s3://bucket/events/*.parquet           # or gs://, or az://
+sweet hf://datasets/org/name                 # a Hugging Face dataset
+sweet https://example.com/data.csv
 cat data.csv | sweet
 ```
 
-Each column header shows its type, null share, and a sparkline of its distribution. Press
-`i` for the column inspector, `o` for an overview of every column, `s` to sort, `f` to
-filter to the value under the cursor, `u` to undo, and `Ctrl+P` for every command.
+Sweet reads Parquet, CSV, TSV, JSON, NDJSON, Arrow (Feather), Avro, and Excel. Large, remote, and multi-file data is scanned lazily with [Polars](https://pola.rs), so Sweet reads what the screen needs rather than the whole thing, and the statistics over every row fill in behind you. The ten million trips above are on screen half a second after the command (on an M3 Pro laptop).
 
-Every change is a step. Press `n` to write one in SQL or Polars and see exactly what it
-would change before you accept it (removed rows struck through, changed cells
-highlighted). Press `t` for the steps panel: view the data as of any step, toggle, edit,
-reorder, or remove steps, or branch a new sheet from any point.
+## Edit in steps you can see
 
-Edits are steps too. `Enter` edits a cell, `+` and `O` insert a row below or above, `x`
-deletes the row (or the selected rows), `=` adds a column (a name, or `name = SQL`), `R`
-renames one (or double-click its header), `<` and `>` move columns, and `d` drops them.
-`C` changes a column's type, `F` fills its nulls (with a value, or down or up in the order
-the view shows), and `D` removes duplicate rows. These three show what they'd change
-before you accept it, as `n` does.
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/rich-iannone/sweet-data/main/assets/readme/edit.dark.svg">
+    <img src="https://raw.githubusercontent.com/rich-iannone/sweet-data/main/assets/readme/edit.light.svg" width="100%" alt="Sweet with a spreadsheet export of sign-ups open. Team names are filled down into the empty cells below them, dates stored as text become dates, and two rows pasted twice are dropped. Each change shows as a preview (filled cells marked, removed rows struck through) before it's accepted, and the steps panel then lists all three, each with its Polars code.">
+  </picture>
+</p>
 
-Select a block of cells with `Shift` and the arrow keys: `Enter` sets every cell in it,
-`Del` clears them to null, and `y` copies them as tab-separated text (spreadsheets paste
-it as cells). Pasting (`Cmd+V`, or `Ctrl+V`) puts a value into the selected cells, and a
-table copied from a spreadsheet or a web page into the cells at the cursor, as new rows
-(matched by column name), or as a new sheet. Press `/` to find values (text, whole cells,
-or a regular expression) in the sheet or the selected columns; replacing them shows the
-change first, as `n` does.
+Each edit is one key. `Enter` edits a cell, `+` and `O` insert a row below or above, `x` deletes rows, `=` adds a column (a name, or `name = SQL`), `R` renames one, `<` and `>` move columns, and `d` drops them. `C` changes a column's type, `F` fills its nulls (with a value, or down or up), and `D` removes duplicate rows. Those three show you exactly what they'd change before you press `a` to accept: changed cells are marked and removed rows are struck through. So does `n`, where you write a step of your own in SQL or Polars.
 
-The previous spreadsheet UI (with the AI chat panel and database browser) is still
-available with `sweet --classic`.
+Every change lands in the steps panel (`t`). View the data as of any step, switch a step off, edit it, reorder it, remove it, or branch a new sheet from that point, and press `L` to read the steps as SQL instead of Polars.
 
-### Live data
+Working with cells is quick too. Select a block with `Shift` and the arrows: `Enter` sets every cell in it, `Del` clears them, and `y` copies them as tab-separated text that spreadsheets paste as cells. Paste (`Cmd+V` or `Ctrl+V`) puts a value into the selected cells, or a table copied from a spreadsheet or a web page into the cells at the cursor, as new rows matched by column name, or as a new sheet. `/` finds text, whole cells, or a regular expression, and replacing shows you the change first.
 
-Follow a growing file, piped stdin, or a WebSocket feed. The grid tails new rows, headers
-update as they arrive, and steps apply to new rows as well:
+## Your agent, in your view
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/rich-iannone/sweet-data/main/assets/readme/agent.dark.svg">
+    <img src="https://raw.githubusercontent.com/rich-iannone/sweet-data/main/assets/readme/agent.light.svg" width="100%" alt="Claude Code beside Sweet, which has 5,000 taxi fares open. Asked whether anything's odd, Claude connects to the open session, profiles the fare column, and highlights the six negative fares in Sweet with a note. It proposes a step that drops them; nothing changes until the person opens the steps panel, previews the proposal (the six rows struck through), and accepts it.">
+  </picture>
+</p>
+
+Open your data in one pane and your agent in another. `sweet mcp` attaches the agent to the viewer you have open, so you see every row it reads and every column it points at. Its changes arrive as proposals in the steps panel, and you preview each one and accept it or reject it.
 
 ```bash
-sweet --follow events.ndjson                 # like tail -f, with columns
-tail -f app.log | sweet --follow             # NDJSON, CSV, or plain lines
-sweet wss://feed.example.com/ticks           # needs: pip install 'sweet-data[stream]'
+sweet fares.parquet   # pane 1: you
+claude                # pane 2: your agent, with Sweet's plugin
 ```
 
-Press `space` to freeze the view (a counter shows how many rows arrived since) and again
-to catch up. Press `A` to add an alert: a SQL condition every new row should meet.
-Violating rows flash. Agents can add drift alerts (null rate or mean versus a baseline)
-and `watch` a feed for them. Run the same pipeline headless on a stream with:
+To set up Claude Code, install Sweet with its MCP server and add the plugin, which brings the server and a skill that teaches the inspect, propose, verify way of working:
 
 ```bash
-sweet run clean.sweet.yaml --follow -i events.ndjson -o clean.parquet
-```
-
-`examples/sensor_feed.py` writes a demo feed whose readings start drifting partway through.
-
-### With an agent, live
-
-Open your data in one terminal pane and your agent (Claude Code, Cursor, or any MCP client)
-in another. `sweet mcp` attaches the agent to the running viewer: you see every row it
-reads and every column it highlights, and its changes arrive as proposals you accept or
-reject as diffs.
-
-```bash
-sweet customers.parquet        # pane 1: the viewer
-claude                         # pane 2: an agent with the sweet MCP server (see integrations/)
-```
-
-- `M` cycles the agent's mode: read-only → propose (default) → auto. `ctrl+x` stops it.
-- `m` masks the column under the cursor from agents (they see `•••`, you see the data).
-  `sweet --mask-pii` masks everything that looks like personal data. Agents can tighten
-  masks but never remove them, and masks follow renamed and derived columns.
-- In demos, `space` steps the agent forward, `+`/`-` change its pace, any other key takes
-  control, and `ctrl+r` hands it back.
-
-Agents get a small tool set (`status`, `view`, `profile`, `query`, `propose_step`, `steps`,
-`diff`, `highlight`, `screen`, `command`, ...), about a fifth of the context of the older
-70-tool server (`sweet mcp --labs` still offers those). Install the Claude Code plugin with:
-
-```bash
+pip install 'sweet-data[mcp]'
 claude plugin marketplace add rich-iannone/sweet-data
 claude plugin install sweet@sweet-data
 ```
 
-Configs for Claude Desktop, Cursor, and VS Code are in [integrations/](integrations/README.md).
+Configs for Claude Desktop, Cursor, and VS Code are in [integrations/](https://github.com/rich-iannone/sweet-data/blob/main/integrations/README.md). You stay in charge the whole time:
 
-### As a script
+- `M` cycles the agent's mode: read-only, propose (the default), or auto. `Ctrl+X` stops it.
+- `m` masks the column under the cursor: agents see `•••` and you see the data. `sweet --mask-pii` masks everything that looks like personal data. Agents can tighten masks but never loosen them, and masks follow renamed and derived columns.
+- `H` clears the agent's highlights.
+
+Agents get about twenty tools (`status`, `view`, `profile`, `query`, `propose_step`, `diff`, `highlight`, `screen`, `command`, and more), small enough to leave room in the context for your actual question.
+
+## Live data
+
+Follow a growing file, piped stdin, or a WebSocket feed. The grid tails new rows, the headers update as they arrive, and your steps apply to the new rows as well.
+
+```bash
+sweet --follow events.ndjson                 # like tail -f, with columns
+tail -f app.log | sweet --follow             # NDJSON, CSV, or plain lines
+sweet wss://feed.example.com/ticks           # needs sweet-data[stream]
+```
+
+`Space` freezes the view (a counter shows how many rows have arrived since) and catches up again. `A` adds an alert, a SQL condition every new row should meet, and the rows that break it flash. Agents can add drift alerts (a null rate or a mean against a baseline) and `watch` a feed for them. [`examples/sensor_feed.py`](https://github.com/rich-iannone/sweet-data/blob/main/examples/sensor_feed.py) writes a demo feed whose readings start drifting partway through.
+
+## Pipelines and the command line
+
+Press `p` and the steps become a `.sweet.yaml` file. Here are the three from the spreadsheet above (the file also records the source's schema and an id for each step):
+
+```yaml
+version: 1
+name: signups
+source:
+  path: signups.parquet
+  format: parquet
+steps:
+  - kind: fill
+    params: {columns: [team], strategy: down}
+  - kind: cast
+    params: {columns: {joined: Date}}
+  - kind: dedupe
+    params: {}
+```
+
+Run it again on new data, turn it into code for production, or check what it changed, with no TUI at all:
+
+```bash
+sweet run signups.sweet.yaml -i signups_2027.parquet -o clean.parquet   # replay it
+sweet compile signups.sweet.yaml --to polars -o clean.py                # or sql, dbt, marimo
+sweet diff before.parquet after.parquet --key id                        # what changed?
+sweet run clean.sweet.yaml --follow -i events.ndjson -o clean.ndjson    # on a live stream
+```
+
+There's more for scripts and CI: `sweet profile`, `sweet validate` (with exit codes for warnings and errors), `sweet detect-pii`, `sweet gt` for a [Great Tables](https://posit-dev.github.io/great-tables/) HTML table, and others in `sweet --help`.
+
+## From Python
+
+The same workspace, steps, and pipelines are a Python API:
 
 ```python
 from sweet import Workspace
 
 ws = Workspace()
 ws.load("sales.csv")
-ws.transform("df.filter(pl.col('revenue') > 0)")
-print(ws.describe())
-ws.export("cleaned.parquet")
-ws.save_pipeline("sales.sweet.yaml")  # Replayable steps
-print(ws.generate_code())  # Reproducible Polars code
+ws.apply_step({"kind": "filter", "params": {"sql": "revenue > 0"}})
+ws.sort("revenue", descending=True)
+
+ws.export("clean.parquet")
+ws.save_pipeline("sales.sweet.yaml")  # Replay it with `sweet run`
+print(ws.pipeline().to_sql())         # One DuckDB query, step by step
 ```
 
-## See It in Action
+## Why Sweet Data?
 
-### Interactive Editing
+| You want to | Usually | With Sweet Data |
+|---|---|---|
+| Look at a 10-million-row Parquet file | Start Python, read it, and print `.head()` | `sweet trips.parquet`, and it's on screen in under a second |
+| See what's in a bucket | Download the files first | `sweet s3://bucket/events/*.parquet` scans them where they are |
+| Tidy up a spreadsheet export | Fix it by hand, with no record of what you did | Previewed steps, saved as a pipeline you can rerun next month |
+| Put the cleanup into production | Rewrite it as code | `sweet compile` writes it as Polars, SQL, a dbt model, or a marimo notebook |
+| Get an agent's help | Paste rows into a chat, or let it change files you can't see | It works in your view, and nothing changes until you accept |
+| Keep an eye on a feed | `tail -f` and squint | `sweet --follow`, with columns, live headers, and alerts |
 
-![Loading data and editing values](assets/open-dataset-modify-cell-values.gif)
+## Features
 
-### AI-Powered Transforms
+| Feature | Details |
+|---------|---------|
+| **Formats** | Parquet, CSV, TSV, JSON, NDJSON, Arrow (Feather), Avro, and Excel |
+| **Sources** | Files, globs, directories, S3, GCS, Azure, Hugging Face, HTTP(S), stdin, growing files, and WebSockets |
+| **Big data** | Lazy scans with Polars, so huge and remote data opens at once; statistics over every row fill in the background |
+| **Column headers** | Each column's type, share of nulls, and a sparkline of its values |
+| **Inspector and overview** | `i` for one column's distribution and statistics, `o` for every column at once |
+| **Editing** | Cells, blocks of cells, rows, and columns, each a step you can undo |
+| **Previews** | Casts, fills, dedupes, replacements, and SQL or Polars steps show what they'd change first |
+| **Find and replace** | Text, whole cells, or a regular expression, in the sheet or the selected columns |
+| **Clipboard** | Copy cells as tab-separated text; paste values, or tables from a spreadsheet or a web page |
+| **Steps** | Undo and redo, switch off, reorder, edit, view the data as of any step, or branch a new sheet |
+| **Code** | Any pipeline as a Polars script, DuckDB SQL, a dbt model, or a marimo notebook |
+| **Live data** | Follow files, stdin, and WebSockets; freeze and catch up; alerts on new rows, and drift alerts |
+| **Agents** | An MCP server that attaches to your viewer, in read-only, propose, or auto mode |
+| **Privacy** | Mask columns from agents by hand, or everything that looks like personal data |
+| **Headless** | `sweet run`, `compile`, `diff`, `profile`, `validate`, and more, for scripts and CI |
+| **Python API** | `Workspace`, with the same steps, previews, and pipelines |
 
-![AI-powered data discussion and transformation](assets/ai-data-discuss-transform.gif)
-
-### Polars Expressions
-
-![Loading data and modifying with Polars](assets/load-data-modify-with-polars.gif)
-
-## Core Capabilities
-
-### TUI (Interactive)
-
-- **Spreadsheet-style editing** — click cells, add/remove rows and columns
-- **AI chat assistant** — natural language transforms via Claude or GPT
-- **Polars code panel** — write and apply expressions directly
-- **Database connections** — connect, browse tables, run SQL
-- **Multi-format I/O** — load/save CSV, JSON, Parquet, Excel; paste from clipboard
-- **Find and filter** — search within columns, navigate large datasets
-
-### Headless Engine (SDK / MCP / CLI)
-
-- **Multi-sheet workbooks** with branching and merge
-- **Full undo/redo** with operation journal and time-travel
-- **Schema contracts** — infer, enforce, validate on every transform
-- **Data quality rules** — YAML-based, severity levels, CI-friendly
-- **Auto-profiling** — statistics, distributions, PII detection, anomalies
-- **Version control** — commit, diff, log, checkout for your data
-- **Built-in agent** that plans, executes, validates, and rolls back
-- **Recipes** — reusable YAML workflows, shareable across teams
-
-### Pipeline Generation
-
-Every change you make is recorded as a step. In the TUI, `:pipeline` saves the session to a
-`.sweet.yaml` file that you can replay or export as code:
-
-```python
-from sweet.core.pipeline import Pipeline
-
-p = Pipeline.load("sales.sweet.yaml")
-df = p.run()                 # Replay on the original source
-print(p.to_polars_script())  # Standalone Polars script
-print(p.to_sql())            # A single DuckDB query (if every step has a SQL form)
-```
-
-Pipelines also run and compile from the command line:
-
-```bash
-sweet run sales.sweet.yaml -i sales_2026.csv -o clean_2026.parquet   # replay on new data
-sweet compile sales.sweet.yaml --to polars -o clean.py               # or sql, dbt, marimo
-sweet diff before.parquet after.parquet --key id                     # what changed?
-```
-
-`sweet generate` writes pipeline code for a file after running a recipe or steps:
-
-```bash
-sweet generate sales.csv --format polars -r clean-csv
-sweet generate sales.csv --format sql
-sweet generate sales.csv --format dbt
-```
-
-### Connectors
-
-Load from and export to: CSV, TSV, JSON, NDJSON, Parquet, Arrow/Feather, Excel, URLs (including HTML tables on web pages), S3/GCS/Azure object storage, PostgreSQL, MySQL, SQLite, and DuckDB.
-
-### Integrations
-
-- **Great Tables** — export to publication-quality HTML tables
-- **Jupyter/Marimo** — inline interactive widget
-- **Pointblank** — data validation with rich reporting
-
-## AI Assistant
-
-Sweet's built-in AI assistant understands your data and generates Polars transformations from natural language:
-
-- "Filter rows where revenue is negative"
-- "Cast the date column and add a month-over-month growth rate"
-- "Deduplicate on email, keeping the most recent entry"
-
-The assistant sees your schema, column types, and data profile — so it generates code that works on the first try.
-
-### Setup
-
-```bash
-# .env in your working directory
-ANTHROPIC_API_KEY=your_key_here
-# or
-OPENAI_API_KEY=your_key_here
-```
-
-## How Sweet Compares
-
-| Tool | Focus | Sweet's Advantage |
-|------|-------|-------------------|
-| Jupyter | Notebooks, exploration | Interactive-first, no cell management |
-| Excel/Sheets | GUI spreadsheets | Terminal-native, scriptable, reproducible |
-| dbt | Transform pipelines | Interactive; generates dbt as output |
-| Pandas/Polars | Code-first data work | Adds interactivity + AI on top of Polars |
-| VisiData | Terminal data viewer | Adds AI, agents, reproducibility, ecosystem |
-| csvkit | CLI CSV tools | Interactive + AI + multi-format |
-
-## Built On
-
-- **[Polars](https://pola.rs)** — high-performance DataFrame engine
-- **[DuckDB](https://duckdb.org)** — embedded analytical SQL
-- **[Textual](https://textual.textualize.io)** — modern terminal UI framework
-- **[chatlas](https://posit-dev.github.io/chatlas/)** — multi-provider LLM integration
-- **[Rich](https://github.com/Textualize/rich)** — terminal formatting
-- **[Click](https://github.com/pallets/click)** — CLI framework
+Sweet Data is built on [Polars](https://pola.rs), [DuckDB](https://duckdb.org), and [Textual](https://textual.textualize.io).
 
 ## Contributing
 
-There are many ways to contribute — from fixing typos and filing issues to submitting PRs with code changes. All contributions are appreciated.
-
-## Code of Conduct
-
-This project is released with a [Contributor Code of Conduct](https://www.contributor-covenant.org/version/2/1/code_of_conduct/). By participating you agree to abide by its terms.
+There are many ways to contribute, from fixing typos and filing issues to sending pull requests with code. All of them are appreciated. This project is released with a [Contributor Code of Conduct](https://www.contributor-covenant.org/version/2/1/code_of_conduct/), and by taking part you agree to abide by its terms.
 
 ## License
 
-MIT © sweet-data authors
-
-## Governance
-
-Maintained by [Rich Iannone](https://bsky.app/profile/richmeister.bsky.social).
+MIT
