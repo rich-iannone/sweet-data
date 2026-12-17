@@ -166,6 +166,18 @@ def shop_sqlite(path: Path) -> None:
     con.close()
 
 
+def trips(path: Path, n: int = 5_000_000) -> None:
+    """Five million taxi trips (as in benchmarks/), big enough that Sweet scans it lazily."""
+    pl.LazyFrame({"trip_id": pl.int_range(0, n, eager=True)}).with_columns(
+        vendor=pl.col("trip_id").mod(3).replace_strict({0: "CMT", 1: "VTS", 2: "DDS"}),
+        fare=((pl.col("trip_id") * 7919 % 10_000) / 100.0 - 3).round(2),
+        passengers=(pl.col("trip_id") * 31 % 6 + 1).cast(pl.Int8),
+        pickup=pl.lit(date(2025, 1, 1)).cast(pl.Datetime)
+        + pl.duration(seconds=pl.col("trip_id") * 37 % 31_536_000),
+        distance=((pl.col("trip_id") * 104_729 % 5_000) / 250.0).round(3),
+    ).sink_parquet(path)
+
+
 FILES = {
     "orders.parquet": orders,
     "readings.parquet": readings,
@@ -174,4 +186,5 @@ FILES = {
     "invoice.csv": invoice,
     "shop.duckdb": shop_duckdb,
     "app.sqlite": shop_sqlite,
+    "trips.parquet": trips,
 }
