@@ -3,6 +3,7 @@
 import datetime as dt
 import io
 
+import duckdb
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
@@ -92,11 +93,14 @@ class TestSources:
         with pytest.raises(FileNotFoundError):
             open_source(str(tmp_path / "nope.csv"))
 
-    def test_database_file_points_to_classic(self, tmp_path):
+    def test_database_file(self, tmp_path):
         path = tmp_path / "x.duckdb"
-        path.write_bytes(b"")
-        with pytest.raises(ValueError, match="--classic"):
-            open_source(str(path))
+        con = duckdb.connect(str(path))
+        con.execute("CREATE TABLE t AS SELECT 1 AS a")
+        con.close()
+        opened = open_source(str(path))
+        assert opened.name == "t" and opened.frame["a"].to_list() == [1]
+        assert opened.source == {"path": str(path), "format": "duckdb", "table": "t"}
 
     @pytest.mark.parametrize(
         "data,fmt,columns",
