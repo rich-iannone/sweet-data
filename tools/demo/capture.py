@@ -1,0 +1,370 @@
+"""Run a demo's scenes against Sweet's viewer and capture the screen after each step.
+
+A capture is plain data (it crosses a process boundary for "before" captures):
+
+    {"id", "size", "fg", "bg", "shots": [{"time", "size", "lines"}], "steps": [...], "duration"}
+
+Each shot's `lines` are rows in Termshow's version 2 form, `[bg_spans, text_spans]`, with
+`bg_spans` as `[col, len, color]` and `text_spans` as `[col, text, color, classes?]`.
+"""
+
+from __future__ import annotations
+
+import os
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+from rich.cells import get_character_cell_size
+from rich.color import Color, blend_rgb
+from rich.style import Style
+from rich.terminal_theme import DEFAULT_TERMINAL_THEME
+
+#: Recording time between keys of one step, per typed character, and on a captioned step
+KEY_GAP = 0.45
+TYPE_GAP = 0.07
+HOLD = 2.5
+
+#: Characters in the player's embedded font (`unicode-range` in termshow.css). Others are
+#: drawn from a fallback font, so each gets a span of its own and can't shift its neighbors.
+FONT_RANGES = [
+    (0x20, 0x7E), (0xA0, 0xFF), (0x2010, 0x2027), (0x2190, 0x219F), (0x2500, 0x257F),
+    (0x2580, 0x259F), (0x25A0, 0x25C0), (0x2298, 0x2298), (0x2605, 0x2606), (0x2705, 0x2705),
+    (0x2714, 0x2714), (0x2716, 0x2716), (0x2718, 0x2718), (0x26A0, 0x26A0),
+]  # fmt: skip
+
+#: Key names as shown in captions
+KEY_LABELS = {
+    "right": "→", "left": "←", "up": "↑", "down": "↓", "escape": "Esc", "enter": "Enter",
+    "tab": "Tab", "space": "Space", "backspace": "⌫", "pageup": "PgUp", "pagedown": "PgDn",
+    "home": "Home", "end": "End",
+}  # fmt: skip
+
+
+def in_font(ch: str) -> bool:
+    code = ord(ch[0])
+    return any(lo <= code <= hi for lo, hi in FONT_RANGES)
+
+
+def key_label(key: str) -> str:
+    parts = key.split("+")
+    return "+".join(KEY_LABELS.get(p, p.capitalize() if len(p) > 1 else p) for p in parts)
+
+
+# -----------------------------------------------------------------------------
+# Screens to rows
+# -----------------------------------------------------------------------------
+
+
+def _hex(color: Color | None, default: str) -> str:
+    if color is None or color.is_default:
+        return default
+    return color.get_truecolor(DEFAULT_TERMINAL_THEME).hex
+
+
+def _cell_style(style: Style, fg: str, bg: str) -> tuple[str, str, str]:
+    """(fg, bg, classes) of a cell, resolved as Rich's SVG export does."""
+    color, bgcolor = _hex(style.color, fg), _hex(style.bgcolor, bg)
+    if style.reverse:
+        color, bgcolor = bgcolor, color
+    if style.dim:
+        color = blend_rgb(Color.parse(color).triplet, Color.parse(bgcolor).triplet, 0.4).hex
+    classes = " ".join(
+        name
+        for on, name in (
+            (style.bold, "gd-tp-bold"),
+            (style.italic, "gd-tp-italic"),
+            (style.underline, "gd-tp-underline"),
+            (style.strike, "gd-tp-strikethrough"),
+        )
+        if on
+    )
+    return color, bgcolor, classes
+
+
+def screen_cells(app: Any) -> list[list[list[Any]]]:
+    """The app's screen, including any screens under a modal, as rows of cells
+    `[text, fg, bg, classes, width]`. A wide character is followed by a width-0 cell."""
+    width, height = app.size
+    fg = _hex(app.screen.rich_style.color, "#e0e0e0")
+    bg = _hex(app.screen.rich_style.bgcolor, "#121212")
+    update = app.screen._compositor.render_update(full=True, screen_stack=app._background_screens)
+    rows = []
+    for line in update.strips:
+        cells: list[list[Any]] = []
+        for strip in line:
+            for text, style, control in strip:
+                if control:
+                    continue
+                color, bgcolor, classes = _cell_style(style or Style.null(), fg, bg)
+                for ch in text:
+                    size = get_character_cell_size(ch)
+                    if size == 0 and cells:
+                        cells[-1][0] += ch
+                        continue
+                    cells.append([ch, color, bgcolor, classes, size])
+                    if size == 2:
+                        cells.append(["", color, bgcolor, classes, 0])
+        cells = cells[:width]
+        cells += [[" ", fg, bg, "", 1] for _ in range(width - len(cells))]
+        rows.append(cells)
+    return rows[:height]
+
+
+def row_line(cells: list[list[Any]], screen_bg: str) -> list[list[list[Any]]]:
+    """A row of cells as a Termshow line: `[bg_spans, text_spans]`.
+
+    A full block (as in histograms) is drawn as background, so a bar has no seams."""
+    cells = [
+        [" ", fg, fg, "", 1] if ch == "█" else [ch, fg, bg, c, w] for ch, fg, bg, c, w in cells
+    ]
+    bg_spans: list[list[Any]] = []
+    for col, (_, _, bg, _, _) in enumerate(cells):
+        if bg == screen_bg:
+            continue
+        if bg_spans and bg_spans[-1][2] == bg and bg_spans[-1][0] + bg_spans[-1][1] == col:
+            bg_spans[-1][1] += 1
+        else:
+            bg_spans.append([col, 1, bg])
+
+    text_spans: list[list[Any]] = []
+    run: list[Any] | None = None  # [col, text, fg, classes], open for more characters
+
+    def close() -> None:
+        nonlocal run
+        if run is not None:
+            run[1] = run[1].rstrip(" ")
+            if run[1]:
+                text_spans.append(run if run[3] else run[:3])
+            run = None
+
+    for col, (ch, fg, _, classes, size) in enumerate(cells):
+        if size == 0:
+            continue
+        decorated = "underline" in classes or "strike" in classes
+        if ch == " " and not decorated:
+            if run is not None:
+                run[1] += " "
+            continue
+        if size == 2 or not in_font(ch):
+            close()
+            text_spans.append([col, ch, fg, classes] if classes else [col, ch, fg])
+            continue
+        if run is None or run[2] != fg or run[3] != classes:
+            close()
+            run = [col, "", fg, classes]
+        run[1] += ch
+    close()
+    return [bg_spans, text_spans]
+
+
+def row_text(cells: list[list[Any]]) -> tuple[str, list[int]]:
+    """A row's text, and the column of each character in it."""
+    text, cols = "", []
+    for col, cell in enumerate(cells):
+        for ch in cell[0]:
+            text += ch
+            cols.append(col)
+    return text, cols
+
+
+# -----------------------------------------------------------------------------
+# Highlights
+# -----------------------------------------------------------------------------
+
+
+def _region(x: int, y: int, width: int, height: int) -> dict[str, int] | None:
+    if width <= 0 or height <= 0:
+        return None
+    return {"row": y, "col": x, "width": width, "height": height}
+
+
+def _widget_region(app: Any, selector: str) -> dict[str, int] | None:
+    """The part of a widget that's on screen (not what's scrolled out of its container)."""
+    from textual.errors import NoWidget
+
+    for screen in reversed(app.screen_stack):
+        for widget in screen.query(selector):
+            if not widget.display:
+                continue
+            try:
+                geometry = screen.find_widget(widget)
+            except NoWidget:
+                continue
+            visible = geometry.region.intersection(geometry.clip)
+            if visible.area:
+                return _region(*visible)
+    return None
+
+
+def _column_region(app: Any, name: str) -> dict[str, int] | None:
+    """Where a column of the grid is on screen, header to last visible row."""
+    from sweet.ui.viewer.data_view import HEADER_LINES, DataView
+
+    grids = list(app.screen.query(DataView))
+    grid = grids[0] if grids else None
+    if grid is None or name not in grid.columns:
+        return None
+    i = grid.columns.index(name)
+    area = grid.scrollable_content_region  # Without the scrollbars
+    left = area.x + grid.gutter_width
+    start = left + grid._offsets[i] - int(grid.scroll_x)
+    x0, x1 = max(start, left), min(start + grid._widths[i], area.right)
+    rows = HEADER_LINES + max(grid.total_rows - int(grid.scroll_y), 0)
+    return _region(x0, area.y, x1 - x0, min(rows, area.height))
+
+
+def _match_region(cells: list[list[list[Any]]], pattern: str) -> dict[str, int] | None:
+    regex = re.compile(pattern)
+    for y, row in enumerate(cells):
+        text, cols = row_text(row)
+        found = regex.search(text)
+        if found and found.group(0):
+            start, end = found.span()
+            last = cols[end - 1]
+            return _region(cols[start], y, last - cols[start] + max(row[last][4], 1), 1)
+    return None
+
+
+def resolve_highlights(app: Any, cells: list, spec: Any) -> list[dict[str, Any]]:
+    """Highlights for a step, as regions on the screen just captured.
+
+    A highlight is a CSS selector, or a mapping with one of `selector`, `column` (a column
+    of the grid), `match` (a regular expression over the screen's text), or `region`
+    (`[col, row, width, height]`), and optionally `label`, `style`, and `color`."""
+    items = spec if isinstance(spec, list) else [spec] if spec else []
+    found = []
+    for item in items:
+        item = {"selector": item} if isinstance(item, str) else dict(item)
+        try:
+            if "selector" in item:
+                region = _widget_region(app, item["selector"])
+            elif "column" in item:
+                region = _column_region(app, item["column"])
+            elif "match" in item:
+                region = _match_region(cells, item["match"])
+            else:
+                region = _region(*item["region"])
+        except Exception as e:  # An older checkout ("before") may lack what's asked for
+            print(f"  highlight {item}: {e!r}", file=sys.stderr)
+            region = None
+        if region is None:
+            continue
+        found.append(
+            {"region": region, **{k: item[k] for k in ("label", "style", "color") if k in item}}
+        )
+    return found
+
+
+# -----------------------------------------------------------------------------
+# Running scenes
+# -----------------------------------------------------------------------------
+
+
+async def settle(pilot: Any, seconds: float = 0.3) -> None:
+    """Let background work (row counts, column stats) finish, with steady cursors."""
+    from textual.worker import WorkerCancelled
+
+    await pilot.pause(seconds)
+    try:
+        await pilot.app.workers.wait_for_complete()
+    except WorkerCancelled:
+        pass
+    for widget in pilot.app.screen.query("Input, TextArea"):
+        widget.cursor_blink = False
+    await pilot.pause(0.05)
+
+
+def _keys(value: Any) -> list[str]:
+    return value.split() if isinstance(value, str) else list(value)
+
+
+async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    from sweet.ui.viewer import ViewerApp
+
+    size = tuple(scene.get("size", (100, 30)))
+    app = ViewerApp([str(workdir / name) for name in scene.get("open", [])])
+    shots: list[dict[str, Any]] = []
+    steps: list[dict[str, Any]] = []
+    t = 0.0
+    previous = os.getcwd()
+    os.chdir(workdir)  # The top bar shows paths relative to the working directory
+    try:
+        async with app.run_test(size=size) as pilot:
+            await settle(pilot)
+            fg = _hex(app.screen.rich_style.color, "#e0e0e0")
+            bg = _hex(app.screen.rich_style.bgcolor, "#121212")
+
+            def shot() -> list:
+                cells = screen_cells(app)
+                shots.append(
+                    {
+                        "time": round(t, 3),
+                        "size": list(app.size),
+                        "lines": [row_line(row, bg) for row in cells],
+                    }
+                )
+                return cells
+
+            for key in _keys(scene.get("setup", [])):
+                await pilot.press(key)
+                await settle(pilot, 0.1)
+            cells = shot()
+            t += scene.get("intro", 1.5)
+
+            for step in scene.get("steps", []):
+                start, keys = t, []
+                if "resize" in step:
+                    await pilot.resize_terminal(*step["resize"])
+                    await settle(pilot)
+                    cells = shot()
+                if "press" in step:
+                    for n, key in enumerate(_keys(step["press"])):
+                        if n:
+                            t += KEY_GAP
+                        await pilot.press(key)
+                        await settle(pilot, 0.1)
+                        keys.append(key_label(key))
+                        cells = shot()
+                if "type" in step:
+                    for ch in step["type"]:
+                        await pilot.press("space" if ch == " " else ch)
+                        await pilot.pause()
+                        t += TYPE_GAP
+                        cells = shot()
+                    await settle(pilot, 0.1)
+                    cells = shot()
+                if "click" in step:
+                    await pilot.click(step["click"])
+                    await settle(pilot)
+                    cells = shot()
+                if step.get("wait"):
+                    await settle(pilot, step["wait"])
+                    cells = shot()
+                caption = step.get("caption")
+                hold = step.get("hold", HOLD if caption else 1.0)
+                steps.append(
+                    {
+                        "time": round(start, 3),
+                        "shown": round(t, 3),
+                        "hold": hold,
+                        "shot": len(shots) - 1,
+                        "keys": " ".join(keys) or None,
+                        "caption": caption,
+                        "still": step.get("still", caption is not None),
+                        "highlights": resolve_highlights(app, cells, step.get("highlight")),
+                    }
+                )
+                t += hold
+    finally:
+        os.chdir(previous)
+    return {
+        "id": scene["id"],
+        "size": list(size),
+        "fg": fg,
+        "bg": bg,
+        "duration": round(t, 3),
+        "shots": shots,
+        "steps": steps,
+    }
