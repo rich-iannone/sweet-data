@@ -35,8 +35,10 @@ from .registry import find_session
 STEP_HELP = (
     "A step is {kind, params}. Kinds: filter {sql|expr}, mutate {column, sql|expr}, "
     "cast {columns: {col: type}}, rename {mapping}, select {columns}, drop {columns}, "
-    "sort {columns, descending}, edit_cell {row, column, value}, delete_rows {rows}, "
-    "insert_row {values, index}, sql {query} (table name: df), polars {code}. Prefer `sql` "
+    "move {columns, before|after: col | to: first/last}, fill {columns, value | strategy: "
+    "down/up}, dedupe {columns?, keep: first/last}, sort {columns, descending}, "
+    "edit_cell {row, column, value}, delete_rows {rows}, insert_row {values, index}, "
+    "sql {query} (table name: df), polars {code}. Prefer `sql` "
     'expressions (e.g. {"kind": "filter", "params": {"sql": "amount > 0"}}): '
     "they export to both Polars and SQL."
 )
