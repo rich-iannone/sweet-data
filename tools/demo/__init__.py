@@ -1,0 +1,34 @@
+"""Demos of what's new: record Sweet's viewer from a script, as players and annotated stills.
+
+A demo script (YAML, in `demos/`) lists scenes. Each scene opens files at a window size and
+runs steps; each step presses keys, types text, clicks, or resizes the window, and can have
+a caption and highlights. The recorder drives the real app headlessly (Textual's Pilot),
+captures the screen after each step, and writes a page with a Termshow player per scene
+and a still per captioned step. With `compare: true` a scene is also recorded from a base
+git ref, and its stills show before and after.
+
+Script keys:
+
+    title, summary          the page's heading and introduction
+    base                    git ref for "before" captures (e.g. main)
+    data                    a Python file whose FILES maps file names to writers
+    scenes[]:
+      id, title, note       anchor, heading, and paragraph
+      size: [cols, rows]    window size at the start (default [100, 30])
+      open: [names]         files to open (from `data`, or beside the script)
+      setup: keys           keys pressed before recording starts
+      intro: seconds        how long the first screen shows (default 1.5)
+      compare: true         also record from `base`
+      steps[]:
+        press: keys         key names, space-separated or a list ("right", "ctrl+s", "i")
+        type: text          typed a character at a time
+        click: selector     a click on a widget
+        resize: [cols, rows]
+        wait: seconds       real time to wait before the capture (background work)
+        caption: text       the chapter label and the still's caption
+        highlight: ...      a selector, or {selector|column|match|region, label, style, color}
+        hold: seconds       how long the step shows (default 2.5 with a caption, else 1)
+        still: false        no still for this step
+
+Run: `uv run python -m tools.demo demos/r1-look.yml [--png] [--open]`.
+"""
