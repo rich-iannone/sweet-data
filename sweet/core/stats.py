@@ -153,13 +153,16 @@ def summarize(
     for i, name in enumerate(names):
         dtype = schema[name]
         kind = column_kind(dtype)
+        n_unique = first.get(f"{i}_unique")
+        if n_unique is not None:
+            n_unique = min(n_unique, count)  # The estimate can overshoot the row count
         st = ColumnStats(
             name=name,
             dtype=str(dtype),
             kind=kind,
             count=count,
             null_count=first[f"{i}_nulls"],
-            n_unique=first.get(f"{i}_unique"),
+            n_unique=n_unique,
             min=first.get(f"{i}_min"),
             max=first.get(f"{i}_max"),
             mean=first.get(f"{i}_mean"),
