@@ -75,6 +75,14 @@ def _keys(keys: str | None) -> str:
     return " ".join(f"<kbd>{escape(k)}</kbd>" for k in keys.split()) + " " if keys else ""
 
 
+def _took(step: dict[str, Any]) -> str:
+    """How long a timed step took to show its rows, for its still's label."""
+    took = step.get("took")
+    if took is None:
+        return ""
+    return f" · rows in {took * 1000:,.0f} ms" if took < 1 else f" · rows in {took:,.1f} s"
+
+
 def _shot(data: dict[str, Any], capture: dict[str, Any], step: dict[str, Any]) -> str:
     shot = capture["shots"][step["shot"]]
     svg = termshow.frame_svg(data, shot["frame"], step["highlights"], tuple(shot["size"]))
@@ -112,13 +120,18 @@ def scene_html(
         k += 1
         after_html = _shot(data, capture, step)
         if before is not None and step.get("compare", True) and i < len(before[1]["steps"]):
-            before_html = _shot(before[0], before[1], before[1]["steps"][i])
+            then = before[1]["steps"][i]
+            before_html = _shot(before[0], before[1], then)
             body = (
                 '<div class="pair">'
-                f'<div><p class="tag before">Before · {escape(labels[0])}</p>{before_html}</div>'
-                f'<div><p class="tag after">After · {escape(labels[1])}</p>{after_html}</div>'
+                f'<div><p class="tag before">Before · {escape(labels[0])}{_took(then)}</p>'
+                f"{before_html}</div>"
+                f'<div><p class="tag after">After · {escape(labels[1])}{_took(step)}</p>'
+                f"{after_html}</div>"
                 "</div>"
             )
+        elif step.get("took") is not None:
+            body = f'<p class="tag after">{_took(step).removeprefix(" · ")}</p>{after_html}'
         else:
             body = after_html
         caption = (

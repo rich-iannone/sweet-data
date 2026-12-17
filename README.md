@@ -85,7 +85,7 @@ sweet https://example.com/data.csv
 cat data.csv | sweet
 ```
 
-Sweet reads Parquet, CSV, TSV, JSON, NDJSON, Arrow (Feather), Avro, and Excel. Large, remote, and multi-file data is scanned lazily with [Polars](https://pola.rs), so Sweet reads what the screen needs rather than the whole thing, and the statistics over every row fill in behind you. The ten million trips above are on screen half a second after the command (on an M3 Pro laptop).
+Sweet reads Parquet, CSV, TSV, JSON, NDJSON, Arrow (Feather), Avro, and Excel. Large, remote, and multi-file data is scanned lazily with [Polars](https://pola.rs), so Sweet reads what the screen needs rather than the whole thing, and the statistics over every row fill in behind you. The ten million trips above are on screen half a second after the command (on an M3 Pro laptop), and sorted by a column, any row of them, even the five-millionth, is a tenth of a second away. Raced against VisiData, tabiew, and csvlens on the same ten million rows, Sweet got to the last row and sorted soonest, from Parquet and from CSV alike: the last row of the Parquet file in 0.4 s and the sort in 70 ms, where tabiew took 0.7 s and 0.5 s, and VisiData 2.5 s and 37 s. csvlens showed a CSV's first rows a tenth of a second sooner, in a sixth of the memory. The [benchmarks](https://github.com/rich-iannone/sweet-data/blob/main/benchmarks/README.md) have every number and how they were measured.
 
 ## Edit in steps you can see
 

@@ -30,6 +30,8 @@ Script keys:
                             {highlight: {column: fare, note: "…"}} or {propose_step: {step: …}}
         resize: [cols, rows]
         wait: seconds       real time to wait before the capture (background work)
+        timed: true         time each key until the grid has moved (or re-sorted) and its
+                            rows on screen are loaded; the still is labeled with the total
         caption: text       the chapter label and the still's caption
         highlight: ...      a selector, or {selector|column|match|region, label, style, color}
         hold: seconds       how long the step shows (default 2.5 with a caption, else 1)

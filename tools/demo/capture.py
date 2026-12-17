@@ -10,9 +10,11 @@ Each shot's `lines` are rows in Termshow's version 2 form, `[bg_spans, text_span
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import sys
+import time
 from pathlib import Path
 from typing import Any
 
@@ -286,6 +288,32 @@ async def settle(pilot: Any, seconds: float = 0.3) -> None:
     await pilot.pause(0.05)
 
 
+def _grid_state(app: Any) -> tuple:
+    grid, view = app.grid, app.view
+    return (id(view), view and view.version, grid.cursor_row, int(grid.scroll_y))
+
+
+async def rows_shown(app: Any, since: tuple, timeout: float = 120) -> None:
+    """Wait until the grid has moved (or changed its view) from `since`, a `_grid_state`,
+    and the rows on its screen, the cursor's among them, are loaded."""
+    from sweet.ui.viewer.data_view import HEADER_LINES
+
+    end = time.perf_counter() + timeout
+    while time.perf_counter() < end:
+        grid, view = app.grid, app.view
+        if view is not None and grid.total_rows and _grid_state(app) != since:
+            top = int(grid.scroll_y)
+            bottom = min(top + grid._viewport.height - HEADER_LINES, grid.total_rows) - 1
+            if (
+                top <= grid.cursor_row <= bottom
+                and view.row(top) is not None
+                and view.row(bottom) is not None
+            ):
+                return
+        await asyncio.sleep(0.002)
+    raise TimeoutError(f"the rows took over {timeout:.0f}s to load")
+
+
 def _keys(value: Any) -> list[str]:
     return value.split() if isinstance(value, str) else list(value)
 
@@ -328,6 +356,7 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                 # A toast lasts about as long as a step shows, not as long as recording takes
                 app.clear_notifications()
                 start, keys, calls = t, [], []
+                took = 0.0 if step.get("timed") else None  # (Real seconds, for the rows)
                 if "resize" in step:
                     await pilot.resize_terminal(*step["resize"])
                     await settle(pilot)
@@ -336,7 +365,16 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                     for n, key in enumerate(_keys(step["press"])):
                         if n:
                             t += KEY_GAP
-                        await pilot.press(key)
+                        if took is None:
+                            await pilot.press(key)
+                        else:
+                            # (Pilot waits for the app to be idle, which includes loading
+                            # the rows past the screen, so the rows are watched alongside)
+                            since, began = _grid_state(app), time.perf_counter()
+                            pressed = asyncio.create_task(pilot.press(key))
+                            await rows_shown(app, since)
+                            took += time.perf_counter() - began
+                            await pressed
                         await settle(pilot, 0.1)
                         keys.append(key_label(key))
                         cells = shot()
@@ -383,6 +421,7 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                         "caption": caption,
                         "still": step.get("still", caption is not None),
                         "compare": step.get("compare", True),
+                        "took": None if took is None else round(took, 3),
                         "highlights": resolve_highlights(app, cells, step.get("highlight")),
                     }
                 )

@@ -310,6 +310,45 @@ class TestTableView:
         view.toggle_sort("k", descending=True)  # Same request again removes it
         assert view.sort == []
 
+    def test_deep_sorted_windows_match_a_full_sort(self, tmp_path):
+        # Past the first TOP_CHUNKS chunks (4 × 32 rows), rows are gathered by sort order
+        frame = pl.DataFrame(
+            {"i": range(1000), "k": [None if i % 11 == 0 else i % 7 for i in range(1000)]}
+        )
+        frame.write_parquet(tmp_path / "nulls.parquet")
+        ws = Workspace().read(tmp_path / "nulls.parquet", lazy=True)
+        view = TableView(ws, "nulls", chunk_size=32)
+        view.set_sort([("k", True), ("i", False)])
+        expected = frame.with_row_index(ROW_ID).sort(
+            ["k", "i"], descending=[True, False], nulls_last=True, maintain_order=True
+        )
+        for offset in (0, 100, 120, 500, 960):
+            assert_frame_equal(view.fetch(offset, 40), expected.slice(offset, 40))
+        assert view.fetch(990, 10)["k"].to_list() == [None] * 10  # Nulls last
+
+    def test_sort_order_is_cached_until_invalidated(self, big_ws):
+        view = TableView(big_ws, "big", chunk_size=32)
+        view.set_sort([("k", False)])
+        assert view.fetch(0, 10)[ROW_ID].to_list() == list(range(0, 70, 7))
+        assert view._order is None  # (The first chunks are a top-k sort)
+        deep = view.fetch(500, 3)
+        assert view._order is not None and view.known_row_count == 1000
+        assert deep["k"].to_list() == [3, 3, 3]
+        view.set_sort([("i", True)])
+        assert view._order is None
+        assert view.fetch(500, 3)["i"].to_list() == [499, 498, 497]
+
+    def test_sort_order_after_a_filter(self, big_ws):
+        big_ws.apply_step(Step("filter", {"sql": "k > 3"}))
+        view = TableView(big_ws, "big", chunk_size=32)
+        view.set_sort([("i", True)])
+        window = view.fetch(400, 5)
+        # ROW_IDs are positions in the filtered data, as edits expect
+        assert_frame_equal(window, view.frame().slice(400, 5).collect())
+        assert view.row_count() == 428
+        assert view.load_chunk(20).height == 0
+        assert view.load_chunk(20).columns == [ROW_ID, "i", "k"]
+
     def test_sort_unknown_column(self, big_ws):
         with pytest.raises(ValueError, match="not found"):
             TableView(big_ws, "big").set_sort([("nope", False)])

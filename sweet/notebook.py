@@ -8,6 +8,7 @@ Provides:
 
 from __future__ import annotations
 
+from functools import cache
 from typing import Any
 
 import polars as pl
@@ -190,7 +191,7 @@ def load_ipython_extension(ipython):
 
     This is the standard IPython extension entry point.
     """
-    ipython.register_magics(SweetMagics)
+    ipython.register_magics(_magics())
 
 
 def unload_ipython_extension(ipython):
@@ -198,7 +199,9 @@ def unload_ipython_extension(ipython):
     pass
 
 
-try:
+@cache
+def _magics() -> type:
+    """The %sweet magics (IPython is imported once they're needed, as it's slow to import)."""
     from IPython.core.magic import Magics, line_magic, magics_class
 
     @magics_class
@@ -254,9 +257,13 @@ try:
 
             display(HTML(widget._repr_html_()))
 
-except ImportError:
-    # IPython not available — magics won't be registered but module still works
-    pass
+    return SweetMagics
+
+
+def __getattr__(name: str) -> Any:
+    if name == "SweetMagics":
+        return _magics()
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 # =============================================================================

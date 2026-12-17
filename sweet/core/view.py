@@ -26,6 +26,10 @@ if TYPE_CHECKING:
 #: Column added to fetched windows: the row's 0-based position in the sheet's data.
 ROW_ID = "__sweet_row"
 
+#: Sorted lazy sheets: chunks before this come from a top-k sort; later ones, and all
+#: once it's known, from the sort order (`TableView.sort_order`)
+TOP_CHUNKS = 4
+
 
 class TableView:
     """A sorted, windowed view over one sheet of a `Workspace`.
@@ -45,6 +49,8 @@ class TableView:
         self._row_count: int | None = None
         self._stats: dict[str, ColumnStats] = {}
         self._sorted: pl.DataFrame | None = None  # Sorted result, for in-memory sheets
+        self._order: pl.Series | None = None  # Sort order as ROW_IDs, for lazy sheets
+        self._order_lock = threading.Lock()  # (So concurrent fetches sort only once)
         self.version = 0  # Bumped on every invalidation
         # Modes (both read-only): a diff preview, or the data as of an earlier step
         self.diff: TableDiff | None = None
@@ -126,6 +132,7 @@ class TableView:
         with self._lock:
             self._chunks.clear()
             self._sorted = None
+            self._order = None
             if stats if count is None else count:
                 self._row_count = None
             if stats:
@@ -171,7 +178,11 @@ class TableView:
                     if version == self.version:
                         self._sorted = sorted_df
             chunk = sorted_df.slice(index * self.chunk_size, self.chunk_size)
+        elif self.sort and not self.diff_rows and (index >= TOP_CHUNKS or self._order is not None):
+            # Lazy data, past the first chunks: gather the rows the sort order says
+            chunk = self._gather(self.sort_order().slice(index * self.chunk_size, self.chunk_size))
         else:
+            # (Sorted, the first chunks are a top-k sort, quicker than the whole order)
             chunk = (
                 self.frame()
                 .slice(index * self.chunk_size, self.chunk_size)
@@ -185,6 +196,41 @@ class TableView:
                 if chunk.height < self.chunk_size and self._row_count is None:
                     self._row_count = index * self.chunk_size + chunk.height
         return chunk
+
+    def sort_order(self) -> pl.Series:
+        """The sorted view's rows as `ROW_ID`s, in view order (cached until `invalidate()`).
+
+        It's found from just the sort columns, so a lazy sheet is sorted once, rather than
+        once for each window (a top-k sort that grows with how deep the window is).
+        """
+        with self._order_lock:
+            with self._lock:
+                order, version = self._order, self.version
+            if order is None:
+                cols = [c for c, _ in self.sort]
+                desc = [d for _, d in self.sort]
+                order = (
+                    self.base.with_row_index(ROW_ID)
+                    .select(ROW_ID, *cols)
+                    .sort(cols, descending=desc, nulls_last=True, maintain_order=True)
+                    .select(ROW_ID)
+                    .collect(engine="streaming")
+                    .to_series()
+                )
+                with self._lock:
+                    if version == self.version:
+                        self._order = order
+                        self._row_count = order.len()
+        return order
+
+    def _gather(self, ids: pl.Series) -> pl.DataFrame:
+        """The rows with these `ROW_ID`s, in the order given."""
+        lf = self.base.with_row_index(ROW_ID)
+        if ids.is_empty():
+            return lf.clear().collect()
+        rows = lf.filter(pl.col(ROW_ID).is_in(ids.implode())).collect(engine="streaming")
+        # (They come in the data's order)
+        return ids.to_frame().join(rows, on=ROW_ID, how="left", maintain_order="left")
 
     def fetch(self, offset: int, limit: int) -> pl.DataFrame:
         """Rows [offset, offset + limit) of the view, with `ROW_ID`."""
