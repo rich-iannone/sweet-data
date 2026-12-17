@@ -31,6 +31,7 @@ from typing import Any
 
 import polars as pl
 
+from . import databases
 from .io import READERS, format_for_path, read_file
 from .steps import NotExportable, Step, StepError, q
 
@@ -44,7 +45,8 @@ class Pipeline:
 
     Attributes:
         steps: Steps in application order (disabled steps are skipped).
-        source: Where the input comes from, e.g. ``{"path": "a.csv", "format": "csv"}``.
+        source: Where the input comes from, e.g. ``{"path": "a.csv", "format": "csv"}``,
+            or ``{"path": "shop.duckdb", "format": "duckdb", "table": "orders"}``.
             ``None`` means the input DataFrame must be supplied to `run()`.
         name: Optional pipeline name.
         schema: Optional input schema ({column: dtype name}), used for SQL
@@ -65,6 +67,11 @@ class Pipeline:
     # -- execution -------------------------------------------------------------
 
     def load_source(self) -> pl.DataFrame:
+        if databases.is_database_source(self.source):
+            try:
+                return databases.read_source(self.source)
+            except ValueError as e:
+                raise StepError(str(e)) from e
         if not self.source or "path" not in self.source:
             raise StepError("Pipeline has no file source; pass a DataFrame to run()")
         return read_file(self.source["path"], self.source.get("format"))
@@ -89,12 +96,14 @@ class Pipeline:
     def to_polars_script(self, *, output: str | None = None) -> str:
         """Render a standalone Python script that reproduces the pipeline."""
         steps = self.active_steps
-        lines = ["import polars as pl"]
+        imports, load = self._load_code("df")
         if any(s.kind == "sql" for s in steps):
-            lines.append("import duckdb")
-        lines.append("")
+            imports.append("import duckdb")
+        lines = ["import polars as pl", *sorted(set(imports)), ""]
 
-        if self.source and "path" in self.source:
+        if load:
+            lines += load
+        elif self.source and "path" in self.source:
             path = self.source["path"]
             fmt = self.source.get("format") or format_for_path(path)
             lines.append(f"df = {READERS.get(fmt).code(path)}")
@@ -181,8 +190,10 @@ class Pipeline:
 
         table = table or self.name or "data"
         entry: dict[str, Any] = {"name": table}
-        if self.source and "path" in self.source:
-            entry["meta"] = {"sweet_source": self.source["path"]}
+        if self.source and ("path" in self.source or "uri" in self.source):
+            entry["meta"] = {"sweet_source": self.source.get("path") or self.source["uri"]}
+            if "table" in self.source:
+                entry["meta"]["sweet_table"] = self.source["table"]
         if self.schema:
             entry["columns"] = [{"name": c, "data_type": t} for c, t in self.schema.items()]
         return format_yaml({"version": 2, "sources": [{"name": source_name, "tables": [entry]}]})
@@ -194,9 +205,12 @@ class Pipeline:
         cells can't redefine each other's variables.
         """
         steps = self.active_steps
-        uses_duckdb = any(s.kind == "sql" for s in steps)
+        extra, load_lines = self._load_code("df_0")
+        uses_duckdb = any(s.kind == "sql" for s in steps) or "import duckdb" in extra
         imports = ["import polars as pl"] + (["import duckdb"] if uses_duckdb else [])
-        modules = "pl, duckdb" if uses_duckdb else "pl"
+        imports += [i for i in extra if i != "import duckdb"]
+        modules = ", ".join(["pl"] + (["duckdb"] if uses_duckdb else []))
+        modules += "".join(f", {i.split()[-1]}" for i in extra if i != "import duckdb")
 
         def cell(args: str, body: list[str], returns: str) -> list[str]:
             return [
@@ -210,13 +224,15 @@ class Pipeline:
 
         out = ["import marimo", "", '__generated_with = "sweet"', "app = marimo.App()", ""]
         out += cell("", imports, modules)
-        if self.source and "path" in self.source:
+        if load_lines:
+            body = load_lines
+        elif self.source and "path" in self.source:
             path = self.source["path"]
             fmt = self.source.get("format") or format_for_path(path)
-            load = READERS.get(fmt).code(path)
+            body = [f"df_0 = {READERS.get(fmt).code(path)}"]
         else:
-            load = "pl.DataFrame()  # replace with your input data"
-        out += cell(modules, [f"df_0 = {load}", "df_0"], "df_0")
+            body = ["df_0 = pl.DataFrame()  # replace with your input data"]
+        out += cell(modules, [*body, "df_0"], "df_0")
         for i, step in enumerate(steps, 1):
             body = [f"# Step {i}: {step.label}", "def _step(df):"]
             body += [f"    {line}" for line in step.to_polars_statements().splitlines()]
@@ -225,7 +241,15 @@ class Pipeline:
         out += ["", 'if __name__ == "__main__":', "    app.run()", ""]
         return "\n".join(out)
 
+    def _load_code(self, var: str) -> tuple[list[str], list[str]]:
+        """(imports, statements) reading a database source into `var`; empty for files."""
+        if not databases.is_database_source(self.source):
+            return [], []
+        return databases.load_code(self.source, var)
+
     def _sql_source_ref(self) -> str:
+        if databases.is_database_source(self.source):
+            return databases.sql_ref(self.source) or q("input")
         if not self.source or "path" not in self.source:
             return q("input")
         path = self.source["path"].replace("'", "''")
