@@ -10,7 +10,14 @@ from textual.worker import WorkerCancelled
 from sweet.core.pipeline import Pipeline
 from sweet.ui.viewer import ViewerApp
 from sweet.ui.viewer.commands import COMMANDS
-from sweet.ui.viewer.data_view import HEADER_LINES, format_value, short_type
+from sweet.ui.viewer.data_view import (
+    HEADER_LINES,
+    _fit_cut,
+    float_decimals,
+    format_cell,
+    format_value,
+    short_type,
+)
 from sweet.ui.viewer.panels import OverviewScreen, PromptScreen
 
 SIZE = (120, 32)
@@ -279,6 +286,78 @@ def test_formatting_helpers():
     assert short_type(pl.Int64) == "i64"
     assert short_type(pl.Datetime("us")) == "datetime"
     assert HEADER_LINES == 4
+
+
+def test_float_columns_line_up():
+    assert float_decimals([1.0, 2.5, None, 3.125]) == 3
+    assert float_decimals([1.0, 2.0]) == 1
+    assert float_decimals([1 / 3]) == 6  # Capped
+    assert float_decimals([1.5, 1e20]) is None  # Fixed places would hide values
+    assert float_decimals([1.5, 1e-9]) is None
+    assert float_decimals([float("nan"), None]) is None
+    assert [format_cell(v, 3) for v in (1.0, 2.5, None, float("inf"))] == [
+        "1.000",
+        "2.500",
+        "∅",
+        "∞",
+    ]
+    assert format_cell(1.0) == "1"
+
+
+def test_cut_cells_show_an_ellipsis():
+    assert _fit_cut("1131.285714", 12, True) == " 1131.285714"
+    # Cut on the right: fitted to what's on screen, so values aren't misread
+    assert _fit_cut("1131.285714", 12, True, (0, 4)) == "1131.28…    "
+    assert _fit_cut("9", 12, True, (0, 9)) == "  9" + " " * 9
+    # Cut on the left: the end stays
+    assert _fit_cut("Customer 12", 12, False, (5, 0)) == " " * 5 + "…mer 12"
+    assert _fit_cut("North", 12, False, (5, 0)) == " " * 5 + "North  "
+
+
+async def test_side_panels_share_the_width(trips):
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        await pilot.press("i", "t")
+        await settle(pilot)
+        panels = [app.inspector, app.steps_panel]
+        assert not any(p.has_class("hidden") or p.has_class("-drawer") for p in panels)
+        widths = [p.outer_size.width for p in panels]
+        assert all(p.MIN_WIDTH <= w <= p.WIDTH for p, w in zip(panels, widths))
+        assert app.grid.outer_size.width >= app.GRID_MIN_WIDTH
+
+
+async def test_side_panels_in_narrow_windows(trips):
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=(90, 24)) as pilot:
+        await settle(pilot)
+        # Two panels don't fit beside the grid: the one opened last stays
+        await pilot.press("i", "t")
+        await settle(pilot)
+        assert app.inspector.has_class("hidden")
+        assert not app.steps_panel.has_class("hidden")
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=(60, 20)) as pilot:
+        await settle(pilot)
+        # One doesn't fit: it covers the grid, and Esc closes it
+        await pilot.press("i")
+        await settle(pilot)
+        assert app.inspector.has_class("-drawer")
+        assert app.inspector.outer_size.width == 60
+        await pilot.press("escape")
+        await settle(pilot)
+        assert app.inspector.has_class("hidden")
+        assert app.grid.has_focus
+
+
+async def test_empty_screen_hides_data_commands():
+    app = ViewerApp([])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        assert not app.check_action("sort", (False,))
+        assert app.check_action("open_file", ()) and app.check_action("quit", ())
+        shown = {b.binding.action for b in app.active_bindings.values()}
+        assert "sort(False)" not in shown and "quit" in shown
 
 
 # -----------------------------------------------------------------------------
