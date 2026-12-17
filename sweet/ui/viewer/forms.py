@@ -70,6 +70,9 @@ def _subject(columns: list[str]) -> str:
 class StepForm(ModalScreen[tuple[Step, Any] | None]):
     """A dialog that builds a step and previews it. ⏎ (or Ctrl+S) previews; Esc cancels."""
 
+    #: The submit button's label
+    SUBMIT = "Preview"
+
     BINDINGS = [
         Binding("escape", "dismiss(None)", "Cancel"),
         Binding("ctrl+s", "submit", "Preview", priority=True),
@@ -110,7 +113,9 @@ class StepForm(ModalScreen[tuple[Step, Any] | None]):
             yield Static("", id="form-error")
             with Horizontal(id="form-buttons"):
                 yield Button("Cancel", id="form-cancel", compact=True)
-                yield Button("Preview (⏎)", variant="primary", id="form-preview", compact=True)
+                yield Button(
+                    f"{self.SUBMIT} (⏎)", variant="primary", id="form-preview", compact=True
+                )
 
     def fields(self) -> ComposeResult:
         """The form's own widgets."""
@@ -156,12 +161,15 @@ class StepForm(ModalScreen[tuple[Step, Any] | None]):
             step.validate()
             diff = self._preview(step)
         except (StepError, ValueError) as e:
-            error = self.query_one("#form-error", Static)
-            # Polars' messages go on with advice; the first line says what went wrong
-            error.update(Text(str(e).strip().splitlines()[0]))
-            error.display = True
+            self.show_error(e)
             return
         self.dismiss((step, diff))
+
+    def show_error(self, error: Exception) -> None:
+        shown = self.query_one("#form-error", Static)
+        # Polars' messages go on with advice; the first line says what went wrong
+        shown.update(Text(str(error).strip().splitlines()[0]))
+        shown.display = True
 
 
 class CastForm(StepForm):
