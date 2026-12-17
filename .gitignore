@@ -229,3 +229,6 @@ evals/datasets/large_*.parquet
 # Agent-generated artifacts during eval runs
 evals/datasets/*_snapshot.parquet
 evals/datasets/*_clean.csv
+
+# Demo pages and stills (regenerate with: uv run python -m tools.demo demos/<script>.yml --png)
+demos/out/
