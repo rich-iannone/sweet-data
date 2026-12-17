@@ -250,6 +250,11 @@ class TestStats:
         assert st["nulls"].histogram is None and st["nulls"].null_count == 3
         assert st["nested"].kind == "other" and st["nested"].n_unique is None
 
+    def test_distinct_estimate_is_at_most_the_row_count(self):
+        # The estimate for 1,000 distinct integers overshoots (1,002)
+        st = summarize(pl.DataFrame({"x": range(1000)}))["x"]
+        assert st.n_unique <= 1000
+
     def test_to_dict_is_json_safe(self, df):
         import json
 
