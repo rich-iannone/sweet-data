@@ -1,0 +1,57 @@
+title: "Sweet R1 · PR 5: one UI"
+summary: >
+  The classic spreadsheet UI is gone, with its built-in chat panel, the `--classic` flag, and
+  the `ai` extra. `sweet` always opens the viewer, and agents work with it over `sweet mcp`.
+  The viewer itself is unchanged, so these scenes show it from main and from this branch
+  side by side. The file browser (Ctrl+O) is the one piece of the classic UI that stays.
+base: main
+data: data.py
+
+scenes:
+  - id: files
+    title: Ctrl+O still opens the file browser
+    note: >
+      The file browser came from the classic UI, and it's the one file of it left. It used
+      to import Polars through the classic UI's shared module; now it imports it directly.
+      `sweet` with no file opens the empty viewer, and the browser starts in the working
+      directory.
+    size: [100, 47]
+    files: [app.sqlite, cities.parquet, orders.parquet, shop.duckdb]
+    compare: true
+    steps:
+      - press: ctrl+o
+        wait: 0.5
+        caption: >
+          Ctrl+O opens the file browser over the empty viewer, the same on main as on this
+          branch. It lists the working directory's folders and the files Sweet can open,
+          the DuckDB and SQLite databases included.
+        highlight: [DataDirectoryTree]
+      - press: down down down
+        still: false
+      - press: enter
+        caption: >
+          Enter picks **orders.parquet**, the path shows under **Selected file**, and
+          **Load File** takes the focus.
+        highlight: ["#selected-file", "#load-file"]
+      - press: enter
+        wait: 0.5
+        caption: >
+          A second Enter opens it as a sheet, the same as before.
+        highlight: [{match: "orders\\.parquet"}]
+
+  - id: palette
+    title: The classic UI's commands are in the palette
+    note: >
+      The classic UI took vim-style commands after `:` (`:wo` to save over the file, `:wa`
+      to save as) and listed them under F1. The viewer's commands are all in the palette
+      (Ctrl+P), each with its key, and the footer shows the most used keys.
+    size: [100, 26]
+    open: [orders.parquet]
+    steps:
+      - press: ctrl+p
+        still: false
+      - type: save
+        caption: >
+          Typing `save` finds **Save data as…** (`w`), which does what `:wa` did (and `:wo`,
+          given the original path). **Save pipeline as…** (`p`) is `:pipeline`.
+        highlight: [{match: "Save data as…"}, {match: "Save pipeline as…"}]

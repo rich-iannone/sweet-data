@@ -75,17 +75,6 @@ class PastedTable:
         """The rows of values (without the column names, if `header`)."""
         return self.rows[1:] if header else self.rows
 
-    def to_dict(self) -> dict:
-        """The table as the classic grid's paste reads it."""
-        return {
-            "rows": self.rows,
-            "has_headers": self.has_headers,
-            "separator": self.separator,
-            "num_rows": self.num_rows,
-            "num_cols": self.num_cols,
-            "is_wikipedia_style": self.web_style,
-        }
-
 
 def parse_table(content: str) -> PastedTable | None:
     """The table in copied text, or None if it's a single value (or nothing)."""

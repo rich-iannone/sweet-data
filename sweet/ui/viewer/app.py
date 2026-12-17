@@ -1626,7 +1626,8 @@ class ViewerApp(App):
 
     def _live_tick(self) -> None:
         """Bring live sheets up to date (every 0.5 s); stats refresh every 2 s."""
-        if not self.workspace._live:
+        # (The timer can still fire while the app shuts down, after its widgets are gone)
+        if not self.workspace._live or not self.is_running:
             return
         self._live_ticks += 1
         now = time.monotonic()

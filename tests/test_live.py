@@ -522,6 +522,17 @@ class TestViewerLive:
             await settle(pilot, 1.0)
             assert app.view.known_row_count == 7 and app.grid.cursor_row == 0
 
+    async def test_tick_while_closing(self, feed):
+        """The live timer can fire while the app shuts down, after its widgets are gone."""
+        from sweet.ui.viewer import ViewerApp
+
+        app = ViewerApp([str(feed)], follow=True)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await settle(pilot, 0.8)
+        with feed.open("a") as f:
+            f.write(lines([{"id": 6, "temp": 30.0, "site": "a"}]))
+        app._live_tick()  # No NoMatches for the top bar or the grid
+
 
 async def test_following_scrolls_newest_rows_into_view(tmp_path):
     """With more rows than fit on screen, following keeps the newest row visible."""

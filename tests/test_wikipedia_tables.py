@@ -1,4 +1,7 @@
-from sweet.ui.widgets import ExcelDataGrid
+"""Tests for reading tables copied from Wikipedia pages."""
+
+from sweet.core.clipboard import parse_table
+
 
 def test_cities_table():
     cities_table = """Rank (2021)	Municipality	Province	Municipal status	Population (2021)	Population (2016)	Change	Land area (km2)	Population density (/km2)
@@ -22,16 +25,14 @@ Vancouver	British Columbia	City	662,248	631,486	+4.9%	115.18	5,749.7
 Brampton	Ontario	City	656,480	593,638	+10.6%	265.89	2,469.0
 10
 Hamilton	Ontario	City	569,353	536,917	+6.0%	1118.31	509.1"""
-        
-    widget = ExcelDataGrid()
-    result = widget._parse_clipboard_data(cities_table)
+    result = parse_table(cities_table)
     assert result is not None
-    assert result['num_cols'] == 9
-    first_data_row = result['rows'][1] if result['has_headers'] else result['rows'][0]
-    assert 'Toronto' in first_data_row
-    assert 'Ontario' in first_data_row
+    assert result.num_cols == 9
+    first_data_row = result.rows[1] if result.has_headers else result.rows[0]
+    assert "Toronto" in first_data_row
+    assert "Ontario" in first_data_row
 
-    
+
 def test_cities_table_2():
     us_cities_table = """	2020 density	Location
 mi2	km2	/ mi2	/ km2
@@ -45,12 +46,11 @@ San Antonio	TX	1,526,656	1,434,625	+6.41%	498.8	1,291.9	2,876	1,110	29.46°N 98.
 San Diego	CA	1,404,452	1,386,932	+1.26%	325.9	844.1	4,256	1,643	32.81°N 117.14°W
 Dallas	TX	1,326,087	1,304,379	+1.66%	339.6	879.6	3,841	1,483	32.79°N 96.77°W
 Jacksonville[e]	FL	1,009,833	949,611	+6.34%	747.3	1,935.5	1,271	491	30.34°N 81.66°W"""
-        
-    widget = ExcelDataGrid()
-    result = widget._parse_clipboard_data(us_cities_table)
+    result = parse_table(us_cities_table)
     assert result is not None
-    assert result['num_rows'] > 0
-    
+    assert result.num_rows > 0
+
+
 def test_table_with_line_breaks_in_headers():
     table_with_breaks = """Country	Population
 (millions)	GDP
@@ -59,47 +59,43 @@ def test_table_with_line_breaks_in_headers():
 China	1439.3	17.7	9.6
 India	1380.0	3.4	3.3
 United States	331.0	23.3	9.8"""
-        
-    widget = ExcelDataGrid()
-    result = widget._parse_clipboard_data(table_with_breaks)
+    result = parse_table(table_with_breaks)
     assert result is not None
-    assert result['num_rows'] > 0
-    
+    assert result.num_rows > 0
+
+
 def test_table_with_spanning_headers():
     spanning_headers_table = """Rank	City	Population	Area	Density
 		2020	2010	km²	mi²	/km²	/mi²
 1	Tokyo	37,833,000	36,923,000	2,188	845	17,298	44,802
 2	Delhi	30,291,000	22,654,000	1,484	573	20,411	52,864
 3	Shanghai	27,058,000	20,860,000	6,341	2,448	4,267	11,052"""
-        
-    widget = ExcelDataGrid()
-    result = widget._parse_clipboard_data(spanning_headers_table)
+    result = parse_table(spanning_headers_table)
     assert result is not None
-    assert result['num_rows'] > 0
-    
+    assert result.num_rows > 0
+
+
 def test_table_with_footnotes():
     footnotes_table = """Country	Capital	Population[a]	GDP[b]
 France	Paris[c]	67,391,582	2,938
 Germany	Berlin	83,166,711	4,223
 Italy	Rome[d]	60,317,116	2,107"""
-        
-    widget = ExcelDataGrid()
-    result = widget._parse_clipboard_data(footnotes_table)
+    result = parse_table(footnotes_table)
     assert result is not None
-    assert result['num_rows'] > 0
-    
+    assert result.num_rows > 0
+
+
 def test_empty_cells_and_irregular_structure():
     irregular_table = """Name	Age	City	Country
 John	25		USA
 	30	London	UK
 Sarah		Paris	France
 Mike	35	Tokyo	"""
-        
-    widget = ExcelDataGrid()
-    result = widget._parse_clipboard_data(irregular_table)
+    result = parse_table(irregular_table)
     assert result is not None
-    assert result['num_rows'] > 0
-    
+    assert result.num_rows > 0
+
+
 def test_movies_table_with_title():
     movies_table = """Highest-grossing films of 2025[12][13]
 Rank	Title	Distributor	Worldwide gross
@@ -113,13 +109,11 @@ Rank	Title	Distributor	Worldwide gross
 8	F1 †	Warner Bros. / Apple	$546,291,000
 9	Detective Chinatown 1900	Wanda	$503,214,752[14]
 10	Captain America: Brave New World	Disney	$415,101,577"""
-        
-    widget = ExcelDataGrid()
-    result = widget._parse_clipboard_data(movies_table)
+    result = parse_table(movies_table)
     assert result is not None
-    expected_cols = 4
-    assert result['num_cols'] == expected_cols
-    
+    assert result.num_cols == 4
+
+
 def test_buildings_table_with_empty_header():
     buildings_table = """	Name	Height[14]	Floors	Image	City	Country	Year	Comments	Ref
 m	ft
@@ -127,12 +121,11 @@ m	ft
 2	Merdeka 118	678.9	2,227	118 (+ 5 below ground)		Kuala Lumpur	 Malaysia	2024	Tallest building in Southeast Asia	[16]
 3	Shanghai Tower	632	2,073	128 (+ 5 below ground)		Shanghai	 China	2015	Tallest building in East Asia, tallest twisted building in the world; contains the highest luxury hotel in the world	[17]
 4	The Clock Towers	601	1,972	120 (+ 3 below ground)		Mecca	 Saudi Arabia	2012	Tallest building in Saudi Arabia, tallest clock tower and contains the highest museum in the world	[18]"""
-        
-    widget = ExcelDataGrid()
-    result = widget._parse_clipboard_data(buildings_table)
+    result = parse_table(buildings_table)
     assert result is not None
-    assert result['has_headers'] == True
-    
+    assert result.has_headers
+
+
 def test_whales_table_multiline_headers():
     whales_table = """Rank	Animal	Average mass
 [tonnes]	Maximum mass
@@ -148,13 +141,11 @@ def test_whales_table_multiline_headers():
 8	Humpback whale	29[16][26]	48[27]	13.5 (44)[16]
 9	Sei whale	22.5[16]	45[28]	14.8 (49)[16]
 10	Gray whale	19.5[16]	45[29]	13.5 (44)[16]"""
-        
-    widget = ExcelDataGrid()
-    result = widget._parse_clipboard_data(whales_table)
+    result = parse_table(whales_table)
     assert result is not None
-    expected_cols = 5
-    assert result['num_cols'] == expected_cols
-    
+    assert result.num_cols == 5
+
+
 def test_reptiles_table_multiline_headers():
     reptiles_table = """Rank	Animal	Average mass
 [kg (lb)]	Maximum mass
@@ -165,12 +156,11 @@ def test_reptiles_table_multiline_headers():
 3	Orinoco crocodile	380 (840)[citation needed]	1,100 (2,400)[citation needed]	4.1 (13.5)[98][99]
 4	Leatherback sea turtle	364 (800)[100][101]	932 (2,050)[1]	2.0 (6.6)[1]
 5	American crocodile	336 (740)[102]	1,000 (2,200)[103]	4.0 (13.1)[104][105]"""
-        
-    widget = ExcelDataGrid()
-    result = widget._parse_clipboard_data(reptiles_table)
+    result = parse_table(reptiles_table)
     assert result is not None
-    assert result['num_rows'] > 0
-    
+    assert result.num_rows > 0
+
+
 def test_countries_table_missing_structure():
     countries_table = """Common and formal names	Membership within the UN System[c]	Sovereignty dispute[d]	Further information on status and recognition of sovereignty[f]
  Afghanistan – Islamic Emirate of Afghanistan	UN member state	None	The ruling Islamic Emirate of Afghanistan, in power since 2021, has not been recognised by the United Nations or any other state except Russia.[5] The defunct  Islamic Republic of Afghanistan remains the recognised government.[6][7]
@@ -181,8 +171,6 @@ def test_countries_table_missing_structure():
  Antigua and Barbuda	UN member state	None	Antigua and Barbuda is a Commonwealth realm[g] with one autonomous region, Barbuda.[9][h]
  Argentina – Argentine Republic[i]	UN member state	None	Argentina is a federation of 23 provinces and one autonomous city.[j]
  Armenia – Republic of Armenia	UN member state	Not recognised by Pakistan	Armenia is not recognised by Pakistan due to the dispute over Artsakh.[11][12][13][needs update]"""
-        
-    widget = ExcelDataGrid()
-    result = widget._parse_clipboard_data(countries_table)
+    result = parse_table(countries_table)
     assert result is not None
-    assert result['num_rows'] > 0
+    assert result.num_rows > 0

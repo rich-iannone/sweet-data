@@ -36,8 +36,9 @@ def load_script(path: Path) -> dict[str, Any]:
 
 
 def write_files(script: dict[str, Any], script_path: Path, workdir: Path) -> None:
-    """Write the files the scenes open: from the script's `data` module (a `FILES` mapping
-    of file names to functions that write them), or copied from beside the script."""
+    """Write the files the scenes open (or list in `files`): from the script's `data` module
+    (a `FILES` mapping of file names to functions that write them), or copied from beside
+    the script."""
     builders: dict[str, Any] = {}
     if script.get("data"):
         spec = importlib.util.spec_from_file_location(
@@ -47,7 +48,7 @@ def write_files(script: dict[str, Any], script_path: Path, workdir: Path) -> Non
         spec.loader.exec_module(module)
         builders = module.FILES
     for scene in script["scenes"]:
-        for name in scene.get("open", []):
+        for name in [*scene.get("open", []), *scene.get("files", [])]:
             target = workdir / name
             if target.exists():
                 continue
