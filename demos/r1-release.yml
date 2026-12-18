@@ -1,0 +1,113 @@
+title: "Sweet R1 · the 0.4 release"
+summary: >
+  This round makes the release: the package's version comes from its git tag, the source
+  distribution leaves out the README's images, the README covers databases, and
+  `python -m tools.launch` makes the launch GIF. The viewer itself doesn't change, so there's
+  no "before" here. These scenes are the release's highlights that the launch GIF doesn't
+  show, recorded from this branch, as stills for the release notes.
+base: main
+data: data.py
+
+scenes:
+  - id: databases
+    title: Databases open as sheets
+    note: >
+      `sweet shop.duckdb` opens each table and view as a sheet, read-only. SQLite files open
+      the same way, and Postgres and MySQL servers with `--db` or **Open database…** in the
+      palette.
+    size: [110, 24]
+    open: [shop.duckdb]
+    steps:
+      - press: t
+        caption: >
+          The shop's three tables and its view are four tabs, and the steps panel says
+          where the sheet came from: **shop.duckdb › customers**.
+        highlight: [Tabs, {match: "shop\\.duckdb › customers"}]
+      - press: right_square_bracket right_square_bracket right_square_bracket
+        caption: >
+          The view, **big_spenders**, joins all three tables: the six customers who spent
+          over 800.
+        highlight: [Tabs, {column: spent}]
+
+  - id: numbers
+    title: Numbers in text become numbers
+    note: >
+      Changing the type of a column of money, percentages, or weights stored as text reads
+      the number in each value, and previews the change before it happens.
+    size: [120, 24]
+    open: [invoice.csv]
+    setup: right
+    steps:
+      - press: C
+        caption: >
+          On **amount**, its values look like numbers in text, so the form starts with
+          **Numbers in text** ticked.
+        highlight: ["CastForm .hint", "#cast-numbers"]
+      - press: enter
+        still: false
+      - press: a
+        caption: >
+          Accepted after its preview: "$1,234.50" is 1,234.5, and the refund "($14.25)" is
+          -14.25.
+        highlight: [{column: amount}]
+
+  - id: replace
+    title: Find and replace, with a preview
+    note: >
+      `/` finds, in the selected columns if there are any, and the bar's second field
+      replaces every match, as a step.
+    size: [110, 26]
+    open: [orders.parquet]
+    setup: right right
+    steps:
+      - press: shift+down slash
+        still: false
+      - type: North
+        still: false
+      - press: tab tab tab tab
+        still: false
+      - type: N
+        still: false
+      - press: enter
+        caption: >
+          Replacing "North" with "N" in **region** previews the 50 cells it changes, and
+          names the step it will be.
+        highlight: [{column: region}, FindBar]
+
+  - id: quit
+    title: Quitting asks first
+    note: >
+      `q` with changes that aren't saved lists the sheets they're in, and asks.
+    size: [100, 24]
+    open: [cities.parquet, orders.parquet]
+    steps:
+      - press: x
+        still: false
+      - press: right_square_bracket d
+        still: false
+      - press: q
+        caption: >
+          A row deleted from **orders** and a column dropped from **cities**: quitting lists
+          both, and Esc goes back to them.
+        highlight: QuitScreen
+
+  - id: small
+    title: Every screen fits 60×20
+    note: >
+      Panels become drawers when they don't fit beside the grid, forms scroll their fields
+      and keep their buttons in view, and keys come before descriptions, so a narrow window
+      cuts the words rather than the keys.
+    size: [60, 20]
+    open: [orders.parquet]
+    setup: right right f
+    steps:
+      - press: t
+        caption: >
+          At 60×20 the steps panel is a drawer over the grid, with its keys over the steps,
+          and the filter that `f` made is shown as its Polars code.
+        highlight: StepsPanel
+      - press: escape C
+        caption: >
+          **Change type** at 60×20: all eight types, both options, and the buttons in view
+          (a description too long for its line ends in "…").
+        highlight: CastForm
