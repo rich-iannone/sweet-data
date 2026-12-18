@@ -85,6 +85,12 @@ In `.vscode/mcp.json`:
 
 ## Proposals
 
+An agent writes a step as a line, the same one a person writes at `:` in the viewer and
+reads in the steps panel: `propose_step` with `{"step": "filter amount > 0"}`, or
+`"cast price: Float64 numbers in text"`. The tool's description lists every form, and a line
+that can't be read comes back saying what was expected. Cell edits, which have no line, are
+objects (`{"kind": "edit_cell", "params": {...}}`), and any step can still be one.
+
 In `propose` mode, `propose_step` doesn't change the data: the step waits for the person.
 Proposals stack, so each one is checked and previewed on top of the ones still pending, and
 an agent can propose a cast and then a column that needs it. `wait` returns once the person

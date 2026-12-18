@@ -73,6 +73,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("panel.overview", "Dataset overview", "overview", "o", "Summary of every column", True),
     Command("panel.steps", "Toggle steps panel", "toggle_steps", "t", "Show, edit, and time-travel through steps", True),
     Command("step.new", "New step…", "new_step", "n", "Write a filter, column, SQL, or Polars step (with preview)", True),
+    Command("step.line", "Command line…", "command_line", "colon", "Write steps as lines, like filter revenue > 0 (Tab completes verbs and columns)", True, ":"),
     Command("preview.accept", "Accept preview", "accept", "a", "Apply the previewed change, or else the oldest proposal waiting"),
     Command("preview.reject", "Reject preview", "reject", "r", "Discard the previewed change, or else the oldest proposal waiting"),
     Command("preview.next_change", "Next change", "next_change", "N", "In a preview, jump to the next changed row"),

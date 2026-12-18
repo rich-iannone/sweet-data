@@ -1685,6 +1685,76 @@ def _schema_drift(expected: dict[str, str] | None, frame) -> list[str]:
     return messages
 
 
+@main.command(name="do")
+@click.argument("target")
+@click.argument("steps", nargs=-1)
+@click.option("--output", "-o", "output_path", help="Write the result here (format from extension)")
+@click.option("--save", "save_path", help="Save the steps as a .sweet.yaml pipeline")
+@click.option("--table", help="For a database, run on this table or view")
+@click.option("--format", "input_format", help="The input's format (detected by default)")
+@click.option("--show", type=int, default=10, help="Rows to preview when not writing output")
+def do_cmd(
+    target: str,
+    steps: tuple[str, ...],
+    output_path: str | None,
+    save_path: str | None,
+    table: str | None,
+    input_format: str | None,
+    show: int,
+):
+    """Run steps, written as lines, on a file, URL, database, or stdin (-).
+
+    \b
+    Each step is an argument of its own (or several share one, between |s),
+    written as in the viewer's command line (:):
+        sweet do orders.csv "filter revenue > 0" "sort revenue desc"
+        sweet do orders.csv "filter region = 'West' | select region, revenue" -o west.csv
+        sweet do orders.csv "dedupe on order_id" --save clean.sweet.yaml
+
+    Run `sweet do TARGET` alone to see how each step is written. A pipeline saved
+    with --save replays with `sweet run`.
+    """
+    import time
+
+    from .core.io import write_file
+    from .core.steps import StepError
+    from .core.text_form import FORMS
+    from .core.workspace import Workspace
+
+    if not steps:
+        forms = "\n".join(f"  {form}" for form, _ in FORMS.values())
+        raise click.UsageError(f'Give steps to run, like "filter revenue > 0". Steps:\n{forms}')
+    start = time.perf_counter()
+    ws = Workspace()
+    try:
+        stdin = sys.stdin.buffer if target == "-" else None
+        sheets = ws.read_sheets(target, format=input_format, table=table, stdin=stdin)
+        if len(sheets) > 1:
+            raise click.UsageError(
+                f"{target} has {len(sheets)} tables ({', '.join(sheets)}): pass --table"
+            )
+        ws.do("\n".join(steps))
+        df = ws.lazy.collect(engine="streaming")
+        if output_path:
+            write_file(df, output_path)
+        if save_path:
+            ws.save_pipeline(save_path)
+    except (StepError, ValueError, FileNotFoundError) as e:
+        raise click.ClickException(str(e)) from e
+    elapsed = time.perf_counter() - start
+    applied = len(ws.pipeline().active_steps)
+    click.echo(
+        f"  ✓ {applied} step(s) on {target}: {df.height:,} rows × {df.width} cols "
+        f"in {elapsed:.2f}s"
+    )
+    if save_path:
+        click.echo(f"  ✓ Pipeline saved: {save_path} (replay it with `sweet run {save_path}`)")
+    if output_path:
+        click.echo(f"  → {output_path}")
+    else:
+        click.echo(df.head(show))
+
+
 @main.command(name="compile")
 @click.argument("pipeline_file", type=click.Path(exists=True, dir_okay=False))
 @click.option(

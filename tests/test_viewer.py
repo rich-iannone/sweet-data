@@ -136,7 +136,7 @@ async def test_filter_and_exclude_value(trips):
         await pilot.press("f")
         await settle(pilot)
         assert app.view.known_row_count == 1667
-        assert app.screen_state()["steps"] == ["Filter: vendor = 'CMT'"]
+        assert app.screen_state()["steps"] == ["filter vendor = 'CMT'"]
         await pilot.press("u")
         await settle(pilot)
         assert app.view.known_row_count == N
@@ -430,7 +430,72 @@ async def test_new_step_preview_then_accept(trips):
         await settle(pilot)
         assert app.screen_state()["mode"] == "live"
         assert app.view.known_row_count == 1667
-        assert app.screen_state()["steps"] == ["Filter: vendor = 'CMT'"]
+        assert app.screen_state()["steps"] == ["filter vendor = 'CMT'"]
+
+
+async def test_command_line_runs_steps(trips):
+    """`:` takes steps as lines: Tab finishes a word (again, the next that fits), ⏎ runs
+    them (one undo each), and ↑ brings back the lines run before."""
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        await pilot.press("colon")
+        bar = app.command_line
+        assert not bar.has_class("hidden") and app.focused is bar.input
+        assert "Write a step" in str(bar.query_one("#line-hint").render())
+        await pilot.press(*"fil")
+        await settle(pilot, 0.1)
+        assert "filter  fill" in str(bar.query_one("#line-hint").render())
+        await pilot.press("tab")
+        assert bar.input.value == "filter"
+        await pilot.press("tab")
+        assert bar.input.value == "fill"
+        await pilot.press("tab")
+        assert bar.input.value == "filter"
+        await pilot.press(*" ven", "tab", *" = 'CMT' | sort -fa", "tab")
+        assert bar.input.value == "filter vendor = 'CMT' | sort -fare"
+        assert app.screen_state()["command_line"] == bar.input.value
+        await pilot.press("enter")
+        await settle(pilot)
+        assert bar.has_class("hidden") and app.focused is app.grid
+        assert "command_line" not in app.screen_state()
+        assert app.screen_state()["steps"] == ["filter vendor = 'CMT'", "sort -fare"]
+        assert app.view.known_row_count == 1667
+        await pilot.press("u")  # One step at a time
+        await settle(pilot)
+        assert app.screen_state()["steps"] == ["filter vendor = 'CMT'"]
+        await pilot.press("colon", "up")
+        assert bar.input.value == "filter vendor = 'CMT' | sort -fare"
+        await pilot.press("down")
+        assert bar.input.value == ""
+        await pilot.press("escape")
+        assert bar.has_class("hidden") and app.focused is app.grid
+
+
+async def test_command_line_errors_and_rows(trips):
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        await pilot.press("colon", *"sort fair", "enter")
+        await settle(pilot)
+        bar, hint = app.command_line, app.command_line.query_one("#line-hint")
+        # The line stays to fix, with why it can't run
+        assert not bar.has_class("hidden") and bar.input.value == "sort fair"
+        assert hint.has_class("-error")
+        assert "not found: fair (did you mean fare?)" in str(hint.render())
+        await pilot.press("backspace", "backspace", *"re")
+        assert not hint.has_class("-error")
+        await pilot.press("escape")
+        assert app.workspace.steps() == [] and bar.history == []
+        # A number goes to that row (counting from 1)
+        await pilot.press("colon", *"1,200", "enter")
+        await settle(pilot)
+        assert app.grid.cursor_row == 1199 and bar.has_class("hidden")
+        # Find (from the palette, say) takes the bar's place
+        await pilot.press("colon", "slash")
+        assert bar.input.value == "/"  # (Typed)
+        await app.run_action("find")
+        assert bar.has_class("hidden") and not app.find_bar.has_class("hidden")
 
 
 async def test_preview_reject_and_changed_cells(trips):
@@ -619,11 +684,11 @@ async def test_proposals_decided_from_the_grid(prices):
         await settle(pilot)
         [toast] = toasts(app, "proposes")  # One per agent, listing what it proposes
         assert toast.title == "agent:claude proposes 2 steps"
-        assert "1. Cast: price" in toast.message and "2. Mutate: with_tax" in toast.message
+        assert "1. cast price" in toast.message and "2. mutate with_tax" in toast.message
         await pilot.press("a")  # No preview: the oldest proposal
         await settle(pilot)
         [toast] = toasts(app, "proposes")
-        assert toast.title == "agent:claude proposes" and "Cast" not in toast.message
+        assert toast.title == "agent:claude proposes" and "cast" not in toast.message
         await pilot.press("a")
         await settle(pilot)
         assert toasts(app, "proposes") == [] and app.workspace.proposals == []
@@ -646,7 +711,7 @@ async def test_proposal_toasts_cut_labels_to_their_line(prices):
         await settle(pilot)
         [toast] = toasts(app, "proposes")
         # (On a 92-cell screen, a toast has 42 cells for its text)
-        assert toast.message.splitlines()[0] == "Mutate: n = id * 1000 + id * 100 + id * 1…"
+        assert toast.message.splitlines()[0] == "mutate n = id * 1000 + id * 100 + id * 10…"
         [shown] = app.screen.query(Toast)  # Its title, then a line each, with none wrapped
         assert shown.outer_size.height == 2 + 1 + len(toast.message.splitlines())
 
@@ -663,7 +728,7 @@ async def test_rejecting_drops_the_proposals_that_needed_it(prices):
         assert [p.status for p in app.workspace.decided] == ["rejected", "dropped"]
         [drop] = toasts(app, "no longer applies")
         assert drop.severity == "warning"
-        assert drop.message.startswith("agent:claude's proposal Mutate: with_tax")
+        assert drop.message.startswith("agent:claude's proposal mutate with_tax")
 
 
 async def test_reviewing_a_stack_in_the_panel(prices):
@@ -676,7 +741,7 @@ async def test_reviewing_a_stack_in_the_panel(prices):
         await settle(pilot)
         panel, options = app.steps_panel, app.steps_panel.option_list
         assert panel._entries[options.highlighted] == ("proposal", cast)
-        assert "◐ 2. Mutate" in options.get_option_at_index(2).prompt.plain
+        assert "◐ 2. mutate" in options.get_option_at_index(2).prompt.plain
         options.highlighted = 2
         await pilot.press("a")  # They apply in order
         await settle(pilot)
@@ -684,7 +749,7 @@ async def test_reviewing_a_stack_in_the_panel(prices):
         options.highlighted = 1
         await pilot.press("enter")
         await settle(pilot)
-        assert app._pending[1] == cast and app._pending[2].startswith("1 of 2: Cast: price")
+        assert app._pending[1] == cast and app._pending[2].startswith("1 of 2: cast price")
         await pilot.press("escape")  # Leaves the preview; the proposal stays
         await settle(pilot)
         assert app._pending is None and len(app.workspace.proposals) == 2

@@ -38,52 +38,48 @@ from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
 from ..core.policy import Policy, PolicyError
 from ..core.session import ControlError, Session, SessionError
+from ..core.text_form import FORMS
 from .client import RemoteError, SessionClient
 from .launch import NAMES, LaunchError, open_pane, viewer_command
 from .registry import find_session, list_sessions
 
 STEP_HELP = (
-    "A step is {kind, params}; columns is a list of column names, and optional params are "
-    "marked ?. Kinds: "
-    "filter {sql | expr}; "
-    "mutate {column, sql | expr, position? (0-based, for a new column)}; "
-    "cast {columns: {col: type}, strict? (default true: a value that doesn't fit is an "
-    'error; false makes it null), numbers? (read the number in text like "$1,234.50")}; '
-    "rename {mapping: {old: new}}; select {columns}; drop {columns}; "
-    "move {columns, before | after: col, or to: first/last}; "
-    "fill {columns, value, or strategy: down/up with order_by? (columns) and descending? "
-    "to fill in that order without moving rows}; "
-    "dedupe {columns? (default: all), keep?: first/last}; "
-    "sort {columns, descending? (bool, or one per column), nulls_last?}; "
-    "replace {columns, find, replace (null: set null), match?: text/cell/regex, "
-    "ignore_case?}; "
+    "A step is a line saying what it does, like \"filter revenue > 0\": its kind, then its "
+    "parts. Columns are bare names, or in double quotes (\"unit price\"), and a..b is the "
+    "columns from a to b; text is in single quotes ('East'). Conditions, new values, and "
+    "aggregates are DuckDB SQL; types are Polars names (Int64, Float64, String, Boolean, "
+    "Date, Datetime, ...). In each form, [x] is optional, a|b is one or the other, and ... "
+    "is more of the same: "
+    + "; ".join(form for form, _ in FORMS.values())
+    + ". Examples: "
+    + "; ".join(FORMS[kind][1] for kind in ("sort", "cast", "aggregate", "pivot", "unpivot"))
+    + ". What the parts mean: sort's -col (or col desc) is descending. cast's numbers in text "
+    'reads the number in text like "$1,234.50", and or null makes a value that doesn\'t fit '
+    "null (else it's an error). fill down|up gives each null the value above|below it, and "
+    "in order of fills in that row order without moving rows. replace cells matches whole "
+    "values (read as each column's type), and in regex, $1 in the new text is the first "
+    "group. dedupe compares "
+    "all columns unless given some, and keeps the first. A pivot's row cols identify a row "
+    "(default: all the others), its agg is first, last, sum, mean, min, max, median, or "
+    "count (count() counts rows), and a bare col is its first value. unpivot makes columns "
+    "variable and value unless told otherwise, keeping all the others. split's last name "
+    "gets the rest; keep keeps the column too. bin at puts numbers in ranges between the "
+    "edges (labels: one more than the edges; closed left for [a, b)); every gives each "
+    "range's lower edge; into is {col}_bin by default. slice's i is 0-based (from -5 counts "
+    "from the end). sample's seed is 0 by default. join reads a lookup file (left by "
+    "default); concat puts a file's rows below. window_agg intervals are like 30s, 1m, 1h, "
+    "1d, 1w. One step per call: propose them in turn. "
+    "Cell edits have no line, so send them as objects, {kind, params}: "
     "edit_cell {row, column, value}; "
     "edit_cells {columns, rows (null: a new row), values (a list per row) | value}; "
-    "insert_row {values: {col: value}, index? (default: the end)}; delete_rows {rows}; "
-    "join {path (a lookup file), on (column or list), how?: left/inner, format?}; "
-    'window_agg {time (a datetime column), every ("30s", "1m", "1h", "1d", "1w"), '
-    'aggs: {name: SQL aggregate, e.g. "AVG(temp)"}, by? (group columns)}; '
-    'aggregate {aggs: {name: SQL aggregate, e.g. "sum(revenue)" or "count()"}, by? (group '
-    "columns; a row each, sorted)}; "
-    "pivot {on (the column whose values become columns), values (the column filling them), "
-    "agg?: first/last/sum/mean/min/max/median/count (default first; count without values "
-    "counts rows), index? (the columns that identify a row; default: the others)}; "
-    "unpivot {columns, into? ([name column, value column]), index? (default: the others)}; "
-    "split {column, by (the separator), into (new columns; the last gets the rest), keep? "
-    "(keep column too)}; "
-    'combine {columns, into, separator? (default " "), keep?}; '
-    "bin {column, breaks (edges) | width, labels? (one more than breaks), closed?: "
-    'right/left, into? (default "{column}_bin")}; '
-    "slice {offset? (0-based; negative counts from the end), length?}; "
-    "sample {n | fraction, seed?}; concat {path (a file whose rows go below), format?}; "
-    "sql {query, table? (the input's name, default df)}; polars {code}. "
-    "Rows are 0-based positions (view's # column). Types are Polars names: Int64, Float64, "
-    "String, Boolean, Date, Datetime, and so on. "
-    "Every kind exports to Polars. All but edit_cell, edit_cells, insert_row, delete_rows, "
-    "and polars export to SQL (and dbt) too, except steps written with expr, joins and "
-    "concats of a file that isn't CSV, Parquet, or JSON, replace with match cell unless "
-    "given dtypes ({col: type}), and steps after a pivot that need its columns. So prefer "
-    'sql expressions, as in {"kind": "filter", "params": {"sql": "amount > 0"}}.'
+    "insert_row {values: {col: value}, index? (default: the end)}; delete_rows {rows}. "
+    "Rows are 0-based positions (view's # column). Any step can be an object, which can "
+    "also say what no line does: mutate {column, sql | expr, position? (0-based, for a new "
+    "column)}; filter {sql | expr}; sql {query, table? (the input's name, default df)}; expr "
+    "is a Polars expression, like pl.col(\"revenue\") > 0. "
+    "Every step exports to Polars. All but cell edits and polars export to SQL (and dbt) "
+    "too, except steps written with expr, joins and concats of a file that isn't CSV, "
+    "Parquet, or JSON, and steps after a pivot that need its columns."
 )
 
 
@@ -93,6 +89,7 @@ def _obj(properties: dict[str, Any], required: list[str] | None = None) -> dict[
 
 S, INT, B = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}
 SHEET = {"type": "string", "description": "Sheet name (default: the current sheet)"}
+STEP = {"type": ["string", "object"], "description": "The step's line, or {kind, params}"}
 
 TOOLS: list[Tool] = [
     Tool(
@@ -151,7 +148,7 @@ TOOLS: list[Tool] = [
         name="propose_step",
         description="Change data by adding a step. In 'propose' mode the person sees a diff and accepts or rejects it (wait returns the decision). Proposals stack: each is previewed on top of the ones still pending, so you can propose several in a row, each building on the last. In 'auto' mode (where a headless session, with no viewer, starts) it applies. Returns a preview of the effect. "
         + STEP_HELP,
-        inputSchema=_obj({"step": {"type": "object"}, "sheet": SHEET}, ["step"]),
+        inputSchema=_obj({"step": STEP, "sheet": SHEET}, ["step"]),
     ),
     Tool(
         name="wait",
@@ -162,7 +159,7 @@ TOOLS: list[Tool] = [
         name="steps",
         description="List a sheet's steps and pending proposals. With action (toggle/remove/move/replace) and step_id, change an existing step ('auto' mode only).",
         inputSchema=_obj(
-            {"sheet": SHEET, "action": S, "step_id": S, "index": INT, "step": {"type": "object"}}
+            {"sheet": SHEET, "action": S, "step_id": S, "index": INT, "step": STEP}
         ),
     ),
     Tool(name="undo", description="Undo the last change ('auto' mode only).", inputSchema=_obj({})),
@@ -534,17 +531,22 @@ def _format_steps(r: dict[str, Any]) -> str:
     return "\n".join(lines) if len(lines) > 1 else f"{r['sheet']}: no steps yet"
 
 
+def _said(r: dict[str, Any]) -> str:
+    """A proposal's or step's label, as the person sees it, if the result has it."""
+    return f": {r['label']}" if r.get("label") else ""
+
+
 def _format_proposal(r: dict[str, Any]) -> str:
     preview = r.get("preview", {})
     if r["status"] == "proposed":
         under = r.get("stacked_on", 0)
         stack = f", on top of {under} pending proposal{'s' if under != 1 else ''}" if under else ""
         head = (
-            f"Proposed (id {r['proposal']}{stack}); the person will accept or reject it. "
-            "Propose more, or call wait for the decision."
+            f"Proposed{_said(r)} (id {r['proposal']}{stack}); the person will accept or reject "
+            "it. Propose more, or call wait for the decision."
         )
     else:
-        head = f"Applied (step {r['step']})."
+        head = f"Applied{_said(r)} (step {r['step']})."
     text = f"{head}\nEffect: {preview.get('summary', '')}"
     if preview.get("samples"):
         text += "\nExamples: " + _json(preview["samples"])

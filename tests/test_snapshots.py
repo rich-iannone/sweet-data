@@ -139,6 +139,15 @@ def test_find(snap_compare, orders, size):
 
 
 @pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_command_line(snap_compare, orders, size):
+    """The command line, partway through a column: its rest dimmed, and the sort's form
+    and the columns that fit below."""
+    app = ViewerApp([orders])
+    run_before = keys("colon", *typed("filter quantity > 3 | sort o"))
+    assert snap_compare(app, terminal_size=size, run_before=run_before)
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
 def test_prompt(snap_compare, orders, size):
     """A one-line prompt (renaming a column)."""
     assert snap_compare(ViewerApp([orders]), terminal_size=size, run_before=keys("right", "R"))

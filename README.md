@@ -67,6 +67,7 @@ That's it: you're in. These are the keys to know, and `Ctrl+P` finds every comma
 | `/` | Find (and replace) |
 | `Enter` | Edit the cell |
 | `n` | Write a step in SQL or Polars, previewed first |
+| `:` | Write steps as lines, like `filter revenue > 0 \| sort -revenue` (or a row number to go to) |
 | `t` | The steps panel: every change, as code |
 | `u` / `U` | Undo / redo |
 | `w` / `p` | Save the data / save the steps as a pipeline |
@@ -101,6 +102,8 @@ Databases open the same way. A DuckDB or SQLite file, or a Postgres or MySQL ser
 </p>
 
 Each edit is one key. `Enter` edits a cell, `+` and `O` insert a row below or above, `x` deletes rows, `=` adds a column (a name, or `name = SQL`), `R` renames one, `<` and `>` move columns, and `d` drops them. `C` changes a column's type (reading text like "$1,234.50" as the number in it, if you like), `F` fills its nulls (with a value, or down or up), and `D` removes duplicate rows. Those three show you exactly what they'd change before you press `a` to accept: changed cells are marked and removed rows are struck through. So does `n`, where you write a step of your own in SQL or Polars.
+
+Or press `:` and write steps as lines, the way you'd say them: `filter region = 'West' | sort -revenue`, `cast joined: Date`, or `aggregate by region: total = sum(revenue)`. As you type, the line below shows how the step is written and the column names that fit, and `Tab` finishes the word. `Enter` applies the steps (`u` undoes them), and `↑` brings back earlier lines.
 
 Every change lands in the steps panel (`t`). View the data as of any step, switch a step off, edit it, reorder it, remove it, or branch a new sheet from that point, and press `L` to read the steps as SQL instead of Polars.
 
@@ -146,7 +149,7 @@ Configs for Claude Desktop, Cursor, and VS Code are in [integrations/](https://g
 - `m` masks the column under the cursor: agents see `•••` and you see the data. `sweet --mask-pii` masks everything that looks like personal data. Agents can tighten masks but never loosen them, and masks follow renamed and derived columns.
 - `H` clears the agent's highlights.
 
-Agents get about twenty tools (`status`, `view`, `profile`, `query`, `create_sheet`, `propose_step`, `wait`, `diff`, `highlight`, `screen`, `command`, and more), small enough to leave room in the context for your actual question. `create_sheet` makes a small table (from rows, CSV text, or column names and types) as a new sheet in your view, and shows the agent all of it.
+Agents get about twenty tools (`status`, `view`, `profile`, `query`, `create_sheet`, `propose_step`, `wait`, `diff`, `highlight`, `screen`, `command`, and more), small enough to leave room in the context for your actual question. An agent writes its steps as the same lines you'd write at `:` (`filter fare >= 0`), so each proposal reads the way it's shown in the steps panel. `create_sheet` makes a small table (from rows, CSV text, or column names and types) as a new sheet in your view, and shows the agent all of it.
 
 With no viewer open, the agent works in a headless session of its own. Nobody is there to accept proposals, so its steps apply directly (each one still undoable, and nothing reaches a file unless it exports), and a `.sweet/policy.yaml` or `sweet mcp --mode` can set another mode. The policy file's masks apply there just as they do in the viewer.
 
@@ -164,22 +167,21 @@ sweet wss://feed.example.com/ticks           # needs sweet-data[stream]
 
 ## Pipelines and the command line
 
-Press `p` and the steps become a `.sweet.yaml` file. Here are the three from the spreadsheet above (the file also records the source's schema and an id for each step):
+Press `p` and the steps become a `.sweet.yaml` file, each one the line you'd write at `:`. Here are the three from the spreadsheet above (the file also records the source's schema and an id for each step):
 
 ```yaml
-version: 1
+version: 2
 name: signups
 source:
   path: signups.parquet
   format: parquet
 steps:
-  - kind: fill
-    params: {columns: [team], strategy: down}
-  - kind: cast
-    params: {columns: {joined: Date}}
-  - kind: dedupe
-    params: {}
+  - do: fill team down
+  - do: "cast joined: Date"
+  - do: dedupe
 ```
+
+A step with no line of its own (editing a cell, say) is kept as its kind and parameters, like `kind: filter` and `params: {sql: revenue > 0}`, and Sweet reads both.
 
 A sheet made in Sweet (with `sweet new`, `Ctrl+N`, a pasted table, or an agent's `create_sheet`) has no file behind it, so its pipeline keeps its rows as the source, as CSV text. Saving it with `p` keeps the whole sheet, and `sweet run` replays it on its own.
 
@@ -192,16 +194,22 @@ sweet diff before.parquet after.parquet --key id                        # what c
 sweet run clean.sweet.yaml --follow -i events.ndjson -o clean.ndjson    # on a live stream
 ```
 
+Or skip the pipeline file and write the steps in the command, as you would at `:`. `sweet do` prints the first rows of the result, `-o` writes all of them to a file, and `--save` keeps the steps as a pipeline:
+
+```bash
+sweet do sales.csv "filter revenue > 0" "sort -revenue"                  # the first rows
+sweet do sales.csv "filter region = 'West' | select region, revenue" -o west.csv
+sweet do sales.csv "dedupe on order_id" --save clean.sweet.yaml          # replay it with sweet run
+```
+
 There's more for scripts and CI: `sweet profile`, `sweet validate` (with exit codes for warnings and errors), `sweet detect-pii`, `sweet gt` for a [Great Tables](https://posit-dev.github.io/great-tables/) HTML table, and others in `sweet --help`.
 
 Steps can summarize and reshape, too: `aggregate`, `pivot` and `unpivot`, `split` and `combine` columns, `bin` numbers into ranges, `slice` and `sample` rows, and `concat` another file's rows below. Like the others, they compile to Polars and to SQL, and agents can use them. These two make a table of revenue with a row for each region and a column for each month:
 
 ```yaml
 steps:
-  - kind: aggregate
-    params: {by: [region, month], aggs: {total: sum(revenue)}}
-  - kind: pivot
-    params: {index: region, on: month, values: total}
+  - do: "aggregate by region, month: total = sum(revenue)"
+  - do: "pivot region by month: total"
 ```
 
 ## From Python
@@ -213,8 +221,8 @@ from sweet import Workspace
 
 ws = Workspace()
 ws.load("sales.csv")
-ws.apply_step({"kind": "filter", "params": {"sql": "revenue > 0"}})
-ws.sort("revenue", descending=True)
+ws.do("filter revenue > 0 | sort -revenue")  # Steps as lines, as at `:`
+ws.select("region", "revenue")               # or as methods
 
 ws.export("clean.parquet")
 ws.save_pipeline("sales.sweet.yaml")  # Replay it with `sweet run`
@@ -248,12 +256,13 @@ print(ws.pipeline().to_sql())         # One DuckDB query, step by step
 | **Find and replace** | Text, whole cells, or a regular expression, in the sheet or the selected columns |
 | **Clipboard** | Copy cells as tab-separated text; paste values, or tables from a spreadsheet or a web page |
 | **Steps** | Undo and redo, switch off, reorder, edit, view the data as of any step, or branch a new sheet |
+| **Command line** | `:` to write steps as lines (`filter revenue > 0 \| sort -revenue`), with completion; the same lines in pipelines, `sweet do`, agents' proposals, and Python |
 | **Reshaping** | Aggregate, pivot and unpivot, split and combine columns, bin, slice, sample, and stack files, as steps |
 | **Code** | Any pipeline as a Polars script, DuckDB SQL, a dbt model, or a marimo notebook |
 | **Live data** | Follow files, stdin, and WebSockets; freeze and catch up; alerts on new rows, and drift alerts |
 | **Agents** | An MCP server that attaches to your viewer, in read-only, propose, or auto mode |
 | **Privacy** | Mask columns from agents by hand, or everything that looks like personal data |
-| **Headless** | `sweet run`, `compile`, `diff`, `profile`, `validate`, and more, for scripts and CI |
+| **Headless** | `sweet run`, `do`, `compile`, `diff`, `profile`, `validate`, and more, for scripts and CI |
 | **Python API** | `Workspace`, with the same steps, previews, and pipelines |
 
 Sweet Data is built on [Polars](https://pola.rs), [DuckDB](https://duckdb.org), and [Textual](https://textual.textualize.io).

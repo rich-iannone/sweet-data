@@ -142,7 +142,7 @@ async def test_cast_with_preview(messy):
         await pilot.press("a")
         await settle(pilot)
         assert app.workspace.df["day"][0] == dt.date(2026, 1, 1)
-        assert steps(app) == ["Cast: day → Date"]
+        assert steps(app) == ["cast day: Date"]
 
 
 async def test_strict_cast_errors_in_the_form(messy):
@@ -202,7 +202,7 @@ async def test_fill_with_a_value_and_down_in_view_order(messy):
         await pilot.press("a")
         await settle(pilot)
         assert app.workspace.df["score"].to_list() == [1.0, 3.0, 3.0, 6.0, 6.0, 6.0]
-        assert steps(app)[-1] == "Fill: score down in order of id desc"
+        assert steps(app)[-1] == "fill score down in order of -id"
         assert app.view.sort == [("id", True)]  # The sort is back after the preview
 
 
@@ -237,7 +237,7 @@ async def test_dedupe_on_the_selected_column(trips):  # noqa: F811
         await pilot.press("a")
         await settle(pilot)
         assert app.workspace.df["vendor"].to_list() == ["CMT", "VTS", None]
-        assert steps(app) == ["Dedupe on vendor (keep first)"]
+        assert steps(app) == ["dedupe on vendor"]
 
 
 async def test_move_columns_coalesces(trips):  # noqa: F811
@@ -249,11 +249,11 @@ async def test_move_columns_coalesces(trips):  # noqa: F811
         await settle(pilot)
         assert app.grid.columns == ["vendor", "fare", "trip_id"]
         assert app.grid.current_column == "trip_id"
-        assert steps(app) == ["Move: trip_id after fare"]  # One step for both presses
+        assert steps(app) == ["move trip_id after fare"]  # One step for both presses
         await pilot.press("greater_than_sign")  # Already last
         await pilot.press("less_than_sign")
         await settle(pilot)
-        assert steps(app) == ["Move: trip_id before fare"]
+        assert steps(app) == ["move trip_id before fare"]
         await pilot.press("less_than_sign")  # Back where it started: no step
         await settle(pilot)
         assert app.grid.columns == ["trip_id", "vendor", "fare"]
@@ -277,7 +277,7 @@ async def test_move_selected_columns(trips):  # noqa: F811
         await app.run_action("move_column_to('first')")
         await settle(pilot)
         assert app.grid.columns == ["trip_id", "vendor", "fare"]
-        assert steps(app) == ["Move: trip_id, vendor after fare", "Move: trip_id, vendor first"]
+        assert steps(app) == ["move trip_id, vendor after fare", "move trip_id, vendor to first"]
         await pilot.press("d")  # Drop works on the selection too
         await settle(pilot)
         assert app.grid.columns == ["fare"]
@@ -295,7 +295,7 @@ async def test_editing_a_cell_can_change_the_column_type(trips):  # noqa: F811
         await settle(pilot)
         df = app.workspace.df
         assert df["fare"].dtype == pl.String and df["fare"][0] == "n/a"
-        assert steps(app) == ["Cast: fare → String", "Edit cell: fare[0] = 'n/a'"]
+        assert steps(app) == ["cast fare: String", "Edit cell: fare[0] = 'n/a'"]
         app.grid.move_cursor(row=0, column="trip_id")
         await pilot.press("enter")
         await answer_prompt(pilot, "2.5")  # Not a whole number: offer Float64
@@ -366,7 +366,7 @@ async def test_cast_reads_numbers_in_text(tmp_path):
         await pilot.press("a")
         await settle(pilot)
         assert app.workspace.df["price"].to_list() == [1234.5, 12.0, None, 7.25]
-        assert steps(app) == ["Cast: price → Float64 (numbers in text)"]
+        assert steps(app) == ["cast price: Float64 numbers in text"]
 
         # Not offered ticked, a failed cast suggests it if a misfit has a number in it
         app.grid.move_cursor(column="note")

@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import ast
 import builtins
+import difflib
 import json
 import math
 import re
@@ -82,7 +83,11 @@ class Step:
 
     @property
     def label(self) -> str:
-        return self.description or self.type.describe(self.params)
+        """The step's description, or else its line (see `sweet.core.text_form`), or else
+        its type's description of it."""
+        from .text_form import step_line
+
+        return self.description or step_line(self) or self.type.describe(self.params)
 
     def validate(self) -> None:
         self.type.validate(self.params)
@@ -112,7 +117,8 @@ class Step:
             why = self.type.explain(df, self.params)
         except Exception:
             why = None
-        return StepError(f"Step '{self.label}' failed: {why or error}")
+        why = why or _missing_column(df, error) or error
+        return StepError(f"Step '{self.label}' failed: {why}")
 
     def to_polars(self) -> str:
         """Render as a Polars expression producing the new `df`."""
@@ -147,12 +153,27 @@ class Step:
         return d
 
     @classmethod
-    def from_dict(cls, d: dict[str, Any]) -> Step:
-        if "kind" not in d:
+    def from_dict(cls, d: dict[str, Any] | str) -> Step:
+        """A step from its dict form: its `kind` and `params`, or its line as `do` (with
+        any params the line doesn't say), or just its line (see `sweet.core.text_form`)."""
+        from .text_form import parse_step
+
+        if isinstance(d, str):
+            return parse_step(d)
+        if "do" in d:
+            if "kind" in d:
+                raise StepError(f"A step has 'do' (its line) or 'kind', not both: {d!r}")
+            if not isinstance(d["do"], str):
+                raise StepError(f"A step's 'do' is its line, as text: {d!r}")
+            parsed = parse_step(d["do"])
+            kind, params = parsed.kind, {**parsed.params, **(d.get("params") or {})}
+        elif "kind" in d:
+            kind, params = d["kind"], dict(d.get("params") or {})
+        else:
             raise StepError(f"Step is missing 'kind': {d!r}")
         kwargs: dict[str, Any] = {
-            "kind": d["kind"],
-            "params": dict(d.get("params") or {}),
+            "kind": kind,
+            "params": params,
             "author": d.get("author", "human"),
             "enabled": d.get("enabled", True),
             "description": d.get("description", ""),
@@ -312,6 +333,31 @@ def q(name: str) -> str:
     return '"' + str(name).replace('"', '""') + '"'
 
 
+#: Words a column can't be called in SQL without quotes: DuckDB's and Polars' keywords,
+#: and names that mean something else bare (true, current_date, ...)
+SQL_KEYWORDS = frozenset(
+    """
+    all analyse analyze and anti any array as asc asof asymmetric at authorization between
+    binary both by case cast check cluster collate collation column constraint create cross
+    current_date current_time current_timestamp current_user default deferrable desc
+    describe distinct do else end except exclude exists explain false fetch for foreign
+    freeze from full glob group having ilike in initially inner intersect interval into is
+    isnull join lambda lateral leading left like limit localtime localtimestamp natural not
+    notnull null offset on only or order outer overlaps pivot pivot_longer pivot_wider
+    placing positional primary qualify references returning right select semi session_user
+    show similar some struct summarize symmetric table tablesample then to trailing trim
+    true union unique unpack unpivot user using values variadic verbose view when where
+    window with
+    """.split()
+)
+
+
+def sql_name(name: str) -> str:
+    """A column's name in SQL: bare where it can be (`revenue`), else quoted."""
+    plain = re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", name) is not None
+    return name if plain and name.lower() not in SQL_KEYWORDS else q(name)
+
+
 #: Each row's position in a step's SQL input, for steps whose result depends on row order
 ROW_N = "__sweet_n"
 
@@ -348,11 +394,31 @@ def frame_schema(frame: Frame) -> pl.Schema:
     return frame.collect_schema() if isinstance(frame, pl.LazyFrame) else frame.schema
 
 
+def columns_not_found(missing: list[str], names: list[str]) -> str:
+    """The message for `missing` columns, with the column each looks like, if one does."""
+    lower = {str(n).lower(): n for n in reversed(names)}  # (Ignoring case; the first wins)
+    shown = []
+    for name in missing:
+        close = difflib.get_close_matches(str(name).lower(), list(lower), n=1, cutoff=0.7)
+        shown.append(f"{name} (did you mean {lower[close[0]]}?)" if close else str(name))
+    return f"Column(s) not found: {', '.join(shown)}"
+
+
+def _missing_column(df: Frame, error: Exception) -> str | None:
+    """`columns_not_found` for the column `error` (Polars' or DuckDB's) says isn't there."""
+    found = re.search(
+        r'unable to find column "([^"]+)"|Referenced column "([^"]+)" not found', str(error)
+    )
+    if found is None:
+        return None
+    return columns_not_found([found.group(1) or found.group(2)], frame_schema(df).names())
+
+
 def _require_columns(df: Frame, columns: list[str]) -> None:
     names = frame_schema(df).names()
     missing = [c for c in columns if c not in names]
     if missing:
-        raise StepError(f"Column(s) not found: {', '.join(missing)}")
+        raise StepError(columns_not_found(missing, names))
 
 
 # Polars dtype names <-> DuckDB types, for `cast`.
@@ -890,7 +956,7 @@ def _moved(names: list[str], params: dict[str, Any]) -> list[str]:
     cols, anchor = _columns(params), _anchor(params)
     missing = [c for c in [*cols, *([anchor] if anchor is not None else [])] if c not in names]
     if missing:
-        raise StepError(f"Column(s) not found: {', '.join(missing)}")
+        raise StepError(columns_not_found(missing, names))
     others = [n for n in names if n not in cols]
     if params.get("to") == "first":
         return [*cols, *others]
@@ -1406,7 +1472,7 @@ class InsertRowStep(StepType):
         schema = frame_schema(df)
         unknown = [c for c in values if c not in schema]
         if unknown:
-            raise StepError(f"Column(s) not found: {', '.join(unknown)}")
+            raise StepError(columns_not_found(unknown, schema.names()))
         new_row = pl.DataFrame(
             {c: [values.get(c)] for c in schema.names()}, schema=schema, strict=False
         )
@@ -1709,10 +1775,18 @@ class SqlStep(StepType):
     def apply(self, df, params):
         import duckdb
 
+        table = params.get("table") or "df"
         conn = duckdb.connect()
         try:
-            conn.register(params.get("table") or "df", df.to_arrow())
+            conn.register(table, df.to_arrow())
             return pl.from_arrow(conn.sql(params["query"]).to_arrow_table())
+        except duckdb.CatalogException as e:
+            found = re.search(r"Table with name (\S+) does not exist", str(e))
+            if found and found.group(1) != table:
+                raise StepError(
+                    f"There's no table {found.group(1)}: the query reads the data as {table}"
+                ) from e
+            raise
         finally:
             conn.close()
 
@@ -1762,31 +1836,31 @@ def value_filter_step(
     """A `filter` step keeping (or excluding) rows where `column` equals `value`.
 
     Uses a SQL expression where the value has an exact SQL literal, so the step
-    exports to both Polars and SQL. Excluding a value keeps null rows.
+    exports to both Polars and SQL (and its line reads like `filter region = 'East'`).
+    Excluding a value keeps null rows.
 
     Raises:
         StepError: For values that can't be compared (lists, structs, ...).
     """
-    col = q(column)
+    col = sql_name(column)
     if value is None:
-        sql = f"{col} IS NOT NULL" if exclude else f"{col} IS NULL"
-        return Step("filter", {"sql": sql})
-    if isinstance(value, float) and value != value:  # NaN
-        target = f"pl.col({json.dumps(column)})"
-        expr = f"~{target}.is_nan() | {target}.is_null()" if exclude else f"{target}.is_nan()"
-        return Step("filter", {"expr": expr}, description=_value_label(column, value, exclude))
+        return Step("filter", {"sql": f"{col} is not null" if exclude else f"{col} is null"})
 
     literal: str | None = None
-    if isinstance(value, (bool, int, float, str)):
+    if isinstance(value, float) and not math.isfinite(value):
+        literal = f"'{value}'::double"  # (NaN equals itself, in Polars and DuckDB)
+    elif isinstance(value, bool):
+        literal = "true" if value else "false"
+    elif isinstance(value, (int, float, str)):
         literal = sql_literal(value)
     elif dtype == pl.Date:
-        literal = f"CAST('{value.isoformat()}' AS DATE)"
+        literal = f"DATE '{value.isoformat()}'"
     elif isinstance(dtype, pl.Datetime) and dtype.time_zone is None:
-        literal = f"CAST('{value.isoformat()}' AS TIMESTAMP)"
+        literal = f"TIMESTAMP '{value.isoformat(sep=' ')}'"
 
     if literal is not None:
-        sql = f"{col} <> {literal} OR {col} IS NULL" if exclude else f"{col} = {literal}"
-        return Step("filter", {"sql": sql}, description=_value_label(column, value, exclude))
+        sql = f"{col} != {literal} or {col} is null" if exclude else f"{col} = {literal}"
+        return Step("filter", {"sql": sql})
 
     if dtype.is_temporal():
         physical = pl.Series([value], dtype=dtype).to_physical()[0]

@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import re
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -47,6 +48,7 @@ from ...core.session import Selection, Session
 from ...core.sources import open_sources
 from ...core.stream import LIVE_SEQ, is_stream_target
 from ...session.server import SessionServer
+from .command_line import CommandLine
 from .commands import COMMANDS, COMMANDS_BY_ID, SweetCommands, bindings
 from .data_view import DataView, format_value, short_type
 from .find import FindBar
@@ -107,7 +109,7 @@ class ViewerApp(App):
          "column.drop", "history.undo", "history.redo", "step.new", "row.insert_below",
          "row.insert_above", "row.delete", "row.dedupe", "column.add", "column.rename",
          "column.cast", "column.fill", "column.move_left", "column.move_right",
-         "column.move_first", "column.move_last", "sheet.new"}
+         "column.move_first", "column.move_last", "sheet.new", "step.line"}
     )  # fmt: skip
     #: Rows a key deletes, sets, clears, copies, or pastes at most (more is a job for a
     #: step, or for saving the data)
@@ -205,6 +207,7 @@ class ViewerApp(App):
             )
             yield Inspector(id="inspector", classes="hidden")
         yield FindBar(id="find", classes="hidden")
+        yield CommandLine(id="line", classes="hidden")
         yield Static("", id="agent-strip", classes="hidden")
         yield Static("", id="status")
         yield Footer()
@@ -224,6 +227,10 @@ class ViewerApp(App):
     @property
     def find_bar(self) -> FindBar:
         return self.query_one("#find", FindBar)
+
+    @property
+    def command_line(self) -> CommandLine:
+        return self.query_one("#line", CommandLine)
 
     @property
     def view(self) -> TableView | None:
@@ -454,6 +461,7 @@ class ViewerApp(App):
     def _activate_sheet(self, name: str) -> None:
         if name != self.sheet:
             self._close_find()
+            self._close_line()
         self.sheet = name
         self.workspace._workbook.set_current_sheet(name)
         self.grid.set_view(self.views[name])
@@ -1014,6 +1022,7 @@ class ViewerApp(App):
         grid = self.grid
         if self.view is None:
             return
+        self._close_line()
         bar = self.find_bar
         if bar.has_class("hidden"):
             _, _, c0, c1 = grid.selection
@@ -1194,6 +1203,44 @@ class ViewerApp(App):
         self._find_total = None
         self.grid.set_find(None)
         self.grid.focus()
+
+    # -- the command line ----------------------------------------------------------
+
+    def action_command_line(self) -> None:
+        """Open the command line (`:`), to write steps as lines."""
+        if self.view is None:
+            return
+        self._close_find()
+        self.command_line.open(self.grid.columns)
+
+    def on_command_line_submitted(self, event: CommandLine.Submitted) -> None:
+        """Run the line's steps (all of them, or none if one fails), or go to its row."""
+        text = event.text.strip()
+        bar = self.command_line
+        if re.fullmatch(r"-?\d[\d,_]*", text):
+            bar.done(text)
+            self.goto_row(text)
+            return
+        if not self._require_live():
+            return
+        try:
+            self.workspace.do(text)
+        except (StepError, ValueError) as e:
+            bar.show_error(str(e))
+            return
+        bar.done(text)
+        self.grid.focus()
+        self.view.invalidate()
+        self._data_changed()
+
+    def on_command_line_closed(self, event: CommandLine.Closed) -> None:
+        self._close_line()
+
+    def _close_line(self) -> None:
+        bar = self.command_line
+        if not bar.has_class("hidden"):
+            bar.close()
+            self.grid.focus()
 
     def _all_null(self, column: str) -> bool:
         stats = self.view.cached_stats(column)
@@ -2273,6 +2320,8 @@ class ViewerApp(App):
                 "columns": self._find_columns(),
                 "matches": self._find_total,
             }
+        if not self.command_line.has_class("hidden"):
+            state["command_line"] = self.command_line.input.value
         return state
 
 

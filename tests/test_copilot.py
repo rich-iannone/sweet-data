@@ -580,10 +580,25 @@ class TestMCP:
         session.decide(first.id, True)
         text = await self.call(mcp, "wait", timeout=0.1)
         assert text.splitlines() == [
-            f"Accepted [{first.id}] Filter: id > 1",
-            f"Still pending: [{later.id}] Filter: amount > 0",
+            f"Accepted [{first.id}] filter id > 1",
+            f"Still pending: [{later.id}] filter amount > 0",
             "Still waiting after 0.1s; call wait again to keep waiting",
         ]
+
+    async def test_steps_as_lines(self, mcp, session):
+        """A step can be its line, read with the columns the proposals before it leave."""
+        session.ui = SimpleNamespace()
+        text = await self.call(mcp, "propose_step", step="rename Amount -> amt")
+        assert text.startswith("Proposed: rename amount -> amt (id ")  # (Ignoring case)
+        text = await self.call(mcp, "propose_step", step="filter amt > 0")
+        assert text.startswith("Proposed: filter amt > 0 (id ") and "on top of 1" in text
+        with pytest.raises(RuntimeError, match="One step at a time"):
+            await self.call(mcp, "propose_step", step="filter amt > 0 | sort amt")
+        with pytest.raises(RuntimeError, match="Unknown step 'srot'. Did you mean sort?"):
+            await self.call(mcp, "propose_step", step="srot amt")
+        assert [p.step.label for p in session.workspace.proposals] == [
+            "rename amount -> amt", "filter amt > 0",
+        ]  # fmt: skip
 
     async def test_errors_are_tool_errors(self, mcp):
         with pytest.raises(RuntimeError, match="propose"):
@@ -650,7 +665,7 @@ class TestHeadless:
         applied = await self.call(
             mcp, "propose_step", step={"kind": "filter", "params": {"sql": "amount > 0"}}
         )
-        assert applied.startswith("Applied (step ") and "−1 rows" in applied
+        assert applied.startswith("Applied: filter amount > 0 (step ") and "−1 rows" in applied
         assert "of 2" in await self.call(mcp, "view")
         await self.call(mcp, "undo")
         assert "of 3" in await self.call(mcp, "view")
@@ -673,7 +688,8 @@ class TestHeadless:
         applied = await self.call(
             mcp, "propose_step", step={"kind": "filter", "params": {"sql": "revenue > 100"}}
         )
-        assert applied.startswith("Applied (step ") and "−1 rows" in applied
+        assert applied.startswith("Applied: filter revenue > 100 (step ")
+        assert "−1 rows" in applied
         assert "of 1" in await self.call(mcp, "view")
 
     async def test_proposals_say_nobody_can_accept_them(self, session):
@@ -726,18 +742,46 @@ class TestHeadless:
         text = error({"columns": {"amount": "Float64"}, "numbers": True})
         assert "'N/A'" in text and '"strict": false' in text and '"numbers"' not in text
         assert "Pass" not in error({"columns": {"amount": "Float64"}}, author="human")
+        # A step sent as its line is told which line would let it through
+        with pytest.raises(SessionError) as e:
+            session.propose_step("cast amount: Float64", author=AGENT)
+        assert str(e.value).endswith(
+            "Write `cast amount: Float64 numbers in text` to read the number in each value "
+            '(as in "$1,234.50"), or `cast amount: Float64 or null` to make the values that '
+            "don't fit null."
+        )
+        with pytest.raises(SessionError, match="Write `cast code: Int64 or null` to make"):
+            session.propose_step("cast code: Int64", author=AGENT)
+
+    def test_steps_replaced_and_previewed_as_lines(self, people):
+        session = Session(policy=Policy(mode="auto"))
+        session.open(str(people))
+        applied = session.propose_step("filter amount > 0", author=AGENT)
+        assert (applied["status"], applied["label"]) == ("applied", "filter amount > 0")
+        session.step_action(
+            "replace", applied["step"], step="filter amount > 20", author=AGENT
+        )
+        assert [s.label for s in session.workspace.steps()] == ["filter amount > 20"]
+        assert session.workspace.df["id"].to_list() == [3]
+        assert session.preview("drop name", author=AGENT)["columns"]["removed"] == ["name"]
+        with pytest.raises(SessionError, match="One step at a time"):
+            session.preview("sort id\nsort name", author=AGENT)
 
 
 def test_step_help_covers_every_kind():
-    """propose_step's help names every kind an agent can use, and each one's options."""
+    """propose_step's help gives every kind an agent can use: its line's form (with each
+    option), or, for cell edits, its params."""
     from sweet.core.steps import STEP_TYPES
+    from sweet.core.text_form import FORMS
 
     for kind in STEP_TYPES.names():
-        if kind != "manual":  # (Changes made outside the step system)
+        if kind in FORMS:
+            assert FORMS[kind][0] in STEP_HELP, kind
+        elif kind != "manual":  # (Changes made outside the step system)
             assert f"{kind} {{" in STEP_HELP, kind
-    options = ("strict?", "numbers?", "order_by?", "nulls_last?", "position?", "how?", "by?",
-               "agg?", "index?", "into?", "keep?", "separator?", "labels?", "closed?",
-               "offset?", "length?", "seed?")  # fmt: skip
+    options = ("numbers in text", "or null", "in order of", "nulls last", "ignoring case",
+               "keep last", "keeping", "into name", "with 'sep'", "labels", "closed left",
+               "seed", "inner", "as format", "position?", "table?")  # fmt: skip
     for option in options:
         assert option in STEP_HELP, option
 

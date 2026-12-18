@@ -31,7 +31,8 @@ import polars as pl
 
 from .diff import CHANGED_PREFIX, OLD_PREFIX, TableDiff, diff_frames, old_column
 from .policy import MODES, Policy, PolicyError, detect_pii, is_agent
-from .steps import Step, StepError, parse_dtype, sql_expr
+from .steps import Step, StepError, frame_schema, parse_dtype, sql_expr
+from .text_form import parse_step, split_steps, step_line
 from .view import ROW_ID, TableView
 from .alerts import Alert, AlertMonitor, rule_from_dict
 from .stream import pump
@@ -709,20 +710,42 @@ class Session:
 
     def preview(
         self,
-        step: Step | dict[str, Any],
+        step: Step | dict[str, Any] | str,
         *,
         sheet: str | None = None,
         stacked: bool | None = None,
         author: str = "human",
     ) -> dict[str, Any]:
-        """What a step would change (masked samples for agents), without applying it.
+        """What a step (a `Step`, its dict form, or its line) would change (masked samples
+        for agents), without applying it.
 
         Args:
             stacked: Preview it on top of the sheet's pending proposals (default: when it
                 would be a proposal itself, from an agent in 'propose' mode).
         """
         name = self._sheet_name(sheet)
-        step = Step.from_dict(step) if isinstance(step, dict) else step
+        line = isinstance(step, str)
+        return self._preview(self._read_step(step, name, author), name, stacked, author, line)
+
+    def _read_step(self, step: Step | dict[str, Any] | str, sheet: str, author: str) -> Step:
+        """A step given as a `Step`, its dict form, or its line. A line is read with the
+        columns the step would see: the pending proposals' too, if it would be one."""
+        if isinstance(step, Step):
+            return step
+        if not isinstance(step, str):
+            return Step.from_dict(step)
+        lines = split_steps(step)
+        if len(lines) > 1:
+            raise SessionError("One step at a time: send the others after this one")
+        if is_agent(author) and self.policy.mode == "propose":
+            frame = self.workspace.stacked_frame(sheet)
+        else:
+            frame = self.workspace._workbook.sheets[sheet].frame
+        return parse_step(lines[0] if lines else "", frame_schema(frame))
+
+    def _preview(
+        self, step: Step, name: str, stacked: bool | None, author: str, line: bool
+    ) -> dict[str, Any]:
         if stacked is None:
             stacked = is_agent(author) and self.policy.mode == "propose"
         policy = None
@@ -742,7 +765,7 @@ class Session:
         try:
             result = self.workspace.preview_step(step, sheet_name=name, stacked=stacked)
         except (StepError, ValueError) as e:
-            raise _step_error(step, e, author) from e
+            raise _step_error(step, e, author, line=line) from e
         if policy is not None:
             after = result.after.collect_schema().names() if result.after is not None else before
             policy.propagate(step, before, after, self.pii(name))
@@ -783,13 +806,19 @@ class Session:
     # -- changing data --------------------------------------------------------------
 
     def propose_step(
-        self, step: Step | dict[str, Any], *, sheet: str | None = None, author: str = "human"
+        self,
+        step: Step | dict[str, Any] | str,
+        *,
+        sheet: str | None = None,
+        author: str = "human",
     ) -> dict[str, Any]:
-        """Add a step. Agents in 'propose' mode create a proposal; in 'auto' mode it applies."""
+        """Add a step (a `Step`, its dict form, or its line). Agents in 'propose' mode
+        create a proposal; in 'auto' mode it applies."""
         name = self._sheet_name(sheet)
-        step = Step.from_dict(step) if isinstance(step, dict) else step
         self._require(author, "propose")
-        preview = self.preview(step, sheet=name, author=author)
+        line = isinstance(step, str)
+        step = self._read_step(step, name, author)
+        preview = self._preview(step, name, None, author, line)
         if is_agent(author) and self.policy.mode == "propose":
             under = len(self.workspace.pending(name))
             proposal = self.workspace.propose(step, author=author, sheet_name=name)
@@ -797,6 +826,7 @@ class Session:
             result = {
                 "status": "proposed",
                 "proposal": proposal.id,
+                "label": step.label,
                 "stacked_on": under,
                 "preview": preview,
             }
@@ -807,16 +837,16 @@ class Session:
                     "it where they can decide, or ask them to start `sweet mcp` with --mode auto."
                 )
             return result
-        self._apply(step, name, author)
-        return {"status": "applied", "step": step.id, "preview": preview}
+        self._apply(step, name, author, line=line)
+        return {"status": "applied", "step": step.id, "label": step.label, "preview": preview}
 
-    def _apply(self, step: Step, sheet: str, author: str) -> None:
+    def _apply(self, step: Step, sheet: str, author: str, *, line: bool = False) -> None:
         previous = self.workspace.current_sheet_name
         self.workspace._workbook.set_current_sheet(sheet)
         try:
             self.workspace.apply_step(step, author=author)
         except (StepError, ValueError) as e:
-            raise _step_error(step, e, author) from e
+            raise _step_error(step, e, author, line=line) from e
         finally:
             if previous in self.workspace._workbook.sheets:
                 self.workspace._workbook.set_current_sheet(previous)
@@ -841,10 +871,11 @@ class Session:
         *,
         sheet: str | None = None,
         index: int | None = None,
-        step: dict[str, Any] | None = None,
+        step: dict[str, Any] | str | None = None,
         author: str = "human",
     ) -> dict[str, Any]:
-        """toggle / remove / move (to `index`) / replace (with `step`) an existing step."""
+        """toggle / remove / move (to `index`) / replace (with `step`, its dict form or
+        its line) an existing step."""
         name = self._sheet_name(sheet)
         self._require(author, "auto")
         ws = self.workspace
@@ -856,7 +887,7 @@ class Session:
             elif action == "move":
                 ws.move_step(step_id, int(index or 0), author=author, sheet_name=name)
             elif action == "replace":
-                new = Step.from_dict(step or {})
+                new = self._read_step(step or {}, name, author)
                 if is_agent(author) and self.policy.active:
                     self._check_unmasking(new, self.policy, name)
                 ws.replace_step(step_id, new, author=author, sheet_name=name)
@@ -1145,9 +1176,10 @@ def _markdown(frame: pl.DataFrame, max_chars: int) -> tuple[str, int]:
     return "\n".join(lines), shown
 
 
-def _step_error(step: Step, error: Exception, author: str) -> SessionError:
+def _step_error(step: Step, error: Exception, author: str, *, line: bool = False) -> SessionError:
     """A step's failure as a SessionError. For an agent's strict cast that met a value that
-    doesn't fit, it says which params would let the cast through (as the cast form does)."""
+    doesn't fit, it says which params (or, for a step sent as its `line`, which line) would
+    let the cast through, as the cast form does."""
     message = str(error)
     # (As "Step 'Cast: amount → Float64' failed: '$1,234' in amount doesn't fit Float64")
     misfit = re.search(r"failed: (.+?) in .+ doesn't fit", message)
@@ -1155,11 +1187,22 @@ def _step_error(step: Step, error: Exception, author: str) -> SessionError:
         return SessionError(message)
     params = step.params
     targets = (params.get("columns") or {}).values()
-    if (
+    numbers = (
         not params.get("numbers")
         and re.search(r"\d", misfit[1])
         and any(parse_dtype(t).is_numeric() for t in targets)
-    ):
+    )
+    lenient = step_line(Step("cast", {**params, "strict": False}))
+    if line and lenient is not None:
+        hint = f"Write `{lenient}` to make the values that don't fit null."
+        if numbers:
+            reading = step_line(Step("cast", {**params, "numbers": True}))
+            hint = (
+                f'Write `{reading}` to read the number in each value (as in "$1,234.50"), or '
+                f"`{lenient}` to make the values that don't fit null."
+            )
+        return SessionError(f"{message}. {hint}")
+    if numbers:
         hint = (
             'Pass "numbers": true to read the number in each value (as in "$1,234.50"), '
             'or "strict": false to make the values that don\'t fit null.'
