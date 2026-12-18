@@ -168,6 +168,13 @@ def _install(t: dict, y: float) -> list[str]:
 
 
 def figure(theme: str) -> str:
+    css, body, title = parts(theme)
+    return svg(THEMES[theme], WIDTH, HEIGHT, title, css, body)
+
+
+def parts(theme: str) -> tuple[str, list[str], str]:
+    """The hero's CSS, what's drawn (WIDTH by HEIGHT), and its title, for `figure` (and
+    for the launch GIF's card, which draws it at another size)."""
     t = THEMES[theme]
     logo_w = MARK + GAP + logo.width(WORD)
     x = (WIDTH - logo_w) / 2
@@ -208,4 +215,4 @@ def figure(theme: str) -> str:
         f"{TAGLINE}. {SUBLINE.replace(' · ', ', ')}. It opens "
         f"{', '.join(CHIPS[:-1])}, and {CHIPS[-1]}. Install it with {INSTALL}."
     )
-    return svg(t, WIDTH, HEIGHT, title, css, body)
+    return css, body, title
