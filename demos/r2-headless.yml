@@ -1,0 +1,196 @@
+title: "R2, PR 3: headless sessions that can change data, and the step help"
+summary: >
+  With no viewer open, `sweet mcp` gives the agent a headless session of its own. It used to
+  start in propose mode, with nobody there to accept, so the agent could only read. Now it
+  starts in auto: steps apply at once, `undo` and `redo` work, and nothing reaches a file
+  until the agent exports. A `.sweet/policy.yaml` (its masks and its mode) and `sweet mcp
+  --mode` change that. `open` says which sheet is now current, and a strict cast's error
+  says how to let it through. Fills down and up, and dedupes, now have SQL, so a pipeline
+  with them exports to SQL and dbt, and sorts keep Polars' order for ties. `propose_step`'s
+  help, which the agent reads with the tool list (so it isn't on screen here), lists every
+  kind and option and says which kinds export to SQL. The first two scenes were recorded
+  live in a scratch Rex session, with a scripted agent talking to `sweet mcp` over stdio.
+base: main
+data: data.py
+
+scenes:
+  - id: clean
+    title: A headless agent cleans a spreadsheet export and writes it out as SQL
+    note: >
+      No viewer is open, so the agent works in a headless session. It fills in the team
+      names, drops the rows pasted twice, casts the seat counts, and exports the steps as
+      SQL.
+    rex: true
+    compare: true
+    files: [signups.parquet]
+    panes: [[100, 38]]
+    chat:
+      - say: >-
+          signups.parquet came out of a spreadsheet. Fill in the team names, drop the rows
+          pasted twice, and make seats a number. Then write the cleanup out as SQL.
+      - call: status
+        lines: 2
+        pause: 1
+      - call: open
+        args: {target: signups.parquet}
+        lines: 5
+        pause: 2
+      - call: propose_step
+        args:
+          step: {kind: fill, params: {columns: [team], strategy: down}}
+        lines: 3
+        pause: 1
+      - call: propose_step
+        args:
+          step: {kind: dedupe, params: {}}
+        lines: 3
+        pause: 2
+      - call: propose_step
+        args:
+          step: {kind: cast, params: {columns: {seats: Int64}}}
+        lines: 3
+        pause: 2
+      - call: propose_step
+        args:
+          step: {kind: cast, params: {columns: {seats: Int64}, strict: false}}
+        lines: 3
+        pause: 1
+      - call: export
+        args: {path: signups.sql, what: sql}
+        lines: 1
+        pause: 1
+      - reply: >-
+          Done. The teams are filled down, the two rows pasted twice are gone, and seats is
+          a whole number (the one "n/a" is now empty). signups.sql has the three steps as one
+          DuckDB query.
+        pause: 4
+    steps:
+      - turn: 3
+        settle: 1
+        caption: >
+          With no viewer, the session starts in auto mode, and `open` says which sheet calls
+          without `sheet` now go to. Before, it started in propose mode, and `open` didn't
+          say
+        highlight:
+          - match: '"mode":"\w+"'
+          - match: "\"note\":\"'signups' is now[^│]*[^│ ]"
+          - match: "calls without sheet use it\\.\"\\}"
+      - turn: 5
+        settle: 1
+        caption: >
+          The fill and the dedupe apply at once, each one undoable. Before, they were
+          proposals that nobody was there to accept
+        highlight:
+          - match: "Applied \\(step \\w+\\)\\.|Proposed \\(id \\w+\\)"
+          - match: "Effect: −2 rows|on top of 1 pending proposal"
+      - turn: 6
+        settle: 1
+        caption: >
+          "n/a" doesn't fit a whole number, and the error says how to let it through. Before,
+          it stopped at "doesn't fit Int64"
+        highlight:
+          - match: "Pass \"strict\"[^│]*[^│ ]"
+          - match: "make the values that don't fit null\\."
+      - turn: 8
+        settle: 1
+        caption: >
+          With `strict: false`, "n/a" becomes null, and the export writes all three steps as
+          SQL (fill down and dedupe have SQL now). Before, it wrote no steps, since none had
+          been applied
+        highlight:
+          - match: "Effect: 1 type change[^│]*[^│ ]|on top of 2 pending proposals"
+          - match: '\{"path":"signups.sql","steps":\d\}'
+      - turn: 9
+        settle: 2
+        hold: 3
+        still: false
+
+  - id: undo
+    title: The number in the text, and an undo
+    note: >
+      The amounts in an invoice are text like "$1,234.50". The agent's first cast fails, and
+      the error points to `numbers`. Then the person changes their mind, and the agent
+      undoes the cast.
+    rex: true
+    compare: true
+    files: [invoice.csv]
+    panes: [[100, 28]]
+    chat:
+      - say: The amounts in invoice.csv are text. Make them numbers.
+      - call: open
+        args: {target: invoice.csv}
+        lines: 2
+        pause: 1
+      - call: propose_step
+        args:
+          step: {kind: cast, params: {columns: {amount: Float64}}}
+        lines: 3
+        pause: 2
+      - call: propose_step
+        args:
+          step: {kind: cast, params: {columns: {amount: Float64}, numbers: true}}
+        lines: 3
+        pause: 1
+      - reply: >-
+          amount is a number now: "$1,234.50" reads as 1234.5, and the refund in parentheses,
+          "($14.25)", as -14.25.
+        pause: 2
+      - say: Actually, I need the text for the invoice. Put it back.
+      - call: undo
+        lines: 1
+        pause: 1
+      - reply: Undone. amount is text again, as it is in invoice.csv, which I haven't touched.
+        pause: 4
+    steps:
+      - turn: 3
+        settle: 1
+        caption: >
+          The cast fails on "$1,234.50", and since the text has a number in it, the error
+          suggests `numbers: true`. Before, it stopped at "doesn't fit Float64"
+        highlight:
+          - match: "Pass \"numbers\"[^│]*[^│ ]"
+          - match: "\"strict\": false to make[^│]*[^│ ]"
+      - turn: 4
+        settle: 1
+        caption: >
+          With `numbers: true`, the cast applies. Before, it was a proposal nobody could
+          accept
+        highlight: {match: "Applied \\(step \\w+\\)\\.|Proposed \\(id \\w+\\)"}
+      - turn: 7
+        settle: 1
+        caption: >
+          `undo` takes the cast back. Before, it was refused: undo needs auto mode, and a
+          headless session was in propose mode
+        highlight: {match: '\{"status":"undone"\}|This needs .auto. mode[^│]*[^│ ]'}
+      - turn: 8
+        settle: 2
+        hold: 3
+        still: false
+
+  - id: sql
+    title: Fills and dedupes as SQL in the steps panel
+    note: >
+      In the viewer, the team names are filled down (`F`) and the duplicate rows removed
+      (`D`). The steps panel shows each step's code, and `L` switches it to SQL.
+    size: [120, 28]
+    open: [signups.parquet]
+    compare: true
+    steps:
+      - press: right F
+        still: false
+      - press: tab enter
+        still: false
+      - press: a
+        still: false
+      - press: D
+        still: false
+      - press: enter
+        still: false
+      - press: a
+        still: false
+      - press: t L
+        caption: >
+          `L` shows the steps as SQL. The fill down and the dedupe of whole rows each have a
+          query now, which numbers the rows to keep their order. Before, both read "(no SQL
+          form)", so the pipeline couldn't be exported to SQL or dbt
+        highlight: StepsPanel
