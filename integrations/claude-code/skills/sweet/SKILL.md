@@ -23,6 +23,13 @@ highlight, and every change you propose, as a diff they accept or reject.
    the person to run; once they have, call `attach`.
 3. If no sheet is open, `open` the data. The result says which sheet is now current: calls
    without `sheet` use it (a database opens a sheet per table, on the first one).
+4. When the person wants a table that isn't in a file yet (a lookup, a plan, numbers from
+   the chat), `create_sheet` makes it: from `rows` (objects, or lists named by `columns`),
+   from `csv` text, or from just `columns` with types (`"revenue: Int64"`). Give a column
+   a type when its values could be read more than one way (codes like "007" stay text
+   unless typed). It's for small tables, up to 10,000 cells; for more, write a file and
+   `open` it. The result shows the whole table, so check it there, and change it with
+   steps.
 
 ## Look before you change anything
 
