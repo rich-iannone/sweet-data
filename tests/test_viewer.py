@@ -5,6 +5,7 @@ import asyncio
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
+from textual.widgets._toast import Toast
 from textual.worker import WorkerCancelled
 
 from sweet.core.pipeline import Pipeline
@@ -588,6 +589,146 @@ async def test_proposal_in_panel(trips):
         await settle(pilot)
         assert app.workspace.proposals == []
         assert app.workspace.steps()[0].author == "agent:test"
+
+
+@pytest.fixture
+def prices(tmp_path):
+    path = tmp_path / "prices.csv"
+    pl.DataFrame({"id": [1, 2, 3], "price": ["$1,234.50", "$12", "$7"]}).write_csv(path)
+    return path
+
+
+def propose_stack(app, author="agent:claude"):
+    """Propose reading the text prices as numbers, then a column that needs it."""
+    steps = [
+        Step("cast", {"columns": {"price": "Float64"}, "numbers": True}),
+        Step("mutate", {"column": "with_tax", "sql": "price * 1.08"}),
+    ]
+    return [app.session.propose_step(step, author=author)["proposal"] for step in steps]
+
+
+def toasts(app, text):
+    return [n for n in app._notifications if text in n.title or text in n.message]
+
+
+async def test_proposals_decided_from_the_grid(prices):
+    app = ViewerApp([str(prices)])
+    async with app.run_test(size=SIZE, notifications=True) as pilot:
+        await settle(pilot)
+        propose_stack(app)
+        await settle(pilot)
+        [toast] = toasts(app, "proposes")  # One per agent, listing what it proposes
+        assert toast.title == "agent:claude proposes 2 steps"
+        assert "1. Cast: price" in toast.message and "2. Mutate: with_tax" in toast.message
+        await pilot.press("a")  # No preview: the oldest proposal
+        await settle(pilot)
+        [toast] = toasts(app, "proposes")
+        assert toast.title == "agent:claude proposes" and "Cast" not in toast.message
+        await pilot.press("a")
+        await settle(pilot)
+        assert toasts(app, "proposes") == [] and app.workspace.proposals == []
+        assert app.view.frame().collect()["with_tax"].to_list() == pytest.approx(
+            [1333.26, 12.96, 7.56]
+        )
+        actions = [e.action for e in app.workspace.audit.entries]
+        assert actions[-4:] == ["accept", "step", "accept", "step"]
+        await pilot.press("a")
+        await settle(pilot)
+        assert toasts(app, "Nothing to accept")
+
+
+async def test_proposal_toasts_cut_labels_to_their_line(prices):
+    app = ViewerApp([str(prices)])
+    async with app.run_test(size=(92, 32), notifications=True) as pilot:
+        await settle(pilot)
+        sql = "id * 1000 + id * 100 + id * 10 + id + 0"
+        app.session.propose_step(Step("mutate", {"column": "n", "sql": sql}), author="agent:x")
+        await settle(pilot)
+        [toast] = toasts(app, "proposes")
+        # (On a 92-cell screen, a toast has 42 cells for its text)
+        assert toast.message.splitlines()[0] == "Mutate: n = id * 1000 + id * 100 + id * 1…"
+        [shown] = app.screen.query(Toast)  # Its title, then a line each, with none wrapped
+        assert shown.outer_size.height == 2 + 1 + len(toast.message.splitlines())
+
+
+async def test_rejecting_drops_the_proposals_that_needed_it(prices):
+    app = ViewerApp([str(prices)])
+    async with app.run_test(size=SIZE, notifications=True) as pilot:
+        await settle(pilot)
+        propose_stack(app)
+        await settle(pilot)
+        await pilot.press("r")
+        await settle(pilot)
+        assert app.workspace.proposals == [] and toasts(app, "proposes") == []
+        assert [p.status for p in app.workspace.decided] == ["rejected", "dropped"]
+        [drop] = toasts(app, "no longer applies")
+        assert drop.severity == "warning"
+        assert drop.message.startswith("agent:claude's proposal Mutate: with_tax")
+
+
+async def test_reviewing_a_stack_in_the_panel(prices):
+    app = ViewerApp([str(prices)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        cast, tax = propose_stack(app)
+        await settle(pilot)
+        await pilot.press("t")  # Opens on the first proposal
+        await settle(pilot)
+        panel, options = app.steps_panel, app.steps_panel.option_list
+        assert panel._entries[options.highlighted] == ("proposal", cast)
+        assert "◐ 2. Mutate" in options.get_option_at_index(2).prompt.plain
+        options.highlighted = 2
+        await pilot.press("a")  # They apply in order
+        await settle(pilot)
+        assert len(app.workspace.proposals) == 2
+        options.highlighted = 1
+        await pilot.press("enter")
+        await settle(pilot)
+        assert app._pending[1] == cast and app._pending[2].startswith("1 of 2: Cast: price")
+        await pilot.press("escape")  # Leaves the preview; the proposal stays
+        await settle(pilot)
+        assert app._pending is None and len(app.workspace.proposals) == 2
+        options.focus()
+        options.highlighted = 1
+        await pilot.press("enter")
+        await settle(pilot)
+        await pilot.press("a")  # Accepted, and on to the next one
+        await settle(pilot)
+        assert app._pending[1] == tax and app.screen_state()["mode"] == "preview"
+        assert "with_tax" in app.grid.columns
+        await pilot.press("r")
+        await settle(pilot)
+        assert app._pending is None and app.workspace.proposals == []
+        assert [p.status for p in app.workspace.decided] == ["accepted", "rejected"]
+
+
+async def test_panel_rejects_the_highlighted_proposal(trips):
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        first = app.workspace.propose(Step("filter", {"sql": "fare > 1"}), author="agent:a")
+        app.workspace.propose(Step("filter", {"sql": "fare > 2"}), author="agent:b")
+        await pilot.press("t")
+        await settle(pilot)
+        app.steps_panel.option_list.highlighted = 2
+        await pilot.press("r")
+        await settle(pilot)
+        assert app.workspace.proposals == [first]
+
+
+async def test_panel_keeps_the_author_in_view(prices):
+    app = ViewerApp([str(prices)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        sql = "CASE WHEN id > 1 THEN 'more than one of them' ELSE 'just the one' END"
+        step = Step("mutate", {"column": "how_many", "sql": sql})
+        app.session.propose_step(step, author="agent:x")
+        await pilot.press("t")
+        await settle(pilot)
+        options = app.steps_panel.option_list
+        lines = [options.render_line(y).text for y in range(options.size.height)]
+        [line] = [line for line in lines if "◐" in line]
+        assert line.rstrip().endswith("…  agent:x")
 
 
 # -----------------------------------------------------------------------------
