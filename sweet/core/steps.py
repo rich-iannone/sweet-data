@@ -174,6 +174,9 @@ class StepType:
     stateful: ClassVar[bool] = False
     #: Whether `apply` works on a LazyFrame (otherwise the frame is collected first).
     lazy: ClassVar[bool] = True
+    #: Whether the result's columns come from the data's values (a pivot's do), so an
+    #: empty frame can't tell what they'll be.
+    columns_from_data: ClassVar[bool] = False
     required: ClassVar[tuple[str, ...]] = ()
 
     def validate(self, params: dict[str, Any]) -> None:
@@ -1938,46 +1941,867 @@ class JoinStep(StepType):
     required = ("path", "on")
 
     def apply(self, df, params):
-        from .io import READERS, format_for_path
-
         on = [params["on"]] if isinstance(params["on"], str) else list(params["on"])
         how = params.get("how", "left")
         if how not in ("left", "inner"):
             raise StepError("how must be 'left' or 'inner'")
         _require_columns(df, on)
-        fmt = params.get("format") or format_for_path(params["path"])
-        reader = READERS.get(fmt)
-        lookup = reader.scan(params["path"]) if reader.scan else reader.read(params["path"]).lazy()
+        lookup = _read_file(params)
         if isinstance(df, pl.DataFrame):
             return df.join(lookup.collect(), on=on, how=how, coalesce=True, maintain_order="left")
         return df.join(lookup, on=on, how=how, coalesce=True, maintain_order="left")
 
     def to_polars(self, params):
-        from .io import READERS, format_for_path
-
         on = [params["on"]] if isinstance(params["on"], str) else list(params["on"])
-        fmt = params.get("format") or format_for_path(params["path"])
-        read = READERS.get(fmt).code(params["path"])
         how = json.dumps(params.get("how", "left"))
         return (
-            f"df.join({read}, on={_cols_py(on)}, how={how}, coalesce=True, maintain_order='left')"
+            f"df.join({_read_file_code(params)}, on={_cols_py(on)}, how={how}, coalesce=True, "
+            f"maintain_order='left')"
         )
 
     def to_sql(self, params, input_ref, columns):
-        from .io import format_for_path
-
-        on = [params["on"]] if isinstance(params["on"], str) else list(params["on"])
-        fmt = params.get("format") or format_for_path(params["path"])
-        fn = {"csv": "read_csv_auto", "parquet": "read_parquet", "json": "read_json_auto",
-              "ndjson": "read_json_auto"}.get(fmt)  # fmt: skip
-        if fn is None:
+        read = _read_file_sql(params)
+        if read is None:
             return None
-        path = params["path"].replace("'", "''")
+        on = [params["on"]] if isinstance(params["on"], str) else list(params["on"])
         kind = "LEFT JOIN" if params.get("how", "left") == "left" else "JOIN"
-        return (
-            f"SELECT * FROM {input_ref} {kind} {fn}('{path}') USING ({', '.join(q(c) for c in on)})"
-        )
+        return f"SELECT * FROM {input_ref} {kind} {read} USING ({', '.join(q(c) for c in on)})"
 
     def describe(self, params):
         on = params["on"] if isinstance(params["on"], str) else ", ".join(params["on"])
         return f"Join {Path(params['path']).name} on {on}"
+
+
+def _read_file(params: dict[str, Any]) -> pl.LazyFrame:
+    """The file a step reads (a join's lookup, or the rows a concat stacks), lazily."""
+    from .io import READERS, format_for_path
+
+    reader = READERS.get(params.get("format") or format_for_path(params["path"]))
+    return reader.scan(params["path"]) if reader.scan else reader.read(params["path"]).lazy()
+
+
+def _read_file_code(params: dict[str, Any]) -> str:
+    from .io import READERS, format_for_path
+
+    return READERS.get(params.get("format") or format_for_path(params["path"])).code(params["path"])
+
+
+def _read_file_sql(params: dict[str, Any]) -> str | None:
+    """DuckDB's table function reading a step's file (None for formats it can't read)."""
+    from .io import format_for_path
+
+    fmt = params.get("format") or format_for_path(params["path"])
+    fn = {"csv": "read_csv_auto", "parquet": "read_parquet", "json": "read_json_auto",
+          "ndjson": "read_json_auto"}.get(fmt)  # fmt: skip
+    if fn is None:
+        return None
+    return f"{fn}({sql_literal(params['path'])})"
+
+
+# -----------------------------------------------------------------------------
+# Summarizing and reshaping
+# -----------------------------------------------------------------------------
+
+
+def _list_param(params: dict[str, Any], key: str) -> list[str]:
+    """An optional parameter naming columns (one name, or a list), as a list."""
+    value = params.get(key)
+    if value is None:
+        return []
+    return [value] if isinstance(value, str) else list(value)
+
+
+def _user_columns(names: list[str]) -> list[str]:
+    """`names` without Sweet's own columns (row ids, in previews)."""
+    return [n for n in names if not n.startswith("__sweet_")]
+
+
+def _check_new_columns(names: list[str], new: list[str], replacing: list[str] = ()) -> None:
+    """Raise if a new column's name is taken (by a column other than those it replaces)."""
+    taken = [n for n in new if n in names and n not in replacing]
+    if taken:
+        raise StepError(f"Column(s) already exist: {', '.join(taken)}")
+
+
+def _is_whole(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool)
+
+
+def _is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool)
+
+
+def _number_text(value: float) -> str:
+    """A number as a label shows it (10, not 10.0)."""
+    return str(int(value)) if float(value).is_integer() else repr(float(value))
+
+
+def _after(column: str, expr: pl.Expr) -> pl.Expr:
+    """`column`, followed by the column(s) `expr` makes, as a struct for `unnest(column)`
+    (which puts them in `column`'s place)."""
+    return pl.struct(pl.col(column), expr).alias(column)
+
+
+def _after_code(column: str, expr: str) -> str:
+    return f"pl.struct(pl.col({json.dumps(column)}), {expr}).alias({json.dumps(column)})"
+
+
+@step_type("aggregate")
+class AggregateStep(StepType):
+    """Group rows and summarize each group. Params: `aggs` ({output column: SQL aggregate,
+    e.g. "sum(revenue)" or "count()"}), optional `by` (group columns).
+
+    The result has a row for each group (or one row, without `by`): the `by` columns,
+    then the aggregates, sorted by the `by` columns with nulls last.
+    """
+
+    stateful = True
+    required = ("aggs",)
+
+    def validate(self, params):
+        super().validate(params)
+        aggs = params["aggs"]
+        if not isinstance(aggs, dict) or not aggs:
+            raise StepError(
+                "'aggs' must map output names to SQL aggregates, e.g. {'total': 'sum(revenue)'}"
+            )
+        clash = [name for name in aggs if name in _list_param(params, "by")]
+        if clash:
+            raise StepError(f"Aggregate name(s) are also group columns: {', '.join(clash)}")
+
+    def apply(self, df, params):
+        by = _list_param(params, "by")
+        _require_columns(df, by)
+        aggs = [sql_expr(expr).alias(name) for name, expr in params["aggs"].items()]
+        _check_aggregates(df, params["aggs"], aggs)
+        if not by:
+            return df.select(aggs)
+        return df.group_by(by).agg(aggs).sort(by, nulls_last=True)
+
+    def to_polars(self, params):
+        by = _list_param(params, "by")
+        aggs = ", ".join(
+            f"pl.sql_expr({json.dumps(expr)}).alias({json.dumps(name)})"
+            for name, expr in params["aggs"].items()
+        )
+        if not by:
+            return f"df.select([{aggs}])"
+        return f"df.group_by({_cols_py(by)}).agg([{aggs}]).sort({_cols_py(by)}, nulls_last=True)"
+
+    def to_sql(self, params, input_ref, columns):
+        by = [q(c) for c in _list_param(params, "by")]
+        select = [*by, *(f"{expr} AS {q(name)}" for name, expr in params["aggs"].items())]
+        sql = f"SELECT {', '.join(select)} FROM {input_ref}"
+        if by:
+            order = ", ".join(f"{c} NULLS LAST" for c in by)
+            sql += f" GROUP BY {', '.join(by)} ORDER BY {order}"
+        return sql
+
+    def describe(self, params):
+        by = _list_param(params, "by")
+        groups = f" by {', '.join(by)}" if by else ""
+        aggs = ", ".join(f"{name} = {expr}" for name, expr in params["aggs"].items())
+        return f"Aggregate{groups}: {aggs}"
+
+
+def _check_aggregates(df: Frame, aggs: dict[str, str], exprs: list[pl.Expr]) -> None:
+    """Raise if an aggregate isn't one: grouped, it would give each group a list."""
+    frame = df.lazy()
+    grouped = frame.group_by(pl.lit(0).alias("__sweet_group")).agg(exprs).collect_schema()
+    plain = frame.select(exprs).collect_schema()
+    for name, expr in aggs.items():
+        if isinstance(grouped[name], pl.List) and not isinstance(plain[name], pl.List):
+            raise StepError(
+                f"'{name} = {expr}' isn't an aggregate (like sum(...), avg(...), or count())"
+            )
+
+
+#: How a pivot can combine the values that land in one cell
+PIVOT_AGGS = ("first", "last", "sum", "mean", "avg", "min", "max", "median", "count")
+
+
+def _pivot_agg(params: dict[str, Any]) -> str:
+    agg = params.get("agg") or "first"
+    return "mean" if agg == "avg" else agg
+
+
+def _pivot_index(params: dict[str, Any], names: list[str]) -> list[str]:
+    """The columns a pivot keeps on each row (default: all but `on` and `values`)."""
+    index = _list_param(params, "index")
+    if index:
+        return index
+    spread = (params["on"], params.get("values"))
+    return [c for c in _user_columns(names) if c not in spread]
+
+
+def _pivot_function(params: dict[str, Any]) -> tuple[str | pl.Expr, str]:
+    """The pivot's `aggregate_function` for Polars, and its code."""
+    agg = _pivot_agg(params)
+    if agg != "count":
+        return agg, json.dumps(agg)
+    if params.get("values") is None:
+        return "len", '"len"'  # (Rows; the values pivoted are `on`'s own)
+    return pl.element().count(), "pl.element().count()"
+
+
+def _pivot_sql(params: dict[str, Any]) -> str:
+    agg, values = _pivot_agg(params), params.get("values")
+    if agg == "count":
+        return f"count({q(values)})" if values is not None else "count(*)"
+    if agg in ("first", "last"):
+        return f"{agg}({q(values)} ORDER BY {ROW_N})"
+    if agg == "sum":
+        return f"coalesce(sum({q(values)}), 0)"  # (As in Polars, a sum of nothing is 0)
+    return f"{'avg' if agg == 'mean' else agg}({q(values)})"
+
+
+@step_type("pivot")
+class PivotStep(StepType):
+    """Spread a column's values out into columns. Params: `on` (the column whose values
+    become columns), `values` (the column that fills them), optional `agg` (how the values
+    landing in one cell combine: first, last, sum, mean or avg, min, max, median, or
+    count; default first) and `index` (the columns that identify a row; default: all the
+    others).
+
+    `count` without `values` counts rows. Rows whose `on` is null are left out. The new
+    columns are sorted by name, as text (so "10" comes before "2", as DuckDB sorts them),
+    and the rows by `index` (nulls last). A cell with nothing to sum is 0, as in Polars;
+    with nothing to count, 0; otherwise null.
+    """
+
+    stateful = True
+    lazy = False
+    columns_from_data = True
+    required = ("on",)
+
+    def validate(self, params):
+        super().validate(params)
+        agg = params.get("agg") or "first"
+        if agg not in PIVOT_AGGS:
+            raise StepError(f"agg must be one of: {', '.join(PIVOT_AGGS)}")
+        if params.get("values") is None and agg != "count":
+            raise StepError(f"'pivot' needs 'values' (the column to {agg})")
+        index = _list_param(params, "index")
+        spread = [c for c in (params["on"], params.get("values")) if c in index]
+        if spread:
+            raise StepError(f"'{spread[0]}' is pivoted, so it can't be in 'index' too")
+
+    def apply(self, df, params):
+        on, values = params["on"], params.get("values")
+        index = _pivot_index(params, df.columns)
+        _require_columns(df, [on, *index, *([values] if values is not None else [])])
+        if not index:
+            raise StepError("'pivot' needs columns to group the rows by ('index')")
+        function, _ = _pivot_function(params)
+        # (As text, the values sort as the new columns' names do in DuckDB)
+        rows = df.filter(pl.col(on).is_not_null()).with_columns(pl.col(on).cast(pl.String))
+        wide = rows.pivot(
+            on, index=index, values=on if values is None else values,
+            aggregate_function=function, sort_columns=True,
+        )  # fmt: skip
+        return wide.sort(index, nulls_last=True)
+
+    def explain(self, df, params):
+        """The new columns that 'index' already has, if any."""
+        on, index = params["on"], _pivot_index(params, frame_schema(df).names())
+        values = df.lazy().select(pl.col(on).cast(pl.String).unique()).collect()
+        clash = sorted(set(index) & set(values.get_column(on).drop_nulls().to_list()))
+        if not clash:
+            return None
+        return (
+            f"the pivot would make columns that 'index' already has: {_names(clash)} "
+            "(rename them, or leave them out of 'index')"
+        )
+
+    def _code(self, params: dict[str, Any], index: str) -> str:
+        on, values = json.dumps(params["on"]), params.get("values")
+        return (
+            f"df.filter(pl.col({on}).is_not_null()).with_columns(pl.col({on}).cast(pl.String))"
+            f".pivot({on}, index={index}, values={on if values is None else json.dumps(values)}, "
+            f"aggregate_function={_pivot_function(params)[1]}, sort_columns=True)"
+        )
+
+    def _index_code(self, params: dict[str, Any]) -> str:
+        spread = [c for c in (params["on"], params.get("values")) if c is not None]
+        return f"[c for c in df.collect_schema().names() if c not in {_cols_py(spread)}]"
+
+    def to_polars(self, params):
+        index = _list_param(params, "index")
+        if index:
+            return f"{self._code(params, _cols_py(index))}.sort({_cols_py(index)}, nulls_last=True)"
+        index_code = f"(index := {self._index_code(params)})"
+        return f"{self._code(params, index_code)}.sort(index, nulls_last=True)"
+
+    def to_polars_statements(self, params):
+        if _list_param(params, "index"):
+            return super().to_polars_statements(params)
+        return (
+            f"index = {self._index_code(params)}\n"
+            f"df = {self._code(params, 'index')}.sort(index, nulls_last=True)"
+        )
+
+    def to_sql(self, params, input_ref, columns):
+        on, values = params["on"], params.get("values")
+        index = _list_param(params, "index")
+        if not index:
+            if columns is None:
+                return None  # (The other columns, but which they are isn't known)
+            index = _pivot_index(params, columns)
+        kept = ", ".join(q(c) for c in [*index, on, *([values] if values is not None else [])])
+        rows = f"(SELECT {kept}, {ROW_N} FROM {_numbered(input_ref)} WHERE {q(on)} IS NOT NULL)"
+        keys = ", ".join(q(c) for c in index)
+        order = ", ".join(f"{q(c)} NULLS LAST" for c in index)
+        return (
+            f"PIVOT {rows} ON {q(on)} USING {_pivot_sql(params)} GROUP BY {keys} ORDER BY {order}"
+        )
+
+    def describe(self, params):
+        index = _list_param(params, "index")
+        rows = f" {', '.join(index)}" if index else ""
+        values = params.get("values")
+        return f"Pivot{rows} by {params['on']}: {params.get('agg') or 'first'}({values or ''})"
+
+
+def _unpivot_into(params: dict[str, Any]) -> tuple[str, str]:
+    into = params.get("into") or ["variable", "value"]
+    return into[0], into[1]
+
+
+@step_type("unpivot")
+class UnpivotStep(StepType):
+    """Gather columns into rows: a row for each column, with its name and its value.
+    Params: `columns`, optional `into` ([name column, value column], default ["variable",
+    "value"]) and `index` (the columns kept on each row; default: all the others).
+
+    Each row's values stay together, in the order of `columns`. Columns of different
+    types are read as a type they all fit (in SQL, cast them to one type first).
+    """
+
+    required = ("columns",)
+
+    def validate(self, params):
+        super().validate(params)
+        into = params.get("into")
+        if into is not None and (isinstance(into, str) or len(into) != 2 or into[0] == into[1]):
+            raise StepError("'into' must name two columns: [name column, value column]")
+
+    def apply(self, df, params):
+        cols = _columns(params)
+        name, value = _unpivot_into(params)
+        index = _list_param(params, "index") or [
+            c for c in _user_columns(frame_schema(df).names()) if c not in cols
+        ]
+        _require_columns(df, [*cols, *index])
+        _check_new_columns(index, [name, value])
+        # (Polars gathers column by column; sorting by row number keeps each row's together)
+        return (
+            df.with_row_index(ROW_N)
+            .unpivot(cols, index=[ROW_N, *index], variable_name=name, value_name=value)
+            .sort(ROW_N, maintain_order=True)
+            .drop(ROW_N)
+        )
+
+    def to_polars(self, params):
+        cols = _cols_py(_columns(params))
+        name, value = _unpivot_into(params)
+        index = _list_param(params, "index")
+        index_code = _cols_py([ROW_N, *index]) if index else f"pl.selectors.exclude({cols})"
+        return (
+            f'df.with_row_index("{ROW_N}").unpivot({cols}, index={index_code}, '
+            f"variable_name={json.dumps(name)}, value_name={json.dumps(value)})"
+            f'.sort("{ROW_N}", maintain_order=True).drop("{ROW_N}")'
+        )
+
+    def to_sql(self, params, input_ref, columns):
+        cols = _columns(params)
+        name, value = _unpivot_into(params)
+        index = _list_param(params, "index")
+        select = ", ".join(q(c) for c in [*index, name, value]) if index else f"* EXCLUDE ({ROW_N})"
+        gathered = (
+            f"{_numbered(input_ref)} UNPIVOT INCLUDE NULLS ({q(value)} FOR {q(name)} "
+            f"IN ({', '.join(q(c) for c in cols)}))"
+        )
+        order = f"list_position([{', '.join(sql_literal(c) for c in cols)}], {q(name)})"
+        return f"SELECT {select} FROM {gathered} ORDER BY {ROW_N}, {order}"
+
+    def describe(self, params):
+        name, value = _unpivot_into(params)
+        return f"Unpivot {_names(_columns(params))} into {name}, {value}"
+
+
+@step_type("split")
+class SplitStep(StepType):
+    """Split a text column into several at a separator. Params: `column`, `by` (the
+    separator), `into` (the new columns' names), optional `keep` (keep `column` too;
+    default False).
+
+    The new columns take `column`'s place (or follow it, with `keep`). What's past the
+    last separator used stays in the last column, separators and all; missing parts are
+    null.
+    """
+
+    required = ("column", "by", "into")
+
+    def validate(self, params):
+        super().validate(params)
+        into = _columns(params, "into")
+        if len(into) < 2:
+            raise StepError("'into' must name at least two columns")
+        if len(set(into)) < len(into):
+            raise StepError("'into' names a column twice")
+        if not isinstance(params["by"], str) or not params["by"]:
+            raise StepError('\'by\' must be a separator, such as "," or " "')
+        if params.get("keep") and params["column"] in into:
+            raise StepError(f"'{params['column']}' is kept, so it can't be in 'into' too")
+
+    def _parts(self, params: dict[str, Any]) -> pl.Expr:
+        into = _columns(params, "into")
+        parts = pl.col(params["column"]).str.splitn(params["by"], len(into))
+        return parts.struct.rename_fields(into)
+
+    def _parts_code(self, params: dict[str, Any]) -> str:
+        into = _columns(params, "into")
+        return (
+            f"pl.col({json.dumps(params['column'])}).str.splitn({json.dumps(params['by'])}, "
+            f"{len(into)}).struct.rename_fields({_cols_py(into)})"
+        )
+
+    def apply(self, df, params):
+        column = params["column"]
+        _require_columns(df, [column])
+        replacing = [] if params.get("keep") else [column]
+        _check_new_columns(frame_schema(df).names(), _columns(params, "into"), replacing)
+        if params.get("keep"):
+            return df.with_columns(_after(column, self._parts(params).struct.unnest())).unnest(
+                column
+            )
+        return df.with_columns(self._parts(params).alias(column)).unnest(column)
+
+    def to_polars(self, params):
+        column = json.dumps(params["column"])
+        if params.get("keep"):
+            parts = _after_code(params["column"], f"{self._parts_code(params)}.struct.unnest()")
+            return f"df.with_columns({parts}).unnest({column})"
+        return f"df.with_columns({self._parts_code(params)}.alias({column})).unnest({column})"
+
+    def to_sql(self, params, input_ref, columns):
+        if columns is None:
+            return None  # (The parts go in the column's place, which isn't known)
+        column, into, by = params["column"], _columns(params, "into"), sql_literal(params["by"])
+        parts, n = f"string_split({q(column)}, {by})", len(into)
+        new = [f"{parts}[{i}] AS {q(name)}" for i, name in enumerate(into[:-1], 1)]
+        new.append(
+            f"CASE WHEN len({parts}) >= {n} THEN array_to_string({parts}[{n}:], {by}) END "
+            f"AS {q(into[-1])}"
+        )
+        select = []
+        for c in columns:
+            if c != column or params.get("keep"):
+                select.append(q(c))
+            if c == column:
+                select += new
+        return f"SELECT {', '.join(select)} FROM {input_ref}"
+
+    def describe(self, params):
+        into = ", ".join(_columns(params, "into"))
+        return f"Split {params['column']} by {json.dumps(params['by'])} into {into}"
+
+
+@step_type("combine")
+class CombineStep(StepType):
+    """Join columns' values into one text column. Params: `columns`, `into` (the new
+    column's name), optional `separator` (default " ") and `keep` (keep `columns` too;
+    default False).
+
+    Nulls are skipped (a row of nulls gives empty text), and other types are written as
+    text. The new column takes the first column's place (or, with `keep`, follows the last).
+    """
+
+    required = ("columns", "into")
+
+    def validate(self, params):
+        super().validate(params)
+        cols = _columns(params)
+        if len(cols) < 2 or len(set(cols)) < len(cols):
+            raise StepError("'combine' needs at least two different columns")
+        if not isinstance(params.get("separator", " "), str):
+            raise StepError("'separator' must be text")
+        if params.get("keep") and params["into"] in cols:
+            raise StepError(f"'{params['into']}' is kept, so it can't be 'into' too")
+
+    def _joined(self, params: dict[str, Any]) -> pl.Expr:
+        separator = params.get("separator", " ")
+        return pl.concat_str(_columns(params), separator=separator, ignore_nulls=True)
+
+    def _joined_code(self, params: dict[str, Any]) -> str:
+        separator = json.dumps(params.get("separator", " "))
+        return (
+            f"pl.concat_str({_cols_py(_columns(params))}, separator={separator}, ignore_nulls=True)"
+        )
+
+    def apply(self, df, params):
+        cols, into = _columns(params), params["into"]
+        _require_columns(df, cols)
+        _check_new_columns(frame_schema(df).names(), [into], [] if params.get("keep") else cols)
+        if params.get("keep"):
+            return df.with_columns(_after(cols[-1], self._joined(params).alias(into))).unnest(
+                cols[-1]
+            )
+        combined = df.with_columns(self._joined(params).alias(cols[0])).drop(cols[1:])
+        return combined.rename({cols[0]: into}) if into != cols[0] else combined
+
+    def to_polars(self, params):
+        cols, into = _columns(params), params["into"]
+        joined = self._joined_code(params)
+        if params.get("keep"):
+            new = _after_code(cols[-1], f"{joined}.alias({json.dumps(into)})")
+            return f"df.with_columns({new}).unnest({json.dumps(cols[-1])})"
+        code = f"df.with_columns({joined}.alias({json.dumps(cols[0])})).drop({_cols_py(cols[1:])})"
+        return code + (f".rename({json.dumps({cols[0]: into})})" if into != cols[0] else "")
+
+    def to_sql(self, params, input_ref, columns):
+        if columns is None:
+            return None  # (The new column's place isn't known)
+        cols, into = _columns(params), params["into"]
+        separator = sql_literal(params.get("separator", " "))
+        joined = f"concat_ws({separator}, {', '.join(q(c) for c in cols)}) AS {q(into)}"
+        select = []
+        for c in columns:
+            if params.get("keep"):
+                select += [q(c), joined] if c == cols[-1] else [q(c)]
+            elif c == cols[0]:
+                select.append(joined)
+            elif c not in cols:
+                select.append(q(c))
+        return f"SELECT {', '.join(select)} FROM {input_ref}"
+
+    def describe(self, params):
+        separator = json.dumps(params.get("separator", " "))
+        return f"Combine {_names(_columns(params))} into {params['into']} with {separator}"
+
+
+def _bin_into(params: dict[str, Any]) -> str:
+    return params.get("into") or f"{params['column']}_bin"
+
+
+def _bin_labels(params: dict[str, Any]) -> list[str]:
+    """Each range's label: the given ones, or like "(10, 20]"."""
+    if params.get("labels"):
+        return [str(label) for label in params["labels"]]
+    left = params.get("closed", "right") == "left"
+    edges = ["-inf", *(_number_text(b) for b in params["breaks"]), "inf"]
+    last = len(edges) - 2
+    return [
+        f"{'[' if left and i else '('}{lo}, {hi}{')' if left or i == last else ']'}"
+        for i, (lo, hi) in enumerate(zip(edges, edges[1:]))
+    ]
+
+
+@step_type("bin")
+class BinStep(StepType):
+    """Put numbers into ranges. Params: `column`, and `breaks` (the ranges' edges, in
+    order) or `width` (ranges of that size, from 0); optional `labels` (one for each range,
+    one more than `breaks`), `closed` ("right", the default, for ranges like (10, 20], or
+    "left" for [10, 20)), and `into` (default "{column}_bin"; `column` itself bins in place).
+
+    With `breaks`, each value gets its range's label. With `width`, it gets its range's
+    lower edge, a number (whole, if `width` is). Nulls stay null. The new column goes right
+    after `column`.
+    """
+
+    required = ("column",)
+
+    def validate(self, params):
+        super().validate(params)
+        breaks, width = params.get("breaks"), params.get("width")
+        if breaks is None and width is None:
+            raise StepError("'bin' needs 'breaks' (edges) or 'width' (a range's size)")
+        if breaks is not None and width is not None:
+            raise StepError("'bin' takes 'breaks' or 'width', not both")
+        if width is not None:
+            if not _is_number(width) or width <= 0:
+                raise StepError("'width' must be a number above 0")
+            if params.get("labels") or params.get("closed"):
+                raise StepError("'labels' and 'closed' go with 'breaks', not 'width'")
+            return
+        if not isinstance(breaks, list) or not breaks or not all(map(_is_number, breaks)):
+            raise StepError("'breaks' must be a list of numbers")
+        if any(a >= b for a, b in zip(breaks, breaks[1:])):
+            raise StepError("'breaks' must go up, with no number twice")
+        labels = params.get("labels")
+        if labels is not None and len(labels) != len(breaks) + 1:
+            raise StepError(
+                f"'labels' needs one label for each range: {len(breaks) + 1} for "
+                f"{_count(len(breaks), 'break')}"
+            )
+        if params.get("closed", "right") not in ("right", "left"):
+            raise StepError("'closed' must be 'right' or 'left'")
+
+    def _expr(self, params: dict[str, Any]) -> pl.Expr:
+        col = pl.col(params["column"])
+        if params.get("width") is not None:
+            width = params["width"]
+            lower = (col / width).floor()
+            return lower.cast(pl.Int64) * width if _is_whole(width) else lower * width
+        left = params.get("closed", "right") == "left"
+        labels = _bin_labels(params)
+        expr = pl
+        for edge, label in zip(params["breaks"], labels):
+            expr = expr.when(col < edge if left else col <= edge).then(pl.lit(label))
+        return expr.when(col.is_not_null()).then(pl.lit(labels[-1]))
+
+    def _code(self, params: dict[str, Any]) -> str:
+        col = f"pl.col({json.dumps(params['column'])})"
+        if params.get("width") is not None:
+            width = params["width"]
+            if _is_whole(width):
+                return f"({col} / {width}).floor().cast(pl.Int64) * {width}"
+            return f"({col} / {width!r}).floor() * {width!r}"
+        op = "<" if params.get("closed", "right") == "left" else "<="
+        labels = _bin_labels(params)
+        code = "pl"
+        for edge, label in zip(params["breaks"], labels):
+            code += f".when({col} {op} {edge!r}).then(pl.lit({json.dumps(label)}))"
+        return code + f".when({col}.is_not_null()).then(pl.lit({json.dumps(labels[-1])}))"
+
+    def _sql(self, params: dict[str, Any]) -> str:
+        col = q(params["column"])
+        if params.get("width") is not None:
+            width = params["width"]
+            if _is_whole(width):
+                return f"CAST(floor({col} / {width}) AS BIGINT) * {width}"
+            return f"floor({col} / {width!r}) * {width!r}"
+        op = "<" if params.get("closed", "right") == "left" else "<="
+        labels = _bin_labels(params)
+        cases = " ".join(
+            f"WHEN {col} {op} {edge!r} THEN {sql_literal(label)}"
+            for edge, label in zip(params["breaks"], labels)
+        )
+        return f"CASE {cases} WHEN {col} IS NOT NULL THEN {sql_literal(labels[-1])} END"
+
+    def apply(self, df, params):
+        column, into = params["column"], _bin_into(params)
+        _require_columns(df, [column])
+        if into == column:
+            return df.with_columns(self._expr(params).alias(column))
+        _check_new_columns(frame_schema(df).names(), [into])
+        return df.with_columns(_after(column, self._expr(params).alias(into))).unnest(column)
+
+    def to_polars(self, params):
+        column, into = params["column"], _bin_into(params)
+        if into == column:
+            return f"df.with_columns(({self._code(params)}).alias({json.dumps(column)}))"
+        new = _after_code(column, f"({self._code(params)}).alias({json.dumps(into)})")
+        return f"df.with_columns({new}).unnest({json.dumps(column)})"
+
+    def to_sql(self, params, input_ref, columns):
+        column, into = params["column"], _bin_into(params)
+        if into == column:
+            return f"SELECT * REPLACE ({self._sql(params)} AS {q(column)}) FROM {input_ref}"
+        if columns is None:
+            return None  # (The new column's place isn't known)
+        select = []
+        for c in columns:
+            select.append(q(c))
+            if c == column:
+                select.append(f"{self._sql(params)} AS {q(into)}")
+        return f"SELECT {', '.join(select)} FROM {input_ref}"
+
+    def describe(self, params):
+        if params.get("width") is not None:
+            how = f"every {_number_text(params['width'])}"
+        else:
+            how = f"at {', '.join(_number_text(b) for b in params['breaks'])}"
+        into = f" into {params['into']}" if params.get("into") else ""
+        closed = ", closed left" if params.get("closed") == "left" else ""
+        return f"Bin {params['column']} {how}{into}{closed}"
+
+
+@step_type("slice")
+class SliceStep(StepType):
+    """Keep a run of rows by position. Params: optional `offset` (the first row's 0-based
+    position; negative counts from the end, so -10 is ten rows from the end; default 0)
+    and `length` (how many rows; default: to the end).
+
+    A run that starts before the first row keeps the part of it that's there.
+    """
+
+    stateful = True
+
+    def validate(self, params):
+        offset, length = params.get("offset"), params.get("length")
+        if offset is None and length is None:
+            raise StepError("'slice' needs an 'offset' or a 'length'")
+        if offset is not None and not _is_whole(offset):
+            raise StepError("'offset' must be a whole number")
+        if length is not None and (not _is_whole(length) or length < 0):
+            raise StepError("'length' must be a whole number, 0 or more")
+
+    def apply(self, df, params):
+        return df.slice(params.get("offset") or 0, params.get("length"))
+
+    def to_polars(self, params):
+        offset, length = params.get("offset") or 0, params.get("length")
+        if offset == 0 and length is not None:
+            return f"df.head({length})"
+        if offset < 0 and length is None:
+            return f"df.tail({-offset})"
+        return f"df.slice({offset}{f', {length}' if length is not None else ''})"
+
+    def to_sql(self, params, input_ref, columns):
+        offset, length = params.get("offset") or 0, params.get("length")
+        # (Positions count from 0 and ROW_N from 1, so the first row kept has ROW_N start + 1)
+        start = str(offset) if offset >= 0 else f"count(*) OVER () - {-offset}"
+        keep = [f"{ROW_N} > {start}"] if offset else []
+        if length is not None:
+            keep.append(f"{ROW_N} <= {start} + {length}")
+        where = f" {'QUALIFY' if offset < 0 else 'WHERE'} {' AND '.join(keep)}" if keep else ""
+        return f"SELECT * EXCLUDE ({ROW_N}) FROM {_numbered(input_ref)}{where} ORDER BY {ROW_N}"
+
+    def describe(self, params):
+        offset, length = params.get("offset") or 0, params.get("length")
+        if length is None:
+            if offset < 0:
+                return f"Slice: last {_count(-offset, 'row')}"
+            return f"Slice: rows from index {offset}"
+        if offset == 0:
+            return f"Slice: first {_count(length, 'row')}"
+        start = f"index {offset}" if offset > 0 else f"{-offset} before the end"
+        return f"Slice: {_count(length, 'row')} from {start}"
+
+
+#: The constants of the hash that orders a sample's rows (MurmurHash3's 32-bit finalizer,
+#: on each row's position plus a multiple of the golden ratio for the seed)
+_GOLDEN, _MIX1, _MIX2 = 2654435769, 2246822507, 3266489909
+
+
+def _sample_start(params: dict[str, Any]) -> int:
+    return (int(params.get("seed") or 0) + 1) * _GOLDEN % 2**32
+
+
+def _sample_key(params: dict[str, Any]) -> pl.Expr:
+    """A hash of each row's position: the sample is the rows that hash lowest."""
+    key = (pl.int_range(pl.len(), dtype=pl.UInt64) + _sample_start(params)) % 2**32
+    key = (key ^ key // 65536) * _MIX1 % 2**32
+    key = (key ^ key // 8192) * _MIX2 % 2**32
+    return key ^ key // 65536
+
+
+def _sample_size(params: dict[str, Any]) -> tuple[Any, str, str]:
+    """How many rows a sample keeps, as a Polars expression, its code, and SQL."""
+    if params.get("n") is not None:
+        n = int(params["n"])
+        return n, str(n), str(n)
+    fraction = float(params["fraction"])
+    return (
+        (pl.len() * fraction + 0.5).floor(),
+        f"(pl.len() * {fraction!r} + 0.5).floor()",
+        f"floor(count(*) OVER () * {fraction!r} + 0.5)",
+    )
+
+
+@step_type("sample")
+class SampleStep(StepType):
+    """Keep a sample of the rows, in their order. Params: `n` (how many rows) or
+    `fraction` (a share of them, from 0 to 1, rounded to the nearest row), and optional
+    `seed` (a whole number; default 0).
+
+    The sample is the rows whose positions hash lowest, so a seed picks the same rows
+    every time, in Polars and in SQL alike.
+    """
+
+    stateful = True
+
+    def validate(self, params):
+        n, fraction = params.get("n"), params.get("fraction")
+        if n is None and fraction is None:
+            raise StepError("'sample' needs 'n' (rows) or 'fraction' (a share of them)")
+        if n is not None and fraction is not None:
+            raise StepError("'sample' takes 'n' or 'fraction', not both")
+        if n is not None and (not _is_whole(n) or n < 0):
+            raise StepError("'n' must be a whole number, 0 or more")
+        if fraction is not None and (not _is_number(fraction) or not 0 <= fraction <= 1):
+            raise StepError("'fraction' must be a number from 0 to 1")
+        if params.get("seed") is not None and not _is_whole(params["seed"]):
+            raise StepError("'seed' must be a whole number")
+
+    def apply(self, df, params):
+        size, _, _ = _sample_size(params)
+        return df.filter(_sample_key(params).rank("ordinal") <= size)
+
+    def to_polars(self, params):
+        _, size, _ = _sample_size(params)
+        return (
+            f"df.filter(((pl.int_range(pl.len(), dtype=pl.UInt64) + {_sample_start(params)}) "
+            f"% 2**32).pipe(lambda key: (key ^ key // 65536) * {_MIX1} % 2**32)"
+            f".pipe(lambda key: (key ^ key // 8192) * {_MIX2} % 2**32)"
+            f'.pipe(lambda key: key ^ key // 65536).rank("ordinal") <= {size})'
+        )
+
+    def to_polars_statements(self, params):
+        _, size, _ = _sample_size(params)
+        return (
+            f"sample_key = (pl.int_range(pl.len(), dtype=pl.UInt64) + {_sample_start(params)}) "
+            f"% 2**32\n"
+            f"sample_key = (sample_key ^ sample_key // 65536) * {_MIX1} % 2**32\n"
+            f"sample_key = (sample_key ^ sample_key // 8192) * {_MIX2} % 2**32\n"
+            f'df = df.filter((sample_key ^ sample_key // 65536).rank("ordinal") <= {size})'
+        )
+
+    def to_sql(self, params, input_ref, columns):
+        _, _, size = _sample_size(params)
+        h, big = "__sweet_h", "4294967296"
+        keys = (
+            f"(CAST({ROW_N} - 1 AS UBIGINT) + CAST({_sample_start(params)} AS UBIGINT)) % {big} "
+            f"AS {h}0, xor({h}0, {h}0 >> 16) * CAST({_MIX1} AS UBIGINT) % {big} AS {h}1, "
+            f"xor({h}1, {h}1 >> 13) * CAST({_MIX2} AS UBIGINT) % {big} AS {h}2"
+        )
+        return (
+            f"SELECT * EXCLUDE ({ROW_N}, {h}0, {h}1, {h}2) FROM (SELECT *, {keys} FROM "
+            f"{_numbered(input_ref)}) QUALIFY row_number() OVER (ORDER BY xor({h}2, {h}2 >> 16)) "
+            f"<= {size} ORDER BY {ROW_N}"
+        )
+
+    def describe(self, params):
+        if params.get("n") is not None:
+            size = _count(int(params["n"]), "row")
+        else:
+            size = f"{float(params['fraction']) * 100:g}% of rows"
+        seed = f" (seed {params['seed']})" if params.get("seed") else ""
+        return f"Sample: {size}{seed}"
+
+
+@step_type("concat")
+class ConcatStep(StepType):
+    """Stack a file's rows below the data. Params: `path`, optional `format`.
+
+    Columns are matched by name: a column only one side has is null in the other side's
+    rows, and a column with a different type on each side takes a type both fit. The
+    file's own columns come last.
+    """
+
+    stateful = True
+    required = ("path",)
+
+    def apply(self, df, params):
+        rows = _read_file(params)
+        if isinstance(df, pl.DataFrame):
+            rows = rows.collect()
+        return pl.concat([df, rows], how="diagonal_relaxed")
+
+    def to_polars(self, params):
+        return f'pl.concat([df, {_read_file_code(params)}], how="diagonal_relaxed")'
+
+    def to_sql(self, params, input_ref, columns):
+        read = _read_file_sql(params)
+        if read is None:
+            return None
+        part = "__sweet_part"
+        sides = " UNION ALL BY NAME ".join(
+            f"SELECT *, {i} AS {part}, row_number() OVER () AS {ROW_N} FROM {source}"
+            for i, source in enumerate([input_ref, read], 1)
+        )
+        return f"SELECT * EXCLUDE ({part}, {ROW_N}) FROM ({sides}) ORDER BY {part}, {ROW_N}"
+
+    def describe(self, params):
+        return f"Concat rows from {Path(params['path']).name}"
