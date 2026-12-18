@@ -75,6 +75,14 @@ In `.vscode/mcp.json`:
 }
 ```
 
+## Proposals
+
+In `propose` mode, `propose_step` doesn't change the data: the step waits for the person.
+Proposals stack, so each one is checked and previewed on top of the ones still pending, and
+an agent can propose a cast and then a column that needs it. `wait` returns once the person
+has decided on them. Each one comes back accepted, rejected, or dropped, with the reason
+for a drop: a change before the proposal (rejecting that cast, say) made it fail.
+
 ## Live data
 
 Agents can open a feed with `open` (`follow: true`, or a `ws://` URL), add checks with
@@ -85,6 +93,9 @@ returns alerts the agent hasn't seen yet, then waits.
 ## What the person controls
 
 - **Agent mode** (`M` in the viewer): read-only → propose → auto. The default is propose.
+- **Review**: `a` accepts the oldest proposal and `r` rejects it, right from the grid. `t`
+  opens the steps panel, where `Enter` previews a proposal and `a` and `r` decide the one
+  highlighted. They apply in order, each on top of the ones before it.
 - **Masking**: `m` masks the column under the cursor from agents, and the palette's "Mask
   detected PII" masks every column that looks like personal data. Start with
   `sweet --mask-pii`, set `SWEET_MASK_PII=1`, or commit a `.sweet/policy.yaml`:
