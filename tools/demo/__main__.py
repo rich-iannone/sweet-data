@@ -64,6 +64,7 @@ def capture(
     """Record the script's scenes (all, or those in `scene_ids`) with the `sweet` on sys.path.
     With `keep_going`, a scene that fails is left out (an older checkout may not run it)."""
     from .capture import run_scene
+    from .rex import run_rex_scene
 
     script = load_script(script_path)
     scenes = [s for s in script["scenes"] if scene_ids is None or s["id"] in scene_ids]
@@ -74,7 +75,10 @@ def capture(
         for scene in scenes:
             print(f"  {scene['id']}", file=sys.stderr)
             try:
-                results[scene["id"]] = asyncio.run(run_scene(scene, workdir))
+                if scene.get("rex"):
+                    results[scene["id"]] = run_rex_scene(scene, workdir)
+                else:
+                    results[scene["id"]] = asyncio.run(run_scene(scene, workdir))
             except Exception as e:
                 if not keep_going:
                     raise
