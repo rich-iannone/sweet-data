@@ -1,0 +1,179 @@
+title: "Sweet R1 · PR 8: the 60×20 sweep"
+summary: >
+  Every screen now fits a 60×20 terminal. Text that doesn't fit ends in an ellipsis rather
+  than wrapping into a border, the footer shows whole keys, the find bar's options move to
+  a line of their own, forms keep their buttons in view (their fields scroll), lists lose
+  their top and bottom borders on short screens, and key hints come first, so a narrow
+  window cuts the description rather than the keys. Each scene is recorded from main and
+  from this branch at 60×20.
+base: main
+data: data.py
+
+scenes:
+  - id: footer
+    title: The footer shows whole keys
+    note: >
+      Textual's footer cuts the last key that doesn't fit mid-word. Sweet's footer shows
+      as many keys as fit whole, most used first, and keeps the palette's key on the right.
+      When the last column fits, the rule under the header ends with it.
+    size: [60, 20]
+    open: [invoice.csv]
+    compare: true
+    steps:
+      - press: right
+        caption: >
+          On main, the footer cuts its fourth key to `f Filte`. Here a key that doesn't fit
+          whole is left out, and `^p palette` stays on the right.
+        highlight: Footer
+      - resize: [80, 20]
+        caption: >
+          At 80 columns, main cuts the next key to `i T`; here the footer ends with
+          `f Filter to this value`. And with the last column in view, the rule under the
+          header stops at the column's edge with `┤`, where on main it runs on past it.
+        highlight: [Footer, {match: "─┤"}]
+
+  - id: find
+    title: The find bar at 60 columns
+    note: >
+      Below 100 columns, the find bar puts its options (Match case, Whole cell, Regex) on a
+      line of their own under the search, and the two fields are the same width, so the
+      count and the keys beside them have room.
+    size: [60, 20]
+    open: [orders.parquet]
+    setup: right
+    compare: true
+    steps:
+      - press: slash
+        still: false
+      - type: Cust
+        caption: >
+          On main, Regex doesn't fit beside the search and isn't shown at all. Here the three
+          options have a line of their own, with the count (`1 of 240`) on the search's line.
+          The keys beside the replace field end in an ellipsis where they don't fit (at 80
+          columns they fit whole).
+        highlight: FindBar
+
+  - id: cast
+    title: Forms keep their buttons in view
+    note: >
+      A form's fields scroll if the screen is too short for them, and its buttons and
+      error stay at the bottom. Below 24 rows, a list in a form has a border on its left
+      only, and an option too long for its line ends in an ellipsis.
+    size: [60, 20]
+    open: [invoice.csv]
+    setup: right
+    compare: true
+    steps:
+      - press: C
+        caption: >
+          On main, the list of types has a border all round, Boolean's and Datetime's
+          descriptions wrap onto a second line, and only six of the eight types show. Here
+          the list has a border on its left only and shows all eight, Datetime's description
+          ends in an ellipsis, and the label for numbers in text fits its line.
+        highlight: CastForm
+      - press: down enter
+        caption: >
+          After a failed preview, main has no room for the buttons: the error pushes Cancel
+          and Preview out of view. Here they stay at the bottom of the form, under the error.
+        highlight: CastForm
+
+  - id: dedupe
+    title: Lists in short forms
+    note: >
+      Below 24 rows, a list in a form loses its top and bottom borders, which gives the
+      form two lines back.
+    size: [60, 20]
+    open: [orders.parquet]
+    compare: true
+    steps:
+      - press: D
+        caption: >
+          On main, the list of what rows match on has a border all round. Here it has a
+          border on its left only (brighter when the list has focus), so the form is two lines
+          shorter and more of the grid shows around it.
+        highlight: DedupeForm
+
+  - id: paste
+    title: Pasting a table
+    note: >
+      Each place a pasted table can go has a shorter title, and its note wraps under
+      itself rather than under the title.
+    size: [60, 20]
+    open: [orders.parquet]
+    compare: true
+    steps:
+      - paste: "order_id\tcustomer\tamount\n901\tNew one\t12.5\n902\tNew two\t3\n"
+        caption: >
+          On main, each place's note wraps back under its title, so the list is six lines
+          and the buttons are out of view. Here the titles are shorter (At the cursor, After
+          the last row, As a new sheet), a note that wraps stays under itself, and Cancel
+          and Paste show.
+        highlight: PasteScreen
+
+  - id: preview
+    title: Keys first in the top bar
+    note: >
+      The top bar puts a preview's keys (`a` accept, `r` reject) and time travel's (`Esc`)
+      before the description, so a narrow window cuts the description, not them.
+    size: [60, 20]
+    open: [orders.parquet]
+    setup: right right
+    compare: true
+    steps:
+      - press: F
+        still: false
+      - press: tab enter
+        caption: >
+          On main, a preview's top bar runs out of room after the description, and its keys
+          are cut to `a…`. Here `a accept · r reject` comes first, and the description is
+          what's cut.
+        highlight: "#topbar"
+
+  - id: steps
+    title: The steps panel's keys
+    note: >
+      The keys above the steps break between hints, so no key ends a line without what it
+      does.
+    size: [60, 20]
+    open: [orders.parquet]
+    setup: right right f
+    compare: true
+    steps:
+      - press: t
+        caption: >
+          On main, the keys above the steps break between `b` and `branch`. Here the line
+          breaks between hints, so `b branch` starts the second line. (And the footer leaves
+          out `J`, which main shows without what it does.)
+        highlight: "#steps-help"
+      - press: up enter
+        caption: >
+          Viewing the sheet as of an earlier step: main's top bar cuts the way back to
+          `Esc back …`. Here `Esc back to live data` comes first, and the sheet's
+          description is cut instead.
+        highlight: "#topbar"
+
+  - id: files
+    title: The file browser
+    note: >
+      The file browser fits the window, with a one-line path for the picked file (relative
+      to the folder it shows), and the same buttons as the other dialogs.
+    size: [60, 20]
+    files: [cities.parquet, invoice.csv, orders.parquet]
+    compare: true
+    steps:
+      - press: ctrl+o
+        wait: 0.5
+        caption: >
+          On main, the file browser is taller than the window: it has no title, and its
+          quick links and buttons are out of view. Here it fits, with a title, its keys, the
+          quick links, and Cancel and Open at the bottom (Open is off until a file is
+          picked).
+        highlight: FileBrowserModal
+      - press: down down
+        still: false
+      - press: enter
+        caption: >
+          Picking a file on main scrolls the dialog to its full path, cut at the edge, and a
+          `Load File` button cut off at the edge. Here the picked file is one line (`invoice.csv`,
+          relative to the folder shown), and Open is ready.
+        highlight: ["#selected-file", "#load-file"]
