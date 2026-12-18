@@ -40,21 +40,25 @@ highlight, and every change you propose, as a diff they accept or reject.
 
 ## Change data with steps
 
-- Use `propose_step` with a structured step. Prefer SQL expressions, because they export to
-  both Polars and SQL:
-  `{"kind": "filter", "params": {"sql": "amount > 0"}}`,
-  `{"kind": "mutate", "params": {"column": "region", "sql": "UPPER(TRIM(region))"}}`.
-- One logical change per step, with a clear label. The response previews the effect (rows
-  removed, cells changed); check that it matches your intent before moving on.
-- To summarize or reshape, use the kinds made for it rather than `sql`: `aggregate`,
-  `pivot`, `unpivot`, `split`, `combine`, `bin`, `slice`, `sample`, and `concat`. They
-  export to Polars and SQL, and the preview gives the new shape (rows, and the columns
-  added and removed). An aggregate or a pivot replaces the sheet's rows, so answer a plain
-  question ("revenue by region?") with `query` instead, and make it a step only when the
-  person wants the table.
+- Use `propose_step` with a step written as a line, the way the person writes one at `:`
+  in the viewer and the way the steps panel shows it: `"filter amount > 0"`,
+  `"mutate region = UPPER(TRIM(region))"`, `"cast joined: Date"`. Conditions and new values
+  are SQL, which exports to both Polars and SQL. `propose_step`'s description has every
+  form; a line that can't be read comes back saying what was expected there.
+- Only cell edits (`edit_cell`, `edit_cells`, `insert_row`, `delete_rows`) have no line;
+  send those as objects, `{"kind": ..., "params": {...}}`.
+- One logical change per step, and one step per call. The response previews the effect
+  (rows removed, cells changed); check that it matches your intent before moving on.
+- To summarize or reshape, use the steps made for it rather than `sql`: `aggregate`,
+  `pivot`, `unpivot`, `split`, `combine`, `bin`, `slice`, `sample`, and `concat`, like
+  `"aggregate by region: total = sum(revenue)"`. They export to Polars and SQL, and the
+  preview gives the new shape (rows, and the columns added and removed). An aggregate or a
+  pivot replaces the sheet's rows, so answer a plain question ("revenue by region?") with
+  `query` instead, and make it a step only when the person wants the table.
 - A cast stops at a value that doesn't fit the type, and the error says what would let it
-  through: `"numbers": true` reads the number in text like "$1,234.50", and `"strict": false`
-  makes the values that don't fit null. Only turn off strict when losing them is right.
+  through: `numbers in text` reads the number in text like "$1,234.50"
+  (`"cast price: Float64 numbers in text"`), and `or null` makes the values that don't fit
+  null. Only use `or null` when losing them is right.
 - In `propose` mode, proposals stack: each is previewed on top of the ones still pending,
   so you can propose a short chain (a cast, then a column computed from it). Keep it to a
   few steps the person can review one by one.
