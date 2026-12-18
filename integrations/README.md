@@ -91,6 +91,15 @@ an agent can propose a cast and then a column that needs it. `wait` returns once
 has decided on them. Each one comes back accepted, rejected, or dropped, with the reason
 for a drop: a change before the proposal (rejecting that cast, say) made it fail.
 
+## Making a sheet
+
+`create_sheet` makes a small table as a new sheet, from rows (`[{"region": "East",
+"revenue": 120}]`, or lists named by `columns`), from CSV text, or from just `columns` with
+types (`"revenue: Int64"`). It's allowed in every mode, since it changes no existing data,
+and the result shows the whole table, up to 10,000 cells. The sheet's pipeline keeps the
+rows, so it replays; while masks are active, an agent can export it only as dbt, which
+doesn't hold the rows. Changes to it are proposals like any other.
+
 ## Live data
 
 Agents can open a feed with `open` (`follow: true`, or a `ws://` URL), add checks with
