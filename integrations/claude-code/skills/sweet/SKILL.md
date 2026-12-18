@@ -37,8 +37,12 @@ highlight, and every change you propose, as a diff they accept or reject.
   `{"kind": "mutate", "params": {"column": "region", "sql": "UPPER(TRIM(region))"}}`.
 - One logical change per step, with a clear label. The response previews the effect (rows
   removed, cells changed); check that it matches your intent before moving on.
-- In `propose` mode, tell the person what you proposed and wait for them; `steps` shows
-  whether it was accepted. Don't propose a chain of dependent steps they haven't reviewed.
+- In `propose` mode, proposals stack: each is previewed on top of the ones still pending,
+  so you can propose a short chain (a cast, then a column computed from it). Keep it to a
+  few steps the person can review one by one.
+- Then tell the person what you proposed and call `wait`, which returns once they've
+  decided. A proposal is dropped if a change before it (say, rejecting that cast) makes it
+  fail; `wait` says why. Don't build on what they rejected.
 
 ## Point and explain
 
