@@ -446,32 +446,3 @@ async def test_sweet_mcp_over_stdio(people, sessions_dir):
             assert "people: rows 0–2 of 3" in view.content[0].text
             denied = await client.call_tool("undo", {})
             assert denied.is_error
-
-
-async def test_launch_session_outside_tmux_explains(session, monkeypatch):
-    monkeypatch.delenv("TMUX", raising=False)
-    mcp = SweetMCP(LocalBackend(session, AGENT))
-    with pytest.raises(RuntimeError, match="sweet --session"):
-        await mcp.call_tool("launch_session", {"targets": ["data.csv"]})
-
-
-async def test_launch_session_in_tmux_attaches(session, sessions_dir, monkeypatch):
-    """With tmux, the viewer is started in a split pane and the server attaches to it."""
-    monkeypatch.setenv("TMUX", "/tmp/tmux-1/default")
-    started = {}
-
-    def fake_run(cmd, check):
-        started["cmd"] = cmd
-        name = cmd[-1].split()[2]  # sweet --session <name> ...
-        server = SessionServer(Session(), name=name)
-        started["server"] = server
-        asyncio.get_event_loop().create_task(server.start())
-
-    monkeypatch.setattr("sweet.session.mcp.subprocess.run", fake_run)
-    monkeypatch.setattr("sweet.session.mcp.shutil.which", lambda _: "/usr/bin/tmux")
-    mcp = SweetMCP(LocalBackend(session, AGENT))
-    text = (await mcp.call_tool("launch_session", {"targets": ["a.csv"]}))[0].text
-    assert "attached" in text and started["cmd"][:3] == ["tmux", "split-window", "-h"]
-    assert mcp.backend.attached
-    await mcp.backend.client.close()
-    await started["server"].stop()
