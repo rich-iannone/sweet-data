@@ -98,7 +98,7 @@ class TestKeyedDiff:
     def test_without_key_counts_only(self):
         d = diff_frames(pl.DataFrame({"a": [1, 2]}), pl.DataFrame({"a": [1]}))
         assert d.key is None and d.frame is None
-        assert d.summary() == "-1 rows"
+        assert d.summary() == "−1 rows"  # The same minus as when rows are matched
         assert d.has_changes
 
     def test_lazy_inputs(self):
