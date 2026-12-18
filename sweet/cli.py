@@ -198,6 +198,93 @@ def sessions_cmd():
         click.echo(f"  {info.name:<20} pid {info.pid:<7} {info.cwd}  {info.title}")
 
 
+@main.command(name="new")
+@click.argument("columns", nargs=-1)
+@click.option("--csv", "csv_text", help="The table as CSV (or tab-separated) text; - reads it from stdin")
+@click.option("--row", "-r", "rows", multiple=True, help="A row of comma-separated values, in the order of COLUMNS (repeatable)")
+@click.option("--no-header", is_flag=True, help="The CSV's first line is data (COLUMNS name its columns)")
+@click.option("--name", "-n", default="untitled", show_default=True, help="Sheet name")
+@click.option("--output", "-o", "output_path", help="Write the table to this file instead of opening it")
+@click.option("--session", "session_name", help="Name for the live session agents attach to")
+@click.option("--no-session", is_flag=True, help="Don't let agents attach to this viewer")
+def new_cmd(
+    columns: tuple[str, ...],
+    csv_text: str | None,
+    rows: tuple[str, ...],
+    no_header: bool,
+    name: str,
+    output_path: str | None,
+    session_name: str | None,
+    no_session: bool,
+):
+    """Make a sheet: from column names (and types), rows, or a CSV snippet.
+
+    \b
+    Start a table to type into, or one with rows:
+        sweet new region "revenue: Int64" "closed: Date"
+        sweet new region revenue -r East,120 -r West,95
+
+    \b
+    From CSV text (its first line names the columns, and COLUMNS can type them):
+        sweet new --csv $'region,revenue\\nEast,120\\nWest,95'
+        pbpaste | sweet new --csv - "revenue: Float64"
+
+    \b
+    Write it to a file instead of opening it:
+        sweet new region revenue -r East,120 -o regions.csv
+
+    Types are String, Int64, Float64, Boolean, Date, Datetime, and Time; columns
+    without one are read as numbers, true/false, or dates where all their values are.
+    The sheet's pipeline keeps its data, so p saves it and `sweet run` replays it.
+    """
+    from .core.create import make_frame
+
+    if csv_text is not None and rows:
+        raise click.UsageError("Give rows (-r) or --csv, not both")
+    if csv_text == "-":
+        data = _read_piped_stdin()
+        if data is None:
+            raise click.UsageError("--csv - reads CSV text piped in: pipe some in, or give it inline")
+        csv_text = data.decode("utf-8-sig")
+    if rows and not columns:
+        raise click.UsageError("Rows (-r) need COLUMNS to name them, like: sweet new region revenue -r East,120")
+    try:
+        if rows:
+            frame = make_frame(csv="\n".join(rows), columns=list(columns), header=False)
+        elif csv_text is not None:
+            frame = make_frame(csv=csv_text, columns=list(columns) or None, header=not no_header)
+        else:
+            frame = make_frame(columns=list(columns)) if columns else None
+    except ValueError as e:
+        raise click.ClickException(str(e)) from e
+
+    if output_path:
+        from .core.io import write_file
+
+        if frame is None:
+            raise click.UsageError("Name the columns (or give rows or --csv) to write a table")
+        try:
+            write_file(frame, output_path)
+        except Exception as e:
+            raise click.ClickException(f"Couldn't write {output_path}: {e}") from e
+        types = ", ".join(f"{c} {t}" for c, t in frame.schema.items())
+        size = f"{frame.height:,} row{'' if frame.height == 1 else 's'} × {frame.width} column{'' if frame.width == 1 else 's'}"
+        click.echo(f"Wrote {output_path}: {size} ({types})")
+        return
+
+    from .ui.viewer import run_viewer
+
+    try:
+        run_viewer(
+            [],
+            new_sheet=(name, frame),
+            session=None if no_session else (session_name or ""),
+            mask_pii=os.environ.get("SWEET_MASK_PII", "") not in ("", "0"),
+        )
+    except KeyboardInterrupt:
+        click.echo("\nGoodbye!")
+
+
 # ---------------------------------------------------------------------------
 # Subcommands: Headless operations
 # ---------------------------------------------------------------------------
@@ -1517,6 +1604,7 @@ def _replay_pipeline(
     import json
     import time
 
+    from .core.create import is_inline
     from .core.io import write_file
     from .core.pipeline import Pipeline
     from .core.sources import is_database, open_source
@@ -1525,25 +1613,30 @@ def _replay_pipeline(
     start = time.perf_counter()
     pipeline = Pipeline.load(pipeline_file)
     source = pipeline.source or {}
+    # (A sheet made in Sweet keeps its data in the pipeline)
+    inline = input_path is None and is_inline(source)
     target = input_path or source.get("path") or source.get("uri")
-    if target is None:
+    if target is None and not inline:
         raise click.ClickException("The pipeline has no file source; pass --input")
-    if "***" in target:
+    if target and "***" in target:
         raise click.ClickException(
             f"The pipeline's source ({target}) has its password removed; "
             "pass the connection string with --input"
         )
     try:
-        # A database input is read at the pipeline's table (or query), even a new one
-        database = is_database(target)
-        opened = open_source(
-            target,
-            format=None if input_path else source.get("format"),
-            table=source.get("table") if database else None,
-            query=source.get("query") if database else None,
-        )
-        drift = _schema_drift(pipeline.schema, opened.frame)
-        result = pipeline.run(opened.frame)
+        if inline:
+            frame, drift = pipeline.load_source(), []
+        else:
+            # A database input is read at the pipeline's table (or query), even a new one
+            database = is_database(target)
+            frame = open_source(
+                target,
+                format=None if input_path else source.get("format"),
+                table=source.get("table") if database else None,
+                query=source.get("query") if database else None,
+            ).frame
+            drift = _schema_drift(pipeline.schema, frame)
+        result = pipeline.run(frame)
         df = result.collect(engine="streaming") if hasattr(result, "collect") else result
         if output_path:
             write_file(df, output_path)
@@ -1567,7 +1660,7 @@ def _replay_pipeline(
     for message in drift:
         click.echo(f"  ⚠ {message}", err=True)
     click.echo(
-        f"  ✓ {len(pipeline.active_steps)} step(s) on {target}: "
+        f"  ✓ {len(pipeline.active_steps)} step(s) on {target or 'the data it holds'}: "
         f"{df.height:,} rows × {df.width} cols in {elapsed:.2f}s"
     )
     if output_path:
