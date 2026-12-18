@@ -1,0 +1,132 @@
+title: "R2, PR 1: the pane beside the agent"
+summary: >
+  Asked to open data in Sweet, an agent now opens the viewer in a pane beside its own (in
+  tmux, Zellij, Rex, WezTerm, kitty, or iTerm2) and attaches to it, leaving the focus in the
+  chat. Before, `launch_session` worked only in tmux. Where it can't open a pane, the agent
+  asks the person to run `sweet <data>` and then calls the new `attach` tool, which reaches a
+  viewer opened after the agent started. Both scenes were recorded live, in real time, in a
+  scratch Rex session. The agent on the left is a script that talks to `sweet mcp` over
+  stdio, as Claude Code does, and the pane on the right is whatever opened beside it.
+base: main
+data: ../tools/readme/data.py
+
+scenes:
+  - id: launch
+    title: The agent opens Sweet beside itself
+    note: >
+      `launch_session` splits the agent's own pane, starts this installation's `sweet` there
+      on the data, waits for its session, and attaches. In Rex that's `rex split` on the
+      agent's block, with the focus kept where it was.
+    rex: true
+    compare: true
+    files: [fares.parquet]
+    panes: [[58, 30], [92, 30]]
+    chat:
+      - say: Open fares.parquet in Sweet beside you. Is anything odd?
+      - call: launch_session
+        args: {targets: [fares.parquet]}
+        lines: 3
+        pause: 3
+      - call: query
+        args: {sql: "SELECT count(*) AS negative FROM fares WHERE fare < 0"}
+        lines: 3
+      - call: highlight
+        args: {column: fare, note: "6 fares are negative: refunds?"}
+        pause: 3
+      - call: propose_step
+        args: {step: {kind: filter, params: {sql: "fare >= 0"}}}
+        lines: 3
+        pause: 3
+      - reply: >-
+          Six fares are negative, probably refunds. I've proposed a step that drops them:
+          press t in Sweet to review it.
+        pause: 4
+    steps:
+      - turn: 1
+        settle: 0.3
+        caption: The person asks for the data in Sweet
+        still: false
+      - turn: 2
+        settle: 1.2
+        caption: >
+          `launch_session` opens Sweet in a Rex pane beside the agent and attaches, with the
+          focus left in the chat. Before, outside tmux, it could only say what to ask the
+          person to run
+        highlight:
+          - match: "(Opened a viewer|Can't open a terminal)[^│]*[^│ ]"
+          - match: "● agent:claude \\(propose\\)"
+      - turn: 4
+        caption: >
+          The agent counts the negative fares and points at the column in the viewer it
+          opened. Before, with nothing open, both calls failed
+        highlight: {match: "agent:claude: 6 fares are negative: refunds\\?"}
+      - turn: 5
+        caption: Its proposal waits in the viewer for the person to review (before, it failed too)
+        highlight: {match: "Proposed[^│]*[^│ ]"}
+      - turn: 6
+        settle: 2
+        hold: 2
+        still: false
+
+  - id: attach
+    title: Elsewhere, the person opens Sweet and the agent attaches
+    note: >
+      Here the agent's server is told nothing about the terminal, as in one Sweet can't open
+      panes in. `launch_session` says what to ask the person to run, and once they have,
+      `attach` reaches their viewer. `sweet mcp` picks its session when the agent starts, so
+      before, a viewer opened after that was out of reach.
+    rex: true
+    compare: true
+    files: [fares.parquet]
+    panes: [[58, 30], [92, 30]]
+    # (Every variable a launcher looks for, so none of them is found)
+    server_env:
+      REX_BLOCK: null
+      TERM_PROGRAM: null
+      TMUX: null
+      ZELLIJ: null
+      WEZTERM_PANE: null
+      KITTY_WINDOW_ID: null
+      ITERM_SESSION_ID: null
+    chat:
+      - say: Open fares.parquet in Sweet beside you.
+      - call: launch_session
+        args: {targets: [fares.parquet]}
+        lines: 6
+      - reply: >-
+          I can't open a pane in this terminal. Please run `sweet fares.parquet` beside me,
+          and tell me when it's open.
+      - person: [fares.parquet]
+        pause: 2.5
+      - say: It's open.
+      - call: attach
+        lines: 2
+        pause: 2.5
+      - call: highlight
+        args: {column: fare, note: "6 fares are negative: refunds?"}
+        pause: 4
+    steps:
+      - turn: 3
+        caption: >
+          Where it can't open a pane, `launch_session` now names the terminals it can open
+          them in, and tells the agent to call `attach` once the person has opened Sweet.
+          Before, it said only that it wasn't in tmux
+        highlight: {match: "(Can't open a pane here|Can't open a terminal)[^│]*[^│ ]"}
+      - turn: 4
+        settle: 1.5
+        caption: The person opens Sweet beside the agent
+        still: false
+      - turn: 6
+        settle: 1.2
+        caption: >
+          `attach` reaches the viewer the person opened. Before, there was no `attach`, and
+          the agent was left with the headless session it started with
+        highlight:
+          - match: "(Attached to session|Unknown tool)[^│]*[^│ ]"
+          - match: "● agent:claude \\(propose\\)"
+      - turn: 7
+        settle: 1.2
+        caption: >
+          Its highlight shows in the person's viewer. Before, the agent's calls went to its
+          own empty session, and failed
+        highlight: {match: "agent:claude: 6 fares are negative: refunds\\?"}
