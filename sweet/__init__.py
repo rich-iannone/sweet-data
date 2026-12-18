@@ -1,4 +1,10 @@
-__version__ = "0.1.0"
+from importlib.metadata import PackageNotFoundError, version
+
+try:
+    # (Set from the git tag when the package is built)
+    __version__ = version("sweet-data")
+except PackageNotFoundError:
+    __version__ = "0+unknown"
 __author__ = "Rich Iannone"
 __email__ = "riannone@me.com"
 
