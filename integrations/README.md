@@ -2,14 +2,22 @@
 
 `sweet mcp` is Sweet's MCP server. By default it attaches to the most recently started
 viewer (`sweet <data>`), so the person sees everything the agent does and approves its
-changes. With no viewer running, it works in a private, headless session.
+changes. With no viewer running, it works in a private, headless session, and attaches to
+the first viewer the person opens (as long as the agent hasn't opened data of its own).
 
 ```bash
 sweet mcp                    # attach to the latest viewer, else headless
 sweet mcp --attach sales     # a specific session (see `sweet sessions`)
+sweet mcp --launch data.csv  # open a viewer in a pane beside the agent, then attach
 sweet mcp --headless         # never attach
 sweet mcp --labs             # add the older, larger tool set (headless only)
 ```
+
+The agent can open the viewer itself, too: its `launch_session` tool splits the agent's
+pane in tmux, Zellij, Rex, WezTerm, kitty, or iTerm2, starts Sweet there, and attaches,
+leaving the focus in the chat. kitty needs `allow_remote_control yes` in `kitty.conf`, and
+iTerm2 asks once, through macOS, to let the agent's terminal control it. In any other
+terminal the agent asks you to run `sweet <data>` beside it, then calls `attach`.
 
 ## Claude Code
 

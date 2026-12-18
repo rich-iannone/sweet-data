@@ -7,8 +7,11 @@ of its own. Tools return compact text to keep agent context small.
     sweet mcp                 # attach to the most recent session, else headless
     sweet mcp --attach demo   # attach to the session named "demo"
     sweet mcp --headless      # never attach
-    sweet mcp --launch data.csv   # open a viewer in a new tmux pane, then attach
+    sweet mcp --launch data.csv   # open a viewer in a pane beside the agent, then attach
     sweet mcp --labs          # also expose the older, larger tool set (headless only)
+
+Started with no viewer running, the server attaches to the first one the person opens, as
+long as the agent hasn't opened data of its own yet; `attach` reaches one later.
 """
 
 from __future__ import annotations
@@ -16,10 +19,8 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
-import os
 import shlex
-import shutil
-import subprocess
+import sys
 import time
 from typing import Any
 
@@ -30,7 +31,8 @@ from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 from ..core.policy import PolicyError
 from ..core.session import ControlError, Session, SessionError
 from .client import RemoteError, SessionClient
-from .registry import find_session
+from .launch import NAMES, LaunchError, open_pane, viewer_command
+from .registry import find_session, list_sessions
 
 STEP_HELP = (
     "A step is {kind, params}. Kinds: filter {sql|expr}, mutate {column, sql|expr}, "
@@ -170,8 +172,13 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="launch_session",
-        description="Open a viewer in a new terminal pane (tmux) on the given targets and attach to it, so the person can watch.",
+        description=f"Open a viewer on the given targets in a new pane beside yours ({NAMES}) and attach to it, so the person can watch and approve changes. Elsewhere, it says what to ask the person to run.",
         inputSchema=_obj({"targets": {"type": "array", "items": S}}),
+    ),
+    Tool(
+        name="attach",
+        description='Attach to a viewer the person has open (a session name, or the most recent), so they see your work there. Use it when status shows "ui": false and the person has opened Sweet since.',
+        inputSchema=_obj({"name": S}),
     ),
 ]
 
@@ -233,10 +240,19 @@ class RemoteBackend:
 
 
 class SweetMCP:
-    def __init__(self, backend: Any, *, labs: bool = False, author: str = "agent:mcp") -> None:
+    def __init__(
+        self,
+        backend: Any,
+        *,
+        labs: bool = False,
+        author: str = "agent:mcp",
+        find_viewer: bool = False,
+    ) -> None:
         self.backend = backend
         self.labs = labs and isinstance(backend, LocalBackend)
         self.author = author
+        #: Attach to the first viewer that starts, until the headless session has data
+        self.find_viewer = find_viewer and not self.labs
         self.server = Server(
             "sweet", on_list_tools=self._on_list_tools, on_call_tool=self._on_call_tool
         )
@@ -281,9 +297,19 @@ class SweetMCP:
         return [TextContent(type="text", text=text)]
 
     async def _run(self, name: str, args: dict[str, Any]) -> str:
-        call = self.backend.call
         if name == "launch_session":
             return await self._launch(args.get("targets") or [])
+        if name == "attach":
+            status = await self._attach(args.get("name"))
+            return f"Attached to session '{status['session']}'.\n" + _json(status)
+        found = await self._find_viewer() if self.find_viewer else None
+        text = await self._call(name, args)
+        if found:
+            text = f"(Attached to the viewer the person opened: session '{found}'.)\n{text}"
+        return text
+
+    async def _call(self, name: str, args: dict[str, Any]) -> str:
+        call = self.backend.call
         if name == "steps":
             action = args.pop("action", None)
             if action:
@@ -340,23 +366,54 @@ class SweetMCP:
 
     async def _launch(self, targets: list[str]) -> str:
         name = f"agent-{int(time.time()) % 100000}"
-        command = shlex.join(["sweet", "--session", name, *targets])
-        if os.environ.get("TMUX") and shutil.which("tmux"):
-            subprocess.run(["tmux", "split-window", "-h", command], check=True)
-        else:
-            raise ValueError(
-                "Can't open a terminal pane automatically (not inside tmux). Ask the person to run: "
-                + command
-            )
-        for _ in range(100):
+        ask = (
+            f"Ask the person to run `{shlex.join(['sweet', *targets])}` in a terminal beside "
+            "you, then call attach."
+        )
+        try:
+            launcher = await asyncio.to_thread(open_pane, viewer_command(name, targets))
+        except LaunchError as e:
+            raise ValueError(f"Can't open a pane here: {e}. {ask}") from e
+        for _ in range(300):
             if find_session(name) is not None:
-                client = await SessionClient.connect(
-                    name, client=self.author.removeprefix("agent:")
+                await self._attach(name)
+                return (
+                    f"Opened a viewer in a {launcher.name} pane beside you and attached to "
+                    f"session '{name}'. The person can watch and approve changes there."
                 )
-                self.backend = RemoteBackend(client)
-                return f"Launched and attached to session '{name}'. The person can watch and approve changes there."
             await asyncio.sleep(0.1)
-        raise ValueError(f"The viewer didn't start in time; ask the person to run: {command}")
+        raise ValueError(f"The viewer didn't start within 30 seconds. {ask}")
+
+    async def _attach(self, name: str | None) -> dict[str, Any]:
+        """Work in a running viewer's session from now on."""
+        if find_session(name) is None:
+            running = [info.name for info in list_sessions()]
+            raise ValueError(
+                (f"No viewer is running as session '{name}'" if name else "No viewer is running")
+                + (f" (running: {', '.join(running)})" if running else "")
+                + ". Ask the person to run `sweet <data>` beside you, or call launch_session."
+            )
+        client = await SessionClient.connect(name, client=self.author.removeprefix("agent:"))
+        previous, self.backend = self.backend, RemoteBackend(client)
+        self.find_viewer = False
+        if isinstance(previous, RemoteBackend):
+            await previous.client.close()
+        return client.status
+
+    async def _find_viewer(self) -> str | None:
+        """Attach to a viewer the person opened after the agent started, unless the agent
+        has opened data here (which attaching would leave behind). Returns its name."""
+        backend = self.backend
+        if not isinstance(backend, LocalBackend) or backend.session.workspace.sheet_names:
+            self.find_viewer = False
+            return None
+        if find_session() is None:
+            return None
+        try:
+            status = await self._attach(None)
+        except (ConnectionError, OSError, RemoteError, ValueError):
+            return None  # (It may have just quit; stay headless and look again next time)
+        return status.get("session")
 
 
 def _json(obj: Any) -> str:
@@ -431,8 +488,11 @@ async def serve(
         backend = RemoteBackend(await SessionClient.connect(info=info, client=client_name))
     else:
         backend = LocalBackend(Session(), author)
-    app = SweetMCP(backend, labs=labs, author=author)
+    app = SweetMCP(backend, labs=labs, author=author, find_viewer=info is None and not headless)
     if launch is not None:
-        await app._launch(launch)
+        try:
+            await app._launch(launch)
+        except ValueError as e:  # The agent can still launch_session or attach
+            print(f"sweet mcp: {e}", file=sys.stderr)
     async with stdio_server() as (read_stream, write_stream):
         await app.server.run(read_stream, write_stream, app.server.create_initialization_options())

@@ -16,9 +16,11 @@ highlight, and every change you propose, as a diff they accept or reject.
    - `read-only`: look and explain; don't propose changes.
    - `propose` (the default): your changes become proposals the person reviews.
    - `auto`: your steps apply directly (they're still undoable).
-2. If no sheet is open, `open` the data. If no viewer is attached (`status` shows
-   `"ui": false`) and the person wants to watch, use `launch_session` (inside tmux) or ask
-   them to run `sweet <data>` and try again.
+2. If no viewer is attached (`status` shows `"ui": false`) and the person wants to watch,
+   call `launch_session` with the data. In tmux, Zellij, Rex, WezTerm, kitty, or iTerm2 it
+   opens a viewer in a pane beside you and attaches to it. Elsewhere, it says what to ask
+   the person to run; once they have, call `attach`.
+3. If no sheet is open, `open` the data.
 
 ## Look before you change anything
 

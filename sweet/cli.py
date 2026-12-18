@@ -143,7 +143,7 @@ def main(
 @main.command(name="mcp")
 @click.option("--attach", "attach", help="Attach to the running session with this name")
 @click.option("--headless", is_flag=True, help="Don't attach to a viewer; work in a private session")
-@click.option("--launch", "launch", multiple=True, help="Open a viewer on this data in a new tmux pane, then attach")
+@click.option("--launch", "launch", multiple=True, help="Open a viewer on this data in a pane beside the agent (Rex, tmux, Zellij, WezTerm, kitty, or iTerm2), then attach")
 @click.option("--labs", is_flag=True, help="Also expose the older, larger tool set (headless only)")
 @click.option("--client", "client_name", default="mcp", help="Name agents appear under (agent:<name>)")
 def mcp_cmd(attach: str | None, headless: bool, launch: tuple[str, ...], labs: bool, client_name: str):
@@ -151,7 +151,8 @@ def mcp_cmd(attach: str | None, headless: bool, launch: tuple[str, ...], labs: b
 
     \b
     By default, attaches to the most recently started viewer so the person sees
-    every change and approves proposals; otherwise runs a headless session.
+    every change and approves proposals. With none running, it works headless and
+    attaches to the first viewer the person opens (until the agent opens data itself).
         sweet mcp
         sweet mcp --attach demo
         sweet mcp --launch sales.parquet

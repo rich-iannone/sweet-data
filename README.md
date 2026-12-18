@@ -122,6 +122,8 @@ sweet fares.parquet   # pane 1: you
 claude                # pane 2: your agent, with Sweet's plugin
 ```
 
+Or ask the agent to open the data in Sweet. In tmux, Zellij, Rex, WezTerm, kitty, or iTerm2, it opens the viewer in a pane beside itself and attaches to it.
+
 To set up Claude Code, install Sweet with its MCP server and add the plugin, which brings the server and a skill that teaches the inspect, propose, verify way of working:
 
 ```bash
