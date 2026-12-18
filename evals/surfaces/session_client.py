@@ -24,7 +24,8 @@ from sweet.session.mcp import TOOLS, LocalBackend, SweetMCP
 from ..framework import EvalResult, Scenario, ToolCall
 from .mcp_client import MCPAgentClient
 
-# No viewer is attached in evals, so UI-only tools are left out
+# No viewer is attached in evals, so UI-only tools are left out (and `wait`: nobody is
+# there to decide on proposals)
 SESSION_EVAL_TOOLS = {t.name for t in TOOLS} - {
     "launch_session",
     "attach",
@@ -32,6 +33,7 @@ SESSION_EVAL_TOOLS = {t.name for t in TOOLS} - {
     "command",
     "demo",
     "get_selection",
+    "wait",
 }
 
 
