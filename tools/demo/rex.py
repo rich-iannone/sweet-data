@@ -212,7 +212,12 @@ def run_rex_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
             for n, key in enumerate(_keys(step.get("send", []))):
                 if n:
                     cells = watch(KEY_GAP)
-                _rex("send", "-s", session, "-b", _blocks(session)[-1], SENT.get(key, key))
+                try:
+                    _rex("send", "-s", session, "-b", _blocks(session)[-1], SENT.get(key, key))
+                except subprocess.CalledProcessError:
+                    # The pane's program has exited (as a base's failing command does)
+                    print(f"  couldn't send {key!r}: the pane has exited", file=sys.stderr)
+                    break
                 keys.append(key_label(key))
                 cells = tick()
             end = time.perf_counter() + step.get("timeout", TIMEOUT)
