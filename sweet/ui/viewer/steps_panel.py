@@ -3,7 +3,8 @@
 The steps panel lists a sheet's source, its steps, and any pending proposals.
 Selecting an entry shows the data as of that point (time travel); keys toggle,
 remove, reorder, edit, and branch from steps. Each step is shown with its code
-in Polars or SQL (press L to switch).
+in Polars or SQL (press L to switch). On a proposal, ⏎ previews it, and a and r
+accept and reject it.
 """
 
 from __future__ import annotations
@@ -104,6 +105,8 @@ class StepsPanel(Vertical):
         Binding("e", "edit_step", "Edit step"),
         Binding("b", "branch", "Branch from here"),
         Binding("L", "toggle_language", "Polars/SQL"),
+        Binding("a", "decide(True)", "Accept proposal", show=False),
+        Binding("r", "decide(False)", "Reject proposal", show=False),
     ]
 
     class Selected(Message):
@@ -114,7 +117,9 @@ class StepsPanel(Vertical):
             self.index = index
 
     class Action(Message):
-        """A request to change the pipeline: kind is toggle/remove/move/edit/branch/accept/reject."""
+        """A request to change the pipeline: kind is toggle/remove/move/edit/branch, or
+        preview_proposal, or accept/reject (target: the proposal, or "" for the preview or
+        the oldest proposal)."""
 
         def __init__(self, kind: str, target: str | int, value: Any = None) -> None:
             super().__init__()
@@ -139,6 +144,24 @@ class StepsPanel(Vertical):
     def option_list(self) -> OptionList:
         return self.query_one("#steps-list", OptionList)
 
+    def on_resize(self, event: Resize) -> None:
+        if self._steps or len(self._entries) > 1:
+            self.post_message(self.Action("refresh", 0))  # (Labels are cut to fit the width)
+
+    def _line(self, head: Text, label: str, style: str, author: str) -> Text:
+        """`head`, then `label`, then the author (unless it's the person), with the label
+        cut short so the author still fits."""
+        tail = f"  {author}" if author != "human" else ""
+        options = self.option_list
+        padding = options.get_component_styles("option-list--option").padding.width
+        # (Leaving room for a scrollbar, which may come once the options are in)
+        room = options.size.width - options.styles.scrollbar_size_vertical - padding
+        room -= head.cell_len + cell_len(tail)
+        text = Text(label, style)
+        if options.size.width and text.cell_len > max(room, 1):
+            text.truncate(max(room, 1), overflow="ellipsis")
+        return Text.assemble(head, text, (tail, "italic dim"))
+
     def show(
         self,
         source: str,
@@ -159,32 +182,41 @@ class StepsPanel(Vertical):
         for n, step in enumerate(steps, 1):
             self._entries.append(("step", step))
             mark = "●" if step.enabled else "○"
-            label = Text.assemble(
-                (f"{mark} {n}. ", "bold" if step.enabled else "dim"),
-                (step.label, "" if step.enabled else "dim strike"),
+            label = self._line(
+                Text(f"{mark} {n}. ", "bold" if step.enabled else "dim"),
+                step.label,
+                "" if step.enabled else "dim strike",
+                step.author,
             )
-            if step.author != "human":
-                label.append(f"  {step.author}", "italic dim")
             # The first line of code; the list cuts it to the panel's width
             code = step_code(step, self.language).splitlines()
             if code:
                 label.append("\n   " + code[0] + (" …" if len(code) > 1 else ""), "dim")
             options.add_option(Option(label))
-        for proposal_id, step, author in proposals:
+        # Proposals are numbered as the steps they'd be: they apply in order, each on top of
+        # the ones before it
+        for n, (proposal_id, step, author) in enumerate(proposals, len(steps) + 1):
             self._entries.append(("proposal", proposal_id))
-            label = Text.assemble(
-                ("◐ proposed ", "bold yellow"), step.label, (f"  {author}", "italic dim")
-            )
-            label.append("\n   ⏎ preview · a accept · r reject", "dim")
+            label = self._line(Text(f"◐ {n}. ", "bold yellow"), step.label, "", author)
+            keys = "a accept · r reject" if n == len(steps) + 1 else f"r reject · a after {n - 1}"
+            label.append(f"\n   ⏎ preview · {keys}", "dim")
             options.add_option(Option(label))
         title = self.query_one("#steps-title", Static)
         where = f" · viewing after step {at_step}" if at_step is not None else ""
-        title.update(f"Steps ({len(steps)}) · {self.language}{where}")
+        proposed = f" · {len(proposals)} proposed" if proposals else ""
+        title.update(f"Steps ({len(steps)}){proposed} · {self.language}{where}")
         if highlighted is not None and highlighted < len(self._entries):
             options.highlighted = highlighted
         else:
             # Start on the entry matching what's shown (the latest step when live)
             options.highlighted = at_step if at_step is not None else len(steps)
+
+    def highlight_first_proposal(self) -> None:
+        """Move to the first pending proposal, if there is one."""
+        for index, (kind, _) in enumerate(self._entries):
+            if kind == "proposal":
+                self.option_list.highlighted = index
+                return
 
     def _current(self) -> tuple[int, str, Any] | None:
         index = self.option_list.highlighted
@@ -234,6 +266,13 @@ class StepsPanel(Vertical):
     def action_toggle_language(self) -> None:
         self.language = "sql" if self.language == "polars" else "polars"
         self.post_message(self.Action("refresh", 0))
+
+    def action_decide(self, accept: bool) -> None:
+        """Accept or reject the highlighted proposal (or else, as on the grid, the preview
+        or the oldest proposal)."""
+        current = self._current()
+        target = current[2] if current is not None and current[1] == "proposal" else ""
+        self.post_message(self.Action("accept" if accept else "reject", target))
 
 
 # -----------------------------------------------------------------------------
