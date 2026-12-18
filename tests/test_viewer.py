@@ -811,16 +811,56 @@ async def test_new_sheet_to_type_into(tmp_path):
         # The first value in a column sets its type
         assert app.workspace.df["column_1"].to_list()[:2] == [12.5, None]
         assert app._unsaved() == ["[b]untitled[/b] · 2 steps not saved"]
-        # Its steps saved as a pipeline replay on nothing, so they don't keep it
+        # Its pipeline holds the sheet it started as, so saving it keeps what was typed
         await pilot.press("p")
-        await answer_prompt(pilot, str(tmp_path / "untitled.sweet.yaml"))
-        assert app._unsaved()
-        await pilot.press("w")
-        await answer_prompt(pilot, str(tmp_path / "typed.csv"))
+        path = tmp_path / "untitled.sweet.yaml"
+        await answer_prompt(pilot, str(path))
         assert app._unsaved() == []
+        assert Pipeline.load(path).run()["column_1"].to_list()[:2] == [12.5, None]
         await pilot.press("ctrl+n")
         await settle(pilot)
         assert app.screen_state()["sheets"] == ["untitled", "untitled_2"]
+
+
+async def test_start_on_a_made_sheet():
+    """`sweet new`: the viewer starts on the sheet it makes."""
+    frame = pl.DataFrame({"region": ["East", "West"], "revenue": [120, 95]})
+    app = ViewerApp([], new_sheet=("plan", frame), session=None)
+    async with app.run_test(size=SIZE, notifications=True) as pilot:
+        await settle(pilot)
+        assert app.sheet == "plan" and app.grid.has_focus
+        assert_frame_equal(app.workspace.df, frame)
+        assert app._unsaved() == ["[b]plan[/b] · never saved"]  # (It's nowhere else)
+        [toast] = toasts(app, "New sheet [b]plan[/b] (2 rows × 2 columns)")
+        assert "first value" not in toast.message  # (Its columns have their types)
+        await pilot.press("t")
+        await settle(pilot)
+        source = app.steps_panel.option_list.get_option_at_index(0).prompt
+        assert str(source) == "◆ source made in Sweet"
+    # Just columns: rows to type into, of their types
+    app = ViewerApp([], new_sheet=("plan", pl.DataFrame(schema={"day": pl.Date})), session=None)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        assert app.view.known_row_count == 10 and app.workspace.df.schema == {"day": pl.Date}
+        assert app._unsaved() == []
+
+
+async def test_an_agent_makes_a_sheet(trips):
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE, notifications=True) as pilot:
+        await settle(pilot)
+        result = app.session.create_sheet(
+            rows=[{"region": "East", "revenue": 120}], name="trips", author="agent:claude"
+        )
+        await settle(pilot)
+        assert result["sheet"] == "trips_2" and result["note"].startswith(
+            "(There's already a sheet 'trips'.) 'trips_2' is now the current sheet"
+        )
+        assert app.sheet == "trips_2" and app.screen_state()["sheets"] == ["trips", "trips_2"]
+        [toast] = toasts(app, "Made the sheet")
+        assert toast.title == "agent:claude"
+        assert toast.message == "Made the sheet [b]trips_2[/b]: 1 row × 2 columns"
+        assert app._unsaved() == ["[b]trips_2[/b] · never saved"]
 
 
 async def test_quit_asks_first_about_changes_not_saved(trips, tmp_path):
