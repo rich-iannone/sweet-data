@@ -106,6 +106,14 @@ Every change lands in the steps panel (`t`). View the data as of any step, switc
 
 Working with cells is quick too. Select a block with `Shift` and the arrows: `Enter` sets every cell in it, `Del` clears them, and `y` copies them as tab-separated text that spreadsheets paste as cells. Paste (`Cmd+V` or `Ctrl+V`) puts a value into the selected cells, or a table copied from a spreadsheet or a web page into the cells at the cursor, as new rows matched by column name, or as a new sheet. `/` finds text, whole cells, or a regular expression, and replacing shows you the change first. And `Ctrl+N` starts an empty sheet to type into: a column's first value sets its type.
 
+`sweet new` starts one from the command line, with the columns you name (and their types), with rows, or from CSV text, and `-o` writes it to a file instead:
+
+```bash
+sweet new region "revenue: Int64" "closed: Date"   # columns to type into
+sweet new region revenue -r East,120 -r West,95    # or rows
+pbpaste | sweet new --csv -                        # or CSV text (the first line names the columns)
+```
+
 ## Your agent, in your view
 
 <p align="center">
@@ -138,7 +146,7 @@ Configs for Claude Desktop, Cursor, and VS Code are in [integrations/](https://g
 - `m` masks the column under the cursor: agents see `•••` and you see the data. `sweet --mask-pii` masks everything that looks like personal data. Agents can tighten masks but never loosen them, and masks follow renamed and derived columns.
 - `H` clears the agent's highlights.
 
-Agents get about twenty tools (`status`, `view`, `profile`, `query`, `propose_step`, `wait`, `diff`, `highlight`, `screen`, `command`, and more), small enough to leave room in the context for your actual question.
+Agents get about twenty tools (`status`, `view`, `profile`, `query`, `create_sheet`, `propose_step`, `wait`, `diff`, `highlight`, `screen`, `command`, and more), small enough to leave room in the context for your actual question. `create_sheet` makes a small table (from rows, CSV text, or column names and types) as a new sheet in your view, and shows the agent all of it.
 
 With no viewer open, the agent works in a headless session of its own. Nobody is there to accept proposals, so its steps apply directly (each one still undoable, and nothing reaches a file unless it exports), and a `.sweet/policy.yaml` or `sweet mcp --mode` can set another mode. The policy file's masks apply there just as they do in the viewer.
 
@@ -172,6 +180,8 @@ steps:
   - kind: dedupe
     params: {}
 ```
+
+A sheet made in Sweet (with `sweet new`, `Ctrl+N`, a pasted table, or an agent's `create_sheet`) has no file behind it, so its pipeline keeps its rows as the source, as CSV text. Saving it with `p` keeps the whole sheet, and `sweet run` replays it on its own.
 
 Run it again on new data, turn it into code for production, or check what it changed, with no TUI at all:
 
@@ -233,7 +243,7 @@ print(ws.pipeline().to_sql())         # One DuckDB query, step by step
 | **Big data** | Lazy scans with Polars, so huge and remote data opens at once; statistics over every row fill in the background |
 | **Column headers** | Each column's type, share of nulls, and a sparkline of its values |
 | **Inspector and overview** | `i` for one column's distribution and statistics, `o` for every column at once |
-| **Editing** | Cells, blocks of cells, rows, and columns, each a step you can undo |
+| **Editing** | Cells, blocks of cells, rows, and columns, each a step you can undo; new sheets from scratch (`sweet new`) |
 | **Previews** | Casts, fills, dedupes, replacements, and SQL or Polars steps show what they'd change first |
 | **Find and replace** | Text, whole cells, or a regular expression, in the sheet or the selected columns |
 | **Clipboard** | Copy cells as tab-separated text; paste values, or tables from a spreadsheet or a web page |

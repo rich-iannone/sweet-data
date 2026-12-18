@@ -33,6 +33,7 @@ from ...core.clipboard import (
     to_tsv,
     write_clipboard,
 )
+from ...core.create import is_inline
 from ...core.databases import SERVERS, database_format, is_database_source, redact
 from ...core.diff import STATUS
 from ...core.find import count_matches, match_expr, next_match
@@ -116,7 +117,8 @@ class ViewerApp(App):
         {"open_file", "open_database", "new_sheet", "quit", "agent_mode", "stop_agents",
          "resume_agent", "paste"}
     )  # fmt: skip
-    #: A new sheet's size: columns column_1, column_2, ... (text until a value is typed)
+    #: A new sheet's size: columns column_1, column_2, ... (text until a value is typed),
+    #: and the rows to type into, made for a sheet that starts with none
     NEW_SHEET = (5, 10)
     #: Read and write the system clipboard (pbcopy and pbpaste, say) as well as the
     #: terminal's. Tests and demo recordings turn it off.
@@ -133,9 +135,13 @@ class ViewerApp(App):
         policy: Policy | None = None,
         follow: bool = False,
         stdin_fd: int | None = None,
+        new_sheet: tuple[str, pl.DataFrame | None] | None = None,
     ) -> None:
         super().__init__()
         self.targets = list(targets or [])
+        # A sheet to make on starting (`sweet new`): its name, and its data (None: the
+        # columns of an empty one)
+        self.new_sheet = new_sheet
         self.stdin_data = stdin_data
         # Live data: open targets as streams (`follow`), reading piped stdin from `stdin_fd`
         self.follow = follow
@@ -229,12 +235,18 @@ class ViewerApp(App):
         self.session.subscribe(self._on_session_event)
         for target in self.targets:
             self.open_target(target, follow=self.follow)
+        if self.new_sheet is not None:
+            self._start_sheet(*self.new_sheet)
         self._update_empty_state()
         self.grid.focus()
         self.set_interval(0.5, self._live_tick)
         if self.session_name is not None:
             stem = (
-                Path(self.targets[0]).stem if self.targets and self.targets[0] != "-" else "sweet"
+                Path(self.targets[0]).stem
+                if self.targets and self.targets[0] != "-"
+                else self.new_sheet[0]
+                if self.new_sheet
+                else "sweet"
             )
             self.server = SessionServer(
                 self.session, name=self.session_name or stem, title=" ".join(self.targets)
@@ -951,8 +963,7 @@ class ViewerApp(App):
         """
         body = table.body(header)
         if place == "sheet":
-            name = self.workspace._unique_sheet_name("pasted")
-            self.workspace.load_df(table_frame(table, header), name=name)
+            name = self.workspace.make_sheet(table_frame(table, header), "pasted")
             self._saved[name] = None  # (It's only on the clipboard)
             self._add_sheet_view(name)
             self.notify(f"Pasted {_cells(len(body), table.num_cols)} as the sheet {name}")
@@ -1428,20 +1439,41 @@ class ViewerApp(App):
 
     def action_new_sheet(self) -> None:
         """Start an empty sheet to type into: a few text columns of nulls."""
-        columns, rows = self.NEW_SHEET
-        name = self.workspace._unique_sheet_name("untitled")
-        frame = pl.DataFrame(
-            {f"column_{i}": [None] * rows for i in range(1, columns + 1)},
-            schema={f"column_{i}": pl.String for i in range(1, columns + 1)},
-        )
-        self.workspace.load_df(frame, name=name)
-        self._saved[name] = ()
+        self._start_sheet("untitled")
+
+    def _start_sheet(self, name: str, frame: pl.DataFrame | None = None) -> None:
+        """Start sheet `name` to type into: `frame` (by default, a few text columns), with
+        blank rows if it has none."""
+        if frame is None:
+            columns = [f"column_{i}" for i in range(1, self.NEW_SHEET[0] + 1)]
+            frame = pl.DataFrame(schema={c: pl.String for c in columns})
+        filled = frame.height > 0
+        if not filled:
+            frame = pl.DataFrame(
+                {c: [None] * self.NEW_SHEET[1] for c in frame.columns}, schema=frame.schema
+            )
+        name = self.workspace.make_sheet(frame, name)
+        self._saved[name] = None if filled else ()  # (Typed in, it's nowhere else)
         self._add_sheet_view(name)
         self.grid.focus()
+        size = f" ({_plural(frame.height, 'row')} × {_plural(frame.width, 'column')})"
+        # (A blank text column takes its type from the first value typed into it)
+        typing = "" if filled else " (a column's first value sets its type)"
         self.notify(
-            f"New sheet [b]{escape(name)}[/b] · ⏎ types into a cell (a column's first value "
-            "sets its type), + adds a row, = a column, R renames one",
+            f"New sheet [b]{escape(name)}[/b]{size if filled else ''} · ⏎ types into a "
+            f"cell{typing}, + adds a row, = a column, R renames one",
             timeout=8,
+        )
+
+    def show_made_sheet(self, name: str, *, author: str = "human") -> None:
+        """Show sheet `name`, just made through the session (by an agent, say)."""
+        frame = self.workspace._workbook.sheets[name].df
+        self._saved[name] = None if frame.height else ()  # (Its data is nowhere else)
+        self._add_sheet_view(name)
+        self.notify(
+            f"Made the sheet [b]{escape(name)}[/b]: {_plural(frame.height, 'row')} × "
+            f"{_plural(frame.width, 'column')}",
+            title=author if author != "human" else "",
         )
 
     def action_query_database(self) -> None:
@@ -2294,8 +2326,11 @@ def _source_where(
 ) -> str:
     """Where a sheet's data came from, to show: its file or URI (shortened to `limit`).
 
-    With `detail`, a database's table, or the query (on a line of its own).
+    With `detail`, a database's table, or the query (on a line of its own), or that the
+    sheet was made in Sweet (so its pipeline holds its rows).
     """
+    if detail and is_inline(source):
+        return "made in Sweet"
     where = _short_path(source.get("path") or source.get("uri") or sheet, limit)
     if not is_database_source(source):
         return where
@@ -2332,6 +2367,7 @@ def run_viewer(
     mask_pii: bool = False,
     follow: bool = False,
     stdin_fd: int | None = None,
+    new_sheet: tuple[str, pl.DataFrame | None] | None = None,
 ) -> None:
     ViewerApp(
         targets,
@@ -2341,6 +2377,7 @@ def run_viewer(
         mask_pii=mask_pii,
         follow=follow,
         stdin_fd=stdin_fd,
+        new_sheet=new_sheet,
     ).run()
 
 

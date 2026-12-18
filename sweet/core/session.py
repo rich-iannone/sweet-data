@@ -321,6 +321,50 @@ class Session:
         result["note"] = note
         return result
 
+    def create_sheet(
+        self,
+        *,
+        rows: list[Any] | None = None,
+        csv: str | None = None,
+        columns: Any = None,
+        header: bool = True,
+        name: str | None = None,
+        author: str = "human",
+    ) -> dict[str, Any]:
+        """Make a new sheet from `rows`, a `csv` snippet, or just `columns` (names and
+        types), and make it current (see `sweet.core.create.make_frame`). Allowed in
+        every mode, as `open` is: it doesn't change existing data.
+
+        The result describes the sheet and shows it whole, as "markdown" (up to 500 rows).
+        Its pipeline keeps the data, so it replays and exports with it.
+        """
+        from .create import make_frame
+
+        try:
+            frame = make_frame(rows=rows, csv=csv, columns=columns, header=header)
+        except ValueError as e:
+            raise SessionError(str(e)) from e
+        wanted = (name or "").strip() or "untitled"
+        sheet = self.workspace.make_sheet(frame, wanted)
+        if self.ui is not None and hasattr(self.ui, "show_made_sheet"):
+            self.ui.show_made_sheet(sheet, author=author)
+        self.workspace.audit.append(
+            "create",
+            sheet=sheet,
+            author=author,
+            payload={"rows": frame.height, "columns": frame.columns},
+        )
+        self.emit("create", sheet=sheet, author=author)
+        result = self.describe_sheet(sheet, author=author)
+        table = self.view(sheet, limit=500, max_chars=12_000, author=author)
+        result["markdown"] = table["markdown"]
+        taken = f"(There's already a sheet '{wanted}'.) " if sheet != wanted else ""
+        note = f"{taken}'{sheet}' is now the current sheet: calls without sheet use it."
+        if self.ui is not None:
+            note += " It's the tab the person is on, so it changes if they switch tabs."
+        result["note"] = note
+        return result
+
     # -- live data -------------------------------------------------------------------
 
     def start_stream(
@@ -843,7 +887,8 @@ class Session:
     ) -> dict[str, Any]:
         """Write data or the pipeline (as .sweet.yaml, polars, sql, dbt, or marimo).
 
-        Agents can't export data while masks are active (the file would hold raw values).
+        Agents can't export data while masks are active (the file would hold raw values),
+        nor the pipeline of a sheet made in Sweet, which holds its data (except as dbt).
         """
         name = self._sheet_name(sheet)
         if what == "data":
@@ -858,6 +903,14 @@ class Session:
             result = {"path": path, "rows": df.height}
         else:
             pipeline = self.workspace.pipeline(name)
+            if is_agent(author) and what != "dbt" and self.masked_columns(name):
+                from .create import is_inline
+
+                if is_inline(pipeline.source):
+                    raise PolicyError(
+                        "This sheet was made in Sweet, so its pipeline holds its data: while "
+                        "masks are active, only the dbt export (which doesn't) is allowed"
+                    )
             text = {
                 "pipeline": pipeline.to_yaml,
                 "polars": pipeline.to_polars_script,

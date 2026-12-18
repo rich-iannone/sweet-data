@@ -353,6 +353,24 @@ def test_cli_run_on_new_input_reports_drift(saved_pipeline, tmp_path):
     assert data["schema_drift"] == ["new input column 'extra'"]
 
 
+def test_cli_run_replays_a_made_sheet(tmp_path):
+    from sweet.core.create import make_frame
+
+    ws = Workspace()
+    ws.make_sheet(make_frame(csv="region,revenue\nEast,120\nWest,95\nNorth,80"), "sales")
+    ws.apply_step(Step("filter", {"sql": "revenue > 90"}))
+    path = ws.pipeline().save(tmp_path / "sales.sweet.yaml")
+    result = invoke("run", path)
+    assert result.exit_code == 0, result.output
+    assert "1 step(s) on the data it holds: 2 rows × 2 cols" in result.output
+    data = json.loads(invoke("run", path, "--format", "json").output)
+    assert data["input"] is None and data["rows"] == 2 and data["schema_drift"] == []
+    # It still replays on other data, as any pipeline does
+    other = tmp_path / "other.csv"
+    other.write_text("region,revenue\nSouth,99\n")
+    assert json.loads(invoke("run", path, "-i", other, "--format", "json").output)["rows"] == 1
+
+
 def test_cli_run_agent_steps_still_work(csv_file):
     result = invoke("run", csv_file, "trim_whitespace")
     assert result.exit_code == 0

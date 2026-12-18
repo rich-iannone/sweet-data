@@ -87,12 +87,14 @@ def reply(text: str) -> None:
 
 
 def person_opens(args: list[str]) -> None:
-    """The person starts Sweet in a pane to the right, as they would by hand."""
+    """The person starts Sweet in a pane to the right, as they would by hand (kept open, so
+    a command that fails, as a base's might, leaves its error on screen)."""
     block = os.environ["REX_BLOCK"]
     env = [f"{name}={os.environ[name]}" for name in ("PYTHONPATH", "SWEET_SESSIONS_DIR")]
     subprocess.run(
         ["rex", "split", "-s", block, "-b", block, "--cwd", os.getcwd(), "--focus=false",
-         "--shell=none", "--", "env", *env, sys.executable, "-m", "sweet", *args],
+         "--keep-open", "--shell=none", "--", "env", *env, sys.executable, "-m", "sweet",
+         *args],
         check=True, capture_output=True,
     )  # fmt: skip
 
