@@ -5,6 +5,7 @@ import json
 import shutil
 import tempfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import polars as pl
 import pytest
@@ -166,6 +167,16 @@ class TestNoLeaks:
         )
         assert result["status"] == "proposed" and not leaks(result)
 
+    def test_preview_masks_through_pending_proposals(self, session):
+        session.set_policy(mode="propose")
+        session.propose_step(Step("rename", {"mapping": {"ssn": "tax_id"}}), author=AGENT)
+        # (Overwriting a column, so the preview has samples of the changed cells)
+        result = session.propose_step(
+            Step("mutate", {"column": "name", "sql": "tax_id"}), author=AGENT
+        )
+        assert result["status"] == "proposed" and result["stacked_on"] == 1
+        assert result["preview"]["samples"] and not leaks(result)
+
     def test_diff_samples(self, session):
         session.workspace.branch("b")
         session.workspace.apply_step(Step("mutate", {"column": "ssn", "sql": "ssn || '!'"}))
@@ -286,6 +297,79 @@ class TestDemoGate:
         assert "take_control" in actions and "resume" in actions
 
 
+class TestWait:
+    @pytest.fixture(autouse=True)
+    def _viewer(self, session):
+        session.ui = SimpleNamespace()  # (Someone is there to decide)
+
+    @staticmethod
+    def propose(session, step, author=AGENT):
+        step = Step("filter", {"sql": step}) if isinstance(step, str) else step
+        return session.propose_step(step, author=author)["proposal"]
+
+    async def test_returns_once_all_are_decided(self, session):
+        first, second = self.propose(session, "amount > 0"), self.propose(session, "id > 1")
+        task = asyncio.create_task(session.wait(timeout=5, author=AGENT))
+        await asyncio.sleep(0.05)
+        session.decide(first, True)
+        await asyncio.sleep(0.05)
+        assert not task.done()  # (One is still pending)
+        session.decide(second, False)
+        out = await asyncio.wait_for(task, 2)
+        assert [(d["id"], d["status"]) for d in out["decided"]] == [
+            (first, "accepted"),
+            (second, "rejected"),
+        ]
+        assert out["pending"] == [] and "note" not in out
+        # Each decision is returned once, unless asked for by id
+        again = await session.wait(author=AGENT)
+        assert again["decided"] == [] and "Nothing is waiting" in again["note"]
+        by_id = await session.wait(proposal=first, author=AGENT)
+        assert by_id["decided"][0]["status"] == "accepted"
+
+    async def test_one_proposal(self, session):
+        first, second = self.propose(session, "amount > 0"), self.propose(session, "id > 1")
+        task = asyncio.create_task(session.wait(proposal=first, timeout=5, author=AGENT))
+        await asyncio.sleep(0.05)
+        session.decide(first, False)
+        out = await asyncio.wait_for(task, 2)
+        assert [d["id"] for d in out["decided"]] == [first]
+        assert [p["id"] for p in out["pending"]] == [second]
+
+    async def test_drops_come_with_the_reason(self, session):
+        rename = self.propose(session, Step("rename", {"mapping": {"amount": "amt"}}))
+        uses = self.propose(session, "amt > 0")
+        session.decide(rename, False)
+        out = await session.wait(author=AGENT)
+        dropped = out["decided"][1]
+        assert dropped["id"] == uses and dropped["status"] == "dropped"
+        assert "amt" in dropped["reason"]
+
+    async def test_timeout(self, session):
+        proposal = self.propose(session, "amount > 0")
+        out = await session.wait(timeout=0.1, author=AGENT)
+        assert [p["id"] for p in out["pending"]] == [proposal]
+        assert out["note"].startswith("Still waiting after 0.1s")
+        # (The time it says is the time it waited, at least 0.1 s and at most 300)
+        out = await session.wait(timeout=0, author=AGENT)
+        assert out["note"].startswith("Still waiting after 0.1s")
+
+    async def test_only_their_own(self, session):
+        self.propose(session, "amount > 0", author="agent:other")
+        out = await asyncio.wait_for(session.wait(timeout=5, author=AGENT), 1)
+        assert out["pending"] == [] and "Nothing is waiting" in out["note"]
+
+    async def test_without_a_viewer(self, session):
+        session.ui = None
+        self.propose(session, "amount > 0")
+        out = await asyncio.wait_for(session.wait(timeout=5, author=AGENT), 1)
+        assert "no viewer" in out["note"] and len(out["pending"]) == 1
+
+    async def test_unknown_proposal(self, session):
+        with pytest.raises(SessionError, match="No proposal with id 'nope'"):
+            await session.wait(proposal="nope", author=AGENT)
+
+
 # -----------------------------------------------------------------------------
 # Session server
 # -----------------------------------------------------------------------------
@@ -377,7 +461,7 @@ class TestMCP:
 
     async def test_tool_surface_is_slim(self, mcp):
         tools = await mcp.list_tools()
-        assert len(tools) <= 22
+        assert len(tools) <= 23
         from sweet import mcp as legacy
 
         legacy_tools = await legacy.list_tools()
@@ -405,6 +489,22 @@ class TestMCP:
         assert "•••" in await self.call(mcp, "view")
         assert "Nothing is selected" in await self.call(mcp, "get_selection")
         assert '"ui":false' in await self.call(mcp, "screen")
+
+    async def test_stacked_proposals_and_wait(self, mcp, session):
+        session.ui = SimpleNamespace()
+        await self.call(mcp, "propose_step", step={"kind": "filter", "params": {"sql": "id > 1"}})
+        second = await self.call(
+            mcp, "propose_step", step={"kind": "filter", "params": {"sql": "amount > 0"}}
+        )
+        assert "on top of 1 pending proposal)" in second and "call wait" in second
+        first, later = session.workspace.proposals
+        session.decide(first.id, True)
+        text = await self.call(mcp, "wait", timeout=0.1)
+        assert text.splitlines() == [
+            f"Accepted [{first.id}] Filter: id > 1",
+            f"Still pending: [{later.id}] Filter: amount > 0",
+            "Still waiting after 0.1s; call wait again to keep waiting",
+        ]
 
     async def test_errors_are_tool_errors(self, mcp):
         with pytest.raises(RuntimeError, match="propose"):
