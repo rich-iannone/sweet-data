@@ -10,6 +10,7 @@ from datetime import date
 
 import polars as pl
 import pytest
+from textual import events
 from textual.worker import WorkerCancelled
 
 from sweet.ui.viewer import ViewerApp
@@ -46,11 +47,29 @@ def orders(tmp_path, monkeypatch):
     return "orders.parquet"
 
 
+@pytest.fixture
+def prices(tmp_path, monkeypatch):
+    """Prices kept as text ("$1,234.50"), for the change-type form."""
+    pl.DataFrame(
+        {
+            "name": ["Ann", "Bo", "Cy", "Di"],
+            "price": ["$1,234.50", "$12", "(7)", "$3,000"],
+            "joined": ["2026-01-02", "2026-02-03", "2026-03-04", "2026-04-05"],
+        }
+    ).write_csv(tmp_path / "prices.csv")
+    monkeypatch.chdir(tmp_path)
+    return "prices.csv"
+
+
 async def settle(pilot, seconds: float = 0.3):
     """Let background work (row counts, column stats) finish before the screenshot."""
     await pilot.pause(seconds)
+    # (A DirectoryTree's "_loader" worker waits for folders to open until it's unmounted;
+    # and given no workers, wait_for_complete waits for all of them)
+    workers = [w for w in pilot.app.workers if w.group != "_loader"]
     try:
-        await pilot.app.workers.wait_for_complete()
+        if workers:
+            await pilot.app.workers.wait_for_complete(workers)
     except WorkerCancelled:
         pass
     await pilot.pause(0.05)
@@ -64,6 +83,11 @@ def keys(*presses: str):
             await settle(pilot, 0.1)
 
     return run_before
+
+
+def typed(text: str) -> list[str]:
+    """The key presses that type `text`."""
+    return ["space" if ch == " " else ch for ch in text]
 
 
 @pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
@@ -100,3 +124,96 @@ def test_overview(snap_compare, orders, size):
 def test_composer(snap_compare, orders, size):
     """The new-step composer."""
     assert snap_compare(ViewerApp([orders]), terminal_size=size, run_before=keys("n"))
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_find(snap_compare, orders, size):
+    """The find bar, with matches (its options go on a line of their own when narrow)."""
+    app = ViewerApp([orders])
+    run_before = keys("right", "slash", *typed("Cust"))
+    assert snap_compare(app, terminal_size=size, run_before=run_before)
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_prompt(snap_compare, orders, size):
+    """A one-line prompt (renaming a column)."""
+    assert snap_compare(ViewerApp([orders]), terminal_size=size, run_before=keys("right", "R"))
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_cast_form(snap_compare, prices, size):
+    """The change-type form after a failed preview: its tallest state, with the error."""
+    app = ViewerApp([prices])
+    run_before = keys("right", "C", "down", "enter")
+    assert snap_compare(app, terminal_size=size, run_before=run_before)
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_fill_form(snap_compare, orders, size):
+    """The fill-nulls form, on region."""
+    app = ViewerApp([orders])
+    assert snap_compare(app, terminal_size=size, run_before=keys("right", "right", "F"))
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_dedupe_form(snap_compare, orders, size):
+    assert snap_compare(ViewerApp([orders]), terminal_size=size, run_before=keys("D"))
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_paste_dialog(snap_compare, orders, size):
+    """Pasting a table: where it can go, with a note on each place."""
+
+    async def run_before(pilot) -> None:
+        await settle(pilot)
+        pilot.app.post_message(events.Paste("order_id\tcustomer\n901\tNew one\n902\tNew two\n"))
+        await settle(pilot)
+
+    assert snap_compare(ViewerApp([orders]), terminal_size=size, run_before=run_before)
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_preview(snap_compare, orders, size):
+    """A step's preview (filling region down), with its keys in the top bar."""
+    app = ViewerApp([orders])
+    run_before = keys("right", "right", "F", "tab", "enter")
+    assert snap_compare(app, terminal_size=size, run_before=run_before)
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_time_travel(snap_compare, orders, size):
+    """The sheet as of an earlier step, from the steps panel."""
+    app = ViewerApp([orders])
+    run_before = keys("right", "right", "f", "D", "enter", "a", "t", "up", "enter")
+    assert snap_compare(app, terminal_size=size, run_before=run_before)
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_quit_confirm(snap_compare, orders, size):
+    """Quitting with a step not saved."""
+    assert snap_compare(ViewerApp([orders]), terminal_size=size, run_before=keys("x", "q"))
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_file_browser(snap_compare, tmp_path, monkeypatch, size):
+    """The file browser, with a file picked (from a folder with a fixed name)."""
+    folder = tmp_path / "data"
+    folder.mkdir()
+    pl.DataFrame({"a": [1]}).write_csv(folder / "orders.csv")
+    pl.DataFrame({"a": [1]}).write_parquet(folder / "prices.parquet")
+    monkeypatch.chdir(folder)
+    app = ViewerApp([])
+    assert snap_compare(app, terminal_size=size, run_before=keys("ctrl+o", "down", "enter"))
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_sheet_tabs(snap_compare, orders, prices, size):
+    """Two sheets open, with their tabs."""
+    assert snap_compare(ViewerApp([orders, prices]), terminal_size=size, run_before=keys())
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_palette(snap_compare, orders, size):
+    """The command palette, searching for sort."""
+    app = ViewerApp([orders])
+    assert snap_compare(app, terminal_size=size, run_before=keys("ctrl+p", *typed("sort")))
