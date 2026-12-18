@@ -1,0 +1,179 @@
+title: "R2, PR 2: quick reviews"
+summary: >
+  An agent can now propose a few steps in a row, each one building on the last. A new
+  proposal is checked and previewed on top of the ones still pending, so the agent can read a
+  text column as numbers and then compute from it before the person has accepted anything.
+  The person decides from the grid: `a` accepts the oldest proposal and `r` rejects it,
+  without opening the steps panel. One toast per agent lists what it proposes. It's updated
+  as the agent proposes more and gone once everything is decided. Rejecting a proposal
+  checks the ones after it again, and any that no longer work are dropped, with the reason.
+  The agent's new `wait` tool returns once the person has decided. Both scenes were recorded
+  live, in real time, in a scratch Rex session. The agent on the left is a script that talks
+  to `sweet mcp` over stdio, as Claude Code does.
+base: main
+data: data.py
+
+scenes:
+  - id: accept
+    title: Two proposals, one on top of the other, accepted from the grid
+    note: >
+      The agent proposes reading the amounts and discounts as numbers, then a net column
+      computed from them, and waits. The person presses `a` twice in the viewer.
+    rex: true
+    compare: true
+    files: [invoice.csv]
+    panes: [[58, 30], [92, 30]]
+    chat:
+      - say: >-
+          The amounts and discounts in invoice.csv are text. Open it beside you, make them
+          numbers, and add each line's net amount.
+      - call: launch_session
+        args: {targets: [invoice.csv]}
+        lines: 2
+        pause: 3
+      - call: propose_step
+        args:
+          step:
+            kind: cast
+            params: {columns: {amount: Float64, discount: Float64}, numbers: true}
+        lines: 3
+        pause: 3
+      - call: propose_step
+        args:
+          step:
+            kind: mutate
+            params: {column: net, sql: "amount * (100 - discount) / 100"}
+        lines: 3
+        pause: 3
+      - reply: >-
+          I've proposed two steps: reading the amounts and discounts as numbers, then a net
+          column computed from them. Press a in Sweet to accept each one.
+        pause: 1
+      - call: wait
+        args: {timeout: 120}
+        lines: 4
+      - reply: >-
+          Both are in. The amounts and discounts are numbers now, and net is each line's
+          amount after its discount.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1.5
+        caption: The agent opens the invoice in Sweet beside itself
+        still: false
+      - turn: 3
+        caption: >
+          Its first proposal reads the text as numbers. One toast per agent lists what it
+          proposes, with the keys that decide it. Before, each proposal got a toast of its
+          own that said only "proposed a cast step"
+        highlight: {match: "agent:claude propose(s|d[^│]*[^│ ])"}
+      - turn: 4
+        caption: >
+          The second proposal builds on the first. It's checked on top of the pending cast,
+          and the toast now lists both. Before, it failed because the amounts were still
+          text
+        highlight:
+          - match: "Proposed \\(id \\w+, on top of 1 pending|failed:[^│]*[^│ ]"
+          - match: "agent:claude proposes 2 steps"
+      - turn: 5
+        until: "● wait\\("
+        settle: 1.5
+        caption: >
+          The agent calls the new `wait` tool, which returns once the person has decided.
+          Before, there was no `wait`
+        highlight: {match: "● wait\\([^│]*[^│ ]"}
+      - send: a
+        until: "Accepted Cast"
+        timeout: 5
+        caption: >
+          With no preview open, `a` on the grid accepts the oldest proposal, the cast. The
+          toast now lists only the net column. Before, `a` did nothing without a preview
+        highlight:
+          - match: "Accepted Cast[^│]*[^│ ]"
+          - match: "agent:claude proposes$|agent:claude proposes(?= )"
+      - send: a
+        turn: 6
+        settle: 1.2
+        caption: >
+          The second `a` adds the net column. The proposals toast is gone, and `wait` tells
+          the agent both were accepted. Before, nothing had changed
+        highlight:
+          - match: "Accepted \\[[^│]*[^│ ]"
+          - match: "\\bnet(?= *│ *$)"
+      - turn: 7
+        settle: 2
+        hold: 3
+        still: false
+
+  - id: reject
+    title: Rejecting a proposal drops the ones that needed it
+    note: >
+      The same two proposals, reviewed in the steps panel this time. The person previews the
+      cast and rejects it, so the net column can't be computed any more.
+    rex: true
+    compare: true
+    files: [invoice.csv]
+    panes: [[58, 30], [92, 30]]
+    chat:
+      - say: >-
+          Open invoice.csv beside you, make the amounts and discounts numbers, and add each
+          line's net amount.
+      - call: launch_session
+        args: {targets: [invoice.csv]}
+        lines: 2
+        pause: 3
+      - call: propose_step
+        args:
+          step:
+            kind: cast
+            params: {columns: {amount: Float64, discount: Float64}, numbers: true}
+        lines: 2
+      - call: propose_step
+        args:
+          step:
+            kind: mutate
+            params: {column: net, sql: "amount * (100 - discount) / 100"}
+        lines: 2
+      - reply: I've proposed two steps. Review them in Sweet when you're ready.
+        pause: 1
+      - call: wait
+        args: {timeout: 120}
+        lines: 6
+      - reply: >-
+          You rejected reading the text as numbers, so the net column couldn't be computed
+          and Sweet dropped it. Should I clean the amounts with SQL instead?
+        pause: 4
+    steps:
+      - turn: 5
+        until: "● wait\\("
+        settle: 1.5
+        caption: The agent proposes the cast and the net column, and waits
+        still: false
+      - send: t
+        settle: 1.2
+        caption: >
+          `t` opens the steps panel on the first proposal. Proposals are numbered as the
+          steps they'd become, and a long label is cut so the author stays in view. Before,
+          the panel opened on the source, the second proposal had failed, and the author was
+          cut off
+        highlight: {match: "◐ (1\\. .*?agent:clau\\S*|proposed .*?…)"}
+      - send: enter
+        until: "1 of 2"
+        timeout: 5
+        caption: >
+          `Enter` previews the cast. A preview names the proposal's place in the stack (1 of
+          2). Before, `Enter` on the source previewed nothing
+        highlight: {match: "1 of 2"}
+      - send: r
+        turn: 6
+        settle: 1.2
+        caption: >
+          `r` rejects it. The net column no longer works, so it's dropped with the reason,
+          and `wait` tells the agent. Before, `r` did nothing, and the cast was still waiting
+        highlight:
+          - match: "agent:claude's proposal[^│]*[^│ ]"
+          - match: "Dropped \\[[^│]*[^│ ]"
+      - turn: 7
+        settle: 2
+        hold: 3
+        still: false
