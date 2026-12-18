@@ -364,7 +364,7 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                 if "press" in step:
                     for n, key in enumerate(_keys(step["press"])):
                         if n:
-                            t += KEY_GAP
+                            t += scene.get("key_gap", KEY_GAP)
                         if took is None:
                             await pilot.press(key)
                         else:
