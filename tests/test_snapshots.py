@@ -72,6 +72,10 @@ async def settle(pilot, seconds: float = 0.3):
             await pilot.app.workers.wait_for_complete(workers)
     except WorkerCancelled:
         pass
+    # A text cursor blinks off half a second after its input is focused, so on a slow run
+    # the screenshot could catch it either way; hold it on
+    for box in pilot.app.screen.query("Input, TextArea"):
+        box.cursor_blink = False
     await pilot.pause(0.05)
 
 
