@@ -457,7 +457,7 @@ def test_cast_reads_numbers_in_text():
     out = step.apply(df)
     assert out["v"].to_list() == [1234.5, 12.0, -5.0, -7.0, 1234.0, None, 3.0, 12.0, -4.25, 42.0]
     assert out["n"].dtype == pl.Float64  # A number column is just cast
-    assert step.label == "Cast: v → Float64, n → Float64 (numbers in text)"
+    assert step.label == "cast v, n: Float64 numbers in text"
     assert_frame_equal(run_code(step.to_polars(), df), out)
     assert_frame_equal(run_statements(step.to_polars_statements(), df), out)
     conn = duckdb.connect()
@@ -670,7 +670,7 @@ class TestReshaping:
         )
         out = step.apply(sales)
         assert out.rows() == [("East", 13.0, 3), ("West", 27.0, 2), (None, 5.0, 1)]
-        assert step.label == "Aggregate by region: total = sum(revenue), orders = count()"
+        assert step.label == "aggregate by region: total = sum(revenue), orders = count()"
         assert step.stateful
         out = Step("aggregate", {"aggs": {"n": "count()", "top": "max(age)"}}).apply(sales)
         assert out.rows() == [(6, 70)]
@@ -689,10 +689,10 @@ class TestReshaping:
         # (West's row with no month is left out; a cell with nothing to sum is 0)
         assert out.columns == ["region", "feb", "jan"]
         assert out.rows() == [("East", 10.0, 3.0), ("West", 0.0, 20.0), (None, 5.0, 0.0)]
-        assert step.label == "Pivot region by month: sum(revenue)"
+        assert step.label == "pivot region by month: sum(revenue)"
         rows = Step("pivot", {"index": "region", "on": "month", "agg": "count"})
         assert rows.apply(sales).rows() == [("East", 1, 2), ("West", 0, 1), (None, 1, 0)]
-        assert rows.label == "Pivot region by month: count()"
+        assert rows.label == "pivot region by month: count()"
         # The new columns are in order of their names, as text (as DuckDB has them)
         weeks = Step("pivot", {"index": "region", "on": "week", "values": "q1", "agg": "first"})
         assert weeks.apply(sales).columns == ["region", "1", "10", "2"]
@@ -718,7 +718,7 @@ class TestReshaping:
         assert out.head(4).rows() == [
             ("East", "q1", 1), ("East", "q2", 7), ("West", "q1", 2), ("West", "q2", None),
         ]  # fmt: skip
-        assert step.label == "Unpivot q1, q2 into quarter, units"
+        assert step.label == "unpivot q1, q2 into quarter, units keeping region"
         assert not step.stateful
         # Columns of different types are read as one they all fit
         assert Step("unpivot", {"columns": ["q1", "revenue"]}).apply(sales)["value"].dtype == (
@@ -737,7 +737,7 @@ class TestReshaping:
         assert out.columns[2:6] == ["revenue", "first", "rest", "age"]  # In the column's place
         assert out["first"].to_list() == ["Ann", "Bo", None, "Cy", "Di", "Ed"]
         assert out["rest"].to_list() == ["Lee", None, None, " Dee Fox", "Ma", "Ng"]
-        assert step.label == 'Split name by " " into first, rest'
+        assert step.label == "split name by ' ' into first, rest"
         kept = Step("split", {"column": "name", "by": " ", "into": ["a", "b"], "keep": True})
         assert kept.apply(sales).columns[3:6] == ["name", "a", "b"]
         for params, error in [
@@ -762,7 +762,7 @@ class TestReshaping:
             "West",
             "East-jan",
         ]
-        assert step.label == 'Combine region, month into key with "-"'
+        assert step.label == "combine region, month into key with '-'"
         kept = Step("combine", {"columns": ["region", "revenue"], "into": "x", "keep": True})
         out = kept.apply(sales)
         assert out.columns[:4] == ["region", "month", "revenue", "x"]
@@ -783,12 +783,12 @@ class TestReshaping:
         assert out["age_bin"].to_list() == [
             "(-inf, 18]", "(18, 65]", "(65, inf)", None, "(-inf, 18]", "(18, 65]",
         ]  # fmt: skip
-        assert step.label == "Bin age at 18, 65"
+        assert step.label == "bin age at 18, 65"
         left = Step("bin", {"column": "age", "breaks": [18, 65], "closed": "left", "into": "band"})
         assert left.apply(sales)["band"].to_list() == [
             "(-inf, 18)", "[18, 65)", "[65, inf)", None, "[18, 65)", "[65, inf)",
         ]  # fmt: skip
-        assert left.label == "Bin age at 18, 65 into band, closed left"
+        assert left.label == "bin age at 18, 65 closed left into band"
         named = Step("bin", {"column": "age", "breaks": [18], "labels": ["minor", "adult"],
                              "into": "age"})  # fmt: skip
         out = named.apply(sales)
@@ -796,7 +796,7 @@ class TestReshaping:
         assert out["age"].to_list() == ["minor", "adult", "adult", None, "minor", "adult"]
         width = Step("bin", {"column": "revenue", "width": 5})
         assert width.apply(sales)["revenue_bin"].to_list() == [10, 20, None, 5, 5, 0]
-        assert width.label == "Bin revenue every 5"
+        assert width.label == "bin revenue every 5"
         fine = Step("bin", {"column": "revenue", "width": 2.5})
         assert fine.apply(sales)["revenue_bin"].to_list() == [10.0, 20.0, None, 5.0, 5.0, 2.5]
 
@@ -818,13 +818,13 @@ class TestReshaping:
     def test_slice(self):
         frame = pl.DataFrame({"i": range(10)})
         for params, rows, label in [
-            ({"length": 3}, [0, 1, 2], "Slice: first 3 rows"),
-            ({"offset": -2}, [8, 9], "Slice: last 2 rows"),
-            ({"offset": 4, "length": 2}, [4, 5], "Slice: 2 rows from index 4"),
-            ({"offset": -3, "length": 2}, [7, 8], "Slice: 2 rows from 3 before the end"),
-            ({"offset": 8}, [8, 9], "Slice: rows from index 8"),
-            ({"offset": -12, "length": 4}, [0, 1], "Slice: 4 rows from 12 before the end"),
-            ({"offset": 20}, [], "Slice: rows from index 20"),
+            ({"length": 3}, [0, 1, 2], "slice first 3"),
+            ({"offset": -2}, [8, 9], "slice last 2"),
+            ({"offset": 4, "length": 2}, [4, 5], "slice 2 from 4"),
+            ({"offset": -3, "length": 2}, [7, 8], "slice 2 from -3"),
+            ({"offset": 8}, [8, 9], "slice from 8"),
+            ({"offset": -12, "length": 4}, [0, 1], "slice 4 from -12"),
+            ({"offset": 20}, [], "slice from 20"),
         ]:
             step = Step("slice", params)
             assert check_everywhere(step, frame)["i"].to_list() == rows, params
@@ -847,8 +847,8 @@ class TestReshaping:
         assert seeded["i"].to_list() != picked
         assert check_everywhere(Step("sample", {"fraction": 0.25}), frame).height == 25
         assert Step("sample", {"n": 500}).apply(frame).height == 100
-        assert Step("sample", {"fraction": 0.25}).label == "Sample: 25% of rows"
-        assert Step("sample", {"n": 10, "seed": 1}).label == "Sample: 10 rows (seed 1)"
+        assert Step("sample", {"fraction": 0.25}).label == "sample 25%"
+        assert Step("sample", {"n": 10, "seed": 1}).label == "sample 10 seed 1"
         for params, error in [
             ({}, "needs 'n'"),
             ({"n": 1, "fraction": 0.5}, "not both"),
@@ -866,7 +866,7 @@ class TestReshaping:
         out = check_everywhere(step, sales)
         assert out.columns == [*sales.columns, "extra"]
         assert out.row(6) == ("North", None, 99.0, None, None, None, None, None, "x")
-        assert step.label == "Concat rows from more.csv"
+        assert step.label == f"concat {path}"
         with pytest.raises(NotExportable, match="can't be exported to SQL"):
             Step("concat", {"path": "more.xlsx"}).to_sql('"input"', sales.columns)
 
@@ -904,7 +904,7 @@ class TestReshaping:
                                                                              "width": 10})],
         )  # fmt: skip
         assert pipeline.input_columns() == [frame.columns, None, None]
-        with pytest.raises(NotExportable, match="Bin jan every 10"):
+        with pytest.raises(NotExportable, match="bin jan every 10"):
             pipeline.to_sql(source_ref='"input"')
         pipeline.steps[2] = Step("bin", {"column": "jan", "width": 10, "into": "jan"})
         conn = duckdb.connect()
@@ -984,9 +984,14 @@ class TestStepBehavior:
             Step("teleport").apply(df)
 
     def test_labels(self):
-        assert Step("filter", {"sql": "a > 1"}).label == "Filter: a > 1"
-        assert Step("sort", {"columns": ["a"]}).label == "Sort by: a (asc)"
+        """A step's label is its line, or its type's description of it if no line says it."""
+        assert Step("filter", {"sql": "a > 1"}).label == "filter a > 1"
+        assert Step("sort", {"columns": ["a"]}).label == "sort a"
         assert Step("select", {"columns": ["a"]}, description="Keep a").label == "Keep a"
+        assert Step("filter", {"expr": "pl.col('a') > 1"}).label == "Filter: pl.col('a') > 1"
+        assert Step("edit_cell", {"row": 0, "column": "a", "value": 1}).label == (
+            "Edit cell: a[0] = 1"
+        )
 
     def test_stateful_flags(self):
         assert not Step("filter", {"sql": "a"}).stateful
@@ -997,11 +1002,11 @@ class TestStepBehavior:
         assert Step("fill", {"columns": ["a"], "strategy": "down"}).stateful
 
     def test_new_labels(self):
-        assert Step("move", {"columns": ["a", "b"], "to": "first"}).label == "Move: a, b first"
-        assert Step("move", {"columns": ["a"], "after": "c"}).label == "Move: a after c"
-        assert Step("fill", {"columns": ["a"], "value": 0}).label == "Fill: a with 0"
-        assert Step("fill", {"columns": ["a"], "strategy": "up"}).label == "Fill: a up"
-        assert Step("dedupe", {"keep": "last"}).label == "Dedupe (keep last)"
+        assert Step("move", {"columns": ["a", "b"], "to": "first"}).label == "move a, b to first"
+        assert Step("move", {"columns": ["a"], "after": "c"}).label == "move a after c"
+        assert Step("fill", {"columns": ["a"], "value": 0}).label == "fill a with 0"
+        assert Step("fill", {"columns": ["a"], "strategy": "up"}).label == "fill a up"
+        assert Step("dedupe", {"keep": "last"}).label == "dedupe keep last"
 
     def test_move_validation(self, df):
         for params, error in [
@@ -1029,7 +1034,7 @@ class TestStepBehavior:
         out = ordered.apply(gaps)
         assert out["x"].to_list() == [1, 1, 1, 4, 4]
         assert out["k"].to_list() == gaps["k"].to_list()  # The rows stay where they are
-        assert ordered.label == "Fill: x down in order of k"
+        assert ordered.label == "fill x down in order of k"
 
     def test_fill_value_must_fit_the_column(self, gaps):
         with pytest.raises(StepError, match="isn't a whole number"):
@@ -1121,21 +1126,23 @@ class TestStepBehavior:
         cols = ["a", "b", "c", "d", "e"]
         assert (
             Step("replace", {"columns": ["a"], "find": "x", "replace": "y"}).label
-            == 'Replace: "x" → "y" in a'
+            == "replace 'x' with 'y' in a"
         )
-        assert (
-            Step(
-                "replace", {"columns": cols, "find": "x", "replace": None, "ignore_case": True}
-            ).label
-            == 'Replace: "x" → null in a, b, c and 2 more (any case)'
+        many = Step(
+            "replace", {"columns": cols, "find": "x", "replace": None, "ignore_case": True}
+        )
+        assert many.label == "replace 'x' with null in a, b, c, d, e ignoring case"
+        # (The description, for a step no line says, keeps to a few columns)
+        assert many.type.describe(many.params) == (
+            'Replace: "x" → null in a, b, c and 2 more (any case)'
         )
         assert (
             Step("replace", {"columns": ["a"], "find": "^x", "replace": "", "match": "regex"}).label
-            == 'Replace: /^x/ → "" in a'
+            == "replace regex '^x' with '' in a"
         )
         assert (
             Step("replace", {"columns": ["a"], "find": "0", "replace": "1", "match": "cell"}).label
-            == 'Replace: cells "0" → "1" in a'
+            == "replace cells '0' with '1' in a"
         )
 
     def test_edit_cells_sets_a_block(self, df):
@@ -1355,8 +1362,8 @@ class TestPipeline:
 
     def test_yaml_is_readable(self, pipeline):
         text = pipeline.to_yaml()
-        assert "kind: filter" in text
-        assert "sql: revenue > 0" in text
+        assert "- do: filter revenue > 0\n" in text
+        assert "- do: rename city -> metro\n" in text
 
     def test_future_version_rejected(self):
         with pytest.raises(StepError, match="newer than this Sweet supports"):
