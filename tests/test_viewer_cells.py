@@ -176,7 +176,7 @@ async def test_replace_previews_then_applies(people):
         await pilot.press("a")
         await settle(pilot)
         assert app.workspace.df["city"].to_list()[:2] == ["Londres", "Londres"]
-        assert steps(app)[-1] == 'Replace: "London" → "Londres" in name, city (any case)'
+        assert steps(app)[-1] == "replace 'London' with 'Londres' in name, city ignoring case"
         # Whole cells, as each column's type: 41 → null in age
         await pilot.press("slash")
         app.find_bar.query_one("#find-query", Input).value = "41"
@@ -189,7 +189,7 @@ async def test_replace_previews_then_applies(people):
         assert app.screen_state()["mode"] == "preview"
         await pilot.press("a")
         await settle(pilot)
-        assert steps(app)[-1] == 'Replace: cells "41" → null in name, city, age (any case)'
+        assert steps(app)[-1] == "replace cells '41' with null in name, city, age ignoring case"
         assert app.workspace.df["age"].to_list()[:3] == [36, None, 85]
 
 
