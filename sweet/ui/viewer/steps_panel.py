@@ -34,11 +34,12 @@ from textual.widgets.option_list import Option
 from ...core.steps import NotExportable, Step, StepError
 
 
-def step_code(step: Step, language: str) -> str:
-    """A step's code in "polars" or "sql" (or a note if it has no such form)."""
+def step_code(step: Step, language: str, columns: list[str] | None = None) -> str:
+    """A step's code in "polars" or "sql" (or a note if it has no such form). `columns`
+    are the step's input columns, which some steps' SQL names (a dedupe of whole rows)."""
     try:
         if language == "sql":
-            return step.to_sql("input")
+            return step.to_sql("input", columns)
         return step.to_polars_statements()
     except NotExportable:
         return "(no SQL form)" if language == "sql" else "(no Polars form)"
@@ -169,8 +170,10 @@ class StepsPanel(Vertical):
         proposals: list[tuple[str, Step, str]],
         *,
         at_step: int | None = None,
+        columns: list[list[str] | None] | None = None,
     ) -> None:
-        """Render the source, steps, and proposals (id, step, author)."""
+        """Render the source, steps, and proposals (id, step, author). `columns` are each
+        step's input columns, for its SQL."""
         self._steps = steps
         self._entries = [("source", None)]
         options = self.option_list
@@ -189,7 +192,8 @@ class StepsPanel(Vertical):
                 step.author,
             )
             # The first line of code; the list cuts it to the panel's width
-            code = step_code(step, self.language).splitlines()
+            inputs = columns[n - 1] if columns and n <= len(columns) else None
+            code = step_code(step, self.language, inputs).splitlines()
             if code:
                 label.append("\n   " + code[0] + (" …" if len(code) > 1 else ""), "dim")
             options.add_option(Option(label))

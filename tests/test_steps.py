@@ -358,6 +358,95 @@ def test_fill_sql_matches_apply(step, gaps):
     assert_frame_equal(actual, step.apply(gaps).sort("k"), check_dtypes=False)
 
 
+@pytest.fixture
+def dupes():
+    """Rows with repeated values and ties, in an order worth keeping."""
+    return pl.DataFrame(
+        {
+            "a": [1, 1, 2, None, None, 1, 2],
+            "b": ["x", "x", "y", None, None, "z", "y"],
+            "x": [None, 10, None, 30, None, None, 70],
+        }
+    )
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
+        Step("fill", {"columns": ["x", "b"], "strategy": "down"}),
+        Step("fill", {"columns": ["x"], "strategy": "up"}),
+        Step("fill", {"columns": ["x"], "strategy": "down", "order_by": ["a"]}),
+        Step("fill", {"columns": ["x"], "strategy": "up", "order_by": "a", "descending": True}),
+        Step(
+            "fill",
+            {
+                "columns": ["x"],
+                "strategy": "down",
+                "order_by": ["a", "b"],
+                "descending": [True, False],
+            },
+        ),
+        Step("dedupe", {}),
+        Step("dedupe", {"keep": "last"}),
+        Step("dedupe", {"columns": ["a"]}),
+        Step("dedupe", {"columns": ["a", "b"], "keep": "last"}),
+        Step("sort", {"columns": ["a"]}),  # Ties keep their order
+        Step("sort", {"columns": ["b"], "descending": True, "nulls_last": True}),
+    ],
+    ids=lambda s: s.label,
+)
+def test_ordered_sql_matches_apply(step, dupes):
+    """Steps whose result depends on row order export SQL that gives the same rows, in the
+    same order."""
+    conn = duckdb.connect()
+    conn.register("input", dupes.to_arrow())
+    actual = pl.from_arrow(conn.sql(step.to_sql('"input"', dupes.columns)).to_arrow_table())
+    assert_frame_equal(actual, step.apply(dupes), check_dtypes=False)
+
+
+def test_dedupe_of_whole_rows_needs_the_columns_for_sql():
+    with pytest.raises(NotExportable, match="can't be exported to SQL"):
+        Step("dedupe", {}).to_sql('"input"', None)
+    assert 'PARTITION BY "a"' in Step("dedupe", {"columns": ["a"]}).to_sql('"input"', None)
+
+
+def test_each_steps_input_columns():
+    steps = [
+        Step("mutate", {"column": "c", "sql": "a + 1"}),
+        Step("drop", {"columns": ["a"]}, enabled=False),
+        Step("drop", {"columns": ["b"]}),
+        Step("dedupe", {}),
+    ]
+    pipeline = Pipeline(schema={"a": "Int64", "b": "String"}, steps=steps)
+    assert pipeline.input_columns() == [["a", "b"], ["a", "b", "c"], ["a", "b", "c"], ["a", "c"]]
+    assert 'PARTITION BY "a", "c"' in pipeline.to_sql(source_ref='"df"')
+    assert Pipeline(steps=steps).input_columns() == [None] * 4
+
+
+def test_sql_keeps_row_order_through_a_pipeline(tmp_path):
+    """A sort with ties, then a fill down and a dedupe, over enough data (in enough row groups)
+    for DuckDB to read it in parallel: the SQL gives Polars' rows in Polars' order."""
+    n = 200_000
+    frame = pl.DataFrame({"i": range(n)}).select(
+        k=pl.col("i") % 97,
+        x=pl.when(pl.col("i") % 3 == 0).then(pl.col("i")),
+        g=pl.col("i") % 1_000,
+    )
+    path = tmp_path / "rows.parquet"
+    frame.write_parquet(path, row_group_size=5_000)
+    pipeline = Pipeline(
+        source={"path": str(path), "format": "parquet"},
+        schema={c: str(t) for c, t in frame.schema.items()},
+        steps=[
+            Step("sort", {"columns": ["k"]}),
+            Step("fill", {"columns": ["x"], "strategy": "down"}),
+            Step("dedupe", {"columns": ["k", "g"], "keep": "last"}),
+        ],
+    )
+    result = pl.from_arrow(duckdb.connect().sql(pipeline.to_sql()).to_arrow_table())
+    assert_frame_equal(result, pipeline.run(), check_dtypes=False)
+
+
 MONEY = ["$1,234.50", "12%", "-€5", "(7)", "USD 1 234", None, "+3", "12.", "−4.25", " 42 kg"]
 
 
@@ -478,8 +567,6 @@ def test_replace_sql_matches_apply(step, words):
         Step("mutate", {"column": "x", "expr": "pl.lit(1)"}),
         Step("edit_cell", {"row": 0, "column": "age", "value": 1}),
         Step("delete_rows", {"rows": [0]}),
-        Step("fill", {"columns": ["age"], "strategy": "down"}),
-        Step("dedupe", {}),
         Step("polars", {"code": "df.head(1)"}),
         Step("edit_cells", {"columns": ["age"], "rows": [0], "value": 1}),
         Step("replace", {"columns": ["age"], "find": "1", "replace": "2", "match": "cell"}),

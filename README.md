@@ -134,11 +134,13 @@ claude plugin install sweet@sweet-data
 
 Configs for Claude Desktop, Cursor, and VS Code are in [integrations/](https://github.com/rich-iannone/sweet-data/blob/main/integrations/README.md). You stay in charge the whole time:
 
-- `M` cycles the agent's mode: read-only, propose (the default), or auto. `Ctrl+X` stops it.
+- `M` cycles the agent's mode: read-only, propose (the viewer's default), or auto. `Ctrl+X` stops it.
 - `m` masks the column under the cursor: agents see `•••` and you see the data. `sweet --mask-pii` masks everything that looks like personal data. Agents can tighten masks but never loosen them, and masks follow renamed and derived columns.
 - `H` clears the agent's highlights.
 
 Agents get about twenty tools (`status`, `view`, `profile`, `query`, `propose_step`, `wait`, `diff`, `highlight`, `screen`, `command`, and more), small enough to leave room in the context for your actual question.
+
+With no viewer open, the agent works in a headless session of its own. Nobody is there to accept proposals, so its steps apply directly (each one still undoable, and nothing reaches a file unless it exports), and a `.sweet/policy.yaml` or `sweet mcp --mode` can set another mode. The policy file's masks apply there just as they do in the viewer.
 
 ## Live data
 

@@ -20,6 +20,7 @@ Every method takes `author`: "human" for the person at the keyboard, or
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from collections.abc import Callable
 from dataclasses import asdict, dataclass, field
@@ -30,7 +31,7 @@ import polars as pl
 
 from .diff import CHANGED_PREFIX, OLD_PREFIX, TableDiff, diff_frames, old_column
 from .policy import MODES, Policy, PolicyError, detect_pii, is_agent
-from .steps import Step, StepError, sql_expr
+from .steps import Step, StepError, parse_dtype, sql_expr
 from .view import ROW_ID, TableView
 from .alerts import Alert, AlertMonitor, rule_from_dict
 from .stream import pump
@@ -284,7 +285,8 @@ class Session:
 
         With `follow` (or a ws:// URL), the sheet is live: new rows keep arriving. A
         database opens one sheet per table and view (or just `table`); the result
-        describes the first, and lists them all under "opened".
+        describes the first, and lists them all under "opened". Its "note" says which
+        sheet is now current, the one calls without a sheet use.
         """
         from .stream import is_stream_target
 
@@ -312,6 +314,11 @@ class Session:
             result["opened"] = opened
         if skipped:
             result["skipped"] = skipped
+        first = f", the first of the {len(opened)} sheets opened," if len(opened) > 1 else ""
+        note = f"'{sheet}'{first} is now the current sheet: calls without sheet use it."
+        if self.ui is not None:
+            note += " It's the tab the person is on, so it changes if they switch tabs."
+        result["note"] = note
         return result
 
     # -- live data -------------------------------------------------------------------
@@ -677,7 +684,7 @@ class Session:
         try:
             result = self.workspace.preview_step(step, sheet_name=name, stacked=stacked)
         except (StepError, ValueError) as e:
-            raise SessionError(str(e)) from e
+            raise _step_error(step, e, author) from e
         policy = None
         if is_agent(author) and self.policy.active:
             # Mask columns the step would derive from masked ones, before it's applied
@@ -732,12 +739,19 @@ class Session:
             under = len(self.workspace.pending(name))
             proposal = self.workspace.propose(step, author=author, sheet_name=name)
             self.emit("proposal", sheet=name, proposal=proposal.id, label=step.label, author=author)
-            return {
+            result = {
                 "status": "proposed",
                 "proposal": proposal.id,
                 "stacked_on": under,
                 "preview": preview,
             }
+            if self.ui is None:
+                result["note"] = (
+                    "Nobody can accept it here: this session has no viewer. Call "
+                    "launch_session (or attach, once the person has opened Sweet) to propose "
+                    "it where they can decide, or ask them to start `sweet mcp` with --mode auto."
+                )
+            return result
         self._apply(step, name, author)
         return {"status": "applied", "step": step.id, "preview": preview}
 
@@ -747,7 +761,7 @@ class Session:
         try:
             self.workspace.apply_step(step, author=author)
         except (StepError, ValueError) as e:
-            raise SessionError(str(e)) from e
+            raise _step_error(step, e, author) from e
         finally:
             if previous in self.workspace._workbook.sheets:
                 self.workspace._workbook.set_current_sheet(previous)
@@ -1062,6 +1076,30 @@ def _markdown(frame: pl.DataFrame, max_chars: int) -> tuple[str, int]:
         size += len(line) + 1
         shown += 1
     return "\n".join(lines), shown
+
+
+def _step_error(step: Step, error: Exception, author: str) -> SessionError:
+    """A step's failure as a SessionError. For an agent's strict cast that met a value that
+    doesn't fit, it says which params would let the cast through (as the cast form does)."""
+    message = str(error)
+    # (As "Step 'Cast: amount → Float64' failed: '$1,234' in amount doesn't fit Float64")
+    misfit = re.search(r"failed: (.+?) in .+ doesn't fit", message)
+    if not is_agent(author) or step.kind != "cast" or misfit is None:
+        return SessionError(message)
+    params = step.params
+    targets = (params.get("columns") or {}).values()
+    if (
+        not params.get("numbers")
+        and re.search(r"\d", misfit[1])
+        and any(parse_dtype(t).is_numeric() for t in targets)
+    ):
+        hint = (
+            'Pass "numbers": true to read the number in each value (as in "$1,234.50"), '
+            'or "strict": false to make the values that don\'t fit null.'
+        )
+    else:
+        hint = 'Pass "strict": false to make the values that don\'t fit null.'
+    return SessionError(f"{message}. {hint}")
 
 
 __all__ = [

@@ -146,7 +146,8 @@ def main(
 @click.option("--launch", "launch", multiple=True, help="Open a viewer on this data in a pane beside the agent (Rex, tmux, Zellij, WezTerm, kitty, or iTerm2), then attach")
 @click.option("--labs", is_flag=True, help="Also expose the older, larger tool set (headless only)")
 @click.option("--client", "client_name", default="mcp", help="Name agents appear under (agent:<name>)")
-def mcp_cmd(attach: str | None, headless: bool, launch: tuple[str, ...], labs: bool, client_name: str):
+@click.option("--mode", "mode", type=click.Choice(["read-only", "propose", "auto"]), help="The agent's mode while headless (default: auto, or .sweet/policy.yaml's); a viewer's own mode applies once attached")
+def mcp_cmd(attach: str | None, headless: bool, launch: tuple[str, ...], labs: bool, client_name: str, mode: str | None):
     """Run Sweet's MCP server for AI agents (stdio).
 
     \b
@@ -156,6 +157,12 @@ def mcp_cmd(attach: str | None, headless: bool, launch: tuple[str, ...], labs: b
         sweet mcp
         sweet mcp --attach demo
         sweet mcp --launch sales.parquet
+        sweet mcp --headless --mode propose
+
+    \b
+    Headless, with nobody to accept proposals, the agent's steps apply directly
+    (auto mode; each is still undoable). .sweet/policy.yaml, read as the viewer
+    reads it, can set masks and a mode, and --mode overrides its mode.
     """
     import asyncio
 
@@ -173,6 +180,7 @@ def mcp_cmd(attach: str | None, headless: bool, launch: tuple[str, ...], labs: b
             launch=list(launch) if launch else None,
             labs=labs,
             client_name=client_name,
+            mode=mode,
         )
     )
 

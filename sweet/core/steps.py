@@ -3,7 +3,8 @@
 Every change to a sheet (a filter, a cast, a cell edit, a free-form Polars or
 SQL snippet) is a `Step`: a small, serializable record of *what* to do. A
 registered `StepType` knows *how* to do it, and how to render it as Polars code
-and (where the operation is order-independent) as DuckDB SQL.
+and (for most steps) as DuckDB SQL. Steps whose result depends on row order (sort,
+fill down or up, dedupe) number the rows first, so their SQL keeps Polars' order.
 
 Structured steps call the Polars API directly instead of evaluating strings.
 Expression parameters may be written in either language:
@@ -306,6 +307,15 @@ def _cols_py(columns: list[str]) -> str:
 def q(name: str) -> str:
     """Quote a SQL identifier."""
     return '"' + str(name).replace('"', '""') + '"'
+
+
+#: Each row's position in a step's SQL input, for steps whose result depends on row order
+ROW_N = "__sweet_n"
+
+
+def _numbered(input_ref: str) -> str:
+    """`input_ref` with each row's position as `ROW_N` (DuckDB keeps the input's order)."""
+    return f"(SELECT *, row_number() OVER () AS {ROW_N} FROM {input_ref})"
 
 
 def sql_literal(value: Any) -> str:
@@ -731,7 +741,8 @@ class SortStep(StepType):
         flags = desc if isinstance(desc, list) else [desc] * len(cols)
         nulls = " NULLS LAST" if params.get("nulls_last") else " NULLS FIRST"
         order = ", ".join(f"{q(c)}{' DESC' if d else ''}{nulls}" for c, d in zip(cols, flags))
-        return f"SELECT * FROM {input_ref} ORDER BY {order}"
+        # Ties keep their order, as in Polars (DuckDB's ORDER BY alone isn't stable)
+        return f"SELECT * EXCLUDE ({ROW_N}) FROM {_numbered(input_ref)} ORDER BY {order}, {ROW_N}"
 
     def describe(self, params):
         direction = "desc" if params.get("descending") else "asc"
@@ -1047,11 +1058,32 @@ class FillStep(StepType):
         return f"df.with_columns({filled})"
 
     def to_sql(self, params, input_ref, columns):
-        if params.get("strategy", "value") != "value":
-            return None
-        fill = literal_sql(params["value"], params.get("dtype"))
-        parts = ", ".join(f"COALESCE({q(c)}, {fill}) AS {q(c)}" for c in _columns(params))
-        return f"SELECT * REPLACE ({parts}) FROM {input_ref}"
+        strategy = params.get("strategy", "value")
+        if strategy == "value":
+            fill = literal_sql(params["value"], params.get("dtype"))
+            parts = ", ".join(f"COALESCE({q(c)}, {fill}) AS {q(c)}" for c in _columns(params))
+            return f"SELECT * REPLACE ({parts}) FROM {input_ref}"
+        order = ROW_N
+        if params.get("order_by"):
+            cols = _columns(params, "order_by")
+            desc = params.get("descending", False)
+            flags = list(desc) if isinstance(desc, list) else [bool(desc)] * len(cols)
+            # (As a sorted view shows the rows: nulls last, ties in their order)
+            keys = ", ".join(
+                f"{q(c)}{' DESC' if d else ''} NULLS LAST" for c, d in zip(cols, flags)
+            )
+            order = f"{keys}, {ROW_N}"
+        if strategy == "down":
+            value, frame = "last_value", "UNBOUNDED PRECEDING AND CURRENT ROW"
+        else:
+            value, frame = "first_value", "CURRENT ROW AND UNBOUNDED FOLLOWING"
+        parts = ", ".join(
+            f"{value}({q(c)} IGNORE NULLS) OVER w AS {q(c)}" for c in _columns(params)
+        )
+        return (
+            f"SELECT * EXCLUDE ({ROW_N}) REPLACE ({parts}) FROM {_numbered(input_ref)} "
+            f"WINDOW w AS (ORDER BY {order} ROWS BETWEEN {frame}) ORDER BY {ROW_N}"
+        )
 
     def describe(self, params):
         cols = ", ".join(_columns(params))
@@ -1804,6 +1836,20 @@ class DedupeStep(StepType):
         subset = params.get("columns")
         cols = _cols_py(subset) if subset else "None"
         return f"df.unique(subset={cols}, keep={_py(params.get('keep', 'first'))}, maintain_order=True)"
+
+    def to_sql(self, params, input_ref, columns):
+        if params.get("columns"):
+            subset = _columns(params)
+        elif columns is not None:
+            subset = [c for c in columns if not c.startswith("__sweet_")]
+        else:
+            return None  # (Whole rows, but which columns they have isn't known)
+        latest = " DESC" if params.get("keep", "first") == "last" else ""
+        return (
+            f"SELECT * EXCLUDE ({ROW_N}) FROM {_numbered(input_ref)} QUALIFY row_number() "
+            f"OVER (PARTITION BY {', '.join(q(c) for c in subset)} ORDER BY {ROW_N}{latest}) = 1 "
+            f"ORDER BY {ROW_N}"
+        )
 
     def describe(self, params):
         on = f" on {', '.join(params['columns'])}" if params.get("columns") else ""

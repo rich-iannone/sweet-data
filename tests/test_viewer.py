@@ -731,6 +731,23 @@ async def test_panel_keeps_the_author_in_view(prices):
         assert line.rstrip().endswith("…  agent:x")
 
 
+async def test_panel_shows_fills_and_dedupes_as_sql(trips):
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await with_steps(pilot)
+        app.workspace.apply_step(Step("fill", {"columns": ["vendor"], "strategy": "down"}))
+        app.workspace.apply_step(Step("dedupe", {}))  # Whole rows: the SQL names the columns
+        app.view.invalidate()
+        app._data_changed()
+        await pilot.press("t", "L")
+        await settle(pilot)
+        options = app.steps_panel.option_list
+        code = [options.get_option_at_index(i).prompt.plain for i in (3, 4)]
+        assert 'last_value("vendor" IGNORE NULLS)' in code[0]
+        assert 'PARTITION BY "trip_id", "vendor", "fare", "fare2"' in code[1]
+        assert "no SQL form" not in " ".join(code)
+
+
 # -----------------------------------------------------------------------------
 # Going to a row, new sheets, and quitting with changes that aren't saved
 # -----------------------------------------------------------------------------

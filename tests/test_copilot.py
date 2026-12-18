@@ -14,7 +14,7 @@ from sweet.core.policy import Policy, PolicyError, detect_pii
 from sweet.core.session import ControlError, Selection, Session, SessionError
 from sweet.core.steps import Step
 from sweet.session import RemoteError, SessionClient, SessionServer, list_sessions
-from sweet.session.mcp import TOOLS, LocalBackend, SweetMCP
+from sweet.session.mcp import STEP_HELP, TOOLS, LocalBackend, SweetMCP, headless_policy
 from sweet.session.registry import SessionInfo
 
 AGENT = "agent:test"
@@ -518,13 +518,146 @@ class TestMCP:
         assert "people" in result[0].text  # Shares the session's workspace
 
 
+class TestHeadless:
+    """A session with no viewer: its policy, and what it tells the agent."""
+
+    @pytest.fixture(autouse=True)
+    def _elsewhere(self, monkeypatch, tmp_path):
+        monkeypatch.chdir(tmp_path)  # (Where there's no policy file, unless a test writes one)
+        monkeypatch.delenv("SWEET_MASK_PII", raising=False)
+
+    @staticmethod
+    def write_policy(tmp_path, text):
+        (tmp_path / ".sweet").mkdir(exist_ok=True)
+        (tmp_path / ".sweet" / "policy.yaml").write_text(text)
+
+    async def call(self, mcp, name, **args):
+        return (await mcp.call_tool(name, args))[0].text
+
+    def test_starts_in_auto(self):
+        policy = headless_policy()
+        assert policy.mode == "auto" and not policy.active
+
+    def test_reads_the_policy_file_and_mode_overrides_it(self, tmp_path):
+        self.write_policy(tmp_path, "masks:\n  ssn: hash\n")
+        policy = headless_policy()
+        assert policy.mode == "auto" and policy.masks["ssn"].method == "hash"
+        self.write_policy(tmp_path, "mode: read-only\nmask_pii: true\n")
+        sub = tmp_path / "a" / "b"
+        sub.mkdir(parents=True)
+        policy = headless_policy(start=sub)  # (From a parent directory, as the viewer reads it)
+        assert policy.mode == "read-only" and policy.mask_pii
+        assert headless_policy("propose").mode == "propose"  # --mode wins over the file
+        assert Policy.discover().mode == "read-only"  # (The viewer's reading is unchanged)
+        (tmp_path / ".sweet" / "policy.yaml").write_text("mask_pii: true\n")
+        assert Policy.discover().mode == "propose"  # (Nor is the viewer's default)
+
+    def test_mask_pii_from_the_environment(self, monkeypatch):
+        monkeypatch.setenv("SWEET_MASK_PII", "1")
+        assert headless_policy().mask_pii
+
+    @pytest.mark.parametrize("text", ["masks: [oops\n", "mode: yolo\n", "- a list\n"])
+    def test_a_broken_policy_file_stops_the_server(self, tmp_path, text):
+        """Rather than starting without the masks it asks for."""
+        self.write_policy(tmp_path, text)
+        with pytest.raises(SystemExit, match=r"sweet mcp: .*policy\.yaml"):
+            headless_policy()
+
+    async def test_agent_changes_data_and_undoes_it(self, people):
+        mcp = SweetMCP(LocalBackend(Session(policy=headless_policy()), AGENT))
+        opened = json.loads(await self.call(mcp, "open", target=str(people)))
+        assert opened["note"] == "'people' is now the current sheet: calls without sheet use it."
+        assert '"mode":"auto"' in await self.call(mcp, "status")
+        applied = await self.call(
+            mcp, "propose_step", step={"kind": "filter", "params": {"sql": "amount > 0"}}
+        )
+        assert applied.startswith("Applied (step ") and "−1 rows" in applied
+        assert "of 2" in await self.call(mcp, "view")
+        await self.call(mcp, "undo")
+        assert "of 3" in await self.call(mcp, "view")
+        await self.call(mcp, "redo")
+        (step,) = mcp.backend.session.workspace.steps("people")
+        await self.call(mcp, "steps", action="toggle", step_id=step.id)
+        assert "(disabled)" in await self.call(mcp, "steps")
+
+    async def test_read_only_still_reads(self, people):
+        mcp = SweetMCP(LocalBackend(Session(policy=headless_policy("read-only")), AGENT))
+        await self.call(mcp, "open", target=str(people))
+        assert "of 3" in await self.call(mcp, "view")
+        with pytest.raises(RuntimeError, match="read-only"):
+            await self.call(mcp, "propose_step", step={"kind": "dedupe", "params": {}})
+
+    async def test_proposals_say_nobody_can_accept_them(self, session):
+        mcp = SweetMCP(LocalBackend(session, AGENT))  # (Propose mode, as with --mode propose)
+        step = {"kind": "filter", "params": {"sql": "amount > 0"}}
+        text = await self.call(mcp, "propose_step", step=step)
+        assert text.startswith("Proposed") and "Nobody can accept it here" in text
+        assert "launch_session" in text and "--mode auto" in text
+        session.ui = SimpleNamespace()  # (With a viewer, the person decides)
+        assert "Nobody" not in await self.call(mcp, "propose_step", step=step)
+
+    def test_a_database_opens_on_its_first_table(self, tmp_path):
+        import duckdb
+
+        path = tmp_path / "shop.duckdb"
+        with duckdb.connect(str(path)) as con:
+            con.execute("CREATE TABLE customers AS SELECT range AS id FROM range(5)")
+            con.execute("CREATE TABLE orders AS SELECT range AS id FROM range(10)")
+        session = Session(policy=headless_policy())
+        opened = session.open(str(path), author=AGENT)
+        assert opened["note"] == (
+            "'customers', the first of the 2 sheets opened, is now the current sheet: "
+            "calls without sheet use it."
+        )
+        assert session.view(author=AGENT)["sheet"] == "customers"
+        session.ui = SimpleNamespace()
+        note = session.open(str(path), table="orders", name="o", author=AGENT)["note"]
+        assert note.endswith("It's the tab the person is on, so it changes if they switch tabs.")
+
+    def test_strict_cast_errors_say_how_to_let_it_through(self, tmp_path):
+        path = tmp_path / "money.csv"
+        pl.DataFrame({"amount": ["1", "$1,234", "N/A"], "code": ["7", "x", None]}).write_csv(path)
+        session = Session(policy=Policy(mode="auto"))
+        session.open(str(path))
+
+        def error(params, author=AGENT):
+            with pytest.raises(SessionError) as e:
+                session.propose_step(Step("cast", params), author=author)
+            return str(e.value)
+
+        text = error({"columns": {"amount": "Float64"}})
+        assert "'$1,234' in amount doesn't fit Float64 (nor does 1 other)." in text
+        assert '"numbers": true' in text and '"strict": false' in text
+        # With no number in the value, or numbers already on, only strict is worth trying
+        text = error({"columns": {"code": "Int64"}})
+        assert text.endswith(
+            "'x' in code doesn't fit Int64. "
+            'Pass "strict": false to make the values that don\'t fit null.'
+        )
+        text = error({"columns": {"amount": "Float64"}, "numbers": True})
+        assert "'N/A'" in text and '"strict": false' in text and '"numbers"' not in text
+        assert "Pass" not in error({"columns": {"amount": "Float64"}}, author="human")
+
+
+def test_step_help_covers_every_kind():
+    """propose_step's help names every kind an agent can use, and each one's options."""
+    from sweet.core.steps import STEP_TYPES
+
+    for kind in STEP_TYPES.names():
+        if kind != "manual":  # (Changes made outside the step system)
+            assert f"{kind} {{" in STEP_HELP, kind
+    for option in ("strict?", "numbers?", "order_by?", "nulls_last?", "position?", "how?"):
+        assert option in STEP_HELP, option
+
+
 def test_tool_names_unique():
     names = [t.name for t in TOOLS]
     assert len(names) == len(set(names))
 
 
-async def test_sweet_mcp_over_stdio(people, sessions_dir):
-    """`sweet mcp --headless` speaks MCP over stdio (official client)."""
+async def test_sweet_mcp_over_stdio(people, sessions_dir, tmp_path):
+    """`sweet mcp --headless` speaks MCP over stdio (official client), and with nobody to
+    accept proposals, the agent's steps apply."""
     import sys
 
     from mcp import ClientSession, StdioServerParameters
@@ -534,6 +667,7 @@ async def test_sweet_mcp_over_stdio(people, sessions_dir):
         command=sys.executable,
         args=["-m", "sweet", "mcp", "--headless", "--client", "e2e"],
         env={"SWEET_SESSIONS_DIR": str(sessions_dir), "PATH": "/usr/bin:/bin"},
+        cwd=tmp_path,  # (Where there's no .sweet/policy.yaml)
     )
     async with stdio_client(params) as (read, write):
         async with ClientSession(read, write) as client:
@@ -544,5 +678,31 @@ async def test_sweet_mcp_over_stdio(people, sessions_dir):
             assert not opened.is_error
             view = await client.call_tool("view", {"limit": 2})
             assert "people: rows 0–2 of 3" in view.content[0].text
+            step = {"kind": "filter", "params": {"sql": "amount > 0"}}
+            applied = await client.call_tool("propose_step", {"step": step})
+            assert applied.content[0].text.startswith("Applied")
+            undone = await client.call_tool("undo", {})
+            assert not undone.is_error
+            await client.call_tool("set_policy", {"mode": "propose"})  # (Agents can lower it)
             denied = await client.call_tool("undo", {})
-            assert denied.is_error
+            assert denied.is_error and "auto" in denied.content[0].text
+
+
+def test_mcp_mode_flag(monkeypatch):
+    """`sweet mcp --mode` reaches the server, and only takes a mode Sweet knows."""
+    from click.testing import CliRunner
+
+    import sweet.session.mcp as server
+    from sweet.cli import main
+
+    seen = {}
+
+    async def serve(**kwargs):
+        seen.update(kwargs)
+
+    monkeypatch.setattr(server, "serve", serve)
+    result = CliRunner().invoke(main, ["mcp", "--headless", "--mode", "read-only"])
+    assert result.exit_code == 0, result.output
+    assert seen["mode"] == "read-only" and seen["headless"]
+    assert CliRunner().invoke(main, ["mcp"]).exit_code == 0 and seen["mode"] is None
+    assert CliRunner().invoke(main, ["mcp", "--mode", "yolo"]).exit_code == 2
