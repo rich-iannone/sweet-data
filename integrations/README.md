@@ -10,8 +10,16 @@ sweet mcp                    # attach to the latest viewer, else headless
 sweet mcp --attach sales     # a specific session (see `sweet sessions`)
 sweet mcp --launch data.csv  # open a viewer in a pane beside the agent, then attach
 sweet mcp --headless         # never attach
+sweet mcp --mode propose     # the agent's mode while headless (default: auto)
 sweet mcp --labs             # add the older, larger tool set (headless only)
 ```
+
+A headless session has nobody to accept proposals, so it starts in `auto` mode: the agent's
+steps apply directly, and it can undo, redo, and change its steps. Each change is still
+recorded and undoable, and none reaches a file unless the agent exports it. The session
+reads `.sweet/policy.yaml` as the viewer does (see below): the file's masks apply, and its
+mode replaces auto. `--mode` (read-only, propose, or auto) overrides both. Once the agent
+attaches to a viewer, it works in the viewer's mode, which you set.
 
 The agent can open the viewer itself, too: its `launch_session` tool splits the agent's
 pane in tmux, Zellij, Rex, WezTerm, kitty, or iTerm2, starts Sweet there, and attaches,
@@ -92,13 +100,15 @@ returns alerts the agent hasn't seen yet, then waits.
 
 ## What the person controls
 
-- **Agent mode** (`M` in the viewer): read-only → propose → auto. The default is propose.
+- **Agent mode** (`M` in the viewer): read-only → propose → auto. The viewer's default is
+  propose (a headless session's is auto).
 - **Review**: `a` accepts the oldest proposal and `r` rejects it, right from the grid. `t`
   opens the steps panel, where `Enter` previews a proposal and `a` and `r` decide the one
   highlighted. They apply in order, each on top of the ones before it.
 - **Masking**: `m` masks the column under the cursor from agents, and the palette's "Mask
   detected PII" masks every column that looks like personal data. Start with
-  `sweet --mask-pii`, set `SWEET_MASK_PII=1`, or commit a `.sweet/policy.yaml`:
+  `sweet --mask-pii`, set `SWEET_MASK_PII=1`, or commit a `.sweet/policy.yaml` (read from
+  the working directory or a parent, by the viewer and by headless sessions alike):
 
   ```yaml
   mode: propose
