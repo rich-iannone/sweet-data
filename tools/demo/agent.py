@@ -1,0 +1,137 @@
+"""A scripted agent for demos: a chat that drives `sweet mcp` over stdio, as an agent does.
+
+    python tools/demo/agent.py chat.json
+
+`chat.json` has the chat's `turns`, each shown in the terminal as it happens:
+
+    {"say": text}               the person's message
+    {"call": tool, "args": {}}  a tool call, and the first `lines` (default 2) of its result
+    {"reply": text}             the agent's answer
+    {"person": [args]}          the person runs `sweet args` in a pane beside the agent's
+    {"pause": seconds}          a wait (every turn is followed by one, of 1.5 s by default)
+
+and optionally `server_env`, changes to the server's environment (a null removes a
+variable). The server is this Python's `sweet mcp`, given this process's environment, so it
+knows which terminal it's in as it would under a real agent. After each turn, the turn's
+number is written to $SWEET_DEMO_PROGRESS, and after the last the script waits (staying
+attached) until the recorder closes its pane.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import os
+import shutil
+import subprocess
+import sys
+import textwrap
+from pathlib import Path
+from typing import Any
+
+PAUSE = 1.5
+TYPE_GAP = 0.025
+
+DIM, BOLD, RESET = "\x1b[2m", "\x1b[1m", "\x1b[0m"
+GREEN, RED, PROMPT = "\x1b[32m", "\x1b[38;5;203m", "\x1b[48;5;236m"
+
+
+def width() -> int:
+    return shutil.get_terminal_size().columns
+
+
+def wrap(text: str, indent: int) -> list[str]:
+    lines = []
+    for paragraph in text.splitlines() or [""]:
+        lines += textwrap.wrap(paragraph, width() - indent - 1) or [""]
+    return lines
+
+
+async def say(text: str) -> None:
+    """The person's message, typed out, on a band as wide as the pane."""
+    sys.stdout.write(f"{PROMPT}{DIM}> {RESET}{PROMPT}")
+    for ch in text:
+        sys.stdout.write(ch)
+        sys.stdout.flush()
+        await asyncio.sleep(TYPE_GAP)
+    sys.stdout.write(" " * max(width() - len(text) - 2, 0) + f"{RESET}\n\n")
+
+
+def show_call(tool: str, args: dict[str, Any], result: str, error: bool, lines: int) -> None:
+    shown = ", ".join(f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in args.items())
+    head = f"{tool}({shown})"
+    if len(head) > width() - 3:
+        head = head[: width() - 5] + "…)"
+    print(f"{RED if error else GREEN}●{RESET} {BOLD}{head}{RESET}")
+    body = wrap(result, 5)
+    if len(body) > lines:
+        body = [*body[: lines - 1], f"… +{len(body) - lines + 1} lines"]
+    for n, line in enumerate(body):
+        print(f"  {DIM}{'⎿' if n == 0 else ' '}{RESET}  {RED if error else DIM}{line}{RESET}")
+    print()
+
+
+def reply(text: str) -> None:
+    for n, line in enumerate(wrap(text, 2)):
+        print(f"{'●' if n == 0 else ' '} {line}")
+    print()
+
+
+def person_opens(args: list[str]) -> None:
+    """The person starts Sweet in a pane to the right, as they would by hand."""
+    block = os.environ["REX_BLOCK"]
+    env = [f"{name}={os.environ[name]}" for name in ("PYTHONPATH", "SWEET_SESSIONS_DIR")]
+    subprocess.run(
+        ["rex", "split", "-s", block, "-b", block, "--cwd", os.getcwd(), "--focus=false",
+         "--shell=none", "--", "env", *env, sys.executable, "-m", "sweet", *args],
+        check=True, capture_output=True,
+    )  # fmt: skip
+
+
+async def main(path: Path) -> None:
+    from mcp import ClientSession, StdioServerParameters
+    from mcp.client.stdio import stdio_client
+
+    chat = json.loads(path.read_text())
+    env = dict(os.environ)
+    for name, value in chat.get("server_env", {}).items():
+        if value is None:
+            env.pop(name, None)
+        else:
+            env[name] = value
+    params = StdioServerParameters(
+        command=sys.executable, args=["-m", "sweet", "mcp", "--client", "claude"], env=env
+    )
+    progress = os.environ.get("SWEET_DEMO_PROGRESS")
+    sys.stdout.write("\x1b[?25l")  # No cursor
+    await asyncio.sleep(chat.get("intro", 0.8))
+    with open(os.devnull, "w") as quiet:
+        async with stdio_client(params, errlog=quiet) as (read, write):
+            async with ClientSession(read, write) as client:
+                await client.initialize()
+                for n, turn in enumerate(chat["turns"], 1):
+                    if "say" in turn:
+                        await say(turn["say"])
+                    elif "call" in turn:
+                        result = await client.call_tool(turn["call"], turn.get("args", {}))
+                        text = "\n".join(c.text for c in result.content if c.type == "text")
+                        show_call(
+                            turn["call"],
+                            turn.get("args", {}),
+                            text,
+                            bool(result.is_error),
+                            turn.get("lines", 2),
+                        )
+                    elif "reply" in turn:
+                        reply(turn["reply"])
+                    elif "person" in turn:
+                        person_opens(turn["person"])
+                    sys.stdout.flush()
+                    if progress:
+                        Path(progress).write_text(str(n))
+                    await asyncio.sleep(turn.get("pause", PAUSE))
+                await asyncio.Event().wait()
+
+
+if __name__ == "__main__":
+    asyncio.run(main(Path(sys.argv[1])))
