@@ -3,8 +3,10 @@
 **Permission modes** limit what agents may do to data:
 
 - ``read-only``: agents can look (through masks) but not change anything.
-- ``propose`` (default): agent changes become proposals a human accepts or rejects.
-- ``auto``: agent steps apply directly (still journaled and undoable).
+- ``propose`` (the viewer's default): agent changes become proposals a human accepts or
+  rejects.
+- ``auto`` (a headless session's default, with nobody to accept): agent steps apply
+  directly (still journaled and undoable).
 
 **Masking** hides column values from agents. Humans see raw data; anything an
 agent reads (row windows, query results, statistics, diffs, selections, the
@@ -199,8 +201,9 @@ class Policy:
         }
 
     @classmethod
-    def from_dict(cls, data: dict[str, Any]) -> Policy:
-        policy = cls(mode=data.get("mode", "propose"), mask_pii=bool(data.get("mask_pii", False)))
+    def from_dict(cls, data: dict[str, Any], *, mode: str = "propose") -> Policy:
+        """A policy from its dict form (`mode` is the agent mode when `data` doesn't set one)."""
+        policy = cls(mode=data.get("mode", mode), mask_pii=bool(data.get("mask_pii", False)))
         if policy.mode not in MODES:
             raise ValueError(f"Unknown mode '{policy.mode}' in policy")
         for column, spec in (data.get("masks") or {}).items():
@@ -209,23 +212,29 @@ class Policy:
         return policy
 
     @classmethod
-    def load(cls, path: str | Path) -> Policy:
+    def load(cls, path: str | Path, *, mode: str = "propose") -> Policy:
         from yaml12 import read_yaml
 
         data = read_yaml(str(path)) or {}
         if not isinstance(data, dict):
             raise ValueError(f"{path}: a policy must be a YAML mapping")
-        return cls.from_dict(data)
+        return cls.from_dict(data, mode=mode)
 
-    @classmethod
-    def discover(cls, start: str | Path | None = None) -> Policy | None:
-        """Load `.sweet/policy.yaml` from `start` (default: cwd) or a parent directory."""
+    @staticmethod
+    def find(start: str | Path | None = None) -> Path | None:
+        """`.sweet/policy.yaml` in `start` (default: cwd) or the nearest parent with one."""
         directory = Path(start or Path.cwd()).resolve()
         for candidate in (directory, *directory.parents):
             path = candidate / ".sweet" / "policy.yaml"
             if path.is_file():
-                return cls.load(path)
+                return path
         return None
+
+    @classmethod
+    def discover(cls, start: str | Path | None = None, *, mode: str = "propose") -> Policy | None:
+        """Load `.sweet/policy.yaml` from `start` (default: cwd) or a parent directory."""
+        path = cls.find(start)
+        return cls.load(path, mode=mode) if path is not None else None
 
 
 def _strength(method: str) -> int:
