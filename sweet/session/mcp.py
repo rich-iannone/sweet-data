@@ -106,6 +106,19 @@ TOOLS: list[Tool] = [
         inputSchema=_obj({"target": S, "name": S, "follow": B, "table": S}, ["target"]),
     ),
     Tool(
+        name="create_sheet",
+        description='Make a new sheet, which becomes the current one: from rows (objects, like [{"region": "East", "revenue": 120}], or lists named by columns), a csv snippet (its first line the names, unless header=false), or just columns for an empty one. columns are names with optional types ("revenue: Int64"; String, Int64, Float64, Boolean, Date, Datetime, Time): they name list rows in order, and type the columns of objects and CSV. Untyped values keep their JSON kind (ISO dates like 2026-01-31 become dates); CSV columns are read as numbers, true/false, or dates where every value is one. Up to 10,000 cells: for more, write a file and open it. Allowed in every mode (it changes no existing data). The result shows the whole table; change it with propose_step.',
+        inputSchema=_obj(
+            {
+                "rows": {"type": "array", "items": {"type": ["object", "array"]}},
+                "csv": S,
+                "columns": {"type": "array", "items": S},
+                "header": B,
+                "name": {"type": "string", "description": "Sheet name (default: untitled)"},
+            }
+        ),
+    ),
+    Tool(
         name="sheets",
         description="List open sheets with row counts, column types, masked columns, detected PII, and step counts.",
         inputSchema=_obj({}),
@@ -229,6 +242,7 @@ TOOLS: list[Tool] = [
 TOOL_METHODS = {
     "status": "status",
     "open": "open",
+    "create_sheet": "create_sheet",
     "sheets": "sheets",
     "view": "view",
     "profile": "profile",
@@ -257,6 +271,7 @@ class LocalBackend:
     async def call(self, method: str, **params: Any) -> Any:
         if method in (
             "open",
+            "create_sheet",
             "propose_step",
             "highlight",
             "narrate",
@@ -400,6 +415,8 @@ class SweetMCP:
         result = await call(TOOL_METHODS[name], **args)
         if name == "view":
             return _format_view(result)
+        if name == "create_sheet":
+            return _format_created(result)
         if name == "query":
             return result["markdown"]
         if name == "profile":
@@ -473,6 +490,17 @@ def _format_view(r: dict[str, Any]) -> str:
     end = r["offset"] + r["returned"]
     masked = f" · masked: {', '.join(r['masked'])}" if r.get("masked") else ""
     return f"{r['sheet']}: rows {r['offset']}–{end} of {r['total_rows']:,}{masked}\n{r['markdown']}"
+
+
+def _format_created(r: dict[str, Any]) -> str:
+    rows, columns = r["rows"], r["columns"]
+    shape = f"{rows:,} row{'s' if rows != 1 else ''} × {len(columns)} column"
+    shape += "s" if len(columns) != 1 else ""
+    types = ", ".join(f"{name} {dtype}" for name, dtype in columns.items())
+    head = f"Made the sheet '{r['sheet']}': {shape} ({types}). {r['note']}"
+    if r.get("masked"):
+        head += f"\nMasked: {', '.join(r['masked'])}"
+    return f"{head}\n{r['markdown']}" if rows else head
 
 
 def _format_profile(r: dict[str, Any]) -> str:
