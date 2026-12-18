@@ -128,25 +128,37 @@ class Pipeline:
         Raises:
             NotExportable: If any active step has no SQL rendering.
         """
-        columns = list(self.schema) if self.schema else None
-        sample = self._empty_input()
+        inputs = [c for step, c in zip(self.steps, self.input_columns()) if step.enabled]
         ctes = [("source", f"SELECT * FROM {source_ref}")]
         prev = q("source")
         problems = []
-        for i, step in enumerate(self.active_steps, 1):
+        for i, (step, columns) in enumerate(zip(self.active_steps, inputs), 1):
             try:
                 ctes.append((f"step_{i}", step.to_sql(prev, columns)))
             except NotExportable as e:
                 problems.append(str(e))
             prev = q(f"step_{i}")
+        if problems:
+            raise NotExportable("\n".join(problems))
+        return ctes, ctes[-1][0]
+
+    def input_columns(self) -> list[list[str] | None]:
+        """Each step's input columns (None where they aren't known: with no source schema,
+        or after a step that fails on it). A step that's switched off sees the input of the
+        step after it."""
+        columns = list(self.schema) if self.schema else None
+        sample = self._empty_input()
+        inputs = []
+        for step in self.steps:
+            inputs.append(columns)
+            if not step.enabled:
+                continue
             try:
                 sample = step.apply(sample) if sample is not None else None
                 columns = sample.columns if sample is not None else None
             except StepError:
                 sample, columns = None, None
-        if problems:
-            raise NotExportable("\n".join(problems))
-        return ctes, ctes[-1][0]
+        return inputs
 
     def to_sql(self, *, source_ref: str | None = None) -> str:
         """Render the pipeline as a single DuckDB query built from CTEs.
