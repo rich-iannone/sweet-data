@@ -20,7 +20,7 @@ import polars as pl
 
 from .journal import Journal
 from .pipeline import Pipeline
-from .steps import NotExportable, Step
+from .steps import NotExportable, Step, StepError, frame_schema
 from .transforms import TransformStep, compute_dataframe_hash, generate_polars_code
 from .workbook import Sheet, Workbook
 
@@ -1225,6 +1225,46 @@ class Workspace:
             self (for method chaining).
         """
         return self.apply_step(Step("sort", {"columns": list(columns), "descending": descending}))
+
+    def do(self, text: str, *, author: str | None = None) -> "Workspace":
+        """Apply steps written as lines, like ``ws.do("filter revenue > 0")`` (see
+        `sweet.core.text_form` for how a line is written).
+
+        Several steps go on lines of their own, or between `|`s. They're applied in turn,
+        each read with the columns the one before left; if one fails, none is applied.
+
+        Args:
+            text: The steps.
+            author: Who wrote them ("human", "agent:<name>", ...).
+
+        Returns:
+            self (for method chaining).
+
+        Raises:
+            StepError: If a line can't be read, or its step fails (saying which, of several).
+        """
+        from .text_form import parse_step, split_steps
+
+        lines = split_steps(text)
+        if not lines:
+            raise StepError("Write a step, like filter revenue > 0")
+        applied = 0
+        try:
+            for line in lines:
+                sheet = self._require_active_sheet()
+                schema = frame_schema(sheet.frame) if sheet.has_data() else None
+                self.apply_step(parse_step(line, schema), author=author)
+                applied += 1
+        except ValueError as e:
+            for _ in range(applied):
+                self.undo()
+            if applied:
+                del self._redo_stack[-applied:]  # (Undone, so they were never done)
+            if len(lines) > 1:
+                where = f"Step {applied + 1} of {len(lines)} ({lines[applied]})"
+                raise StepError(f"{where}: {e}") from e
+            raise StepError(str(e)) from e
+        return self
 
     # -------------------------------------------------------------------------
     # Branching & Sheets
