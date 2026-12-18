@@ -681,10 +681,6 @@ class Session:
         step = Step.from_dict(step) if isinstance(step, dict) else step
         if stacked is None:
             stacked = is_agent(author) and self.policy.mode == "propose"
-        try:
-            result = self.workspace.preview_step(step, sheet_name=name, stacked=stacked)
-        except (StepError, ValueError) as e:
-            raise _step_error(step, e, author) from e
         policy = None
         if is_agent(author) and self.policy.active:
             # Mask columns the step would derive from masked ones, before it's applied
@@ -698,9 +694,24 @@ class Session:
                 later = earlier.step.apply(later.lazy()).collect_schema().names()
                 policy.propagate(earlier.step, before, later, self.pii(name))
                 before = later
+            self._check_unmasking(step, policy, name)
+        try:
+            result = self.workspace.preview_step(step, sheet_name=name, stacked=stacked)
+        except (StepError, ValueError) as e:
+            raise _step_error(step, e, author) from e
+        if policy is not None:
             after = result.after.collect_schema().names() if result.after is not None else before
             policy.propagate(step, before, after, self.pii(name))
         return self._diff_summary(result, name, author, policy=policy)
+
+    def _check_unmasking(self, step: Step, policy: Policy, sheet: str) -> None:
+        """Refuse an agent's step that would show masked values outside their columns: a
+        pivot on a masked column makes its values into column names."""
+        on = step.params.get("on") if step.kind == "pivot" else None
+        if isinstance(on, str) and policy.masked_columns([on], self.pii(sheet)):
+            raise PolicyError(
+                f"'{on}' is masked, and a pivot on it would show its values as column names"
+            )
 
     def _diff_summary(
         self,
@@ -801,7 +812,10 @@ class Session:
             elif action == "move":
                 ws.move_step(step_id, int(index or 0), author=author, sheet_name=name)
             elif action == "replace":
-                ws.replace_step(step_id, Step.from_dict(step or {}), author=author, sheet_name=name)
+                new = Step.from_dict(step or {})
+                if is_agent(author) and self.policy.active:
+                    self._check_unmasking(new, self.policy, name)
+                ws.replace_step(step_id, new, author=author, sheet_name=name)
             else:
                 raise SessionError(f"Unknown action '{action}' (toggle, remove, move, replace)")
         except (StepError, ValueError) as e:
