@@ -63,6 +63,7 @@ METHODS: dict[str, tuple[str, bool]] = {
     "add_alert": ("add_alert", False),
     "alerts": ("alerts", False),
     "watch": ("watch", False),
+    "wait": ("wait", False),
 }
 
 ERROR_POLICY, ERROR_CONTROL, ERROR_FAILED, ERROR_METHOD, ERROR_INTERNAL = (
