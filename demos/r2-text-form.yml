@@ -1,0 +1,283 @@
+title: "R2, PR 6: steps written as lines"
+summary: >
+  A step can now be written as a line, the way you'd say it: `filter region = 'West'`,
+  `sort -revenue`, `cast amount: Float64 numbers in text`. The same line works everywhere.
+  In the viewer, `:` opens a command line, and its hint says how each step is written and
+  which columns fit as you type. An agent's `propose_step` takes a line, and the steps
+  panel names each step by its line. `sweet do` runs lines on a file from the shell, a
+  pipeline file saves each step as its line, and from Python it's `ws.do("filter revenue >
+  0")`. Before, a step was an object of kind and parameters, there was no `:` and no `sweet
+  do`, and the panel named steps by their kind. The last two scenes were recorded live, in
+  real time, in a scratch Rex session, with a scripted agent talking to `sweet mcp` over
+  stdio, as Claude Code does.
+base: main
+data: data.py
+
+scenes:
+  - id: line
+    title: The command line in the viewer
+    note: >
+      240 sales lines. `:` opens the command line, and two steps go on one line, between a
+      `|`: the West's sales, then biggest first. Then a line with a typo, which says what's
+      wrong and is put right.
+    size: [110, 28]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: colon
+        caption: >
+          `:` opens the command line under the grid, and its hint says how to start: a step,
+          like `filter revenue > 0`, or a row number to go to. Before, `:` did nothing
+        highlight: CommandLine
+      - type: fil
+        compare: false
+        caption: >
+          As a step's verb is typed, the hint offers the verbs that fit, `filter` and `fill`,
+          and the rest of the first shows dimmed
+        highlight: CommandLine
+      - press: tab
+        still: false
+      - type: " region = 'West' | sort -rev"
+        compare: false
+        caption: >
+          `Tab` finished `filter`. After the `|` comes a second step, and the hint says how a
+          sort is written, with `revenue`, the column that fits
+        highlight: CommandLine
+      - press: tab enter
+        compare: false
+        caption: >
+          `Tab` finishes the column and ⏎ applies both steps: the West's 60 sales, biggest
+          first (`u` would undo them one at a time)
+        highlight:
+          - column: revenue
+          - match: "60 rows[^│]*?cols"
+      - press: t
+        compare: false
+        caption: >
+          The steps panel names each step by its line, just as it was typed
+        highlight: StepsPanel
+      - press: escape colon
+        still: false
+      - type: "aggregate by month: total = sum(revenue) | sort -totl"
+        still: false
+      - press: enter
+        compare: false
+        caption: >
+          A line that fails stays open and says why: which of its steps failed, and the
+          column it probably meant. Neither step is applied
+        highlight: CommandLine
+      - press: backspace
+        still: false
+      - type: al
+        still: false
+      - press: enter
+        compare: false
+        hold: 3
+        caption: >
+          Put right, ⏎ applies both: the West's revenue for each month, the biggest first.
+          The panel lists all four steps as their lines
+        highlight:
+          - column: total
+          - match: "6 rows[^│]*?cols"
+
+  - id: labels
+    title: Steps named by their lines
+    note: >
+      In a spreadsheet export of sign-ups, the team names are filled down (`F`) and the rows
+      pasted twice removed (`D`), with the same keys as before. The steps panel now names
+      each step by the line that writes it.
+    size: [110, 26]
+    open: [signups.parquet]
+    compare: true
+    steps:
+      - press: right F
+        still: false
+      - press: tab enter
+        still: false
+      - press: a
+        still: false
+      - press: D
+        still: false
+      - press: enter
+        still: false
+      - press: a
+        still: false
+      - press: t
+        hold: 3
+        caption: >
+          The panel names the steps `fill team down` and `dedupe`, the lines `:` takes and
+          the pipeline file saves. Before, they read `Fill: team down` and `Dedupe (keep
+          first)`
+        highlight: StepsPanel
+
+  - id: agent
+    title: An agent proposes its steps as lines
+    note: >
+      The agent opens an invoice beside itself, its amounts text like "$1,234.50". It writes
+      each step as a line: a cast, which fails and says which line would work, then that
+      line, and a column computed from it. The person accepts both with `a`.
+    rex: true
+    compare: true
+    files: [invoice.csv]
+    panes: [[58, 32], [100, 32]]
+    chat:
+      - say: >-
+          Open invoice.csv beside you. The amounts are text: make them numbers, and add
+          each line's amount with 20% tax.
+      - call: launch_session
+        args: {targets: [invoice.csv]}
+        lines: 2
+        pause: 3
+      - call: propose_step
+        args: {step: "cast amount: Float64"}
+        lines: 7
+        pause: 3
+      - call: propose_step
+        args: {step: "cast amount: Float64 numbers in text"}
+        lines: 3
+        pause: 2
+      - call: propose_step
+        args: {step: "mutate with_tax = round(amount * 1.2, 2)"}
+        lines: 3
+        pause: 3
+      - reply: >-
+          I've proposed two steps: reading the number in each amount, then a with_tax
+          column. Press a in Sweet to accept each one.
+        pause: 1
+      - call: wait
+        args: {timeout: 120}
+        lines: 4
+      - reply: >-
+          Both are in. The refund, ($14.25), reads as -14.25, so its amount with tax is
+          negative too: -17.10.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1.5
+        caption: The agent opens the invoice in Sweet beside itself
+        still: false
+      - turn: 3
+        settle: 1
+        caption: >
+          The agent writes the cast as a line. "$1,234.50" isn't a number, and the error
+          says which line would read the number in it. Before, the line was refused
+          (`'str' object has no attribute 'kind'`): a step had to be an object of kind and
+          parameters
+        highlight:
+          - match: "● propose_step\\(step: \"cast amount: Float64\"\\)"
+          - match: "`cast amount: Float64 numbers in text`"
+          - match: "'str' object has no attribute 'kind'"
+      - turn: 5
+        until: "● propose_step\\(step: \"mutate"
+        settle: 1.5
+        caption: >
+          `numbers in text` reads the number in each amount, and the with_tax column is
+          proposed on top of it, both as lines. Before, both were refused
+        highlight:
+          - match: "Proposed: cast amount[^│]*[^│ ]|Proposed \\(id[^│]*[^│ ]"
+          - match: "Proposed: mutate with_tax[^│]*[^│ ]"
+          - match: "agent:claude propose(s|d[^│]*[^│ ])"
+      - turn: 6
+        until: "● wait\\("
+        settle: 1
+        still: false
+      - send: a
+        until: "Accepted cast"
+        timeout: 5
+        still: false
+      - send: a
+        turn: 7
+        settle: 1.2
+        compare: false
+        caption: >
+          The person accepts both with `a`, and `wait` tells the agent. The refund's amount,
+          ($14.25), reads as -14.25, and with tax it's -17.10
+        highlight:
+          - match: "Accepted \\[\\w+\\] mutate[^│]*[^│ ]"
+          - match: "with_tax"
+          - match: "-14\\.25"
+          - match: "-17\\.10"
+      - send: t
+        settle: 1.2
+        hold: 3
+        compare: false
+        caption: >
+          In the steps panel, each of the agent's steps is named by the line it wrote (cut
+          short here to fit the panel)
+        highlight:
+          - match: "1\\. cast amount[^…]*…"
+          - match: "2\\. mutate with_tax[^…]*…"
+      - turn: 8
+        settle: 2
+        still: false
+
+  - id: cli
+    title: "`sweet do` from the shell, and the same lines from an agent"
+    note: >
+      The person keeps the West's sales, biggest first, with `sweet do`, and saves the steps
+      as a pipeline. Then they ask the agent, working headless, for the same sales totaled
+      by month, and it writes its steps as the same lines.
+    rex: true
+    compare: true
+    files: [sales.csv]
+    panes: [[56, 34], [100, 34]]
+    chat:
+      - say: >-
+          I've kept the West's sales with sweet do, on the right. Do the same, then total
+          them by month.
+        pause: 0.5
+      - person:
+          - do
+          - sales.csv
+          - "filter region = 'West'"
+          - "sort -revenue"
+          - --save
+          - west.sweet.yaml
+        pause: 6
+      - call: open
+        args: {target: sales.csv}
+        lines: 2
+        pause: 1
+      - call: propose_step
+        args: {step: "filter region = 'West'"}
+        lines: 3
+        pause: 1.5
+      - call: propose_step
+        args: {step: "aggregate by month: total = sum(revenue)"}
+        lines: 3
+        pause: 1.5
+      - call: view
+        args: {limit: 6}
+        lines: 9
+        pause: 2
+      - reply: >-
+          The West's 60 sales come to 5,230 to 5,310 a month from January to March, and
+          6,010 to 6,090 from April to June.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 2
+        caption: >
+          `sweet do` runs the two lines on sales.csv and prints the first rows of the result,
+          and `--save` keeps the steps as a pipeline that `sweet run` replays. Before, there
+          was no `sweet do`
+        highlight:
+          - match: "✓ 2 step\\(s\\)[^│]*[^│ ]"
+          - match: "✓ Pipeline saved[^│]*[^│ ]"
+      - turn: 5
+        settle: 1
+        caption: >
+          The agent writes the same lines, in its own headless session, and each applies at
+          once. Before, a line was refused: a step had to be an object
+        highlight:
+          - match: "Applied: filter[^│]*[^│ ]"
+          - match: "Applied: aggregate[^│]*[^│ ]"
+          - match: "'str' object has no attribute 'kind'"
+      - turn: 7
+        settle: 2
+        hold: 3
+        caption: >
+          `view` shows the West's revenue for each month, the table the two lines made
+        compare: false
+        highlight:
+          - match: "\\| # \\| month[^│]*[^│ ]"
