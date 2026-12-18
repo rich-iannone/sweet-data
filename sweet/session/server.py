@@ -40,6 +40,7 @@ METHODS: dict[str, tuple[str, bool]] = {
     "status": ("status", False),
     "sheets": ("sheets", False),
     "open": ("open", True),
+    "create_sheet": ("create_sheet", True),
     "view": ("view", False),
     "profile": ("profile", False),
     "query": ("query", False),
