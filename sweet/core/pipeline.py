@@ -8,21 +8,26 @@ data, and exported as a Polars script or a DuckDB SQL query. A sheet made in Swe
 
 Example file::
 
-    version: 1
+    version: 2
     name: clean-orders
     source:
       path: orders.csv
       format: csv
     steps:
-      - id: 3f2a1c9e
-        kind: filter
+      - do: filter revenue > 0
+        id: 3f2a1c9e
+      - do: "cast created_at: Date"
+        id: 8b1d0e4f
+      - id: 5c0d2b7a
+        kind: edit_cell
         params:
-          sql: revenue > 0
-      - id: 8b1d0e4f
-        kind: cast
-        params:
-          columns:
-            created_at: Date
+          row: 12
+          column: region
+          value: West
+
+A step is written as its line (see `sweet.core.text_form`) where one says it exactly, with
+any `params` the line doesn't say beside it, and otherwise by its `kind` and `params`.
+(Version 1 files have no lines, so a pipeline without any is still written as version 1.)
 """
 
 from __future__ import annotations
@@ -38,7 +43,7 @@ from .create import inline_code, inline_sql, is_inline, read_inline
 from .io import READERS, format_for_path, read_file
 from .steps import STEP_TYPES, NotExportable, Step, StepError, q
 
-PIPELINE_VERSION = 1
+PIPELINE_VERSION = 2
 PIPELINE_SUFFIX = ".sweet.yaml"
 
 
@@ -306,7 +311,8 @@ class Pipeline:
     # -- serialization ---------------------------------------------------------
 
     def to_dict(self) -> dict[str, Any]:
-        d: dict[str, Any] = {"version": PIPELINE_VERSION}
+        steps = [_step_dict(s) for s in self.steps]
+        d: dict[str, Any] = {"version": PIPELINE_VERSION if any("do" in s for s in steps) else 1}
         if self.name:
             d["name"] = self.name
         if self.requires:
@@ -315,7 +321,7 @@ class Pipeline:
             d["source"] = dict(self.source)
         if self.schema:
             d["schema"] = dict(self.schema)
-        d["steps"] = [s.to_dict() for s in self.steps]
+        d["steps"] = steps
         return d
 
     @classmethod
@@ -356,3 +362,18 @@ class Pipeline:
     @classmethod
     def load(cls, path: str | Path) -> Pipeline:
         return cls.from_yaml(Path(path).read_text())
+
+
+def _step_dict(step: Step) -> dict[str, Any]:
+    """A step as the pipeline file writes it: its line (and the params the line doesn't
+    say), if a line says it exactly; else its kind and params."""
+    from .text_form import exact_line
+
+    exact = exact_line(step)
+    if exact is None:
+        return step.to_dict()
+    line, extras = exact
+    d: dict[str, Any] = {"do": line, "id": step.id}
+    if extras:
+        d["params"] = extras
+    return {**d, **{k: v for k, v in step.to_dict().items() if k not in ("id", "kind", "params")}}
