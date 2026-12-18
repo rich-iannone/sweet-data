@@ -177,6 +177,36 @@ class TestNoLeaks:
         assert result["status"] == "proposed" and result["stacked_on"] == 1
         assert result["preview"]["samples"] and not leaks(result)
 
+    def test_reshaping_keeps_masks(self, session):
+        """Columns that splitting, combining, aggregating, unpivoting, or pivoting make from
+        a masked column are masked too."""
+        for step in [
+            Step("split", {"column": "ssn", "by": "-", "into": ["area", "rest"], "keep": True}),
+            Step("combine", {"columns": ["name", "ssn"], "into": "tag", "keep": True}),
+            Step("unpivot", {"columns": ["ssn", "email"], "into": ["field", "secret"]}),
+            Step("aggregate", {"by": "name", "aggs": {"top": "max(ssn)"}}),
+            Step("pivot", {"index": "id", "on": "name", "values": "ssn"}),
+        ]:
+            assert not leaks(session.preview(step, author=AGENT)), step.label
+        session.propose_step(Step("split", {"column": "ssn", "by": "-", "into": ["a", "b"]}),
+                             author=AGENT)  # fmt: skip
+        assert not leaks(session.view(author=AGENT))
+
+    def test_no_pivot_on_a_masked_column(self, session):
+        """A pivot on a masked column would make its values into column names."""
+        pivot = Step("pivot", {"index": "id", "on": "ssn", "agg": "count"})
+        with pytest.raises(PolicyError, match="'ssn' is masked"):
+            session.propose_step(pivot, author=AGENT)
+        assert session.preview(pivot)["columns"]["added"] == sorted(SSNS)  # The person may
+        session.set_policy(mode="propose")
+        session.propose_step(Step("rename", {"mapping": {"ssn": "tax_id"}}), author=AGENT)
+        with pytest.raises(PolicyError, match="'tax_id' is masked"):
+            session.propose_step(Step("pivot", {"on": "tax_id", "agg": "count"}), author=AGENT)
+        session.set_policy(mode="auto")
+        filtered = session.propose_step(Step("filter", {"sql": "amount > 0"}), author=AGENT)
+        with pytest.raises(PolicyError, match="'ssn' is masked"):
+            session.step_action("replace", filtered["step"], step=pivot.to_dict(), author=AGENT)
+
     def test_diff_samples(self, session):
         session.workspace.branch("b")
         session.workspace.apply_step(Step("mutate", {"column": "ssn", "sql": "ssn || '!'"}))
@@ -646,7 +676,10 @@ def test_step_help_covers_every_kind():
     for kind in STEP_TYPES.names():
         if kind != "manual":  # (Changes made outside the step system)
             assert f"{kind} {{" in STEP_HELP, kind
-    for option in ("strict?", "numbers?", "order_by?", "nulls_last?", "position?", "how?"):
+    options = ("strict?", "numbers?", "order_by?", "nulls_last?", "position?", "how?", "by?",
+               "agg?", "index?", "into?", "keep?", "separator?", "labels?", "closed?",
+               "offset?", "length?", "seed?")  # fmt: skip
+    for option in options:
         assert option in STEP_HELP, option
 
 

@@ -184,6 +184,16 @@ sweet run clean.sweet.yaml --follow -i events.ndjson -o clean.ndjson    # on a l
 
 There's more for scripts and CI: `sweet profile`, `sweet validate` (with exit codes for warnings and errors), `sweet detect-pii`, `sweet gt` for a [Great Tables](https://posit-dev.github.io/great-tables/) HTML table, and others in `sweet --help`.
 
+Steps can summarize and reshape, too: `aggregate`, `pivot` and `unpivot`, `split` and `combine` columns, `bin` numbers into ranges, `slice` and `sample` rows, and `concat` another file's rows below. Like the others, they compile to Polars and to SQL, and agents can use them. These two make a table of revenue with a row for each region and a column for each month:
+
+```yaml
+steps:
+  - kind: aggregate
+    params: {by: [region, month], aggs: {total: sum(revenue)}}
+  - kind: pivot
+    params: {index: region, on: month, values: total}
+```
+
 ## From Python
 
 The same workspace, steps, and pipelines are a Python API:
@@ -228,6 +238,7 @@ print(ws.pipeline().to_sql())         # One DuckDB query, step by step
 | **Find and replace** | Text, whole cells, or a regular expression, in the sheet or the selected columns |
 | **Clipboard** | Copy cells as tab-separated text; paste values, or tables from a spreadsheet or a web page |
 | **Steps** | Undo and redo, switch off, reorder, edit, view the data as of any step, or branch a new sheet |
+| **Reshaping** | Aggregate, pivot and unpivot, split and combine columns, bin, slice, sample, and stack files, as steps |
 | **Code** | Any pipeline as a Polars script, DuckDB SQL, a dbt model, or a marimo notebook |
 | **Live data** | Follow files, stdin, and WebSockets; freeze and catch up; alerts on new rows, and drift alerts |
 | **Agents** | An MCP server that attaches to your viewer, in read-only, propose, or auto mode |

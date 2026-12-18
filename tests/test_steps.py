@@ -81,7 +81,8 @@ class TestRegistry:
         for kind in [
             "filter", "sort", "select", "drop", "rename", "move", "cast", "fill",
             "mutate", "edit_cell", "insert_row", "delete_rows", "dedupe", "polars", "sql",
-            "replace", "edit_cells",
+            "replace", "edit_cells", "aggregate", "pivot", "unpivot", "split", "combine", "bin",
+            "slice", "sample", "concat",
         ]:  # fmt: skip
             assert kind in STEP_TYPES
 
@@ -580,6 +581,361 @@ def test_replace_sql_matches_apply(step, words):
 def test_non_sql_steps_raise_not_exportable(step, df):
     with pytest.raises(NotExportable, match="can't be exported to SQL"):
         step.to_sql('"input"', df.columns)
+
+
+# -----------------------------------------------------------------------------
+# Summarizing and reshaping
+# -----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def sales():
+    """Rows to summarize and reshape: groups with nulls, text to split, numbers to bin."""
+    return pl.DataFrame(
+        {
+            "region": ["East", "West", "East", None, "West", "East"],
+            "month": ["feb", "jan", "jan", "feb", None, "jan"],
+            "revenue": [10.0, 20.0, None, 5.0, 7.0, 3.0],
+            "name": ["Ann Lee", "Bo", None, "Cy  Dee Fox", "Di Ma", "Ed Ng"],
+            "age": [15, 40, 70, None, 18, 65],
+            "q1": [1, 2, 3, 4, 5, 6],
+            "q2": [7, None, 9, 10, 11, 12],
+            "week": [2, 10, 1, 2, 10, None],
+        }
+    )
+
+
+VERB_CASES = [
+    Step("aggregate", {"by": "region", "aggs": {"total": "sum(revenue)", "orders": "count()"}}),
+    Step("aggregate", {"aggs": {"total": "sum(revenue)", "n": "count(*)", "avg": "avg(age)"}}),
+    Step("aggregate", {"by": ["region", "month"], "aggs": {"months": "count(DISTINCT q1)"}}),
+    Step("pivot", {"index": "region", "on": "month", "values": "revenue", "agg": "sum"}),
+    Step("pivot", {"index": ["region"], "on": "month", "values": "revenue"}),
+    Step("pivot", {"index": "region", "on": "month", "values": "revenue", "agg": "last"}),
+    Step("pivot", {"index": "region", "on": "month", "agg": "count"}),
+    Step("pivot", {"index": "region", "on": "month", "values": "revenue", "agg": "count"}),
+    Step("pivot", {"index": "region", "on": "week", "values": "age", "agg": "avg"}),
+    Step("pivot", {"on": "week", "values": "revenue", "agg": "max"}),
+    Step("unpivot", {"columns": ["q1", "q2"]}),
+    Step("unpivot", {"columns": ["q2", "q1"], "into": ["quarter", "units"], "index": "region"}),
+    Step("split", {"column": "name", "by": " ", "into": ["first", "rest"]}),
+    Step("split", {"column": "name", "by": " ", "into": ["a", "b", "c"], "keep": True}),
+    Step("split", {"column": "name", "by": " ", "into": ["name", "last"]}),
+    Step("combine", {"columns": ["region", "month"], "into": "key", "separator": "-"}),
+    Step("combine", {"columns": ["region", "revenue"], "into": "label", "keep": True}),
+    Step("combine", {"columns": ["month", "region"], "into": "region"}),
+    Step("bin", {"column": "age", "breaks": [18, 65]}),
+    Step("bin", {"column": "age", "breaks": [18, 65], "closed": "left", "into": "band"}),
+    Step(
+        "bin",
+        {"column": "age", "breaks": [18, 65], "labels": ["kid", "adult", "senior"], "into": "age"},
+    ),  # fmt: skip
+    Step("bin", {"column": "revenue", "width": 5}),
+    Step("bin", {"column": "revenue", "width": 2.5}),
+    Step("slice", {"length": 2}),
+    Step("slice", {"offset": -2}),
+    Step("slice", {"offset": 1, "length": 3}),
+    Step("slice", {"offset": -8, "length": 4}),
+    Step("slice", {"offset": 4}),
+    Step("sample", {"n": 3}),
+    Step("sample", {"n": 3, "seed": 7}),
+    Step("sample", {"fraction": 0.5}),
+    Step("sample", {"n": 10}),
+]
+
+
+def check_everywhere(step: Step, frame: pl.DataFrame) -> pl.DataFrame:
+    """Apply `step` eagerly and lazily, run its Polars code and statements, and run its SQL
+    in DuckDB: all give the same rows, in the same order. Returns the result."""
+    expected = step.apply(frame)
+    assert_frame_equal(step.apply(frame.lazy()).collect(), expected)
+    assert_frame_equal(run_code(step.to_polars(), frame), expected)
+    assert_frame_equal(run_statements(step.to_polars_statements(), frame), expected)
+    conn = duckdb.connect()
+    conn.register("input", frame.to_arrow())
+    actual = pl.from_arrow(conn.sql(step.to_sql('"input"', frame.columns)).to_arrow_table())
+    assert_frame_equal(actual, expected, check_dtypes=False)
+    return expected
+
+
+@pytest.mark.parametrize("step", VERB_CASES, ids=lambda s: s.label)
+def test_verbs_agree_in_polars_and_sql(step, sales):
+    check_everywhere(step, sales)
+
+
+class TestReshaping:
+    def test_aggregate(self, sales):
+        step = Step(
+            "aggregate", {"by": "region", "aggs": {"total": "sum(revenue)", "orders": "count()"}}
+        )
+        out = step.apply(sales)
+        assert out.rows() == [("East", 13.0, 3), ("West", 27.0, 2), (None, 5.0, 1)]
+        assert step.label == "Aggregate by region: total = sum(revenue), orders = count()"
+        assert step.stateful
+        out = Step("aggregate", {"aggs": {"n": "count()", "top": "max(age)"}}).apply(sales)
+        assert out.rows() == [(6, 70)]
+        for params, error in [
+            ({"by": "region", "aggs": {"r": "revenue"}}, "'r = revenue' isn't an aggregate"),
+            ({"by": "region", "aggs": {"region": "count()"}}, "also group columns: region"),
+            ({"aggs": {}}, "'aggs' must map output names"),
+            ({"by": "nope", "aggs": {"n": "count()"}}, "not found: nope"),
+        ]:
+            with pytest.raises(StepError, match=error):
+                Step("aggregate", params).apply(sales)
+
+    def test_pivot(self, sales):
+        step = Step("pivot", {"index": "region", "on": "month", "values": "revenue", "agg": "sum"})
+        out = step.apply(sales)
+        # (West's row with no month is left out; a cell with nothing to sum is 0)
+        assert out.columns == ["region", "feb", "jan"]
+        assert out.rows() == [("East", 10.0, 3.0), ("West", 0.0, 20.0), (None, 5.0, 0.0)]
+        assert step.label == "Pivot region by month: sum(revenue)"
+        rows = Step("pivot", {"index": "region", "on": "month", "agg": "count"})
+        assert rows.apply(sales).rows() == [("East", 1, 2), ("West", 0, 1), (None, 1, 0)]
+        assert rows.label == "Pivot region by month: count()"
+        # The new columns are in order of their names, as text (as DuckDB has them)
+        weeks = Step("pivot", {"index": "region", "on": "week", "values": "q1", "agg": "first"})
+        assert weeks.apply(sales).columns == ["region", "1", "10", "2"]
+
+    def test_pivot_errors(self, sales):
+        for params, error in [
+            ({"on": "month", "agg": "sum"}, r"needs 'values' \(the column to sum\)"),
+            ({"on": "month", "values": "revenue", "agg": "total"}, "agg must be one of"),
+            ({"on": "month", "values": "q1", "index": ["region", "month"]}, "can't be in 'index'"),
+            ({"on": "nope", "values": "q1"}, "not found: nope"),
+        ]:
+            with pytest.raises(StepError, match=error):
+                Step("pivot", params).apply(sales)
+        clash = sales.rename({"q1": "jan"})
+        with pytest.raises(StepError, match="columns that 'index' already has: jan"):
+            Step("pivot", {"on": "month", "values": "revenue"}).apply(clash.lazy())
+
+    def test_unpivot(self, sales):
+        step = Step("unpivot", {"columns": ["q1", "q2"], "into": ["quarter", "units"],
+                                "index": "region"})  # fmt: skip
+        out = step.apply(sales)
+        assert out.columns == ["region", "quarter", "units"]
+        assert out.head(4).rows() == [
+            ("East", "q1", 1), ("East", "q2", 7), ("West", "q1", 2), ("West", "q2", None),
+        ]  # fmt: skip
+        assert step.label == "Unpivot q1, q2 into quarter, units"
+        assert not step.stateful
+        # Columns of different types are read as one they all fit
+        assert Step("unpivot", {"columns": ["q1", "revenue"]}).apply(sales)["value"].dtype == (
+            pl.Float64
+        )
+        for params, error in [
+            ({"columns": ["q1"], "into": ["x", "x"]}, "'into' must name two columns"),
+            ({"columns": ["q1"], "into": ["region", "v"]}, "already exist: region"),
+        ]:
+            with pytest.raises(StepError, match=error):
+                Step("unpivot", params).apply(sales)
+
+    def test_split(self, sales):
+        step = Step("split", {"column": "name", "by": " ", "into": ["first", "rest"]})
+        out = step.apply(sales)
+        assert out.columns[2:6] == ["revenue", "first", "rest", "age"]  # In the column's place
+        assert out["first"].to_list() == ["Ann", "Bo", None, "Cy", "Di", "Ed"]
+        assert out["rest"].to_list() == ["Lee", None, None, " Dee Fox", "Ma", "Ng"]
+        assert step.label == 'Split name by " " into first, rest'
+        kept = Step("split", {"column": "name", "by": " ", "into": ["a", "b"], "keep": True})
+        assert kept.apply(sales).columns[3:6] == ["name", "a", "b"]
+        for params, error in [
+            ({"into": ["a"]}, "at least two columns"),
+            ({"by": "", "into": ["a", "b"]}, "'by' must be a separator"),
+            ({"into": ["a", "region"]}, "already exist: region"),
+            ({"into": ["name", "b"], "keep": True}, "'name' is kept"),
+        ]:
+            with pytest.raises(StepError, match=error):
+                Step("split", {"column": "name", "by": " ", **params}).apply(sales)
+
+    def test_combine(self, sales):
+        step = Step("combine", {"columns": ["region", "month"], "into": "key", "separator": "-"})
+        out = step.apply(sales)
+        assert out.columns[:2] == ["key", "revenue"]
+        # (Nulls are skipped)
+        assert out["key"].to_list() == [
+            "East-feb",
+            "West-jan",
+            "East-jan",
+            "feb",
+            "West",
+            "East-jan",
+        ]
+        assert step.label == 'Combine region, month into key with "-"'
+        kept = Step("combine", {"columns": ["region", "revenue"], "into": "x", "keep": True})
+        out = kept.apply(sales)
+        assert out.columns[:4] == ["region", "month", "revenue", "x"]
+        assert out["x"][0] == "East 10.0"
+        for params, error in [
+            ({"columns": ["region"], "into": "x"}, "at least two different columns"),
+            ({"columns": ["region", "month"], "into": "region", "keep": True}, "'region' is kept"),
+            ({"columns": ["region", "month"], "into": "x", "separator": 1}, "must be text"),
+            ({"columns": ["region", "month"], "into": "name"}, "already exist: name"),
+        ]:
+            with pytest.raises(StepError, match=error):
+                Step("combine", params).apply(sales)
+
+    def test_bin(self, sales):
+        step = Step("bin", {"column": "age", "breaks": [18, 65]})
+        out = step.apply(sales)
+        assert out.columns[4:6] == ["age", "age_bin"]
+        assert out["age_bin"].to_list() == [
+            "(-inf, 18]", "(18, 65]", "(65, inf)", None, "(-inf, 18]", "(18, 65]",
+        ]  # fmt: skip
+        assert step.label == "Bin age at 18, 65"
+        left = Step("bin", {"column": "age", "breaks": [18, 65], "closed": "left", "into": "band"})
+        assert left.apply(sales)["band"].to_list() == [
+            "(-inf, 18)", "[18, 65)", "[65, inf)", None, "[18, 65)", "[65, inf)",
+        ]  # fmt: skip
+        assert left.label == "Bin age at 18, 65 into band, closed left"
+        named = Step("bin", {"column": "age", "breaks": [18], "labels": ["minor", "adult"],
+                             "into": "age"})  # fmt: skip
+        out = named.apply(sales)
+        assert out.columns == sales.columns
+        assert out["age"].to_list() == ["minor", "adult", "adult", None, "minor", "adult"]
+        width = Step("bin", {"column": "revenue", "width": 5})
+        assert width.apply(sales)["revenue_bin"].to_list() == [10, 20, None, 5, 5, 0]
+        assert width.label == "Bin revenue every 5"
+        fine = Step("bin", {"column": "revenue", "width": 2.5})
+        assert fine.apply(sales)["revenue_bin"].to_list() == [10.0, 20.0, None, 5.0, 5.0, 2.5]
+
+    def test_bin_errors(self, sales):
+        for params, error in [
+            ({}, "needs 'breaks'"),
+            ({"breaks": [1], "width": 2}, "not both"),
+            ({"width": 0}, "above 0"),
+            ({"width": 5, "labels": ["a"]}, "go with 'breaks'"),
+            ({"breaks": [5, 5]}, "must go up"),
+            ({"breaks": [5, "x"]}, "list of numbers"),
+            ({"breaks": [5], "labels": ["a"]}, "2 for 1 break"),
+            ({"breaks": [5], "closed": "both"}, "'right' or 'left'"),
+            ({"breaks": [5], "into": "region"}, "already exist: region"),
+        ]:
+            with pytest.raises(StepError, match=error):
+                Step("bin", {"column": "age", **params}).apply(sales)
+
+    def test_slice(self):
+        frame = pl.DataFrame({"i": range(10)})
+        for params, rows, label in [
+            ({"length": 3}, [0, 1, 2], "Slice: first 3 rows"),
+            ({"offset": -2}, [8, 9], "Slice: last 2 rows"),
+            ({"offset": 4, "length": 2}, [4, 5], "Slice: 2 rows from index 4"),
+            ({"offset": -3, "length": 2}, [7, 8], "Slice: 2 rows from 3 before the end"),
+            ({"offset": 8}, [8, 9], "Slice: rows from index 8"),
+            ({"offset": -12, "length": 4}, [0, 1], "Slice: 4 rows from 12 before the end"),
+            ({"offset": 20}, [], "Slice: rows from index 20"),
+        ]:
+            step = Step("slice", params)
+            assert check_everywhere(step, frame)["i"].to_list() == rows, params
+            assert step.label == label
+        for params, error in [
+            ({}, "needs an 'offset' or a 'length'"),
+            ({"length": -1}, "0 or more"),
+            ({"offset": 1.5}, "whole number"),
+        ]:
+            with pytest.raises(StepError, match=error):
+                Step("slice", params).apply(frame)
+
+    def test_sample(self):
+        frame = pl.DataFrame({"i": range(100)})
+        step = Step("sample", {"n": 10})
+        picked = check_everywhere(step, frame)["i"].to_list()
+        assert len(picked) == 10 and picked == sorted(picked)  # In their order
+        assert step.apply(frame)["i"].to_list() == picked  # The same rows every time
+        seeded = check_everywhere(Step("sample", {"n": 10, "seed": 1}), frame)
+        assert seeded["i"].to_list() != picked
+        assert check_everywhere(Step("sample", {"fraction": 0.25}), frame).height == 25
+        assert Step("sample", {"n": 500}).apply(frame).height == 100
+        assert Step("sample", {"fraction": 0.25}).label == "Sample: 25% of rows"
+        assert Step("sample", {"n": 10, "seed": 1}).label == "Sample: 10 rows (seed 1)"
+        for params, error in [
+            ({}, "needs 'n'"),
+            ({"n": 1, "fraction": 0.5}, "not both"),
+            ({"fraction": 1.5}, "from 0 to 1"),
+            ({"n": -1}, "0 or more"),
+            ({"n": 2, "seed": 1.5}, "'seed' must be a whole number"),
+        ]:
+            with pytest.raises(StepError, match=error):
+                Step("sample", params).apply(frame)
+
+    def test_concat(self, sales, tmp_path):
+        path = tmp_path / "more.csv"
+        pl.DataFrame({"region": ["North"], "revenue": [99], "extra": ["x"]}).write_csv(path)
+        step = Step("concat", {"path": str(path)})
+        out = check_everywhere(step, sales)
+        assert out.columns == [*sales.columns, "extra"]
+        assert out.row(6) == ("North", None, 99.0, None, None, None, None, None, "x")
+        assert step.label == "Concat rows from more.csv"
+        with pytest.raises(NotExportable, match="can't be exported to SQL"):
+            Step("concat", {"path": "more.xlsx"}).to_sql('"input"', sales.columns)
+
+    def test_previews(self, sales, tmp_path):
+        """Steps that keep rows' identity preview row by row; the others, by counts."""
+
+        def rows(step: Step) -> dict:
+            return diff_step(sales, step).to_dict()["rows"]
+
+        for step in [
+            Step("aggregate", {"by": "region", "aggs": {"n": "count()"}}),
+            Step("pivot", {"index": "region", "on": "month", "values": "revenue"}),
+        ]:
+            diff = diff_step(sales, step)
+            assert diff.key is None and (diff.rows_before, diff.rows_after) == (6, 3)
+        assert diff_step(sales, Step("unpivot", {"columns": ["q1", "q2"]})).rows_after == 12
+        path = tmp_path / "more.csv"
+        pl.DataFrame({"region": ["North"]}).write_csv(path)
+        assert rows(Step("concat", {"path": str(path)}))["added"] == 1
+        assert rows(Step("slice", {"length": 2}))["removed"] == 4
+        assert rows(Step("sample", {"n": 2}))["removed"] == 4
+        split = diff_step(sales, Step("split", {"column": "name", "by": " ", "into": ["a", "b"]}))
+        assert split.added_columns == ["a", "b"] and split.removed_columns == ["name"]
+
+    def test_columns_after_a_pivot_arent_known(self):
+        """A pivot's columns come from its data, so the steps after it whose SQL needs their
+        input's columns can't be exported to SQL; the others can."""
+        frame = pl.DataFrame(
+            {"region": ["E", "W", "E"], "month": ["jan", "feb", "feb"], "revenue": [1.0, 2.0, 3.0]}
+        )
+        pivot = Step("pivot", {"index": "region", "on": "month", "values": "revenue", "agg": "sum"})
+        pipeline = Pipeline(
+            schema={c: str(t) for c, t in frame.schema.items()},
+            steps=[pivot, Step("filter", {"sql": "jan >= 0"}), Step("bin", {"column": "jan",
+                                                                             "width": 10})],
+        )  # fmt: skip
+        assert pipeline.input_columns() == [frame.columns, None, None]
+        with pytest.raises(NotExportable, match="Bin jan every 10"):
+            pipeline.to_sql(source_ref='"input"')
+        pipeline.steps[2] = Step("bin", {"column": "jan", "width": 10, "into": "jan"})
+        conn = duckdb.connect()
+        conn.register("input", frame.to_arrow())
+        actual = conn.sql(pipeline.to_sql(source_ref='"input"')).to_arrow_table()
+        assert_frame_equal(pl.from_arrow(actual), pipeline.run(frame), check_dtypes=False)
+        assert pipeline.run(frame).columns == ["region", "feb", "jan"]
+
+    def test_sql_keeps_row_order_through_reshaping(self, tmp_path):
+        """Sampling, slicing, a pivot taking each group's first value, and an unpivot, over
+        data DuckDB reads in parallel: the SQL gives Polars' rows in Polars' order."""
+        n = 200_000
+        frame = pl.DataFrame({"i": range(n)}).select("i", k=pl.col("i") % 97, g=pl.col("i") % 1_000)
+        path = tmp_path / "rows.parquet"
+        frame.write_parquet(path, row_group_size=5_000)
+        pipeline = Pipeline(
+            source={"path": str(path), "format": "parquet"},
+            schema={c: str(t) for c, t in frame.schema.items()},
+            steps=[
+                Step("sample", {"fraction": 0.3, "seed": 3}),
+                Step("slice", {"offset": -40_000, "length": 30_000}),
+                Step("bin", {"column": "g", "width": 250, "into": "g"}),
+                Step("pivot", {"index": "k", "on": "g", "values": "i", "agg": "first"}),
+                Step("unpivot", {"columns": ["0", "500"], "into": ["g", "i"]}),
+            ],
+        )
+        result = pl.from_arrow(duckdb.connect().sql(pipeline.to_sql()).to_arrow_table())
+        expected = pipeline.run()
+        assert expected.columns == ["k", "250", "750", "g", "i"]
+        assert expected.height == 194 and expected["i"].null_count() == 0
+        assert_frame_equal(result, expected, check_dtypes=False)
 
 
 class TestStepBehavior:

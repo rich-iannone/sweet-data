@@ -178,6 +178,39 @@ def trips(path: Path, n: int = 5_000_000) -> None:
     ).sink_parquet(path)
 
 
+def sales(path: Path, n: int = 240) -> None:
+    """Sales lines: four regions over the first six months of 2026, with whole-dollar
+    amounts (so the totals by region and month are whole too)."""
+    i = pl.int_range(0, n, eager=True)
+    regions = {0: "North", 1: "South", 2: "East", 3: "West"}
+    pl.DataFrame({"sale_id": i + 1}).with_columns(
+        region=(i * 7 % 4).replace_strict(regions),
+        month=pl.format("2026-0{}", i // 4 % 6 + 1),
+        rep=pl.format("rep {}", i % 9 + 1),
+        revenue=i * 7919 % 900 + 100,
+    ).write_csv(path)
+
+
+def stores(path: Path) -> None:
+    """Revenue by store, a column per quarter, as a spreadsheet keeps it; each store is a
+    city and a branch."""
+    pl.DataFrame(
+        {
+            "store": [
+                "Lisbon / Baixa",
+                "Lisbon / Belém",
+                "Porto / Ribeira",
+                "Porto / Foz",
+                "Braga / Centro",
+            ],
+            "q1": [18_400, 9_250, 21_800, 7_900, 12_300],
+            "q2": [19_100, 11_600, 24_500, 8_450, 9_800],
+            "q3": [22_700, 12_900, 26_100, 10_200, 11_050],
+            "q4": [20_300, 9_700, 23_400, 9_100, 13_600],
+        }
+    ).write_csv(path)
+
+
 FILES = {
     "orders.parquet": orders,
     "readings.parquet": readings,
@@ -187,4 +220,6 @@ FILES = {
     "shop.duckdb": shop_duckdb,
     "app.sqlite": shop_sqlite,
     "trips.parquet": trips,
+    "sales.csv": sales,
+    "stores.csv": stores,
 }

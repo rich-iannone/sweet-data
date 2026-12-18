@@ -33,7 +33,7 @@ import polars as pl
 
 from . import databases
 from .io import READERS, format_for_path, read_file
-from .steps import NotExportable, Step, StepError, q
+from .steps import STEP_TYPES, NotExportable, Step, StepError, q
 
 PIPELINE_VERSION = 1
 PIPELINE_SUFFIX = ".sweet.yaml"
@@ -144,14 +144,17 @@ class Pipeline:
 
     def input_columns(self) -> list[list[str] | None]:
         """Each step's input columns (None where they aren't known: with no source schema,
-        or after a step that fails on it). A step that's switched off sees the input of the
-        step after it."""
+        after a step that fails on it, or after a pivot, whose columns are its data's
+        values). A step that's switched off sees the input of the step after it."""
         columns = list(self.schema) if self.schema else None
         sample = self._empty_input()
         inputs = []
         for step in self.steps:
             inputs.append(columns)
             if not step.enabled:
+                continue
+            if step.kind in STEP_TYPES and step.type.columns_from_data:
+                sample, columns = None, None
                 continue
             try:
                 sample = step.apply(sample) if sample is not None else None

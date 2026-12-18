@@ -1,0 +1,202 @@
+title: "R2, PR 4: steps that summarize and reshape"
+summary: >
+  Nine new kinds of step: `aggregate`, `pivot` and `unpivot`, `split` and `combine` columns,
+  `bin` numbers into ranges, `slice` and `sample` rows, and `concat` another file's rows
+  below. Before, an agent (or a pipeline) that wanted a summary or a long table had to write
+  it as a `sql` step, or couldn't at all. Each new kind previews its effect, compiles to
+  Polars and to DuckDB SQL (and so dbt), and says in plain words why it can't run when it
+  can't. An agent's pivot on a masked column is refused, since it would show the masked
+  values as column names. Both scenes were recorded live, in real time, in a scratch Rex
+  session, with a scripted agent talking to `sweet mcp` over stdio, as Claude Code does.
+base: main
+data: data.py
+
+scenes:
+  - id: pivot
+    title: A table of revenue by region and month, proposed and accepted in the viewer
+    note: >
+      The agent opens 240 sales lines in Sweet beside itself and proposes two steps: the
+      totals by region and month, then a pivot with a column for each month. The person
+      accepts both with `a`, and reads them as SQL in the steps panel.
+    rex: true
+    compare: true
+    files: [sales.csv]
+    panes: [[58, 34], [106, 34]]
+    chat:
+      - say: >-
+          Open sales.csv beside you. I'd like the revenue by region and month: a row for each
+          region and a column for each month.
+      - call: launch_session
+        args: {targets: [sales.csv]}
+        lines: 2
+        pause: 3
+      - call: propose_step
+        args:
+          step:
+            kind: aggregate
+            params: {by: [region, month], aggs: {total: sum(revenue)}}
+        lines: 4
+        pause: 3
+      - call: propose_step
+        args:
+          step:
+            kind: pivot
+            params: {index: region, on: month, values: total}
+        lines: 4
+        pause: 3
+      - reply: >-
+          I've proposed two steps: the total for each region and month, then a pivot with a
+          column for each month. Press a in Sweet to accept each one.
+        pause: 1
+      - call: wait
+        args: {timeout: 120}
+        lines: 4
+      - reply: >-
+          Both are in: a row for each of the four regions, and a column for each month. The
+          steps export to SQL too.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1.5
+        caption: The agent opens the sales lines in Sweet beside itself
+        still: false
+      - turn: 3
+        caption: >
+          The agent proposes the totals by region and month as an `aggregate` step, and its
+          preview says 240 lines become 24. Before, there was no such kind of step
+        highlight:
+          - match: "Proposed \\(id \\w+\\)|Unknown step type[^│]*[^│ ]"
+          - match: "Effect: −216 rows[^│]*[^│ ]"
+          - match: "agent:claude propose(s|d[^│]*[^│ ])"
+      - turn: 4
+        caption: >
+          The pivot is checked on top of the pending aggregate, and its preview has the new
+          columns, one for each month. Before, `pivot` was unknown too
+        highlight:
+          - match: "Proposed \\(id \\w+, on top of 1 pending|Unknown step type 'pivot'[^│]*[^│ ]"
+          - match: "Effect: −20 rows[^│]*[^│ ]"
+      - turn: 5
+        until: "● wait\\("
+        settle: 1.5
+        still: false
+      - send: a
+        until: "Accepted Aggregate"
+        timeout: 5
+        caption: >
+          `a` accepts the aggregate: 240 lines become 24 totals, one for each region and
+          month. Before, there was nothing to accept
+        highlight:
+          - match: "Accepted Aggregate[^│]*[^│ ]"
+          - match: "\\d+ rows × \\d+ cols"
+      - send: a
+        turn: 6
+        settle: 1.2
+        caption: >
+          The second `a` pivots the totals: a row for each region, a column for each month,
+          and `wait` tells the agent both were accepted. Before, the sales lines were as
+          they started
+        highlight:
+          - match: "\\d+ rows × \\d+ cols"
+          - match: "Accepted \\[\\w+\\] Pivot[^│]*[^│ ]|Nothing is waiting[^│]*[^│ ]"
+      - send: t
+        settle: 1
+        still: false
+      - send: L
+        settle: 1.2
+        caption: >
+          In the steps panel, `L` shows both steps as SQL: the aggregate as a SELECT that sums
+          the revenue, and the pivot as DuckDB's PIVOT. Before, the panel had only the source
+        highlight:
+          - match: 'SELECT "region", "month", sum\(revenue\)'
+          - match: 'PIVOT \(SELECT[^…│]*…?'
+      - turn: 7
+        settle: 2
+        hold: 3
+        still: false
+
+  - id: tidy
+    title: A spreadsheet's quarters made long, split, and banded by a headless agent
+    note: >
+      With no viewer open, the agent works in a headless session. The stores' revenue has a
+      column for each quarter. The agent unpivots the quarters into rows, splits each store
+      into its city and branch, puts the revenue into bands, and exports the steps as SQL.
+    rex: true
+    compare: true
+    files: [stores.csv]
+    panes: [[100, 46]]
+    chat:
+      - say: >-
+          stores.csv has a column for each quarter. Make it a row for each store and quarter,
+          split the store into city and branch, and band the revenue: up to 10k, 10k to 20k,
+          and over 20k. Then show me some rows, and write the steps out as SQL.
+      - call: open
+        args: {target: stores.csv}
+        lines: 2
+        pause: 1
+      - call: propose_step
+        args:
+          step:
+            kind: unpivot
+            params: {columns: [q1, q2, q3, q4], into: [quarter, revenue]}
+        lines: 2
+        pause: 2
+      - call: propose_step
+        args:
+          step:
+            kind: split
+            params: {column: store, by: " / ", into: [city, branch]}
+        lines: 2
+        pause: 2
+      - call: propose_step
+        args:
+          step:
+            kind: bin
+            params:
+              column: revenue
+              breaks: [10000, 20000]
+              labels: [up to 10k, 10k to 20k, over 20k]
+              into: band
+        lines: 2
+        pause: 2
+      - call: view
+        args: {limit: 8}
+        lines: 11
+        pause: 2
+      - call: export
+        args: {path: stores.sql, what: sql}
+        lines: 1
+        pause: 1
+      - reply: >-
+          Done: 20 rows, one for each store and quarter, with the city and branch apart and
+          a band for the revenue. stores.sql has the three steps as one DuckDB query.
+        pause: 4
+    steps:
+      - turn: 3
+        settle: 1
+        caption: >
+          `unpivot` makes the four quarter columns into rows: five stores become 20 rows, with
+          the quarter and its revenue in two new columns. Before, it was an unknown kind
+        highlight:
+          - match: "Applied \\(step \\w+\\)\\.|Unknown step type[^│]*[^│ ]"
+          - match: "Effect: \\+15 rows[^│]*[^│ ]"
+      - turn: 5
+        settle: 1
+        caption: >
+          `split` takes the city and branch apart, and `bin` puts each revenue into a named
+          band. Before, both were unknown
+        highlight:
+          - match: "Effect: \\+2 cols[^│]*[^│ ]|Unknown step type 'split'[^│]*[^│ ]"
+          - match: "Effect: \\+1 col\\b|Unknown step type 'bin'[^│]*[^│ ]"
+      - turn: 7
+        settle: 1
+        caption: >
+          The rows, with the city, the branch, the quarter, and the band, and the export
+          writes the three steps as SQL. Before, the rows were as in the file, and the export
+          had no steps
+        highlight:
+          - match: "\\| # \\| city[^│]*[^│ ]|\\| # \\| store[^│]*[^│ ]"
+          - match: '\{"path":"stores.sql","steps":\d\}'
+      - turn: 8
+        settle: 2
+        hold: 3
+        still: false

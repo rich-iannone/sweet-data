@@ -104,7 +104,7 @@ class TableDiff:
         parts = []
         if self.key is None and self.rows_before != self.rows_after:
             delta = self.rows_after - self.rows_before
-            parts.append(f"{delta:+,} rows")
+            parts.append(f"{'+' if delta > 0 else '−'}{abs(delta):,} rows")
         if self.rows_added:
             parts.append(f"+{self.rows_added:,} rows")
         if self.rows_removed:
