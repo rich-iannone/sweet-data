@@ -5,7 +5,8 @@
 `chat.json` has the chat's `turns`, each shown in the terminal as it happens:
 
     {"say": text}               the person's message
-    {"call": tool, "args": {}}  a tool call, and the first `lines` (default 2) of its result
+    {"call": tool, "args": {}}  a tool call (dimmed while it runs), and the first `lines`
+                                (default 2) of its result
     {"reply": text}             the agent's answer
     {"person": [args]}          the person runs `sweet args` in a pane beside the agent's
     {"pause": seconds}          a wait (every turn is followed by one, of 1.5 s by default)
@@ -57,12 +58,20 @@ async def say(text: str) -> None:
     sys.stdout.write(" " * max(width() - len(text) - 2, 0) + f"{RESET}\n\n")
 
 
-def show_call(tool: str, args: dict[str, Any], result: str, error: bool, lines: int) -> None:
+def call_head(tool: str, args: dict[str, Any]) -> str:
     shown = ", ".join(f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in args.items())
     head = f"{tool}({shown})"
-    if len(head) > width() - 3:
-        head = head[: width() - 5] + "…)"
-    print(f"{RED if error else GREEN}●{RESET} {BOLD}{head}{RESET}")
+    return head if len(head) <= width() - 3 else head[: width() - 5] + "…)"
+
+
+def show_running(head: str) -> None:
+    """A call's head, dimmed while it runs (it fits on a line, so it's redrawn after)."""
+    sys.stdout.write(f"{DIM}● {head}{RESET}")
+    sys.stdout.flush()
+
+
+def show_call(head: str, result: str, error: bool, lines: int) -> None:
+    print(f"\r\x1b[2K{RED if error else GREEN}●{RESET} {BOLD}{head}{RESET}")
     body = wrap(result, 5)
     if len(body) > lines:
         body = [*body[: lines - 1], f"… +{len(body) - lines + 1} lines"]
@@ -113,15 +122,11 @@ async def main(path: Path) -> None:
                     if "say" in turn:
                         await say(turn["say"])
                     elif "call" in turn:
+                        head = call_head(turn["call"], turn.get("args", {}))
+                        show_running(head)
                         result = await client.call_tool(turn["call"], turn.get("args", {}))
                         text = "\n".join(c.text for c in result.content if c.type == "text")
-                        show_call(
-                            turn["call"],
-                            turn.get("args", {}),
-                            text,
-                            bool(result.is_error),
-                            turn.get("lines", 2),
-                        )
+                        show_call(head, text, bool(result.is_error), turn.get("lines", 2))
                     elif "reply" in turn:
                         reply(turn["reply"])
                     elif "person" in turn:
