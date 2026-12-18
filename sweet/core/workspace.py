@@ -1138,6 +1138,19 @@ class Workspace:
 
         return self
 
+    def make_sheet(self, df: pl.DataFrame, name: str = "untitled") -> str:
+        """Add `df`, made in Sweet rather than read from somewhere, as a new sheet, and make
+        it current. Returns its name: `name`, or `name_2` (and so on) if that's taken.
+
+        Its pipeline keeps the data as its source (if it's small enough), so it replays.
+        """
+        from .create import inline_source
+
+        name = self._unique_sheet_name(name)
+        self.load_df(df, name=name, source=inline_source(df))
+        self._workbook.set_current_sheet(name)
+        return name
+
     # -------------------------------------------------------------------------
     # Transformations
     # -------------------------------------------------------------------------
