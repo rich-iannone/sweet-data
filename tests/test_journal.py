@@ -142,7 +142,7 @@ class TestAmendStep:
         ws.apply_step(Step("move", {"columns": ["name"], "after": "age"}))
         ws.amend_step(Step("move", {"columns": ["name"], "to": "last"}))
         assert ws.df.columns == ["age", "score", "name"]
-        assert [s.label for s in ws.steps()] == ["Move: name last"]
+        assert [s.label for s in ws.steps()] == ["move name to last"]
         assert [op.step["kind"] for op in ws.history() if op.step] == ["move"]
         assert ws.audit.entries[-1].action == "amend"
         assert ws.audit.verify() is None
@@ -151,7 +151,7 @@ class TestAmendStep:
         assert ws.steps() == [] and not ws.can_undo
         ws.redo()
         assert ws.df.columns == ["age", "score", "name"]
-        assert [s.label for s in ws.steps()] == ["Move: name last"]
+        assert [s.label for s in ws.steps()] == ["move name to last"]
 
     def test_amend_works_on_lazy_sheets(self, csv_file):
         ws = Workspace().read(csv_file, lazy=True)
@@ -180,7 +180,7 @@ class TestAmendStep:
         with pytest.raises(ValueError, match="not found"):
             ws.amend_step(Step("move", {"columns": ["nope"], "to": "first"}))
         assert ws.df.columns == ["age", "score", "name"]
-        assert [s.label for s in ws.steps()] == ["Move: name last"]
+        assert [s.label for s in ws.steps()] == ["move name to last"]
 
 
 class TestUndoRedoFixes:
