@@ -1610,7 +1610,10 @@ class ViewerApp(App):
         proposals = [
             (p.id, p.step, p.author) for p in self.workspace.proposals if p.sheet == view.sheet
         ]
-        panel.show(where, self.workspace.steps(view.sheet), proposals, at_step=view.at_step)
+        pipeline = self.workspace.pipeline(view.sheet)
+        # (The SQL of a dedupe of whole rows names the columns it's given)
+        columns = pipeline.input_columns() if panel.language == "sql" else None
+        panel.show(where, pipeline.steps, proposals, at_step=view.at_step, columns=columns)
 
     def action_toggle_steps(self) -> None:
         panel = self.steps_panel
