@@ -1,0 +1,188 @@
+title: "R2, PR 5: making a sheet"
+summary: >
+  An agent's new `create_sheet` tool, and the person's new `sweet new`, make a small table
+  from rows, from CSV text, or from column names and types. The agent's result shows the
+  whole table, so it can check it in the chat, and the person sees it open as a new sheet.
+  A sheet made in Sweet has no file behind it, so its pipeline now keeps its rows: saving
+  the steps keeps the whole sheet, and `sweet run` replays it. Before, an agent had no way
+  to make a table, `sweet new` was read as a file called "new", and the steps of a sheet
+  typed in by hand replayed on nothing. Both scenes were recorded live, in real time, in a
+  scratch Rex session, with a scripted agent talking to `sweet mcp` over stdio, as Claude
+  Code does.
+base: main
+data: data.py
+
+scenes:
+  - id: agent
+    title: The agent makes a table of targets, then a column for each one's share
+    note: >
+      The agent opens an empty viewer beside itself and makes the targets with
+      `create_sheet`, typed as text, whole numbers, and dates. It sees the four rows in the
+      result, then proposes a column for each region's share of the total, which the person
+      accepts with `a`. The steps panel says the sheet was made in Sweet, and `p` saves the
+      pipeline, rows and all.
+    rex: true
+    compare: true
+    panes: [[60, 32], [96, 32]]
+    chat:
+      - say: >-
+          Open Sweet beside you and make a table of this quarter's targets: East 120, West 95,
+          North 80, and South 110, each due 2026-03-31. Then add each region's share of the
+          total.
+      - call: launch_session
+        args: {targets: []}
+        lines: 2
+        pause: 2.5
+      - call: create_sheet
+        args:
+          name: targets
+          rows:
+            - {region: East, target: 120, due: "2026-03-31"}
+            - {region: West, target: 95, due: "2026-03-31"}
+            - {region: North, target: 80, due: "2026-03-31"}
+            - {region: South, target: 110, due: "2026-03-31"}
+        lines: 9
+        pause: 3
+      - call: propose_step
+        args:
+          step:
+            kind: mutate
+            params: {column: share, sql: "round(target / sum(target) OVER (), 3)"}
+        lines: 4
+        pause: 2
+      - reply: >-
+          I've made the targets sheet (four regions, the targets as whole numbers and the
+          dates as dates) and proposed a share column. Press a in Sweet to accept it.
+        pause: 1
+      - call: wait
+        args: {timeout: 120}
+        lines: 3
+      - reply: >-
+          The shares are in: East has the biggest, at 29.6% of the total.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1.5
+        caption: The agent opens an empty viewer beside itself
+        still: false
+      - turn: 3
+        settle: 1.2
+        caption: >
+          `create_sheet` makes the targets as a new sheet in the viewer, with the targets as
+          Int64 and the dates as Date, and the agent reads all four rows in the result.
+          Before, there was no such tool, and the viewer stayed empty
+        highlight:
+          - match: "Made the sheet 'targets'[^│]*[^│ ]|Unknown tool[^│]*[^│ ]"
+          - match: "4 rows × 3 cols"
+          - match: "Made the sheet targets[^│]*[^│ ]"
+      - turn: 5
+        until: "● wait\\("
+        settle: 1.2
+        caption: >
+          The share of the total is a proposal on the made sheet like any other: the agent
+          sees its effect, a new column, and the person gets the keys to decide. Before,
+          with no sheet, there was nothing to propose it on
+        highlight:
+          - match: "Proposed \\(id \\w+\\)|No such sheet[^│]*[^│ ]"
+          - match: "agent:claude propose(s|d[^│]*[^│ ])"
+      - send: a
+        turn: 7
+        settle: 1.2
+        caption: >
+          Accepting it gives each region its share, and `wait` tells the agent. Before,
+          there was nothing to accept
+        highlight:
+          - match: "4 rows × 4 cols"
+          - match: "Accepted \\[\\w+\\] Mutate[^│]*[^│ ]|Nothing is waiting[^│]*[^│ ]"
+      - send: t
+        settle: 1.2
+        compare: false
+        caption: >
+          The steps panel's source says the sheet was made in Sweet: its pipeline holds the
+          four rows, so the steps replay without a file
+        highlight:
+          - match: "◆ source made in Sweet"
+      - send: escape p
+        settle: 0.8
+        still: false
+      - send: enter
+        settle: 1.2
+        hold: 3
+        compare: false
+        caption: >
+          Saving the pipeline (`p`) saves the sheet with it. Before, a typed-in sheet's saved
+          steps replayed on nothing, so quitting still warned that it was never saved
+        highlight:
+          - match: "Saved 1 step\\(s\\) to targets\\.sweet\\.yaml"
+
+  - id: cli
+    title: "`sweet new` from the shell, then the agent works on it"
+    note: >
+      The person starts a sheet from the shell, naming its columns and types and giving two
+      rows, and types a third into it. The agent attaches to that viewer and totals the
+      targets.
+    rex: true
+    compare: true
+    panes: [[60, 30], [96, 30]]
+    chat:
+      - say: >-
+          I'm starting a sheet of targets with sweet new. Once I've added North, what's the
+          total?
+        pause: 0.5
+      - person:
+          - new
+          - "region"
+          - "target: Int64"
+          - "due: Date"
+          - -r
+          - East,120,2026-03-31
+          - -r
+          - West,95,2026-03-31
+          - -n
+          - targets
+        pause: 9
+      - call: attach
+        lines: 2
+        pause: 1
+      - call: query
+        args: {sql: "SELECT count(*) AS regions, sum(target) AS total FROM targets"}
+        lines: 6
+        pause: 1
+      - reply: The three regions' targets add up to 295.
+        pause: 4
+    steps:
+      - turn: 2
+        until: "targets"
+        settle: 2.5
+        caption: >
+          `sweet new region "target: Int64" "due: Date" -r East,120,2026-03-31 -r …` opens a
+          sheet with those columns, of those types, and the two rows. Before, there was no
+          `new` command, so Sweet stopped at `-r`
+        highlight:
+          - match: "2 rows × 3 cols|No such option[^│]*[^│ ]"
+          - match: "New sheet targets[^│]*[^│ ]"
+      - send: +
+        settle: 0.8
+        still: false
+        compare: false
+      - send: enter North enter
+        settle: 0.6
+        still: false
+        compare: false
+      - send: l enter 80 enter
+        settle: 0.8
+        compare: false
+        caption: >
+          After `+` adds a row, the person types North, then 80 under target: the column
+          stays Int64, as `sweet new` typed it
+        highlight:
+          - match: "3 rows × 3 cols"
+      - turn: 5
+        settle: 1.5
+        hold: 3
+        compare: false
+        caption: >
+          The agent attaches to the viewer `sweet new` opened, and totals the three targets
+          with `query`
+        highlight:
+          - match: "\\| 3 \\| 295 \\|"
