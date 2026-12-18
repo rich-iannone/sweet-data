@@ -58,69 +58,60 @@ class FileBrowserModal(ModalScreen[str]):
     }
 
     #file-browser {
-        width: 95;
-        height: 45;
+        width: 96;
+        max-width: 100%;
+        height: 32;
+        max-height: 100%;
         background: $surface;
         border: thick $primary;
-        padding: 1;
-    }
-
-    #file-browser .modal-title {
-        text-style: bold;
-        text-align: center;
-        margin-bottom: 1;
-        color: $primary;
+        border-title-color: $primary;
+        border-title-style: bold;
+        padding: 0 1;
     }
 
     #file-browser .instructions {
-        text-align: center;
-        margin-bottom: 1;
         color: $text-muted;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
     }
 
     .directory-shortcuts {
-        height: 5;
-        margin-bottom: 1;
-        layout: horizontal;
-        align: center middle;
+        height: 1;
+        margin: 1 0;
     }
 
     .directory-shortcuts Button {
-        margin: 0 1;
-        min-width: 8;
-        height: 3;
+        margin-right: 1;
+        min-width: 0;
     }
 
     #directory-tree {
-        height: 17;
-        border: solid $secondary;
-        margin-bottom: 1;
+        height: 1fr;
+        background: $boost;
     }
 
     #selected-file {
-        height: 6;
-        background: $surface-darken-1;
-        border: solid $primary;
-        padding: 1;
-        margin-bottom: 1;
+        height: 1;
+        margin-top: 1;
     }
 
     .selected-file-label {
+        width: auto;
         text-style: bold;
         color: $primary;
     }
 
     .selected-file-path {
+        width: 1fr;
         color: $accent;
+        text-wrap: nowrap;
+        text-overflow: ellipsis;
     }
 
     .error-message {
         color: $error;
-        background: $error-darken-2;
-        padding: 1;
-        margin-bottom: 1;
-        text-align: center;
-        border: solid $error;
+        height: auto;
+        margin-top: 1;
     }
 
     .error-message.hidden {
@@ -128,14 +119,18 @@ class FileBrowserModal(ModalScreen[str]):
     }
 
     .modal-buttons {
-        height: 3;
-        align: center middle;
-        layout: horizontal;
+        height: 1;
+        align-horizontal: right;
+        margin-top: 1;
     }
 
     .modal-buttons Button {
-        margin: 0 2;
-        min-width: 12;
+        margin-left: 2;
+        min-width: 10;
+    }
+
+    #cancel-file {
+        background: $panel-lighten-1;
     }
     """
 
@@ -149,42 +144,51 @@ class FileBrowserModal(ModalScreen[str]):
 
     def compose(self) -> ComposeResult:
         """Compose the modal content."""
-        with Vertical(id="file-browser"):
-            yield Static("Select Data File", classes="modal-title")
-            yield Static("Navigate and click on a file to select it", classes="instructions")
+        dialog = Vertical(id="file-browser")
+        dialog.border_title = "Open a file"
+        with dialog:
+            yield Static(
+                "⏎ or a click picks a file · Tab moves on · Esc cancels",
+                classes="instructions",
+            )
 
             # Directory shortcuts for quick navigation
             with Horizontal(classes="directory-shortcuts"):
-                yield Button("CWD", id="nav-current", variant="default")
-                yield Button("Home", id="nav-home", variant="default")
-                yield Button("Desktop", id="nav-desktop", variant="default")
-                yield Button("Documents", id="nav-documents", variant="default")
-                yield Button("Downloads", id="nav-downloads", variant="default")
+                yield Button("CWD", id="nav-current", compact=True)
+                yield Button("Home", id="nav-home", compact=True)
+                yield Button("Desktop", id="nav-desktop", compact=True)
+                yield Button("Documents", id="nav-documents", compact=True)
+                yield Button("Downloads", id="nav-downloads", compact=True)
 
             # Directory tree for file navigation (filtered for data files)
             yield DataDirectoryTree(str(self.initial_path), id="directory-tree")
 
             # Display selected file
-            with Vertical(id="selected-file"):
-                yield Static("Selected file:", classes="selected-file-label")
-                yield Static("No file selected", id="selected-path", classes="selected-file-path")
+            with Horizontal(id="selected-file"):
+                yield Static("File ", classes="selected-file-label")
+                yield Static("none picked yet", id="selected-path", classes="selected-file-path")
 
             # Error message area
             yield Static("", id="error-message", classes="error-message hidden")
 
             # Buttons
             with Horizontal(classes="modal-buttons"):
-                yield Button("Cancel", id="cancel-file", variant="error")
-                yield Button("Load File", id="load-file", variant="primary", disabled=True)
+                yield Button("Cancel", id="cancel-file", compact=True)
+                yield Button(
+                    "Open (⏎)", id="load-file", variant="primary", disabled=True, compact=True
+                )
 
     def on_directory_tree_file_selected(self, event: DirectoryTree.FileSelected) -> None:
         """Handle file selection in the directory tree."""
         file_path = event.path
         self.selected_file_path = file_path
 
-        # Update the selected file display
+        # Update the selected file display (from the tree's folder, so the name shows
+        # in a narrow window)
         selected_path = self.query_one("#selected-path", Static)
-        selected_path.update(str(file_path))
+        root = Path(self.query_one("#directory-tree", DataDirectoryTree).path)
+        path = Path(file_path)
+        selected_path.update(str(path.relative_to(root) if path.is_relative_to(root) else path))
 
         # Enable the load button
         load_button = self.query_one("#load-file", Button)
@@ -441,7 +445,7 @@ class FileBrowserModal(ModalScreen[str]):
                 # Clear any selected file since we're navigating
                 self.selected_file_path = None
                 selected_path = self.query_one("#selected-path", Static)
-                selected_path.update("No file selected")
+                selected_path.update("none picked yet")
 
                 # Disable load button
                 load_button = self.query_one("#load-file", Button)
