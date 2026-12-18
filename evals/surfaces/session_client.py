@@ -27,6 +27,7 @@ from .mcp_client import MCPAgentClient
 # No viewer is attached in evals, so UI-only tools are left out
 SESSION_EVAL_TOOLS = {t.name for t in TOOLS} - {
     "launch_session",
+    "attach",
     "screen",
     "command",
     "demo",
