@@ -170,7 +170,7 @@ class TestPreviewsAndProposals:
         assert ws.preview_proposal(rename.id).rows_removed == 0
         assert "k" in ws.stacked_frame().lazy().collect_schema()
         assert ids(ws) == [3, 1, 4]  # Nothing applied
-        with pytest.raises(ValueError, match="in order: accept or reject 'Rename"):
+        with pytest.raises(ValueError, match="in order: accept or reject 'rename amount_k -> k'"):
             ws.accept(uses.id)
         ws.accept(rename.id)
         ws.accept(uses.id)
