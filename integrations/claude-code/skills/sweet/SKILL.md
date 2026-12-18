@@ -14,13 +14,15 @@ highlight, and every change you propose, as a diff they accept or reject.
 1. Call `status`. It tells you the agent mode, who has control, the open sheets, and any
    masks.
    - `read-only`: look and explain; don't propose changes.
-   - `propose` (the default): your changes become proposals the person reviews.
-   - `auto`: your steps apply directly (they're still undoable).
+   - `propose` (a viewer's default): your changes become proposals the person reviews.
+   - `auto` (a headless session's default, with nobody to review): your steps apply
+     directly. They're still undoable, so check each one's effect and `undo` a mistake.
 2. If no viewer is attached (`status` shows `"ui": false`) and the person wants to watch,
    call `launch_session` with the data. In tmux, Zellij, Rex, WezTerm, kitty, or iTerm2 it
    opens a viewer in a pane beside you and attaches to it. Elsewhere, it says what to ask
    the person to run; once they have, call `attach`.
-3. If no sheet is open, `open` the data.
+3. If no sheet is open, `open` the data. The result says which sheet is now current: calls
+   without `sheet` use it (a database opens a sheet per table, on the first one).
 
 ## Look before you change anything
 
@@ -37,6 +39,9 @@ highlight, and every change you propose, as a diff they accept or reject.
   `{"kind": "mutate", "params": {"column": "region", "sql": "UPPER(TRIM(region))"}}`.
 - One logical change per step, with a clear label. The response previews the effect (rows
   removed, cells changed); check that it matches your intent before moving on.
+- A cast stops at a value that doesn't fit the type, and the error says what would let it
+  through: `"numbers": true` reads the number in text like "$1,234.50", and `"strict": false`
+  makes the values that don't fit null. Only turn off strict when losing them is right.
 - In `propose` mode, proposals stack: each is previewed on top of the ones still pending,
   so you can propose a short chain (a cast, then a column computed from it). Keep it to a
   few steps the person can review one by one.
