@@ -20,17 +20,31 @@ REPLACE_HINT = "⏎ preview · ∅ for null · Esc close"
 class FindBar(Vertical):
     """Find text, a whole cell's value, or a regular expression; and replace it."""
 
+    #: (Unscoped, so a rule can start from the screen's breakpoint class)
+    SCOPED_CSS = False
     DEFAULT_CSS = """
     FindBar { height: auto; background: $panel; padding: 0 1; }
     FindBar.hidden { display: none; }
     FindBar > Horizontal { height: 1; }
     FindBar Label { width: 8; color: $text-muted; }
     FindBar Input { width: 1fr; max-width: 44; background: $boost; }
-    FindBar #find-count { width: 16; margin: 0 1; color: $text-muted; text-wrap: nowrap; }
+    FindBar #find-count {
+        width: 16; margin: 0 1; color: $text-muted; text-wrap: nowrap; text-overflow: ellipsis;
+    }
     FindBar #find-count.-none { color: $error; }
+    FindBar #find-options { width: auto; height: 1; }
     FindBar Checkbox { margin-right: 1; background: $panel; }
-    FindBar #find-note { width: 1fr; margin-left: 1; color: $text-muted; text-wrap: nowrap; }
+    FindBar #find-note {
+        width: 1fr; margin-left: 1; color: $text-muted; text-wrap: nowrap; text-overflow: ellipsis;
+    }
     FindBar #find-note.-error { color: $error; }
+    /* In a narrow window, the options go on a line of their own under the search */
+    Screen.-narrow FindBar #find-row {
+        layout: grid; grid-size: 3; grid-columns: 8 30 18; height: 2;
+    }
+    Screen.-narrow FindBar #find-options { column-span: 3; padding-left: 8; }
+    /* (And both fields are 30 wide, so the keys beside them fit at 80 columns) */
+    Screen.-narrow FindBar #find-replace { width: 30; }
     """
 
     BINDINGS = [
@@ -60,13 +74,14 @@ class FindBar(Vertical):
         """The bar was closed (Esc)."""
 
     def compose(self) -> ComposeResult:
-        with Horizontal():
+        with Horizontal(id="find-row"):
             yield Label("Find")
             yield Input(id="find-query", compact=True)
             yield Static("", id="find-count")
-            yield Checkbox("Match case", id="find-case", compact=True)
-            yield Checkbox("Whole cell", id="find-cell", compact=True)
-            yield Checkbox("Regex", id="find-regex", compact=True)
+            with Horizontal(id="find-options"):
+                yield Checkbox("Match case", id="find-case", compact=True)
+                yield Checkbox("Whole cell", id="find-cell", compact=True)
+                yield Checkbox("Regex", id="find-regex", compact=True)
         with Horizontal():
             yield Label("Replace")
             yield Input(placeholder="replacement", id="find-replace", compact=True)
