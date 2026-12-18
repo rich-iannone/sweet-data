@@ -64,7 +64,8 @@ def _keep_piped_stdin() -> int | None:
 
 
 @click.group(cls=SweetGroup, invoke_without_command=True)
-@click.version_option()
+# (By the name on PyPI: a distribution called `sweet` could be another project)
+@click.version_option(package_name="sweet-data")
 @click.option("--file", "-f", type=str, help="Data to open (same as a positional TARGET)")
 @click.option(
     "--db", type=str, help="Database to open (e.g. postgres://user:pass@host:5432/db, or a file)"

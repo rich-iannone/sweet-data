@@ -82,10 +82,14 @@ sweet exports/                               # a directory (hive-partitioned Par
 sweet s3://bucket/events/*.parquet           # or gs://, or az://
 sweet hf://datasets/org/name                 # a Hugging Face dataset
 sweet https://example.com/data.csv
+sweet shop.duckdb app.sqlite                 # databases: a sheet for each table and view
+sweet postgres://user@host:5432/analytics    # or mysql://
 cat data.csv | sweet
 ```
 
 Sweet reads Parquet, CSV, TSV, JSON, NDJSON, Arrow (Feather), Avro, and Excel. Large, remote, and multi-file data is scanned lazily with [Polars](https://pola.rs), so Sweet reads what the screen needs rather than the whole thing, and the statistics over every row fill in behind you. The ten million trips above are on screen half a second after the command (on an M3 Pro laptop), and sorted by a column, any row of them, even the five-millionth, is a tenth of a second away. Raced against VisiData, tabiew, and csvlens on the same ten million rows, Sweet got to the last row and sorted soonest, from Parquet and from CSV alike: the last row of the Parquet file in 0.4 s and the sort in 70 ms, where tabiew took 0.7 s and 0.5 s, and VisiData 2.5 s and 37 s. csvlens showed a CSV's first rows a tenth of a second sooner, in a sixth of the memory. The [benchmarks](https://github.com/rich-iannone/sweet-data/blob/main/benchmarks/README.md) have every number and how they were measured.
+
+Databases open the same way. A DuckDB or SQLite file, or a Postgres or MySQL server, opens with a sheet for each of its tables and views, and big databases (and servers) are scanned lazily, like big files. Sweet only ever reads a database: files open read-only and servers attach read-only. **Open database…** in the palette (`Ctrl+P`) connects from inside Sweet, and **Query database…** runs a SELECT in the sheet's database, in its own SQL and over all its tables, and opens the rows as a new sheet.
 
 ## Edit in steps you can see
 
@@ -199,6 +203,7 @@ print(ws.pipeline().to_sql())         # One DuckDB query, step by step
 |---|---|---|
 | Look at a 10-million-row Parquet file | Start Python, read it, and print `.head()` | `sweet trips.parquet`, and it's on screen in under a second |
 | See what's in a bucket | Download the files first | `sweet s3://bucket/events/*.parquet` scans them where they are |
+| Look around a database | Open a SQL client and query table by table | `sweet shop.duckdb`, with every table and view a sheet |
 | Tidy up a spreadsheet export | Fix it by hand, with no record of what you did | Previewed steps, saved as a pipeline you can rerun next month |
 | Put the cleanup into production | Rewrite it as code | `sweet compile` writes it as Polars, SQL, a dbt model, or a marimo notebook |
 | Get an agent's help | Paste rows into a chat, or let it change files you can't see | It works in your view, and nothing changes until you accept |
@@ -210,6 +215,7 @@ print(ws.pipeline().to_sql())         # One DuckDB query, step by step
 |---------|---------|
 | **Formats** | Parquet, CSV, TSV, JSON, NDJSON, Arrow (Feather), Avro, and Excel |
 | **Sources** | Files, globs, directories, S3, GCS, Azure, Hugging Face, HTTP(S), stdin, growing files, and WebSockets |
+| **Databases** | DuckDB and SQLite files, and Postgres and MySQL servers, read-only: each table and view a sheet, and SELECTs in the database's own SQL |
 | **Big data** | Lazy scans with Polars, so huge and remote data opens at once; statistics over every row fill in the background |
 | **Column headers** | Each column's type, share of nulls, and a sparkline of its values |
 | **Inspector and overview** | `i` for one column's distribution and statistics, `o` for every column at once |

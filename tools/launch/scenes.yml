@@ -1,0 +1,63 @@
+title: Sweet Data's launch GIF
+summary: >
+  The clips in a release's launch GIF, recorded from the real viewer. `python -m tools.launch`
+  draws each as the README's figures are drawn (dark), after a card with the version, and
+  makes the GIF and an MP4 from them. The scenes take the README's keys (`prompt`, `window`),
+  and all of them must be the same size.
+data: ../readme/data.py
+
+scenes:
+  - id: open
+    title: Ten million rows, in a blink
+    size: [104, 26]
+    open: [trips.parquet]
+    prompt: sweet trips.parquet
+    window: "~/data"
+    intro: 0.6
+    key_gap: 0.22
+    steps:
+      - caption: Ten million rows, on screen in half a second
+        hold: 2.2
+      - press: right right right right right S
+        caption: Sort all ten million, largest fares first
+        highlight: {column: fare}
+        hold: 2.2
+      - press: i
+        caption: The inspector, with statistics over every row
+        highlight: {selector: Inspector}
+        hold: 2.6
+
+  - id: edit
+    title: Tidy a spreadsheet, a previewed step at a time
+    size: [104, 26]
+    open: [signups.parquet]
+    window: "sweet signups.parquet"
+    intro: 0.6
+    key_gap: 0.3
+    steps:
+      - caption: A spreadsheet export, with the usual problems
+        hold: 1.8
+      - press: right F tab enter
+        caption: Fill each team down, previewed first
+        highlight: {column: team}
+        hold: 2.2
+      - press: a
+        caption: Accepted, as a step
+        hold: 0.8
+      - press: right right C enter
+        caption: Dates stored as text become dates
+        highlight: {column: joined}
+        hold: 2.2
+      - press: a
+        caption: Accepted
+        hold: 0.8
+      - press: D enter
+        caption: Rows pasted twice are struck out, then dropped
+        hold: 2.2
+      - press: a
+        caption: Accepted
+        hold: 0.8
+      - press: t
+        caption: "Every step, as code: undo, reorder, or replay them"
+        highlight: {selector: StepsPanel}
+        hold: 3
