@@ -17,7 +17,7 @@ from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical
+from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import DescendantFocus
 from textual.screen import ModalScreen
 from textual.widgets import (
@@ -100,6 +100,10 @@ class StepForm(ModalScreen[tuple[Step, Any] | None]):
         Binding("ctrl+s", "submit", "Preview", priority=True),
     ]
 
+    #: Below 24 lines, the screen has the class "-short": lists lose their top and bottom
+    #: borders
+    VERTICAL_BREAKPOINTS = [(0, "-short"), (24, "-tall")]
+
     DEFAULT_CSS = """
     StepForm { align: center middle; }
     StepForm > Vertical {
@@ -107,15 +111,20 @@ class StepForm(ModalScreen[tuple[Step, Any] | None]):
         border: thick $accent; border-title-color: $accent; border-title-style: bold;
         background: $surface; padding: 0 1;
     }
+    StepForm #form-fields { height: auto; max-height: 100%; }
+    StepForm #form-foot { dock: bottom; height: auto; }
     StepForm .hint { width: 100%; color: $text-muted; }
     StepForm .section { margin-top: 1; }
     StepForm OptionList {
         height: auto; max-height: 10; border: none; padding: 0; background: $surface;
+        text-wrap: nowrap; text-overflow: ellipsis;
     }
+    StepForm.-short OptionList { border: none; border-left: tall $border-blurred; }
+    StepForm.-short OptionList:focus { border: none; border-left: tall $border; }
     StepForm Input { background: $boost; }
     StepForm RadioSet { layout: horizontal; width: auto; background: $surface; }
     StepForm RadioSet > RadioButton { width: auto; margin-right: 3; }
-    StepForm Checkbox { background: $surface; }
+    StepForm Checkbox { background: $surface; text-wrap: nowrap; text-overflow: ellipsis; }
     StepForm #form-error { color: $error; height: auto; margin-top: 1; }
     StepForm #form-buttons { height: auto; align-horizontal: right; margin-top: 1; }
     StepForm Button { margin-left: 2; min-width: 10; }
@@ -131,13 +140,16 @@ class StepForm(ModalScreen[tuple[Step, Any] | None]):
         dialog = Vertical()
         dialog.border_title = self._title
         with dialog:
-            yield from self.fields()
-            yield Static("", id="form-error")
-            with Horizontal(id="form-buttons"):
-                yield Button("Cancel", id="form-cancel", compact=True)
-                yield Button(
-                    f"{self.SUBMIT} (⏎)", variant="primary", id="form-preview", compact=True
-                )
+            # The fields scroll if the screen is too short for them; the buttons stay
+            with VerticalScroll(id="form-fields", can_focus=False):
+                yield from self.fields()
+            with Vertical(id="form-foot"):
+                yield Static("", id="form-error")
+                with Horizontal(id="form-buttons"):
+                    yield Button("Cancel", id="form-cancel", compact=True)
+                    yield Button(
+                        f"{self.SUBMIT} (⏎)", variant="primary", id="form-preview", compact=True
+                    )
 
     def fields(self) -> ComposeResult:
         """The form's own widgets."""
@@ -234,7 +246,7 @@ class CastForm(StepForm):
             options.append(Option(label, id=name, disabled=current))
         yield OptionList(*options, id="cast-types", classes="section")
         yield Checkbox(
-            "Numbers in text: read $1,234.50 as 1234.5, and 12% as 12",
+            "Numbers in text: read $1,234.50 as 1234.5, 12% as 12",
             self._numbers,
             id="cast-numbers",
             compact=True,
