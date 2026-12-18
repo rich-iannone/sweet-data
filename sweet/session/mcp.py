@@ -63,14 +63,27 @@ STEP_HELP = (
     "join {path (a lookup file), on (column or list), how?: left/inner, format?}; "
     'window_agg {time (a datetime column), every ("30s", "1m", "1h", "1d", "1w"), '
     'aggs: {name: SQL aggregate, e.g. "AVG(temp)"}, by? (group columns)}; '
+    'aggregate {aggs: {name: SQL aggregate, e.g. "sum(revenue)" or "count()"}, by? (group '
+    "columns; a row each, sorted)}; "
+    "pivot {on (the column whose values become columns), values (the column filling them), "
+    "agg?: first/last/sum/mean/min/max/median/count (default first; count without values "
+    "counts rows), index? (the columns that identify a row; default: the others)}; "
+    "unpivot {columns, into? ([name column, value column]), index? (default: the others)}; "
+    "split {column, by (the separator), into (new columns; the last gets the rest), keep? "
+    "(keep column too)}; "
+    'combine {columns, into, separator? (default " "), keep?}; '
+    "bin {column, breaks (edges) | width, labels? (one more than breaks), closed?: "
+    'right/left, into? (default "{column}_bin")}; '
+    "slice {offset? (0-based; negative counts from the end), length?}; "
+    "sample {n | fraction, seed?}; concat {path (a file whose rows go below), format?}; "
     "sql {query, table? (the input's name, default df)}; polars {code}. "
     "Rows are 0-based positions (view's # column). Types are Polars names: Int64, Float64, "
     "String, Boolean, Date, Datetime, and so on. "
     "Every kind exports to Polars. All but edit_cell, edit_cells, insert_row, delete_rows, "
-    "and polars export to SQL (and dbt) too, except steps written with expr, joins on a "
-    "lookup that isn't CSV, Parquet, or JSON, and replace with match cell unless given "
-    "dtypes ({col: type}). So prefer sql expressions, "
-    'as in {"kind": "filter", "params": {"sql": "amount > 0"}}.'
+    "and polars export to SQL (and dbt) too, except steps written with expr, joins and "
+    "concats of a file that isn't CSV, Parquet, or JSON, replace with match cell unless "
+    "given dtypes ({col: type}), and steps after a pivot that need its columns. So prefer "
+    'sql expressions, as in {"kind": "filter", "params": {"sql": "amount > 0"}}.'
 )
 
 
