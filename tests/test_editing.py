@@ -160,6 +160,79 @@ class TestPreviewsAndProposals:
         with pytest.raises(ValueError):
             ws.propose(Step("filter", {"sql": "nope = 1"}))
 
+    def test_proposals_stack(self, ws):
+        # Each is checked and previewed on top of the ones before it
+        rename = ws.propose(Step("rename", {"mapping": {"amount_k": "k"}}), author="agent:a")
+        uses = ws.propose(Step("filter", {"sql": "k > 0.1"}), author="agent:a")
+        with pytest.raises(ValueError):  # (Not on the sheet as it is)
+            ws.preview_step(Step("filter", {"sql": "k > 0.1"}))
+        assert ws.preview_proposal(uses.id).rows_removed == 2
+        assert ws.preview_proposal(rename.id).rows_removed == 0
+        assert "k" in ws.stacked_frame().lazy().collect_schema()
+        assert ids(ws) == [3, 1, 4]  # Nothing applied
+        with pytest.raises(ValueError, match="in order: accept or reject 'Rename"):
+            ws.accept(uses.id)
+        ws.accept(rename.id)
+        ws.accept(uses.id)
+        assert ids(ws) == [3] and ws.proposals == []
+        assert [(p.id, p.status) for p in ws.decided] == [
+            (rename.id, "accepted"),
+            (uses.id, "accepted"),
+        ]
+
+    def test_proposals_stack_per_sheet(self, ws):
+        ws.branch("other")
+        here = ws.propose(Step("filter", {"sql": "id > 1"}))
+        there = ws.propose(Step("filter", {"sql": "id > 3"}), sheet_name="orders")
+        assert ws.pending() == [here] and ws.pending("orders") == [there]
+        ws.accept(there.id)  # (Not behind `here`: that's another sheet)
+        assert ws.pending("orders") == []
+
+    def test_rejecting_one_rechecks_the_ones_after(self, ws):
+        rename = ws.propose(Step("rename", {"mapping": {"amount_k": "k"}}), author="agent:a")
+        uses = ws.propose(Step("filter", {"sql": "k > 0.1"}), author="agent:b")
+        other = ws.propose(Step("filter", {"sql": "id > 1"}), author="agent:a")
+        ws.reject(rename.id)
+        assert ws.proposals == [other]
+        assert [(p.id, p.status) for p in ws.decided] == [
+            (rename.id, "rejected"),
+            (uses.id, "dropped"),
+        ]
+        assert "k" in uses.reason and not uses.reason.startswith("Step '")
+        assert uses.decided_by == "human"
+        drop = ws.audit.entries[-1]
+        assert drop.action == "drop" and drop.payload["proposer"] == "agent:b"
+        assert drop.payload["reason"] == uses.reason
+
+    def test_changes_under_proposals_recheck_them(self, ws):
+        keeps = ws.propose(Step("filter", {"sql": "id > 1"}))
+        fails = ws.propose(Step("filter", {"sql": "amount_k > 0.09"}))
+        ws.toggle_step("s1")  # Still fine on top of this
+        assert ws.proposals == [keeps, fails]
+        ws.remove_step("m1")
+        assert ws.proposals == [keeps] and fails.status == "dropped"
+        ws.undo()  # (A dropped proposal stays dropped)
+        assert ws.proposals == [keeps]
+
+    def test_failed_accept_keeps_the_proposal(self, ws, monkeypatch):
+        first = ws.propose(Step("filter", {"sql": "id > 1"}))
+        second = ws.propose(Step("filter", {"sql": "id > 3"}))
+
+        def fail(*args, **kwargs):
+            raise RuntimeError("disk full")
+
+        monkeypatch.setattr(ws, "apply_step", fail)
+        with pytest.raises(RuntimeError):
+            ws.accept(first.id)
+        assert ws.proposals == [first, second] and ws.decided == []
+
+    def test_decided_proposals_kept_for_a_while(self, ws):
+        ws.DECIDED_KEPT = 2
+        made = [ws.propose(Step("filter", {"sql": f"id > {n}"})) for n in range(3)]
+        for proposal in made:
+            ws.reject(proposal.id)
+        assert ws.decided == made[1:]
+
 
 # -----------------------------------------------------------------------------
 # Exports: each one reproduces the session's result

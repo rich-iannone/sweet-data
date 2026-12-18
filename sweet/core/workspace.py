@@ -96,12 +96,18 @@ class Operation:
 class Proposal:
     """A step that has been suggested (e.g. by an agent) but not applied.
 
+    A sheet's pending proposals stack: each applies on top of the ones before it.
+
     Attributes:
         id: Proposal id.
         sheet: Sheet the step would apply to.
         step: The proposed step.
         author: Who proposed it.
         created: When it was proposed.
+        status: "pending", then "accepted", "rejected", or "dropped" (a change before it
+            made it fail; `reason` says how).
+        reason: Why it was dropped.
+        decided_by: Who accepted or rejected it, or whose change dropped it.
     """
 
     id: str
@@ -109,6 +115,9 @@ class Proposal:
     step: Step
     author: str
     created: datetime
+    status: str = "pending"
+    reason: str = ""
+    decided_by: str = ""
 
 
 class Workspace:
@@ -137,7 +146,8 @@ class Workspace:
         self.audit = Journal()  # Append-only, hash-chained record of everything
         self._listeners: list[Listener] = []
         self._sources: dict[str, dict[str, Any]] = {}  # sheet -> source description
-        self._proposals: dict[str, Proposal] = {}
+        self._proposals: dict[str, Proposal] = {}  # Pending, oldest first
+        self._decided: dict[str, Proposal] = {}  # The last DECIDED_KEPT decided, oldest first
         self._live: dict[str, Any] = {}  # sheet -> LiveTable (for streaming sheets)
         self._streams: dict[str, Any] = {}  # sheet -> StreamSource
         self._databases: dict[str, Any] = {}  # database path or URI -> Database
@@ -562,13 +572,44 @@ class Workspace:
     # Previews and proposals
     # -------------------------------------------------------------------------
 
-    def preview_step(self, step: Step | dict[str, Any], *, sheet_name: str | None = None):
-        """What `step` would change, as a `TableDiff` (nothing is applied)."""
+    def preview_step(
+        self,
+        step: Step | dict[str, Any],
+        *,
+        sheet_name: str | None = None,
+        stacked: bool = False,
+    ):
+        """What `step` would change, as a `TableDiff` (nothing is applied).
+
+        Args:
+            stacked: Preview it on top of the sheet's pending proposals, as a new proposal
+                would apply.
+        """
         from .diff import diff_step
 
         if isinstance(step, dict):
             step = Step.from_dict(step)
-        return diff_step(self._sheet(sheet_name).frame, step)
+        sheet = self._sheet(sheet_name)
+        frame = self.stacked_frame(sheet.name) if stacked else sheet.frame
+        return diff_step(frame, step)
+
+    def preview_proposal(self, proposal_id: str):
+        """What a pending proposal would change, on top of the ones before it."""
+        from .diff import diff_step
+
+        proposal = self._get_proposal(proposal_id)
+        return diff_step(self.stacked_frame(proposal.sheet, until=proposal_id), proposal.step)
+
+    def stacked_frame(self, sheet_name: str | None = None, *, until: str | None = None):
+        """A sheet's data with its pending proposals applied (lazily), up to proposal
+        `until` (not included)."""
+        sheet = self._sheet(sheet_name)
+        frame = sheet.frame
+        for proposal in self.pending(sheet.name):
+            if proposal.id == until:
+                break
+            frame = proposal.step.apply(frame.lazy())
+        return frame
 
     def preview_steps(self, steps: list[Step], *, sheet_name: str | None = None):
         """What replacing a sheet's steps with `steps` would change, as a `TableDiff`.
@@ -597,22 +638,43 @@ class Workspace:
             old.drop(ROW_ID_COLUMN, strict=False), new.drop(ROW_ID_COLUMN, strict=False)
         )
 
+    #: Decided proposals kept, for agents waiting on them
+    DECIDED_KEPT = 200
+    #: Audit actions that change a sheet's data, after which its proposals are checked again
+    _RECHECK = frozenset(
+        {"step", "transform", "amend", "undo", "redo", "reject", "schema_change", "impute"}
+        | {"synthesize", "augment", "recipe", "load"}
+    )
+
     @property
     def proposals(self) -> list[Proposal]:
+        """Pending proposals, oldest first."""
         return list(self._proposals.values())
+
+    @property
+    def decided(self) -> list[Proposal]:
+        """The latest decided proposals (accepted, rejected, or dropped), oldest first."""
+        return list(self._decided.values())
+
+    def pending(self, sheet_name: str | None = None) -> list[Proposal]:
+        """A sheet's pending proposals (default: active), in the order they apply."""
+        name = self._sheet(sheet_name).name
+        return [p for p in self._proposals.values() if p.sheet == name]
 
     def propose(
         self, step: Step | dict[str, Any], *, author: str = "human", sheet_name: str | None = None
     ) -> Proposal:
-        """Record a step as a pending proposal (not applied). Validates it first.
+        """Record a step as a pending proposal (not applied), on top of the sheet's pending
+        ones. Validates it first.
 
         Raises:
-            ValueError: If the step would fail on the sheet's data.
+            ValueError: If the step would fail on the sheet's data (with the pending
+                proposals applied).
         """
         if isinstance(step, dict):
             step = Step.from_dict(step)
         sheet = self._sheet(sheet_name)
-        self.preview_step(step, sheet_name=sheet.name)  # Raises if the step fails
+        self.preview_step(step, sheet_name=sheet.name, stacked=True)  # Raises if it fails
         step.author = author
         proposal = Proposal(
             id=uuid.uuid4().hex[:8],
@@ -626,24 +688,75 @@ class Workspace:
         return proposal
 
     def accept(self, proposal_id: str, *, author: str = "human") -> "Workspace":
-        """Apply a proposal's step (journaled with the proposer as the step's author)."""
+        """Apply a proposal's step (journaled with the proposer as the step's author).
+
+        Raises:
+            ValueError: If a proposal before it on its sheet is still pending (they apply
+                in order), or the step fails.
+        """
         proposal = self._get_proposal(proposal_id)
+        first = self.pending(proposal.sheet)[0]
+        if first is not proposal:
+            raise ValueError(
+                f"Proposals apply in order: accept or reject '{first.step.label}' first"
+            )
+        # (Out of the stack first, so the change re-checks only the ones after it)
+        del self._proposals[proposal_id]
         self._audit("accept", proposal.sheet, {"proposal": proposal_id}, author=author)
         previous = self.current_sheet_name
         self._workbook.set_current_sheet(proposal.sheet)
         try:
             self.apply_step(proposal.step, author=proposal.author)
+        except Exception:
+            self._proposals = {proposal_id: proposal, **self._proposals}
+            raise
         finally:
             if previous in self._workbook.sheets:
                 self._workbook.set_current_sheet(previous)
-        del self._proposals[proposal_id]
+        self._decide(proposal, "accepted", author)
         return self
 
     def reject(self, proposal_id: str, *, author: str = "human") -> "Workspace":
+        """Discard a proposal (any of them: the ones after it are checked again)."""
         proposal = self._get_proposal(proposal_id)
         del self._proposals[proposal_id]
+        self._decide(proposal, "rejected", author)
         self._audit("reject", proposal.sheet, {"proposal": proposal_id}, author=author)
         return self
+
+    def _decide(self, proposal: Proposal, status: str, by: str, reason: str = "") -> None:
+        proposal.status, proposal.decided_by, proposal.reason = status, by, reason
+        self._decided[proposal.id] = proposal
+        while len(self._decided) > self.DECIDED_KEPT:
+            del self._decided[next(iter(self._decided))]
+
+    def _recheck(self, sheet_name: str, author: str) -> None:
+        """Check a sheet's pending proposals again, in order, after a change before them,
+        and drop the ones that no longer apply (each `drop` is audited with the reason)."""
+        pending = [p for p in self._proposals.values() if p.sheet == sheet_name]
+        sheet = self._workbook.sheets.get(sheet_name)
+        frame = sheet.frame.lazy() if sheet is not None and sheet.has_data() else None
+        for proposal in pending:
+            try:
+                if frame is None:
+                    raise ValueError("its sheet is gone")
+                after = proposal.step.apply(frame)
+                after = after.lazy() if isinstance(after, pl.DataFrame) else after
+                self._probe(proposal.step, after)
+            except Exception as e:
+                reason = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
+                reason = reason.removeprefix(f"Step '{proposal.step.label}' failed: ")
+                del self._proposals[proposal.id]
+                self._decide(proposal, "dropped", author, reason)
+                payload = {
+                    "proposal": proposal.id,
+                    "step": proposal.step.to_dict(),
+                    "proposer": proposal.author,
+                    "reason": reason,
+                }
+                self._audit("drop", sheet_name, payload, author=author)
+                continue
+            frame = after
 
     def _get_proposal(self, proposal_id: str) -> Proposal:
         try:
@@ -3460,6 +3573,8 @@ class Workspace:
     ) -> None:
         self.audit.append(action, sheet=sheet, author=author, payload=payload)
         self._emit(action, {"sheet": sheet, "author": author, **payload})
+        if action in self._RECHECK and any(p.sheet == sheet for p in self._proposals.values()):
+            self._recheck(sheet, author)
 
     @staticmethod
     def _detect_format(path: Path) -> str:

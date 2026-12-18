@@ -5,7 +5,7 @@ first pane runs the scripted agent (`tools/demo/agent.py`) on the scene's `chat`
 working directory, and a pane opened beside it (the viewer `launch_session` opens, say)
 joins it on the right. The screen is captured as it changes, in real time, so the player
 shows how long things take. Sweet comes from the `sweet` on sys.path (a base's, for
-"before" captures), for the agent's server and the panes the person opens.
+"before" captures), for the agent's server and the panes it or the person opens.
 
 Scene keys, besides `id`, `title`, `note`, and `compare`:
 
@@ -14,6 +14,9 @@ Scene keys, besides `id`, `title`, `note`, and `compare`:
     chat: [turns]               the agent's turns (see tools/demo/agent.py)
     server_env: {name: value}   changes to the agent's server's environment (null: unset)
     steps[]:
+      send: keys                first, the person types these in the rightmost pane (the
+                                viewer, say): characters, or names like enter and escape,
+                                space-separated
       turn: n                   wait until the chat's turn n is over
       until: regex              and until this is on screen (giving up after `timeout`)
       settle: seconds           then let the screen settle (default 0.8)
@@ -29,6 +32,7 @@ import re
 import shutil
 import subprocess
 import sys
+import sysconfig
 import tempfile
 import time
 from pathlib import Path
@@ -38,13 +42,24 @@ from rich.cells import get_character_cell_size
 from rich.style import Style
 from rich.text import Text
 
-from .capture import HOLD, _cell_style, resolve_highlights, row_line, row_text
+from .capture import (
+    HOLD,
+    KEY_GAP,
+    _cell_style,
+    _keys,
+    key_label,
+    resolve_highlights,
+    row_line,
+    row_text,
+)
 
 FG, BG = "#e0e0e0", "#1e1e1e"
 #: Between panes
 DIVIDER = ["│", "#454545", BG, "", 1]
 #: How often the screen is captured, and how long a step waits for its text by default
 TICK, TIMEOUT = 0.12, 30.0
+#: What `send` types for named keys
+SENT = {"enter": "\r", "escape": "\x1b", "space": " ", "tab": "\t", "backspace": "\x7f"}
 
 
 def _rex(*args: str) -> str:
@@ -80,6 +95,22 @@ def vt_cells(vt: str, cols: int, rows: int) -> list[list[list[Any]]]:
         cells += [[" ", FG, BG, "", 1] for _ in range(cols - len(cells))]
         out.append(cells)
     return out
+
+
+def _python(source: Path, tmp: Path) -> str:
+    """A Python that imports `sweet` from `source`, and the rest from this one's packages.
+
+    A pane gets none of its opener's environment (PYTHONPATH included), and
+    `launch_session` runs the `sweet` script beside the server's Python, so under this
+    process's Python a base's agent would open this tree's viewer (the editable install).
+    This one has no `sweet` script, so the viewer runs `python -m sweet` with it, and since
+    its packages are added by a path, their .pth files (the editable install's finder)
+    aren't read."""
+    venv = tmp / "py"
+    subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
+    site = next((venv / "lib").glob("python*/site-packages"))
+    (site / "demo.pth").write_text(f"{source}\n{sysconfig.get_paths()['purelib']}\n")
+    return str(venv / "bin" / "python")
 
 
 def _blocks(session: str) -> list[str]:
@@ -122,7 +153,7 @@ def run_rex_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
             # (Kept open, so an agent that fails leaves its error on screen)
             "new", f"sweet-demo-{scene['id']}", "--json", "--keep-open", "--cwd", str(workdir),
             *[f"--env={name}={value}" for name, value in env.items()],
-            "--", sys.executable, str(Path(__file__).with_name("agent.py")), str(chat),
+            "--", _python(source, tmp), str(Path(__file__).with_name("agent.py")), str(chat),
         )
     )  # fmt: skip
     session = created["session_id"]
@@ -165,9 +196,25 @@ def run_rex_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
         except (OSError, ValueError):
             return 0
 
+    def watch(seconds: float) -> list[list[list[Any]]]:
+        """Keep capturing the screen for a while."""
+        until = time.perf_counter() + seconds
+        cells = tick()
+        while time.perf_counter() < until:
+            time.sleep(TICK)
+            cells = tick()
+        return cells
+
     try:
         cells = tick()
         for step in scene.get("steps", []):
+            keys = []
+            for n, key in enumerate(_keys(step.get("send", []))):
+                if n:
+                    cells = watch(KEY_GAP)
+                _rex("send", "-s", session, "-b", _blocks(session)[-1], SENT.get(key, key))
+                keys.append(key_label(key))
+                cells = tick()
             end = time.perf_counter() + step.get("timeout", TIMEOUT)
             pattern = re.compile(step["until"]) if step.get("until") else None
             while turns_done() < step.get("turn", 0) or (
@@ -182,10 +229,7 @@ def run_rex_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                 time.sleep(TICK)
                 cells = tick()
             start = now()
-            settle = time.perf_counter() + step.get("settle", 0.8)
-            while time.perf_counter() < settle:
-                time.sleep(TICK)
-                cells = tick()
+            cells = watch(step.get("settle", 0.8))
             caption = step.get("caption")
             steps.append(
                 {
@@ -193,7 +237,7 @@ def run_rex_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                     "shown": shots[-1]["time"],
                     "hold": step.get("hold", HOLD if caption else 1.0),
                     "shot": len(shots) - 1,
-                    "keys": None,
+                    "keys": " ".join(keys) or None,
                     "calls": [],
                     "caption": caption,
                     "still": step.get("still", caption is not None),

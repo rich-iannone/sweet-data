@@ -97,9 +97,14 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="propose_step",
-        description="Change data by adding a step. In 'propose' mode the person sees a diff and accepts or rejects it; in 'auto' mode it applies. Returns a preview of the effect. "
+        description="Change data by adding a step. In 'propose' mode the person sees a diff and accepts or rejects it (wait returns the decision). Proposals stack: each is previewed on top of the ones still pending, so you can propose several in a row, each building on the last. In 'auto' mode it applies. Returns a preview of the effect. "
         + STEP_HELP,
         inputSchema=_obj({"step": {"type": "object"}, "sheet": SHEET}, ["step"]),
+    ),
+    Tool(
+        name="wait",
+        description="Wait until the person has accepted or rejected your pending proposals (or the one with id proposal), up to timeout seconds (default 60, at most 300). Returns each decision (accepted, rejected, or dropped: a change before it made it fail) and what's still pending.",
+        inputSchema=_obj({"proposal": S, "timeout": {"type": "number"}}),
     ),
     Tool(
         name="steps",
@@ -342,6 +347,11 @@ class SweetMCP:
             return _json(
                 await call("watch", sheet=args.get("sheet"), timeout=args.get("timeout", 30))
             )
+        if name == "wait":
+            result = await call(
+                "wait", proposal=args.get("proposal"), timeout=args.get("timeout", 60)
+            )
+            return _format_wait(result)
         if name == "alerts":
             if args.get("rule"):
                 return _json(await call("add_alert", rule=args["rule"], sheet=args.get("sheet")))
@@ -459,15 +469,32 @@ def _format_steps(r: dict[str, Any]) -> str:
 
 def _format_proposal(r: dict[str, Any]) -> str:
     preview = r.get("preview", {})
-    head = (
-        f"Proposed (id {r['proposal']}); the person will accept or reject it."
-        if r["status"] == "proposed"
-        else f"Applied (step {r['step']})."
-    )
+    if r["status"] == "proposed":
+        under = r.get("stacked_on", 0)
+        stack = f", on top of {under} pending proposal{'s' if under != 1 else ''}" if under else ""
+        head = (
+            f"Proposed (id {r['proposal']}{stack}); the person will accept or reject it. "
+            "Propose more, or call wait for the decision."
+        )
+    else:
+        head = f"Applied (step {r['step']})."
     text = f"{head}\nEffect: {preview.get('summary', '')}"
     if preview.get("samples"):
         text += "\nExamples: " + _json(preview["samples"])
     return text
+
+
+def _format_wait(r: dict[str, Any]) -> str:
+    lines = []
+    for d in r["decided"]:
+        line = f"{d['status'].capitalize()} [{d['id']}] {d['label']}"
+        lines.append(line + (f": {d['reason']}" if d.get("reason") else ""))
+    if r["pending"]:
+        pending = ", ".join(f"[{p['id']}] {p['label']}" for p in r["pending"])
+        lines.append(f"Still pending: {pending}")
+    if r.get("note"):
+        lines.append(r["note"])
+    return "\n".join(lines)
 
 
 async def serve(

@@ -104,6 +104,9 @@ class Session:
         self._alert_seen: dict[str, int] = {}  # author -> alerts already returned by watch
         self._watchers: list[asyncio.Queue] = []
         self._pumps: dict[str, asyncio.Task] = {}
+        # Agents waiting in `wait` (woken from any thread), and the decisions it has returned
+        self._waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
+        self._reported: set[str] = set()
         self.workspace.subscribe(self._on_workspace_event)
 
     # -- events -------------------------------------------------------------------
@@ -127,6 +130,12 @@ class Session:
             if view is not None:
                 view.invalidate()
             self._forget_rows(sheet)
+        if event in ("accept", "reject", "drop", "step"):
+            for loop, wake in list(self._waiters):
+                try:
+                    loop.call_soon_threadsafe(wake.set)
+                except RuntimeError:  # (Its loop has closed)
+                    pass
         self.emit(event, **details)
 
     def _forget_rows(self, sheet: str) -> None:
@@ -430,6 +439,69 @@ class Session:
         live = {n: t.status() for n, t in self.workspace._live.items() if sheet in (None, n)}
         return {"alert": None, "note": f"No alerts in {timeout:g}s", "live": live}
 
+    async def wait(
+        self, *, proposal: str | None = None, timeout: float = 60.0, author: str = "human"
+    ) -> dict[str, Any]:
+        """Wait (up to `timeout` seconds) until the person has decided on all of this
+        author's pending proposals, or on `proposal`. Returns the decisions `wait` hasn't
+        returned yet (or `proposal`'s), and what's still pending."""
+        ws = self.workspace
+        if proposal and proposal not in ws._proposals and proposal not in ws._decided:
+            raise SessionError(f"No proposal with id '{proposal}'")
+
+        def mine(p: Any) -> bool:
+            return p.id == proposal if proposal else p.author == author
+
+        def waiting() -> list[Any]:
+            return [p for p in ws.proposals if mine(p)]
+
+        note = None
+        if waiting() and self.ui is None:
+            note = (
+                "Nobody can accept or reject proposals here: this session has no viewer. "
+                "Call launch_session (or attach, once the person has opened Sweet) and "
+                "propose them there."
+            )
+        elif waiting():
+            timeout = max(0.1, min(float(timeout), 300.0))
+            loop = asyncio.get_running_loop()
+            waiter = (loop, asyncio.Event())
+            self._waiters.append(waiter)
+            try:
+                deadline = loop.time() + timeout
+                while waiting():
+                    remaining = deadline - loop.time()
+                    if remaining <= 0:
+                        break
+                    waiter[1].clear()
+                    try:
+                        await asyncio.wait_for(waiter[1].wait(), remaining)
+                    except asyncio.TimeoutError:
+                        break
+            finally:
+                self._waiters.remove(waiter)
+            if waiting():
+                note = f"Still waiting after {timeout:g}s; call wait again to keep waiting"
+        decided = [p for p in ws.decided if mine(p) and (proposal or p.id not in self._reported)]
+        self._reported = {p.id for p in ws.decided} & (self._reported | {p.id for p in decided})
+        if not decided and not waiting() and note is None:
+            note = "Nothing is waiting: you have no pending proposals"
+        out: dict[str, Any] = {
+            "decided": [
+                {"id": p.id, "label": p.step.label, "sheet": p.sheet, "status": p.status}
+                | ({"reason": p.reason} if p.reason else {})
+                for p in decided
+            ],
+            "pending": [
+                {"id": p.id, "label": p.step.label, "sheet": p.sheet}
+                for p in ws.proposals
+                if p.author == author
+            ],
+        }
+        if note:
+            out["note"] = note
+        return out
+
     def describe_sheet(self, sheet: str, *, author: str = "human") -> dict[str, Any]:
         view = self.view_for(sheet)
         source = self.workspace._sources.get(sheet, {})
@@ -585,22 +657,40 @@ class Session:
         return result.to_dict(sample=sample)
 
     def preview(
-        self, step: Step | dict[str, Any], *, sheet: str | None = None, author: str = "human"
+        self,
+        step: Step | dict[str, Any],
+        *,
+        sheet: str | None = None,
+        stacked: bool | None = None,
+        author: str = "human",
     ) -> dict[str, Any]:
-        """What a step would change (masked samples for agents), without applying it."""
+        """What a step would change (masked samples for agents), without applying it.
+
+        Args:
+            stacked: Preview it on top of the sheet's pending proposals (default: when it
+                would be a proposal itself, from an agent in 'propose' mode).
+        """
         name = self._sheet_name(sheet)
         step = Step.from_dict(step) if isinstance(step, dict) else step
+        if stacked is None:
+            stacked = is_agent(author) and self.policy.mode == "propose"
         try:
-            result = self.workspace.preview_step(step, sheet_name=name)
+            result = self.workspace.preview_step(step, sheet_name=name, stacked=stacked)
         except (StepError, ValueError) as e:
             raise SessionError(str(e)) from e
         policy = None
         if is_agent(author) and self.policy.active:
             # Mask columns the step would derive from masked ones, before it's applied
+            # (and the ones the pending proposals under it would)
             import copy
 
             policy = copy.deepcopy(self.policy)
             before = self.view_for(name).columns
+            for earlier in self.workspace.pending(name) if stacked else []:
+                later = self.workspace.stacked_frame(name, until=earlier.id)
+                later = earlier.step.apply(later.lazy()).collect_schema().names()
+                policy.propagate(earlier.step, before, later, self.pii(name))
+                before = later
             after = result.after.collect_schema().names() if result.after is not None else before
             policy.propagate(step, before, after, self.pii(name))
         return self._diff_summary(result, name, author, policy=policy)
@@ -639,9 +729,15 @@ class Session:
         self._require(author, "propose")
         preview = self.preview(step, sheet=name, author=author)
         if is_agent(author) and self.policy.mode == "propose":
+            under = len(self.workspace.pending(name))
             proposal = self.workspace.propose(step, author=author, sheet_name=name)
             self.emit("proposal", sheet=name, proposal=proposal.id, label=step.label, author=author)
-            return {"status": "proposed", "proposal": proposal.id, "preview": preview}
+            return {
+                "status": "proposed",
+                "proposal": proposal.id,
+                "stacked_on": under,
+                "preview": preview,
+            }
         self._apply(step, name, author)
         return {"status": "applied", "step": step.id, "preview": preview}
 

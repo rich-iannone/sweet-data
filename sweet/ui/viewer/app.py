@@ -20,6 +20,7 @@ from textual import events, work
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
 from textual.events import Resize
+from textual.notifications import Notification
 from textual.widget import Widget
 from textual.widgets import Static, Tab, Tabs
 
@@ -164,6 +165,8 @@ class ViewerApp(App):
         # kind is "add" (a Step), "replace" ((step id, Step)), or "proposal" (id)
         self._pending: tuple[str, Any, str] | None = None
         self._preview_sort: list[tuple[str, bool]] = []  # The view's sort before a preview
+        # Each agent's toast about its proposals waiting: author -> (message, notification)
+        self._proposal_toasts: dict[str, tuple[str, Notification]] = {}
         self._last_panel: Widget | None = None  # The side panel opened most recently
         # Moving columns with < and >: (the move step's id, the column order before it)
         self._move_run: tuple[str, list[str]] | None = None
@@ -517,7 +520,7 @@ class ViewerApp(App):
         if self._pending is not None and view.diff is not None:
             topbar.update(
                 "[b reverse] PREVIEW [/] [b]a[/b] accept · [b]r[/b] reject   "
-                f"[b]{self._pending[2]}[/b]  {view.diff.summary()}"
+                f"[b]{escape(self._pending[2])}[/b]  {view.diff.summary()}"
             )
             return
         if view.at_step is not None:
@@ -1613,6 +1616,8 @@ class ViewerApp(App):
         panel = self.steps_panel
         if self._toggle_panel(panel):
             self._update_steps_panel()
+            if self._pending is None:
+                panel.highlight_first_proposal()  # (So ⏎ previews it)
             panel.option_list.focus()
         else:
             self.grid.focus()
@@ -1638,6 +1643,13 @@ class ViewerApp(App):
             return
         if event.kind == "preview_proposal":
             self._preview_proposal(str(event.target))
+            return
+        if event.kind in ("accept", "reject"):
+            accept = event.kind == "accept"
+            if self._pending is not None or not event.target:
+                self.action_accept() if accept else self.action_reject()
+            else:
+                self._decide(accept, str(event.target))
             return
         if event.kind == "branch":
             self._branch(int(event.target))
@@ -1699,15 +1711,19 @@ class ViewerApp(App):
         self.push_screen(ComposerScreen(self.grid.columns, step), done)
 
     def _preview_proposal(self, proposal_id: str) -> None:
+        """Preview a proposal on top of the ones before it."""
         proposal = next((p for p in self.workspace.proposals if p.id == proposal_id), None)
         if proposal is None or self.view is None:
             return
         try:
-            diff = self.workspace.preview_step(proposal.step, sheet_name=proposal.sheet)
+            diff = self.workspace.preview_proposal(proposal_id)
         except (StepError, ValueError) as e:
             self.notify(str(e), severity="error", timeout=8)
             return
-        title = f"{proposal.step.label} ({proposal.author})"
+        # (Its place in the stack first, where a narrow window won't cut it off)
+        stack = [p.id for p in self.workspace.pending(proposal.sheet)]
+        where = f"{stack.index(proposal_id) + 1} of {len(stack)}: " if len(stack) > 1 else ""
+        title = f"{where}{proposal.step.label} ({proposal.author})"
         self._start_preview(("proposal", proposal_id, title), diff)
 
     def _start_preview(self, pending: tuple[str, Any, str], diff) -> None:
@@ -1730,7 +1746,9 @@ class ViewerApp(App):
         self._data_changed()
 
     def action_accept(self) -> None:
+        """Accept the preview, or else the oldest proposal waiting on this sheet."""
         if self._pending is None:
+            self._decide(True)
             return
         kind, payload, _ = self._pending
         sheet = self.view.sheet
@@ -1746,6 +1764,48 @@ class ViewerApp(App):
             self.notify(str(e), severity="error", timeout=8)
             return
         self._end_preview()
+        if kind == "proposal":
+            self._preview_next()
+
+    def _decide(self, accept: bool, proposal_id: str | None = None) -> None:
+        """Accept or reject a proposal without previewing it: `proposal_id`, or the oldest
+        one waiting on this sheet."""
+        view, ws = self.view, self.workspace
+        if view is None or not self._require_live():
+            return
+        waiting = ws.pending(view.sheet)
+        proposal = next((p for p in waiting if p.id == proposal_id), None)
+        if proposal is None and proposal_id is None and waiting:
+            proposal = waiting[0]
+        if proposal is None:
+            elsewhere = sorted({p.sheet for p in ws.proposals})
+            if elsewhere:
+                self.notify(f"The proposals waiting are on {', '.join(elsewhere)}")
+            else:
+                verb = "accept" if accept else "reject"
+                self.notify(f"Nothing to {verb}: no preview or proposal is waiting")
+            return
+        try:
+            if accept:
+                ws.accept(proposal.id)
+            else:
+                ws.reject(proposal.id)
+        except (StepError, ValueError) as e:
+            self.notify(str(e), severity="error", timeout=8)
+            return
+        if accept and not proposal.author.startswith("agent"):
+            view.invalidate()  # (An agent's step refreshes the view when it arrives)
+            self._data_changed()
+        verb = "Accepted" if accept else "Rejected"
+        self.notify(f"{verb} {escape(proposal.step.label)} ({proposal.author})", timeout=3)
+        self._update_steps_panel()
+
+    def _preview_next(self) -> None:
+        """After deciding on a previewed proposal, preview the next one on this sheet."""
+        view = self.view
+        waiting = self.workspace.pending(view.sheet) if view is not None else []
+        if waiting:
+            self._preview_proposal(waiting[0].id)
 
     def action_next_change(self) -> None:
         """In a diff preview, jump to the next added, removed, or changed row."""
@@ -1768,14 +1828,20 @@ class ViewerApp(App):
         self.grid.move_cursor(row=int(after.item()))
 
     def action_reject(self) -> None:
+        """Reject the preview, or else the oldest proposal waiting on this sheet."""
         if self._pending is None:
+            self._decide(False)
             return
-        if self._pending[0] == "proposal":
+        proposal = self._pending[0] == "proposal"
+        if proposal:
             self.workspace.reject(self._pending[1])
         self._end_preview()
+        if proposal:
+            self._preview_next()
 
     def action_escape(self) -> None:
-        """Close a drawer, or else leave a preview (rejecting it) or time travel.
+        """Close a drawer, or else leave a preview (rejecting a change of the person's; a
+        proposal stays pending) or time travel.
 
         Either way, the grid gets focus.
         """
@@ -1783,6 +1849,8 @@ class ViewerApp(App):
             self._close_find()  # One thing per press
         elif self._close_drawer():
             pass  # One thing per press: the next Esc leaves the preview or time travel
+        elif self._pending is not None and self._pending[0] == "proposal":
+            self._end_preview()
         elif self._pending is not None:
             self.action_reject()
         elif self.view is not None and self.view.at_step is not None:
@@ -1947,11 +2015,19 @@ class ViewerApp(App):
             for view in self.views.values():
                 view.invalidate()
             self._data_changed()
-        elif event == "propose":
-            label = data.get("step", {}).get("kind", "a step")
-            self.notify(f"{author} proposed a {label} step · press t to review", timeout=6)
-            self._update_steps_panel()
-        elif event in ("accept", "reject"):
+        elif event in ("propose", "accept", "reject", "drop"):
+            pending = self._pending
+            if event == "drop":
+                label = Step.from_dict(data["step"]).label if data.get("step") else "a step"
+                self.notify(
+                    f"{data.get('proposer', 'A')}'s proposal {escape(label)} no longer applies, "
+                    f"so it's gone: {escape(str(data.get('reason', '')))}",
+                    severity="warning",
+                    timeout=10,
+                )
+                if pending and pending[0] == "proposal" and pending[1] == data.get("proposal"):
+                    self._end_preview()
+            self._update_proposal_toasts()
             self._update_steps_panel()
         elif event == "export":
             self._mark_saved(data.get("sheet"), "data" if data.get("what") == "data" else "code")
@@ -1983,6 +2059,51 @@ class ViewerApp(App):
             self._update_agent_strip()
         if event == "narrate" and data.get("text"):
             self._update_status()
+
+    #: How many proposals an agent's toast lists, and how long it stays without a decision
+    TOAST_PROPOSALS, TOAST_SECONDS = 3, 3600
+
+    def _update_proposal_toasts(self) -> None:
+        """One toast per agent with proposals waiting, listing them with the keys that
+        decide them: replaced as the agent proposes more, and gone once they're decided."""
+        waiting: dict[str, list[Any]] = {}
+        for proposal in self.workspace.proposals:
+            waiting.setdefault(proposal.author, []).append(proposal)
+        for author in [a for a in self._proposal_toasts if a not in waiting]:
+            self._unnotify(self._proposal_toasts.pop(author)[1])
+        sheets = len(self.workspace.sheet_names)
+        # (A toast is 60 cells wide, or half its rack (the screen less a 2-cell scrollbar), and
+        # has 3 for its border and padding: a label is cut to fit its line, not left to wrap)
+        room = min(60, (self.size.width - 2) // 2) - 3
+        for author, proposals in waiting.items():
+            lines = []
+            for n, proposal in enumerate(proposals[: self.TOAST_PROPOSALS], 1):
+                number = f"{n}. " if len(proposals) > 1 else ""
+                where = f" (on {proposal.sheet})" if sheets > 1 else ""
+                label, fits = proposal.step.label, max(room - len(number) - len(where), 20)
+                label = label if len(label) <= fits else label[: fits - 1] + "…"
+                lines.append(f"{number}{escape(label + where)}")
+            if len(proposals) > self.TOAST_PROPOSALS:
+                lines.append(f"[dim]and {len(proposals) - self.TOAST_PROPOSALS} more[/dim]")
+            keys = "[b]a[/b] accept · [b]r[/b] reject"
+            if len(proposals) > 1:
+                keys = "[b]a[/b] accepts 1 · [b]r[/b] rejects it"
+            lines.append(f"{keys} · [b]t[/b] review")
+            message = "\n".join(lines)
+            old = self._proposal_toasts.get(author)
+            if old is not None and old[0] == message:
+                continue
+            if old is not None:
+                self._unnotify(old[1], refresh=False)
+            title = f"{author} proposes"
+            if len(proposals) > 1:
+                title += f" {len(proposals)} steps"
+            toast = Notification(message, title, timeout=self.TOAST_SECONDS, markup=True)
+            self._proposal_toasts[author] = (message, toast)
+            # (Added now, as App.notify's handler would, so that the next update replaces
+            # it even if the proposals come in a burst before any message is handled)
+            self._notifications.add(toast)
+            self._refresh_notifications()
 
     def _update_agent_strip(self) -> None:
         strip = self.query_one("#agent-strip", Static)
