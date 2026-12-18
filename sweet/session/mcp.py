@@ -9,9 +9,15 @@ of its own. Tools return compact text to keep agent context small.
     sweet mcp --headless      # never attach
     sweet mcp --launch data.csv   # open a viewer in a pane beside the agent, then attach
     sweet mcp --labs          # also expose the older, larger tool set (headless only)
+    sweet mcp --mode propose  # the agent mode while headless (default: auto)
 
 Started with no viewer running, the server attaches to the first one the person opens, as
 long as the agent hasn't opened data of its own yet; `attach` reaches one later.
+
+A headless session reads `.sweet/policy.yaml` as the viewer does (its masks, and its mode).
+With nobody there to accept proposals, it starts in auto mode, so the agent's steps apply
+(each still journaled and undoable) unless the file or `--mode` says otherwise. Attached to
+a viewer, the agent works in the viewer's mode, which the person sets.
 """
 
 from __future__ import annotations
@@ -19,32 +25,52 @@ from __future__ import annotations
 import asyncio
 import inspect
 import json
+import os
 import shlex
 import sys
 import time
+from pathlib import Path
 from typing import Any
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
-from ..core.policy import PolicyError
+from ..core.policy import Policy, PolicyError
 from ..core.session import ControlError, Session, SessionError
 from .client import RemoteError, SessionClient
 from .launch import NAMES, LaunchError, open_pane, viewer_command
 from .registry import find_session, list_sessions
 
 STEP_HELP = (
-    "A step is {kind, params}. Kinds: filter {sql|expr}, mutate {column, sql|expr}, "
-    "cast {columns: {col: type}}, rename {mapping}, select {columns}, drop {columns}, "
-    "move {columns, before|after: col | to: first/last}, fill {columns, value | strategy: "
-    "down/up}, dedupe {columns?, keep: first/last}, sort {columns, descending}, "
-    "edit_cell {row, column, value}, edit_cells {columns, rows (null: a new row), values "
-    "(a list per row) | value}, replace {columns, find, replace (null: set null), match: "
-    "text/cell/regex, ignore_case}, delete_rows {rows}, insert_row {values, index}, "
-    "sql {query} (table name: df), polars {code}. Prefer `sql` "
-    'expressions (e.g. {"kind": "filter", "params": {"sql": "amount > 0"}}): '
-    "they export to both Polars and SQL."
+    "A step is {kind, params}; columns is a list of column names, and optional params are "
+    "marked ?. Kinds: "
+    "filter {sql | expr}; "
+    "mutate {column, sql | expr, position? (0-based, for a new column)}; "
+    "cast {columns: {col: type}, strict? (default true: a value that doesn't fit is an "
+    'error; false makes it null), numbers? (read the number in text like "$1,234.50")}; '
+    "rename {mapping: {old: new}}; select {columns}; drop {columns}; "
+    "move {columns, before | after: col, or to: first/last}; "
+    "fill {columns, value, or strategy: down/up with order_by? (columns) and descending? "
+    "to fill in that order without moving rows}; "
+    "dedupe {columns? (default: all), keep?: first/last}; "
+    "sort {columns, descending? (bool, or one per column), nulls_last?}; "
+    "replace {columns, find, replace (null: set null), match?: text/cell/regex, "
+    "ignore_case?}; "
+    "edit_cell {row, column, value}; "
+    "edit_cells {columns, rows (null: a new row), values (a list per row) | value}; "
+    "insert_row {values: {col: value}, index? (default: the end)}; delete_rows {rows}; "
+    "join {path (a lookup file), on (column or list), how?: left/inner, format?}; "
+    'window_agg {time (a datetime column), every ("30s", "1m", "1h", "1d", "1w"), '
+    'aggs: {name: SQL aggregate, e.g. "AVG(temp)"}, by? (group columns)}; '
+    "sql {query, table? (the input's name, default df)}; polars {code}. "
+    "Rows are 0-based positions (view's # column). Types are Polars names: Int64, Float64, "
+    "String, Boolean, Date, Datetime, and so on. "
+    "Every kind exports to Polars. All but edit_cell, edit_cells, insert_row, delete_rows, "
+    "and polars export to SQL (and dbt) too, except steps written with expr, joins on a "
+    "lookup that isn't CSV, Parquet, or JSON, and replace with match cell unless given "
+    "dtypes ({col: type}). So prefer sql expressions, "
+    'as in {"kind": "filter", "params": {"sql": "amount > 0"}}.'
 )
 
 
@@ -63,7 +89,7 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="open",
-        description="Open a file, glob, directory, or URL as a new sheet (Parquet, CSV, JSON, Excel, s3://, hf://, ...). follow=true (or a ws:// URL) opens it live: new rows keep arriving. A database (.duckdb, .sqlite, or a postgres:// or mysql:// URL) opens a sheet per table and view, read-only; pass table to open just one.",
+        description="Open a file, glob, directory, or URL as a new sheet (Parquet, CSV, JSON, Excel, s3://, hf://, ...). follow=true (or a ws:// URL) opens it live: new rows keep arriving. A database (.duckdb, .sqlite, or a postgres:// or mysql:// URL) opens a sheet per table and view, read-only; pass table to open just one. The result says which sheet is now current: the one calls without sheet use.",
         inputSchema=_obj({"target": S, "name": S, "follow": B, "table": S}, ["target"]),
     ),
     Tool(
@@ -97,7 +123,7 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="propose_step",
-        description="Change data by adding a step. In 'propose' mode the person sees a diff and accepts or rejects it (wait returns the decision). Proposals stack: each is previewed on top of the ones still pending, so you can propose several in a row, each building on the last. In 'auto' mode it applies. Returns a preview of the effect. "
+        description="Change data by adding a step. In 'propose' mode the person sees a diff and accepts or rejects it (wait returns the decision). Proposals stack: each is previewed on top of the ones still pending, so you can propose several in a row, each building on the last. In 'auto' mode (where a headless session, with no viewer, starts) it applies. Returns a preview of the effect. "
         + STEP_HELP,
         inputSchema=_obj({"step": {"type": "object"}, "sheet": SHEET}, ["step"]),
     ),
@@ -481,6 +507,8 @@ def _format_proposal(r: dict[str, Any]) -> str:
     text = f"{head}\nEffect: {preview.get('summary', '')}"
     if preview.get("samples"):
         text += "\nExamples: " + _json(preview["samples"])
+    if r.get("note"):
+        text += f"\n{r['note']}"
     return text
 
 
@@ -497,6 +525,26 @@ def _format_wait(r: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def headless_policy(mode: str | None = None, start: str | Path | None = None) -> Policy:
+    """A headless session's policy: `.sweet/policy.yaml` as the viewer reads it (from `start`,
+    default the working directory, or a parent), with `mode` (`--mode`) over the file's.
+
+    With nobody to accept proposals, the mode is auto unless the file or `mode` sets one.
+    `SWEET_MASK_PII` turns on PII masking, as it does for the viewer. A policy file that
+    can't be read stops the server rather than leaving its masks off.
+    """
+    path = Policy.find(start)
+    try:
+        policy = Policy.load(path, mode="auto") if path else Policy(mode="auto")
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"sweet mcp: {path}: {e}") from e
+    if mode is not None:
+        policy.set_mode(mode)
+    if os.environ.get("SWEET_MASK_PII", "") not in ("", "0"):
+        policy.mask_pii = True
+    return policy
+
+
 async def serve(
     *,
     attach: str | None = None,
@@ -504,8 +552,12 @@ async def serve(
     launch: list[str] | None = None,
     labs: bool = False,
     client_name: str = "mcp",
+    mode: str | None = None,
 ) -> None:
-    """Run the MCP server over stdio."""
+    """Run the MCP server over stdio.
+
+    `mode` is the agent mode of a headless session; attached to a viewer, the viewer's applies.
+    """
     author = f"agent:{client_name}"
     backend: Any
     info = None if headless else find_session(attach)
@@ -514,7 +566,7 @@ async def serve(
     if info is not None:
         backend = RemoteBackend(await SessionClient.connect(info=info, client=client_name))
     else:
-        backend = LocalBackend(Session(), author)
+        backend = LocalBackend(Session(policy=headless_policy(mode)), author)
     app = SweetMCP(backend, labs=labs, author=author, find_viewer=info is None and not headless)
     if launch is not None:
         try:
