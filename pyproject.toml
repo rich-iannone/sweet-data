@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=45", "wheel", "setuptools_scm>=6.2"]
+requires = ["setuptools>=77", "wheel", "setuptools_scm>=6.2"]
 build-backend = "setuptools.build_meta"
 
 [tool.setuptools_scm]
@@ -9,7 +9,7 @@ include = ["sweet"]
 
 [project]
 name = "sweet-data"
-description = "An interactive console application for data manipulation"
+description = "Fast, friendly data viewing and editing, right in your terminal"
 readme = "README.md"
 keywords = [
     "data-engineering",
@@ -18,15 +18,24 @@ keywords = [
     "cli",
     "interactive",
     "data-manipulation",
+    "tui",
+    "terminal",
+    "data-viewer",
+    "csv",
+    "parquet",
+    "excel",
+    "duckdb",
+    "mcp",
 ]
-license.file = "LICENSE"
+license = "MIT"
+license-files = ["LICENSE"]
 authors = [{ name = "Richard Iannone", email = "riannone@me.com" }]
 dynamic = ["version"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Environment :: Console",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
+    "Intended Audience :: Science/Research",
     "Operating System :: OS Independent",
     "Programming Language :: Python :: 3",
     "Programming Language :: Python :: 3.12",
@@ -34,6 +43,7 @@ classifiers = [
     "Programming Language :: Python :: 3.14",
     "Topic :: Software Development :: Libraries :: Python Modules",
     "Topic :: Scientific/Engineering :: Information Analysis",
+    "Topic :: Database :: Front-Ends",
 ]
 dependencies = [
     "textual>=8.0.0",
@@ -77,6 +87,9 @@ test = [
 
 [project.urls]
 homepage = "https://github.com/rich-iannone/sweet-data"
+repository = "https://github.com/rich-iannone/sweet-data"
+issues = "https://github.com/rich-iannone/sweet-data/issues"
+releases = "https://github.com/rich-iannone/sweet-data/releases"
 
 [project.scripts]
 sweet = "sweet.cli:main"
