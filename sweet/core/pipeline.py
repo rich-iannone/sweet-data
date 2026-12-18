@@ -2,7 +2,9 @@
 
 A pipeline is what a Sweet session *means*: where the data came from and every
 step applied to it. It can be saved (``pipeline.sweet.yaml``), replayed on new
-data, and exported as a Polars script or a DuckDB SQL query.
+data, and exported as a Polars script or a DuckDB SQL query. A sheet made in Sweet
+(`sweet new`, say) has no file behind it, so its pipeline keeps its data as the source
+(see `sweet.core.create`).
 
 Example file::
 
@@ -32,6 +34,7 @@ from typing import Any
 import polars as pl
 
 from . import databases
+from .create import inline_code, inline_sql, is_inline, read_inline
 from .io import READERS, format_for_path, read_file
 from .steps import STEP_TYPES, NotExportable, Step, StepError, q
 
@@ -46,8 +49,10 @@ class Pipeline:
     Attributes:
         steps: Steps in application order (disabled steps are skipped).
         source: Where the input comes from, e.g. ``{"path": "a.csv", "format": "csv"}``,
-            or ``{"path": "shop.duckdb", "format": "duckdb", "table": "orders"}``.
-            ``None`` means the input DataFrame must be supplied to `run()`.
+            or ``{"path": "shop.duckdb", "format": "duckdb", "table": "orders"}``, or
+            ``{"data": "<CSV text>", "format": "csv"}`` for data kept in the pipeline
+            (read with `schema`). ``None`` means the input DataFrame must be supplied
+            to `run()`.
         name: Optional pipeline name.
         schema: Optional input schema ({column: dtype name}), used for SQL
             rendering and for detecting input drift.
@@ -67,6 +72,8 @@ class Pipeline:
     # -- execution -------------------------------------------------------------
 
     def load_source(self) -> pl.DataFrame:
+        if is_inline(self.source):
+            return read_inline(self.source, self.schema)
         if databases.is_database_source(self.source):
             try:
                 return databases.read_source(self.source)
@@ -122,14 +129,17 @@ class Pipeline:
             lines.append(WRITERS.get(format_for_path(output, WRITERS)).code(output))
         return "\n".join(lines) + "\n"
 
-    def _sql_ctes(self, source_ref: str) -> tuple[list[tuple[str, str]], str]:
-        """[(cte name, query)] for the source and each active step, plus the last name.
+    def _sql_ctes(
+        self, source_ref: str | None = None, *, source_query: str | None = None
+    ) -> tuple[list[tuple[str, str]], str]:
+        """[(cte name, query)] for the source (`source_query`, or all of `source_ref`) and
+        each active step, plus the last name.
 
         Raises:
             NotExportable: If any active step has no SQL rendering.
         """
         inputs = [c for step, c in zip(self.steps, self.input_columns()) if step.enabled]
-        ctes = [("source", f"SELECT * FROM {source_ref}")]
+        ctes = [("source", source_query or f"SELECT * FROM {source_ref}")]
         prev = q("source")
         problems = []
         for i, (step, columns) in enumerate(zip(self.active_steps, inputs), 1):
@@ -168,12 +178,16 @@ class Pipeline:
 
         Args:
             source_ref: SQL expression for the input relation. Defaults to a
-                DuckDB table function reading the source file.
+                DuckDB table function reading the source file (or, for data kept in
+                the pipeline, its values).
 
         Raises:
             NotExportable: If any active step has no SQL rendering.
         """
-        ctes, last = self._sql_ctes(source_ref or self._sql_source_ref())
+        if source_ref is None and is_inline(self.source):
+            ctes, last = self._sql_ctes(source_query=inline_sql(self.source, self.schema))
+        else:
+            ctes, last = self._sql_ctes(source_ref or self._sql_source_ref())
         body = ",\n  ".join(f"{q(name)} AS ({query})" for name, query in ctes)
         return f"WITH\n  {body}\nSELECT * FROM {q(last)}"
 
@@ -257,7 +271,10 @@ class Pipeline:
         return "\n".join(out)
 
     def _load_code(self, var: str) -> tuple[list[str], list[str]]:
-        """(imports, statements) reading a database source into `var`; empty for files."""
+        """(imports, statements) reading a database source (or making the data a pipeline
+        keeps) into `var`; empty for files."""
+        if is_inline(self.source):
+            return inline_code(self.source, self.schema, var)
         if not databases.is_database_source(self.source):
             return [], []
         return databases.load_code(self.source, var)
