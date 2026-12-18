@@ -223,6 +223,21 @@ class TestNoLeaks:
         session.export(str(tmp_path / "p.sweet.yaml"), what="pipeline", author=AGENT)
         session.export(str(tmp_path / "x.csv"))  # The person may
 
+    def test_a_made_sheets_pipeline_holds_its_data(self, session, tmp_path):
+        session.create_sheet(rows=[{"name": "Ann", "ssn": SSNS[0]}], name="made")
+        session.set_policy(mask="ssn")
+        with pytest.raises(PolicyError, match="only the dbt export"):
+            session.export(str(tmp_path / "m.sweet.yaml"), what="pipeline", author=AGENT)
+        with pytest.raises(PolicyError):
+            session.export(str(tmp_path / "m.py"), what="polars", author=AGENT)
+        session.export(str(tmp_path / "m.sql"), what="dbt", author=AGENT)
+        assert not leaks((tmp_path / "m.sql").read_text())
+        session.export(str(tmp_path / "m.sweet.yaml"), what="pipeline")  # The person may
+        assert SSNS[0] in (tmp_path / "m.sweet.yaml").read_text()
+        # (Agents see a made sheet masked like any other)
+        made = session.create_sheet(rows=[{"ssn": SSNS[1]}], author=AGENT)
+        assert made["masked"] == {"ssn": "redact"} and not leaks(made)
+
     def test_mask_pii(self, session):
         session.set_policy(unmask="ssn")
         session.set_policy(mask_pii=True, author=AGENT)  # Agents may turn it on
@@ -456,6 +471,18 @@ class TestServer:
         await client.close()
         await server.stop()
 
+    async def test_create_sheet(self, session, sessions_dir):
+        server = SessionServer(session, name="t")
+        await server.start()
+        client = await SessionClient.connect("t", client="claude")
+        made = await client.call("create_sheet", csv="a,b\n1,x\n")
+        assert made["sheet"] == "untitled" and made["columns"] == {"a": "Int64", "b": "String"}
+        assert "| 1 | x |" in made["markdown"]
+        (entry,) = [e for e in session.workspace.audit.entries if e.action == "create"]
+        assert entry.author == "agent:claude"
+        await client.close()
+        await server.stop()
+
     async def test_events(self, session, sessions_dir):
         server = SessionServer(session, name="t")
         await server.start()
@@ -491,7 +518,7 @@ class TestMCP:
 
     async def test_tool_surface_is_slim(self, mcp):
         tools = await mcp.list_tools()
-        assert len(tools) <= 23
+        assert len(tools) <= 24
         from sweet import mcp as legacy
 
         legacy_tools = await legacy.list_tools()
@@ -519,6 +546,28 @@ class TestMCP:
         assert "•••" in await self.call(mcp, "view")
         assert "Nothing is selected" in await self.call(mcp, "get_selection")
         assert '"ui":false' in await self.call(mcp, "screen")
+
+    async def test_create_sheet(self, mcp, session):
+        session.set_policy(mode="read-only")  # (Making a sheet changes no data)
+        text = await self.call(
+            mcp, "create_sheet", rows=[["East", 120], ["West", 95]], columns=["region", "revenue"]
+        )
+        assert text.splitlines() == [
+            "Made the sheet 'untitled': 2 rows × 2 columns (region String, revenue Int64). "
+            "'untitled' is now the current sheet: calls without sheet use it.",
+            "| # | region | revenue |",
+            "|---|---|---|",
+            "| 0 | East | 120 |",
+            "| 1 | West | 95 |",
+        ]
+        (result,) = await mcp.call_tool("create_sheet", {"columns": ["day: Date"], "name": "plan"})
+        assert result.text == (
+            "Made the sheet 'plan': 0 rows × 1 column (day Date). "
+            "'plan' is now the current sheet: calls without sheet use it."
+        )
+        with pytest.raises(RuntimeError, match="'a' mixes numbers and text"):
+            await self.call(mcp, "create_sheet", rows=[{"a": 1}, {"a": "x"}])
+        assert session.workspace.sheet_names == ["people", "untitled", "plan"]
 
     async def test_stacked_proposals_and_wait(self, mcp, session):
         session.ui = SimpleNamespace()
@@ -616,6 +665,16 @@ class TestHeadless:
         assert "of 3" in await self.call(mcp, "view")
         with pytest.raises(RuntimeError, match="read-only"):
             await self.call(mcp, "propose_step", step={"kind": "dedupe", "params": {}})
+
+    async def test_agent_makes_a_sheet_and_changes_it(self):
+        mcp = SweetMCP(LocalBackend(Session(policy=headless_policy()), AGENT))
+        text = await self.call(mcp, "create_sheet", csv="region,revenue\nEast,120\nWest,95")
+        assert text.startswith("Made the sheet 'untitled': 2 rows × 2 columns")
+        applied = await self.call(
+            mcp, "propose_step", step={"kind": "filter", "params": {"sql": "revenue > 100"}}
+        )
+        assert applied.startswith("Applied (step ") and "−1 rows" in applied
+        assert "of 1" in await self.call(mcp, "view")
 
     async def test_proposals_say_nobody_can_accept_them(self, session):
         mcp = SweetMCP(LocalBackend(session, AGENT))  # (Propose mode, as with --mode propose)
