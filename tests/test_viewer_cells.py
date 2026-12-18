@@ -5,6 +5,7 @@ import datetime as dt
 
 import polars as pl
 import pytest
+from rich.console import Console
 from textual import events
 from textual.widgets import Checkbox, Input, OptionList
 
@@ -36,6 +37,14 @@ def steps(app) -> list[str]:
 
 def count(app) -> str:
     return str(app.find_bar.query_one("#find-count").render())
+
+
+def place(places: OptionList, option: str) -> str:
+    """A paste place's prompt (its title and note) as text."""
+    console = Console(width=200)
+    with console.capture() as capture:
+        console.print(places.get_option(option).prompt)
+    return capture.get()
 
 
 async def type_text(pilot, text: str):
@@ -319,7 +328,7 @@ async def test_paste_a_table_into_the_cells(people):
         assert isinstance(screen, PasteScreen)
         places = screen.query_one("#paste-place", OptionList)
         assert places.highlighted == 0  # No names: the cells at the cursor
-        assert "rows 5–7, city to age" in str(places.get_option("cells").prompt)
+        assert "rows 5–7, city to age" in place(places, "cells")
         await pilot.press("enter")
         await settle(pilot)
         df = app.workspace.df
@@ -342,7 +351,7 @@ async def test_paste_rows_by_column_name(people):
         await settle(pilot)
         places = app.screen.query_one("#paste-place", OptionList)
         assert places.highlighted == 1  # Names that match: new rows
-        assert "2 rows, 2 of 2 columns by name" in str(places.get_option("rows").prompt)
+        assert "2 rows, 2 of 2 columns by name" in place(places, "rows")
         await pilot.press("enter")
         await settle(pilot)
         df = app.workspace.df
@@ -397,7 +406,7 @@ async def test_a_table_that_doesnt_fit(people):
         await settle(pilot)
         places = app.screen.query_one("#paste-place", OptionList)
         assert places.get_option("cells").disabled
-        assert "2 columns, but only 1 from joined on" in str(places.get_option("cells").prompt)
+        assert "2 columns, but only 1 from joined on" in place(places, "cells")
         # A value that doesn't fit its column shows in the dialog
         await pilot.press("escape")
         app.grid.move_cursor(row=0, column="city")
@@ -421,7 +430,7 @@ async def test_paste_a_table_with_no_sheet_open():
         await settle(pilot)
         places = app.screen.query_one("#paste-place", OptionList)
         assert places.get_option("cells").disabled and places.get_option("rows").disabled
-        assert "no sheet is open" in str(places.get_option("cells").prompt)
+        assert "no sheet is open" in place(places, "cells")
         await pilot.press("enter")
         await settle(pilot)
         assert app.sheet == "pasted" and app.workspace.df.shape == (2, 2)

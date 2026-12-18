@@ -10,10 +10,12 @@ from __future__ import annotations
 
 from typing import Any
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.events import Resize
 from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import (
@@ -41,6 +43,30 @@ def step_code(step: Step, language: str) -> str:
         return "(no SQL form)" if language == "sql" else "(no Polars form)"
     except Exception:
         return ""
+
+
+#: The steps panel's keys, shown above the steps
+HELP = ["⏎ view", "space toggle", "x remove", "K/J move", "e edit", "b branch", "L SQL"]
+
+
+class KeyHints(Static):
+    """Key hints, as "key what · key what", with lines broken between hints rather than
+    inside one (so no key ends a line without what it does)."""
+
+    def __init__(self, hints: list[str], **kwargs: Any) -> None:
+        super().__init__(" · ".join(hints), markup=False, **kwargs)
+        self._hints = hints
+
+    def on_resize(self, event: Resize) -> None:
+        items = [f"{hint} ·" for hint in self._hints[:-1]] + self._hints[-1:]
+        lines = [""]
+        for item in items:
+            joined = f"{lines[-1]} {item}" if lines[-1] else item
+            if lines[-1] and cell_len(joined) > self.size.width:
+                lines.append(item)
+            else:
+                lines[-1] = joined
+        self.update("\n".join(lines))
 
 
 class StepsPanel(Vertical):
@@ -106,10 +132,7 @@ class StepsPanel(Vertical):
 
     def compose(self) -> ComposeResult:
         yield Static("Steps", id="steps-title")
-        yield Static(
-            "⏎ view · space toggle · x remove · K/J move · e edit · b branch · L SQL",
-            id="steps-help",
-        )
+        yield KeyHints(HELP, id="steps-help")
         yield OptionList(id="steps-list")
 
     @property

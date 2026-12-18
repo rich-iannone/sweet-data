@@ -583,15 +583,22 @@ class DataView(ScrollView, can_focus=True):
         return max(x0 - start, 0), max(start + width - (x0 + area), 0)
 
     def _assemble(
-        self, cells: list[tuple[int, list[Segment]]], x0: int, area: int, separator: str = SEPARATOR
+        self,
+        cells: list[tuple[int, list[Segment]]],
+        x0: int,
+        area: int,
+        separator: str = SEPARATOR,
+        end: str | None = None,
     ) -> Strip:
+        """A line of cells, each followed by the separator (or by `end`, the last column)."""
         if not cells:
             return Strip.blank(area, self.rich_style)
         rule = self.get_component_rich_style("dataview--rule")
+        last = len(self._columns) - 1
         segments: list[Segment] = []
         for i, cell in cells:
             segments.extend(cell)
-            segments.append(Segment(separator, rule))
+            segments.append(Segment(end if end is not None and i == last else separator, rule))
         start = self._offsets[cells[0][0]]
         return Strip(segments).crop(x0 - start, x0 - start + area)
 
@@ -639,7 +646,9 @@ class DataView(ScrollView, can_focus=True):
                 text = "─" * width
                 style = self.get_component_rich_style("dataview--rule")
             cells.append((i, [Segment(text, style)]))
-        return self._assemble(cells, x0, area, "─┼─" if line == 3 else SEPARATOR)
+        if line == 3:  # (The rule meets the last column's line, and stops)
+            return self._assemble(cells, x0, area, "─┼─", end="─┤ ")
+        return self._assemble(cells, x0, area)
 
     def _render_row(self, index: int, x0: int, area: int) -> Strip:
         row = self._row(index)

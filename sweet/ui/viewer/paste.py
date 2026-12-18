@@ -26,6 +26,9 @@ from .forms import StepForm
 PREVIEW_ROWS = 6
 PREVIEW_COLUMNS = 8
 
+#: The places to paste a table, as the dialog names them
+PLACES = {"cells": "At the cursor", "rows": "After the last row", "sheet": "As a new sheet"}
+
 
 def matched_columns(names: list[str], columns: list[str]) -> dict[int, str]:
     """The pasted columns (by index) named like a column of the sheet, in any case."""
@@ -180,17 +183,15 @@ class PasteScreen(StepForm):
                 matched = header and bool(matched_columns(table.rows[0], self._columns))
                 how = f"{len(found)} of {cols} columns by name" if matched else "column by column"
                 notes["rows"] = f"{rows:,} row{'s' if rows != 1 else ''}, {how}"
-        titles = {
-            "cells": "Into the cells at the cursor",
-            "rows": "As new rows at the end",
-            "sheet": "As a new sheet",
-        }
-        for place, title in titles.items():
+        for place, title in PLACES.items():
             note = problems.get(place) or notes.get(place, "")
             style = "dim italic" if place in problems else "dim"
-            places.replace_option_prompt(
-                place, Text.assemble((f"{title:<30}", "bold"), (note, style))
-            )
+            # (A grid, so a note too long for the line wraps under itself)
+            prompt = Table.grid(padding=(0, 2))
+            prompt.add_column(min_width=max(map(len, PLACES.values())), style="bold")
+            prompt.add_column()
+            prompt.add_row(title, Text(note, style))
+            places.replace_option_prompt(place, prompt)
             if place in problems:
                 places.disable_option(place)
             else:

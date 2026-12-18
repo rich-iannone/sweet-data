@@ -21,7 +21,7 @@ from textual.app import App, ComposeResult
 from textual.containers import Horizontal
 from textual.events import Resize
 from textual.widget import Widget
-from textual.widgets import Footer, Static, Tab, Tabs
+from textual.widgets import Static, Tab, Tabs
 
 from ...core.clipboard import (
     PastedTable,
@@ -48,6 +48,7 @@ from ...session.server import SessionServer
 from .commands import COMMANDS, COMMANDS_BY_ID, SweetCommands, bindings
 from .data_view import DataView, format_value, short_type
 from .find import FindBar
+from .footer import Footer
 from .forms import CastForm, DedupeForm, FillForm, suggest_numbers, suggest_type
 from .panels import ConfirmScreen, Inspector, OverviewScreen, PromptScreen, QuitScreen
 from .paste import PasteScreen, cell_columns, row_columns
@@ -82,6 +83,10 @@ class ViewerApp(App):
     #agent-strip { height: 1; background: $primary-darken-2; color: $text; padding: 0 1; }
     #agent-strip.hidden { display: none; }
     """
+
+    #: Below 100 columns, the screen has the class "-narrow" (else "-wide"): the find bar
+    #: puts its options on a line of their own
+    HORIZONTAL_BREAKPOINTS = [(0, "-narrow"), (100, "-wide")]
 
     #: Columns the grid keeps beside side panels. With less room, a panel opens as a
     #: drawer over the grid instead (one at a time).
@@ -508,17 +513,18 @@ class ViewerApp(App):
         steps = len(self.workspace._workbook.sheets[view.sheet].transform_steps)
         step_text = f" · {steps} step{'s' if steps != 1 else ''}" if steps else ""
         topbar = self.query_one("#topbar", Static)
+        # (The keys come first, so a narrow window cuts the description, not them)
         if self._pending is not None and view.diff is not None:
             topbar.update(
-                f"[b reverse] PREVIEW [/] [b]{self._pending[2]}[/b]  {view.diff.summary()}"
-                "   [b]a[/b] accept · [b]r[/b] reject"
+                "[b reverse] PREVIEW [/] [b]a[/b] accept · [b]r[/b] reject   "
+                f"[b]{self._pending[2]}[/b]  {view.diff.summary()}"
             )
             return
         if view.at_step is not None:
             total = len(self.workspace.steps(view.sheet))
             topbar.update(
-                f"[b reverse] AS OF STEP {view.at_step}/{total} [/] [b]{view.sheet}[/b]  "
-                f"{shape} rows · read-only   [b]Esc[/b] back to live data"
+                f"[b reverse] AS OF STEP {view.at_step}/{total} [/] [b]Esc[/b] back to live data"
+                f"   [b]{view.sheet}[/b]  {shape} rows · read-only"
             )
             return
         table = self.workspace.live_table(view.sheet)
