@@ -1,0 +1,75 @@
+title: "R2, PR 10: the 90-second video"
+summary: >
+  The video R2's exit asks for, made by `python -m tools.launch 1.0.0 --video` from
+  `tools/launch/video.yml`: one take with no cuts, recorded in real time in a scratch Rex
+  session, between the launch card and the card again with a footnote. The agent opens Sweet
+  in the pane beside itself, makes a small table of orders, demonstrates five steps on it
+  with captions, and then cleans a real dataset, R's airquality (New York's air in 1973),
+  while the person reviews each of its five steps as a diff in the grid. It's 84 seconds,
+  1920 by 1080, at demos/out/launch/sweet-1.0.0-video.mp4. The agent's messages and calls
+  are scripted, as in every demo here, and the footnote says so; Sweet, and all it did, is
+  real. Making it found that a cast "or null" said nothing of the values it lost: airquality's
+  missing readings say NA, so casting Ozone and Solar_R to numbers empties 44 cells, and the
+  proposal said only that it made them Int64. Now the agent's result and the preview's
+  caption say how many (and a diff's JSON has them, as `emptied_cells`). This scene is that
+  step, as the video has it.
+base: main
+data: data.py
+
+scenes:
+  - id: cast
+    title: A cast says how many cells it empties
+    note: >
+      The person asks the agent to make airquality's two text columns numbers. It opens
+      Sweet beside itself and proposes a cast "or null", and the person opens the steps
+      panel, previews the proposal (Enter), closes the panel (t), and accepts it (a).
+    rex: true
+    compare: true
+    files: [airquality.csv]
+    panes: [[50, 34], [130, 34]]
+    window: [agent, sweet]
+    chat:
+      - say: airquality.csv is New York's air in 1973. Make its two text columns numbers.
+      - call: launch_session
+        args: {targets: []}
+        lines: 2
+        pause: 2.5
+      - call: open
+        args: {target: airquality.csv}
+        lines: 2
+        pause: 1.5
+      - call: propose_step
+        args:
+          step: "cast Ozone, Solar_R: Int64 or null"
+          note: "Missing readings say NA, so both came in as text."
+        lines: 7
+        pause: 0.6
+      - reply: I've proposed a cast. Review it in Sweet.
+        pause: 0.5
+      - call: wait
+        args: {timeout: 120}
+        lines: 2
+        pause: 1
+      - reply: "It's in: Ozone and Solar_R are numbers, and the 44 NAs are empty."
+        pause: 4
+    steps:
+      - turn: 5
+        until: "● wait\\("
+        settle: 1.5
+        caption: >
+          The agent hears what the cast does: it empties the 44 cells that don't fit, the
+          NAs. Before, it heard only that the columns become Int64
+        highlight:
+          - match: "emptying 44 cells that don't fit|Effect: makes Ozone Int64 and Solar_R Int64(?!,)"
+      - send: t enter t
+        settle: 3
+        caption: >
+          The preview's caption in the grid says so too, under the topbar's count of the
+          cells changed. Before, it said only that the columns become Int64
+        highlight:
+          - match: "(?<=null: )makes Ozone Int64 and Solar_R Int64(, emptying 44 cells that don't fit)?"
+      - send: a
+        turn: 7
+        settle: 1.5
+        hold: 3
+        still: false
