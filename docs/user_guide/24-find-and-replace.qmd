@@ -1,0 +1,84 @@
+---
+title: "Find and replace"
+guide-section: "Editing"
+bread-crumbs: false
+tags: [Editing, Find]
+---
+
+# Find and replace
+
+`/` finds a value anywhere in the sheet, over every row, however big the data. Type a
+replacement as well, and Sweet shows what it would change, as a preview, before it's a step.
+
+{{< termshow file="assets/termshow/find.termshow.json" autoplay="false" loop="true" poster="14.1" >}}
+
+## Finding
+
+`/` opens the find bar under the grid. As you type, every cell that matches is highlighted, the
+cursor goes to the first match from where it was, and the count beside the search says which
+match it's on (`4 of 6`). The search is in every column, or, if you've selected cells, in the
+selected columns.
+
+| Key | Does |
+|-----|------|
+| `Enter` or `↓` | Go to the next match |
+| `↑` | Go to the match before |
+| `Tab` | Go to the options, then the replacement |
+| `Esc` | Close the find bar (the cursor stays where it is) |
+
+The search is counted over every row, in the background: on a big lazy sheet the count reads
+`…` for a moment, and then the number.
+
+## How it matches
+
+To begin with, the search is text found anywhere in a cell, ignoring case: `atlas` finds
+`ana@atlas.io` and `Atlas`. Numbers and dates are searched as they're written, so `2026-03`
+finds the dates in March 2026, in a date column too. Three options change that:
+
+- **Match case** matches only the case you typed.
+- **Whole cell** matches cells whose whole value is the search, read as the column's type, as if
+  you'd typed it into the cell: `15` finds the 15s in a column of numbers, and not 150 or 2.15.
+- **Regex** reads the search as a regular expression: `^rep [1-3]$`, or `@(atlas|nova)\.io$`.
+
+Whole cell and Regex are one or the other. If a regular expression isn't valid, the bar says
+what's wrong with it.
+
+## Replacing
+
+`Tab` from the search goes through the options to **Replace** (or open the bar there with **Find
+and replace…** in the command palette). Type what to put in place of each match, and `Enter`
+previews the change: every match, in every row, highlighted in the grid, with the header saying
+how many cells change.
+
+```text
+ PREVIEW  a accept · r reject   replace '@atlas.io' with '@atlas.dev' in email ignoring case  1 col changed (6 cells)
+```
+
+`a` makes it a step, and `r` leaves the data as it was. `N` goes from one change to the next.
+
+- **Text** (the usual way) replaces the search wherever it's in a value, in text columns.
+- **Whole cell** replaces whole values, in any column that can hold the replacement: `n/a` with
+  `∅`, or `-1` with `0` in a column of numbers.
+- **Regex** replaces each match of the regular expression, and `$1`, `$2`, and so on in the
+  replacement are its groups: replace `^(\w+)@(\w+)\.io$` with `$1@$2.dev`.
+
+`∅` as the replacement means null. With text or a regular expression, that makes each value the
+search is in null, not just the part that matched.
+
+The step replaces in the columns the search was in, that can take it: the text columns, for text
+and regular expressions, and for whole cells, the columns the value fits. When you've selected
+columns, Sweet says which it left out, and why.
+
+## As a step
+
+A replacement is written as a step like any other, so you can make it on the command line (`:`)
+or in a pipeline, without the find bar:
+
+```text
+replace '@atlas.io' with '@atlas.dev' in email
+replace cells 'n/a' with null in seats
+replace regex '^(\w+)@(\w+)\.io$' with '$1@$2.dev' in email
+replace 'st.' with 'Street' in address ignoring case
+```
+
+See [Steps as lines](21-steps-as-lines.qmd) for the form.
