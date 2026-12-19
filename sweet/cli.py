@@ -1,9 +1,74 @@
+import functools
+import json
 import os
 import sys
 from pathlib import Path
 
 import click
 
+
+class Failed(click.ClickException):
+    """The command couldn't do what it was asked (its input wouldn't read, say).
+
+    Every command exits with 0 when it did its job, 1 when it ran and found something
+    (differences, failed checks), and 2 when it couldn't run, as for click's usage errors.
+    """
+
+    exit_code = 2
+
+
+def _message(error: BaseException) -> str:
+    """An error's first paragraph (Polars follows it with the query plan)."""
+    text = str(error).strip().split("\n\n")[0].strip()
+    return text or type(error).__name__
+
+
+def json_option(legacy: str | None = None):
+    """`--json`: print the result as one JSON document, for scripts and agents.
+
+    `legacy` keeps an older spelling working, unlisted: "format" for `--format json`,
+    "flag" for `--json-output`.
+    """
+
+    def decorate(command):
+        @functools.wraps(command)
+        def run(*args, as_json=False, legacy_json=None, **kwargs):
+            return command(*args, as_json=as_json or legacy_json in (True, "json"), **kwargs)
+
+        run = click.option("--json", "as_json", is_flag=True, help="Print the result as JSON")(run)
+        if legacy == "format":
+            choice = click.Choice(["text", "json"])
+            run = click.option("--format", "legacy_json", type=choice, hidden=True)(run)
+        elif legacy == "flag":
+            run = click.option("--json-output", "legacy_json", is_flag=True, hidden=True)(run)
+        return run
+
+    return decorate
+
+
+def json_text(data) -> str:
+    from .core.stats import jsonable
+
+    return json.dumps(jsonable(data), indent=2, ensure_ascii=False)
+
+
+def print_json(data) -> None:
+    click.echo(json_text(data))
+
+
+def _preview(frame, show: int) -> str:
+    """A frame's first `show` rows as a text table, under its columns' names and types."""
+    from .core.text_table import draw
+
+    return draw(frame.head(show), total=frame.height)
+
+
+def _head(frame, show: int) -> list[dict]:
+    return frame.head(show).to_dicts()
+
+
+def _schema(frame) -> list[dict[str, str]]:
+    return [{"name": name, "type": str(dtype)} for name, dtype in frame.schema.items()]
 
 
 class SweetGroup(click.Group):
@@ -34,6 +99,18 @@ class SweetGroup(click.Group):
             ctx.meta["sweet_targets"] = [args[i] for i in positional]
             args = [a for i, a in enumerate(args) if i not in positional]
         return super().parse_args(ctx, args)
+
+    def invoke(self, ctx: click.Context):
+        """Run the command; an error it didn't expect prints as one line and exits with 2
+        (SWEET_DEBUG=1 shows the traceback instead)."""
+        try:
+            return super().invoke(ctx)
+        except (click.ClickException, click.exceptions.Exit, click.Abort):
+            raise
+        except Exception as e:
+            if os.environ.get("SWEET_DEBUG", "") not in ("", "0"):
+                raise
+            raise Failed(_message(e)) from e
 
 
 def _reattach_tty() -> None:
@@ -102,7 +179,10 @@ def main(
         sweet shop.duckdb app.sqlite postgres://user:pass@host/db
         cat data.csv | sweet
 
-    Or run a subcommand (see below).
+    Or run a subcommand (see below). Each takes --json, and exits 0 when it did
+    its job, 1 when it found something (a failed check, changes, a step that
+    failed), and 2 when it couldn't run. Set SWEET_DEBUG=1 to see the traceback
+    of an error.
     """
     # If a subcommand is invoked, don't run the TUI
     if ctx.invoked_subcommand is not None:
@@ -169,7 +249,7 @@ def mcp_cmd(attach: str | None, headless: bool, launch: tuple[str, ...], labs: b
     try:
         from .session.mcp import serve
     except ImportError as e:
-        raise click.ClickException(
+        raise Failed(
             f"The MCP server needs the 'mcp' package ({e}). Install it with: pip install 'sweet-data[mcp]'"
         ) from e
 
@@ -186,11 +266,16 @@ def mcp_cmd(attach: str | None, headless: bool, launch: tuple[str, ...], labs: b
 
 
 @main.command(name="sessions")
-def sessions_cmd():
+@json_option()
+def sessions_cmd(as_json: bool):
     """List running viewer sessions that agents can attach to."""
     from .session import list_sessions
 
     found = list_sessions()
+    if as_json:
+        keys = ("name", "pid", "cwd", "title", "started")  # (Not the socket or its token)
+        print_json([{key: getattr(info, key) for key in keys} for info in found])
+        return
     if not found:
         click.echo("  No running sessions. Start one with `sweet <data>`.")
         return
@@ -207,6 +292,7 @@ def sessions_cmd():
 @click.option("--output", "-o", "output_path", help="Write the table to this file instead of opening it")
 @click.option("--session", "session_name", help="Name for the live session agents attach to")
 @click.option("--no-session", is_flag=True, help="Don't let agents attach to this viewer")
+@json_option()
 def new_cmd(
     columns: tuple[str, ...],
     csv_text: str | None,
@@ -216,6 +302,7 @@ def new_cmd(
     output_path: str | None,
     session_name: str | None,
     no_session: bool,
+    as_json: bool,
 ):
     """Make a sheet: from column names (and types), rows, or a CSV snippet.
 
@@ -248,6 +335,8 @@ def new_cmd(
         csv_text = data.decode("utf-8-sig")
     if rows and not columns:
         raise click.UsageError("Rows (-r) need COLUMNS to name them, like: sweet new region revenue -r East,120")
+    if as_json and not output_path:
+        raise click.UsageError("--json reports the table written with -o: give -o too")
     try:
         if rows:
             frame = make_frame(csv="\n".join(rows), columns=list(columns), header=False)
@@ -256,7 +345,7 @@ def new_cmd(
         else:
             frame = make_frame(columns=list(columns)) if columns else None
     except ValueError as e:
-        raise click.ClickException(str(e)) from e
+        raise Failed(str(e)) from e
 
     if output_path:
         from .core.io import write_file
@@ -266,7 +355,13 @@ def new_cmd(
         try:
             write_file(frame, output_path)
         except Exception as e:
-            raise click.ClickException(f"Couldn't write {output_path}: {e}") from e
+            raise Failed(f"Couldn't write {output_path}: {_message(e)}") from e
+        if as_json:
+            print_json(
+                {"output": output_path, "rows": frame.height, "columns": frame.width,
+                 "schema": _schema(frame)}
+            )  # fmt: skip
+            return
         types = ", ".join(f"{c} {t}" for c, t in frame.schema.items())
         size = f"{frame.height:,} row{'' if frame.height == 1 else 's'} × {frame.width} column{'' if frame.width == 1 else 's'}"
         click.echo(f"Wrote {output_path}: {size} ({types})")
@@ -291,12 +386,14 @@ def new_cmd(
 @click.option("--print", "print_only", is_flag=True, help="Print each step's caption instead of opening the viewer")
 @click.option("--session", "session_name", help="Name for the live session agents attach to")
 @click.option("--no-session", is_flag=True, help="Don't let agents attach to this viewer")
+@json_option()
 def demo_cmd(
     lesson: str,
     input_path: str | None,
     print_only: bool,
     session_name: str | None,
     no_session: bool,
+    as_json: bool,
 ):
     """Play a demonstration: a pipeline file, a step at a time.
 
@@ -308,12 +405,13 @@ def demo_cmd(
         sweet demo tidy.sweet.yaml -i signups_2026.csv
 
     \b
-    Or read it as text, each step's caption run on the data:
+    Or read it as text (or JSON), each step's caption run on the data:
         sweet demo tidy.sweet.yaml --print
 
     A lesson is any .sweet.yaml pipeline (p saves one in the viewer); a step's
     note: says why it's there. An agent can make one by demonstrating steps in
-    the viewer and exporting the pipeline.
+    the viewer and exporting the pipeline. Printed, a lesson with a step that
+    fails exits with 1.
     """
     from .core import lesson as lessons
     from .core.pipeline import Pipeline
@@ -322,15 +420,21 @@ def demo_cmd(
     try:
         pipeline = Pipeline.load(lesson)
     except (OSError, StepError, ValueError) as e:
-        raise click.ClickException(f"Couldn't read the lesson {lesson}: {e}") from e
+        raise Failed(f"Couldn't read the lesson {lesson}: {_message(e)}") from e
     if not pipeline.active_steps:
-        raise click.ClickException(f"The lesson {lesson} has no steps to play")
-    if print_only:
+        raise Failed(f"The lesson {lesson} has no steps to play")
+    if print_only or as_json:
         try:
             frame = lessons.load_input(pipeline, lesson, input_path)
         except StepError as e:
-            raise click.ClickException(str(e)) from e
-        click.echo(lessons.to_text(pipeline, frame, lesson=lesson, input=input_path))
+            raise Failed(str(e)) from e
+        played = lessons.to_dict(pipeline, frame, lesson=lesson, input=input_path)
+        if as_json:
+            print_json(played)
+        else:
+            click.echo(lessons.as_text(played))
+        if "failed" in played:
+            raise SystemExit(1)
         return
 
     from .ui.viewer import run_viewer
@@ -351,6 +455,112 @@ def demo_cmd(
 # ---------------------------------------------------------------------------
 
 
+@main.command(name="peek")
+@click.argument("target")
+@click.option("--rows", "-n", "show", type=click.IntRange(min=0), default=10, show_default=True, help="Rows to show")
+@click.option("--columns", "-c", help="Only these columns (comma-separated)")
+@click.option("--table", help="For a database, the table or view to peek at")
+@click.option("--format", "input_format", help="The input's format (detected by default)")
+@click.option("--width", type=click.IntRange(min=20), help="Fit the table to this many characters (default: the terminal's, or 120)")
+@click.option("--budget", type=click.IntRange(min=0), default=2000, show_default=True, help="Stay under about this many tokens, showing fewer rows (then columns); 0 for no limit")
+@json_option()
+def peek_cmd(
+    target: str,
+    show: int,
+    columns: str | None,
+    table: str | None,
+    input_format: str | None,
+    width: int | None,
+    budget: int,
+    as_json: bool,
+):
+    """Print a table's columns and first rows as text: a look without the viewer.
+
+    Each column's header has its name, type, share of nulls, and a sparkline of
+    its values (over all the rows, as in the viewer), and the first rows follow,
+    fitted to the terminal's width. Columns that don't fit are listed below.
+
+    \b
+        sweet peek orders.csv
+        sweet peek shop.duckdb --table orders -n 5
+        cat orders.csv | sweet peek -
+        sweet peek orders.parquet --json
+
+    The output stays under --budget tokens (about four bytes each), for an agent
+    reading it: with too many rows for that, fewer show, then fewer columns. With
+    --json, it gives each column's type, nulls, distinct values (about), range,
+    and sparkline, and the first rows (as many as the budget allows).
+    """
+    import polars as pl
+
+    from .core.sources import open_sources
+    from .core.stats import summarize
+    from .core.text_table import SPARK_WIDTH, draw, estimate_tokens
+
+    try:
+        stdin = sys.stdin.buffer if target == "-" else None
+        opened = open_sources(target, format=input_format, table=table, stdin=stdin)
+    except (FileNotFoundError, ValueError) as e:
+        raise Failed(_message(e)) from e
+    if len(opened) > 1:
+        names = ", ".join(o.name for o in opened)
+        raise click.UsageError(f"{target} has {len(opened)} tables ({names}): pass --table")
+    (source,) = opened
+    frame = source.frame.lazy()
+    if columns:
+        wanted = [c.strip() for c in columns.split(",") if c.strip()]
+        missing = [c for c in wanted if c not in frame.collect_schema()]
+        if missing:
+            names = ", ".join(frame.collect_schema().names())
+            raise Failed(f"No column {', '.join(missing)} in {target} (it has {names})")
+        frame = frame.select(wanted)
+    try:
+        stats = summarize(frame)
+        head = frame.head(show).collect()
+        rows = next(iter(stats.values())).count if stats else frame.select(pl.len()).collect().item()
+    except pl.exceptions.PolarsError as e:
+        raise Failed(f"Couldn't read {target}: {_message(e)}") from e
+    label = "stdin" if target == "-" else target
+    if source.database is not None:
+        label = f"{source.name} in {label}"
+
+    if as_json:
+        payload = {
+            "source": label,
+            "rows": rows,
+            "columns": head.width,
+            "schema": [
+                {
+                    "name": name,
+                    "type": str(dtype),
+                    "nulls": stats[name].null_count,
+                    "approx_distinct": stats[name].n_unique,
+                    "min": stats[name].min,
+                    "max": stats[name].max,
+                    "sparkline": stats[name].sparkline(SPARK_WIDTH),
+                }
+                for name, dtype in head.schema.items()
+            ],
+            "head": head.to_dicts(),
+        }
+        text = json_text(payload)
+        if budget and estimate_tokens(text) > budget:  # The most rows that fit
+            low, high, everything = 0, head.height - 1, payload["head"]
+            while low < high:
+                middle = (low + high + 1) // 2
+                payload["head"] = everything[:middle]
+                fits = estimate_tokens(json_text(payload)) <= budget
+                low, high = (middle, high) if fits else (low, middle - 1)
+            payload["head"] = everything[:low]
+            text = json_text(payload)
+        click.echo(text)
+        return
+    count = f"{rows:,} row{'s' * (rows != 1)} × {head.width} column{'s' * (head.width != 1)}"
+    click.echo(
+        draw(head, total=rows, stats=stats, title=f"{label}: {count}", width=width, budget=budget or None)
+    )
+
+
 @main.command()
 @click.argument("source")
 @click.option("--name", "-n", type=str, default=None, help="Sheet name.")
@@ -361,7 +571,9 @@ def demo_cmd(
 @click.option("--table", type=str, default=None, help="Table name (for database sources).")
 @click.option("--selector", type=int, default=0, help="Table index (for web pages with multiple tables).")
 @click.option("--export", "-e", "export_path", type=click.Path(), help="Export result to file.")
-def load(source: str, name: str | None, fmt: str | None, query: str | None, table: str | None, selector: int, export_path: str | None):
+@click.option("--show", type=int, default=5, show_default=True, help="Rows to preview when not exporting")
+@json_option()
+def load(source: str, name: str | None, fmt: str | None, query: str | None, table: str | None, selector: int, export_path: str | None, show: int, as_json: bool):
     """Load data from a file, URL, database, or web page.
 
     SOURCE can be a local file path, HTTP(S) URL, database connection string,
@@ -378,16 +590,20 @@ def load(source: str, name: str | None, fmt: str | None, query: str | None, tabl
 
     ws = Workspace()
     ws.load(source, name=name, format=fmt, query=query, table=table, selector=selector)
-
-    info = ws.inspect()
-    click.echo(f"  ✓ Loaded: {info['name']} ({info['n_rows']} rows × {info['n_cols']} cols)")
-
+    df = ws.df
     if export_path:
         ws.export(export_path)
+    if as_json:
+        print_json(
+            {"name": ws.current_sheet.name, "rows": df.height, "columns": df.width, "schema": _schema(df),
+             "output": export_path, "head": [] if export_path else _head(df, show)}
+        )  # fmt: skip
+        return
+    click.echo(f"  ✓ Loaded: {ws.current_sheet.name} ({df.height:,} rows × {df.width} cols)")
+    if export_path:
         click.echo(f"  ✓ Exported to: {export_path}")
     else:
-        # Show first few rows
-        click.echo(str(ws.df.head(5)))
+        click.echo(_preview(df, show))
 
 
 @main.command()
@@ -402,7 +618,8 @@ def load(source: str, name: str | None, fmt: str | None, query: str | None, tabl
     "--mode", type=click.Choice(["replace", "append", "fail"]), default="replace",
     help="Write mode for databases."
 )
-def export(source: str, dest: str, fmt: str | None, table: str | None, mode: str):
+@json_option()
+def export(source: str, dest: str, fmt: str | None, table: str | None, mode: str, as_json: bool):
     """Export data to a file, database, or cloud storage.
 
     Load SOURCE, then export to DEST. DEST can be a file path, cloud URL
@@ -419,7 +636,10 @@ def export(source: str, dest: str, fmt: str | None, table: str | None, mode: str
     ws = Workspace()
     ws.load(source)
     ws.export(dest, format=fmt, table=table, mode=mode)
-    click.echo(f"  ✓ Exported {ws.shape[0]} rows × {ws.shape[1]} cols to: {dest}")
+    if as_json:
+        print_json({"source": source, "output": dest, "rows": ws.shape[0], "columns": ws.shape[1]})
+        return
+    click.echo(f"  ✓ Exported {ws.shape[0]:,} rows × {ws.shape[1]} cols to: {dest}")
 
 
 @main.command()
@@ -436,6 +656,7 @@ def export(source: str, dest: str, fmt: str | None, table: str | None, mode: str
 @click.option("--striping", is_flag=True, help="Enable row striping.")
 @click.option("--stylize", type=int, default=None, help="Style preset (1-6).")
 @click.option("--source-note", type=str, default=None, help="Source note at table footer.")
+@json_option()
 def gt(
     source: str,
     dest: str,
@@ -450,6 +671,7 @@ def gt(
     striping: bool,
     stylize: int | None,
     source_note: str | None,
+    as_json: bool,
 ):
     """Export data as a publication-quality HTML table using Great Tables.
 
@@ -479,6 +701,9 @@ def gt(
         striping=striping,
         stylize=stylize,
     )
+    if as_json:
+        print_json({"source": source, "output": dest, "rows": ws.shape[0], "columns": ws.shape[1]})
+        return
     click.echo(f"  ✓ Great Tables export: {dest}")
 
 
@@ -489,8 +714,12 @@ def gt(
 @click.option(
     "--format", "fmt", type=click.Choice(["csv", "parquet", "json"]), help="Export format"
 )
-def transform(file: str, transform: tuple[str, ...], export_path: str | None, fmt: str | None):
+@click.option("--show", type=int, default=10, help="Rows to preview when not exporting")
+@json_option()
+def transform(file: str, transform: tuple[str, ...], export_path: str | None, fmt: str | None, show: int, as_json: bool):
     """Load a file, apply transforms, and optionally export (no TUI).
+
+    Without --export, the first rows show (--show of them).
 
     Example:
         sweet transform data.csv -t "df.filter(pl.col('x') > 5)" -e out.parquet
@@ -502,53 +731,57 @@ def transform(file: str, transform: tuple[str, ...], export_path: str | None, fm
 
     for expr in transform:
         ws.transform(expr)
-        click.echo(f"Applied: {expr} → {ws.shape[0]} rows × {ws.shape[1]} cols")
+        if not as_json:
+            click.echo(f"  ✓ {expr} → {ws.shape[0]:,} rows × {ws.shape[1]} cols")
 
     if export_path:
         ws.export(export_path, format=fmt)
-        click.echo(f"Exported to: {export_path}")
+    df = ws.df
+    if as_json:
+        print_json(
+            {"transforms": len(transform), "rows": df.height, "columns": df.width,
+             "schema": _schema(df), "output": export_path,
+             "head": [] if export_path else _head(df, show)}
+        )  # fmt: skip
+    elif export_path:
+        click.echo(f"  → {export_path}")
     else:
-        # Print result to stdout as CSV
-        click.echo(ws.df.write_csv())
+        click.echo(_preview(df, show))
 
 
 @main.command()
 @click.argument("file", type=click.Path(exists=True))
-@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
-def profile(file: str, fmt: str):
+@json_option(legacy="format")
+def profile(file: str, as_json: bool):
     """Profile a data file: show schema, shape, nulls, and statistics (no TUI).
 
     Example:
         sweet profile data.csv
-        sweet profile data.parquet --format json
+        sweet profile data.parquet --json
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
     ws.load(file)
     info = ws.inspect(n_rows=5)
 
-    if fmt == "json":
-        click.echo(json_mod.dumps(info, indent=2, default=str))
-    else:
-        click.echo(f"\n  Sheet: {info['name']}")
-        click.echo(f"  Shape: {info['shape'][0]} rows × {info['shape'][1]} columns\n")
-        click.echo("  Schema:")
-        for col, dtype in info["schema"].items():
-            nulls = info["null_counts"].get(col, 0)
-            null_str = f" ({nulls} nulls)" if nulls > 0 else ""
-            click.echo(f"    {col:<20} {dtype}{null_str}")
-        click.echo(f"\n  Sample ({len(info['sample'])} rows):")
-        for row in info["sample"]:
-            click.echo(f"    {row}")
+    if as_json:
+        print_json(info)
+        return
+    click.echo(f"  Sheet: {info['name']}")
+    click.echo(f"  Shape: {info['shape'][0]:,} rows × {info['shape'][1]} columns")
+    click.echo("  Schema:")
+    for col, dtype in info["schema"].items():
+        nulls = info["null_counts"].get(col, 0)
+        null_str = f" ({nulls:,} nulls)" if nulls > 0 else ""
+        click.echo(f"    {col:<20} {dtype}{null_str}")
+    click.echo(_preview(ws.df, 5))
 
 
 @main.command()
 @click.argument("file", type=click.Path(exists=True))
-@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
-def scan(file: str, fmt: str):
+@json_option(legacy="format")
+def scan(file: str, as_json: bool):
     """Deep statistical scan of a data file via Pointblank (no TUI).
 
     Shows per-column statistics: type, missingness, uniqueness, descriptive
@@ -556,21 +789,19 @@ def scan(file: str, fmt: str):
 
     Example:
         sweet scan data.csv
-        sweet scan data.parquet --format json
+        sweet scan data.parquet --json
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
     ws.load(file)
     result = ws.scan()
 
-    if fmt == "json":
-        click.echo(json_mod.dumps(result, indent=2, default=str))
+    if as_json:
+        print_json(result)
     else:
-        click.echo(f"\n  Sheet: {result['name']}")
-        click.echo(f"  Shape: {result['shape'][0]} rows × {result['shape'][1]} columns\n")
+        click.echo(f"  Sheet: {result['name']}")
+        click.echo(f"  Shape: {result['shape'][0]:,} rows × {result['shape'][1]} columns")
         click.echo("  Column Profiles:")
         for col in result["columns"]:
             col_name = col.get("colname", "?")
@@ -595,84 +826,14 @@ def scan(file: str, fmt: str):
 
 @main.command()
 @click.argument("file", type=click.Path(exists=True))
-@click.option("--yaml", "yaml_path", type=click.Path(exists=True), help="Pointblank YAML file")
-@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
-@click.option("--warning", type=float, default=None, help="Warning threshold (fraction 0-1)")
-@click.option("--error", "error_thresh", type=float, default=None, help="Error threshold")
-@click.option("--critical", type=float, default=None, help="Critical threshold")
-@click.option("--extracts", is_flag=True, help="Show failing rows for each step")
-def validate(
-    file: str,
-    yaml_path: str | None,
-    fmt: str,
-    warning: float | None,
-    error_thresh: float | None,
-    critical: float | None,
-    extracts: bool,
-):
-    """Run data quality validation via Pointblank (no TUI).
-
-    Without --yaml, checks all columns for non-null values plus
-    rows_distinct and rows_complete. Supports graduated severity thresholds.
-
-    Example:
-        sweet validate data.csv
-        sweet validate data.csv --yaml rules.yaml
-        sweet validate data.csv --warning 0.1 --error 0.3
-        sweet validate data.csv --extracts --format json
-    """
-    import json as json_mod
-
-    from .core.workspace import Workspace
-
-    ws = Workspace()
-    ws.load(file)
-
-    thresholds = None
-    if any(v is not None for v in (warning, error_thresh, critical)):
-        thresholds = {}
-        if warning is not None:
-            thresholds["warning"] = warning
-        if error_thresh is not None:
-            thresholds["error"] = error_thresh
-        if critical is not None:
-            thresholds["critical"] = critical
-
-    result = ws.validate(yaml_path=yaml_path, thresholds=thresholds, get_extracts=extracts)
-
-    if fmt == "json":
-        click.echo(json_mod.dumps(result, indent=2, default=str))
-    else:
-        status = "✓ ALL PASSED" if result["all_passed"] else "✗ FAILURES DETECTED"
-        click.echo(f"\n  Validation: {status}")
-        click.echo(f"  Steps: {result['n_steps']}\n")
-        for step in result["steps"]:
-            icon = "✓" if step["all_passed"] else "✗"
-            severity = ""
-            if step.get("critical"):
-                severity = " [CRITICAL]"
-            elif step.get("error"):
-                severity = " [ERROR]"
-            elif step.get("warning"):
-                severity = " [WARNING]"
-            col_info = f" on '{step['column']}'" if step["column"] else ""
-            click.echo(
-                f"    {icon} {step['type']}{col_info}: "
-                f"{step['n_passed']}/{step['n']} passed "
-                f"({step['f_passed']:.0%}){severity}"
-            )
-            if extracts and step.get("extracts"):
-                click.echo(f"      Failing rows ({len(step['extracts'])}):")
-                for row in step["extracts"][:5]:
-                    click.echo(f"        {row}")
-
-
-@main.command()
-@click.argument("file", type=click.Path(exists=True))
 @click.argument("sql")
 @click.option("--export", "-e", "export_path", type=click.Path(), help="Export result to file")
-def query(file: str, sql: str, export_path: str | None):
+@click.option("--show", type=int, default=10, help="Rows to preview when not exporting")
+@json_option()
+def query(file: str, sql: str, export_path: str | None, show: int, as_json: bool):
     """Run a SQL query against a data file via DuckDB (no TUI).
+
+    Without --export, the result's first rows show (--show of them).
 
     Example:
         sweet query data.csv "SELECT name, COUNT(*) as n FROM data GROUP BY name"
@@ -685,15 +846,22 @@ def query(file: str, sql: str, export_path: str | None):
 
     if export_path:
         ws.export(export_path)
-        click.echo(f"Exported {ws.shape[0]} rows to: {export_path}")
+    df = ws.df
+    if as_json:
+        print_json(
+            {"rows": df.height, "columns": df.width, "schema": _schema(df), "output": export_path,
+             "head": [] if export_path else _head(df, show)}
+        )  # fmt: skip
+    elif export_path:
+        click.echo(f"  ✓ Exported {df.height:,} rows to: {export_path}")
     else:
-        click.echo(ws.df.write_csv())
+        click.echo(_preview(df, show))
 
 
 @main.command(name="detect-types")
 @click.argument("file", type=click.Path(exists=True))
-@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
-def detect_types(file: str, fmt: str):
+@json_option(legacy="format")
+def detect_types(file: str, as_json: bool):
     """Detect semantic types and suggest casts for string columns (no TUI).
 
     Identifies dates, emails, URLs, integers, booleans in string columns.
@@ -703,18 +871,16 @@ def detect_types(file: str, fmt: str):
         sweet detect-types data.csv
         sweet detect-types data.csv --format json
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
     ws.load(file)
     result = ws.detect_types()
 
-    if fmt == "json":
-        click.echo(json_mod.dumps(result, indent=2, default=str))
+    if as_json:
+        print_json(result)
     else:
-        click.echo(f"\n  Type Detection: {result['name']}\n")
+        click.echo(f"  Type Detection: {result['name']}")
         has_suggestions = False
         for s in result["suggestions"]:
             if s["detected_type"] or s["pii"]:
@@ -740,27 +906,25 @@ def detect_types(file: str, fmt: str):
     "--method", type=click.Choice(["iqr", "zscore"]), default="iqr", help="Detection method"
 )
 @click.option("--threshold", type=float, default=1.5, help="IQR multiplier or z-score threshold")
-@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
-def detect_outliers(file: str, method: str, threshold: float, fmt: str):
+@json_option(legacy="format")
+def detect_outliers(file: str, method: str, threshold: float, as_json: bool):
     """Detect statistical outliers in numeric columns (no TUI).
 
     Example:
         sweet detect-outliers data.csv
         sweet detect-outliers data.csv --method zscore --threshold 3.0
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
     ws.load(file)
     result = ws.detect_outliers(method=method, threshold=threshold)
 
-    if fmt == "json":
-        click.echo(json_mod.dumps(result, indent=2, default=str))
+    if as_json:
+        print_json(result)
     else:
         click.echo(
-            f"\n  Outlier Detection: {result['name']} (method={result['method']}, threshold={result['threshold']})\n"
+            f"  Outlier Detection: {result['name']} (method={result['method']}, threshold={result['threshold']})"
         )
         if not result["columns"]:
             click.echo("    No outliers detected.")
@@ -778,7 +942,8 @@ def detect_outliers(file: str, method: str, threshold: float, fmt: str):
 
 @main.command()
 @click.argument("file", type=click.Path(exists=True))
-def describe(file: str):
+@json_option()
+def describe(file: str, as_json: bool):
     """Generate a plain-English description of a data file (no TUI).
 
     Example:
@@ -788,12 +953,17 @@ def describe(file: str):
 
     ws = Workspace()
     ws.load(file)
-    click.echo(f"\n  {ws.describe()}\n")
+    description = ws.describe()
+    if as_json:
+        print_json({"rows": ws.df.height, "columns": ws.df.width, "description": description})
+    else:
+        click.echo(description)
 
 
 @main.command()
 @click.argument("file", type=click.Path(exists=True))
-def codegen(file: str):
+@json_option()
+def codegen(file: str, as_json: bool):
     """Generate Polars Python code from a data file's inferred operations.
 
     This is primarily useful after an interactive session — shows the
@@ -803,7 +973,11 @@ def codegen(file: str):
 
     ws = Workspace()
     ws.load(file)
-    click.echo(ws.generate_code())
+    code = ws.generate_code()
+    if as_json:
+        print_json({"code": code})
+    else:
+        click.echo(code)
 
 
 @main.command()
@@ -820,9 +994,11 @@ def codegen(file: str):
 @click.option("--name", "-n", type=str, default=None, help="Pipeline/model name.")
 @click.option("--steps", "-s", multiple=True, help="Steps to run before generating (repeatable).")
 @click.option("--recipe", "-r", type=str, default=None, help="Recipe to run before generating.")
+@json_option()
 def generate(
-    file: str, fmt: str, output: str | None, name: str | None, steps: tuple, recipe: str | None
-):
+    file: str, fmt: str, output: str | None, name: str | None, steps: tuple, recipe: str | None,
+    as_json: bool,
+):  # fmt: skip
     """Generate production-ready pipeline code from data transforms.
 
     Optionally run a recipe or steps first, then export the transform
@@ -845,8 +1021,7 @@ def generate(
         registry = RecipeRegistry()
         r = registry.get(recipe)
         if r is None:
-            click.echo(f"  ✗ Unknown recipe: '{recipe}'", err=True)
-            raise SystemExit(1)
+            raise Failed(f"Unknown recipe: '{recipe}'")
         agent = DataAgent(workspace=ws, validate_between_steps=False)
         agent.run_recipe(r)
     elif steps:
@@ -854,31 +1029,32 @@ def generate(
         agent.run_steps(list(steps))
 
     code = ws.generate_pipeline(format=fmt, source=file, output=output, name=name)
-    click.echo(code)
+    if as_json:
+        print_json({"format": fmt, "code": code})
+    else:
+        click.echo(code)
 
 
 @main.command(name="detect-pii")
 @click.argument("file", type=click.Path(exists=True))
-@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
-def detect_pii(file: str, fmt: str):
+@json_option(legacy="format")
+def detect_pii(file: str, as_json: bool):
     """Detect columns likely containing PII (no TUI).
 
     Example:
         sweet detect-pii data.csv
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
     ws.load(file)
     result = ws.detect_pii()
 
-    if fmt == "json":
-        click.echo(json_mod.dumps(result, indent=2, default=str))
+    if as_json:
+        print_json(result)
     else:
         if result["has_pii"]:
-            click.echo("\n  ⚠ PII Detected:\n")
+            click.echo("  ⚠ PII Detected:")
             for col_info in result["pii_columns"]:
                 click.echo(
                     f"    • {col_info['column']}: {col_info['pii_type']} "
@@ -886,33 +1062,33 @@ def detect_pii(file: str, fmt: str):
                     f"detected by: {col_info['detected_by']})"
                 )
         else:
-            click.echo("\n  ✓ No PII detected.\n")
+            click.echo("  ✓ No PII detected.")
 
 
 @main.command()
 @click.argument("file", type=click.Path(exists=True))
 @click.option("--method", type=click.Choice(["pearson", "spearman"]), default="pearson")
 @click.option("--min-abs", type=float, default=0.3, help="Min |correlation| to display")
-@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
-def correlations(file: str, method: str, min_abs: float, fmt: str):
+@json_option(legacy="format")
+def correlations(file: str, method: str, min_abs: float, as_json: bool):
     """Compute pairwise correlations between numeric columns (no TUI).
 
     Example:
         sweet correlations data.csv --min-abs 0.5
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
     ws.load(file)
     result = ws.correlations(method=method, min_abs=min_abs)
 
-    if fmt == "json":
-        click.echo(json_mod.dumps(result, indent=2, default=str))
+    if as_json:
+        print_json(result)
     else:
-        click.echo(f"\n  Correlations ({method}, |r| >= {min_abs}):")
-        click.echo(f"  Numeric columns: {result['n_numeric_columns']}\n")
+        click.echo(
+            f"  Correlations ({method}, |r| >= {min_abs}): "
+            f"{result['n_numeric_columns']} numeric columns"
+        )
         if not result["pairs"]:
             click.echo("    No correlations found above threshold.")
         for pair in result["pairs"]:
@@ -923,28 +1099,26 @@ def correlations(file: str, method: str, min_abs: float, fmt: str):
 
 @main.command(name="suggest-casts")
 @click.argument("file", type=click.Path(exists=True))
-@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
-def suggest_casts(file: str, fmt: str):
+@json_option(legacy="format")
+def suggest_casts(file: str, as_json: bool):
     """Suggest type casts for string columns containing typed data (no TUI).
 
     Example:
         sweet suggest-casts data.csv
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
     ws.load(file)
     suggestions = ws.suggest_casts()
 
-    if fmt == "json":
-        click.echo(json_mod.dumps(suggestions, indent=2, default=str))
+    if as_json:
+        print_json(suggestions)
     else:
         if not suggestions:
-            click.echo("\n  ✓ No cast suggestions — all columns have appropriate types.\n")
+            click.echo("  ✓ No cast suggestions — all columns have appropriate types.")
         else:
-            click.echo("\n  Suggested casts:\n")
+            click.echo("  Suggested casts:")
             for s in suggestions:
                 click.echo(
                     f"    • {s['column']}: {s['from_type']} → {s['to_type']} "
@@ -956,8 +1130,8 @@ def suggest_casts(file: str, fmt: str):
 @main.command()
 @click.argument("file", type=click.Path(exists=True))
 @click.option("--max", "max_suggestions", type=int, default=20, help="Max suggestions to show")
-@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
-def suggest(file: str, max_suggestions: int, fmt: str):
+@json_option(legacy="format")
+def suggest(file: str, max_suggestions: int, as_json: bool):
     """Suggest transforms based on data patterns (no TUI).
 
     Analyzes data for currency extraction, whitespace, date parsing,
@@ -967,98 +1141,46 @@ def suggest(file: str, max_suggestions: int, fmt: str):
         sweet suggest data.csv
         sweet suggest messy.csv --max 5 --format json
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
     ws.load(file)
     suggestions = ws.suggest(max_suggestions=max_suggestions)
 
-    if fmt == "json":
-        click.echo(json_mod.dumps(suggestions, indent=2, default=str))
+    if as_json:
+        print_json(suggestions)
     else:
         if not suggestions:
-            click.echo("\n  ✓ No suggestions — data looks clean.\n")
+            click.echo("  ✓ No suggestions — data looks clean.")
         else:
-            click.echo(f"\n  {len(suggestions)} suggestion(s):\n")
+            click.echo(f"  {len(suggestions)} suggestion(s):")
             for i, s in enumerate(suggestions, 1):
                 conf = f"{s['confidence']:.0%}"
                 click.echo(f"  {i}. [{s['kind']}] {s['description']} ({conf})")
                 click.echo(f"     → {s['expression']}")
-            click.echo()
 
 
 @main.command(name="infer-contract")
 @click.argument("file", type=click.Path(exists=True))
-def infer_contract(file: str):
-    """Infer a schema contract for a data file (outputs JSON).
+@json_option()
+def infer_contract(file: str, as_json: bool):
+    """Infer a schema contract for a data file (outputs JSON, with or without --json).
 
     Example:
         sweet infer-contract data.csv > contract.json
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
     ws.load(file)
     contract = ws.infer_contract()
-    click.echo(json_mod.dumps(contract, indent=2, default=str))
-
-
-@main.command()
-@click.argument("file", type=click.Path(exists=True))
-@click.argument("recipe_name")
-@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
-def recipe(file: str, recipe_name: str, fmt: str):
-    """Run a named recipe (multi-step workflow) on a data file.
-
-    Built-in recipes: clean-csv, quality-check, prepare-export.
-
-    Example:
-        sweet recipe data.csv clean-csv
-        sweet recipe data.csv quality-check --format json
-    """
-    import json as json_mod
-
-    from .agents import DataAgent, RecipeRegistry
-    from .core.workspace import Workspace
-
-    ws = Workspace()
-    ws.load(file)
-
-    registry = RecipeRegistry()
-    recipe_obj = registry.get(recipe_name)
-    if recipe_obj is None:
-        available = [r["key"] for r in registry.list()]
-        click.echo(f"Unknown recipe: '{recipe_name}'. Available: {', '.join(available)}", err=True)
-        raise SystemExit(1)
-
-    agent = DataAgent(workspace=ws)
-    result = agent.run_recipe(recipe_obj)
-
-    if fmt == "json":
-        click.echo(json_mod.dumps(result.to_dict(), indent=2, default=str))
-    else:
-        icon = "✓" if result.success else "✗"
-        click.echo(f"\n  {icon} Recipe: {recipe_obj.name}")
-        click.echo(f"  Duration: {result.total_duration_s:.2f}s")
-        click.echo(
-            f"  Steps: {result.n_passed} passed, {result.n_failed} failed, "
-            f"{result.n_rolled_back} rolled back\n"
-        )
-        for step in result.steps:
-            s_icon = {"passed": "✓", "failed": "✗", "rolled_back": "↩", "skipped": "⊘"}.get(
-                step.status.value, "?"
-            )
-            click.echo(f"    {s_icon} {step.step_name}: {step.message}")
-        click.echo(f"\n  {result.summary}\n")
+    print_json(contract)
 
 
 def _run_agent_steps(
-    file: str, steps: tuple[str, ...], fmt: str, no_validate: bool, no_rollback: bool
-) -> None:
+    file: str, steps: tuple[str, ...], as_json: bool, no_validate: bool, no_rollback: bool,
+    show: int,
+) -> None:  # fmt: skip
     """Run a sequence of agent steps on a data file (`sweet run FILE STEP...`).
 
     Available steps: detect_and_cast_types, remove_duplicates,
@@ -1068,8 +1190,6 @@ def _run_agent_steps(
     Example:
         sweet run data.csv detect_and_cast_types remove_duplicates validate
     """
-    import json as json_mod
-
     from .agents import DataAgent
     from .core.workspace import Workspace
 
@@ -1083,21 +1203,28 @@ def _run_agent_steps(
     )
     result = agent.run_steps(list(steps))
 
-    if fmt == "json":
-        click.echo(json_mod.dumps(result.to_dict(), indent=2, default=str))
+    df = ws.df
+    if as_json:
+        print_json(
+            result.to_dict()
+            | {"rows": df.height, "columns": df.width, "schema": _schema(df), "head": _head(df, show)}
+        )
     else:
         icon = "✓" if result.success else "✗"
         click.echo(
-            f"\n  {icon} Agent run: {result.n_passed} passed, "
-            f"{result.n_failed} failed, {result.n_rolled_back} rolled back"
+            f"  {icon} Agent run: {result.n_passed} passed, "
+            f"{result.n_failed} failed, {result.n_rolled_back} rolled back "
+            f"({result.total_duration_s:.2f}s)"
         )
-        click.echo(f"  Duration: {result.total_duration_s:.2f}s\n")
         for step in result.steps:
             s_icon = {"passed": "✓", "failed": "✗", "rolled_back": "↩", "skipped": "⊘"}.get(
                 step.status.value, "?"
             )
             click.echo(f"    {s_icon} {step.step_name}: {step.message}")
-        click.echo(f"\n  {result.summary}\n")
+        click.echo(f"  {result.summary}")
+        click.echo(_preview(df, show))
+    if not result.success:
+        raise SystemExit(1)
 
 
 @main.command()
@@ -1141,7 +1268,8 @@ def memory():
 
 
 @memory.command("show")
-def memory_show():
+@json_option()
+def memory_show(as_json: bool):
     """Show a summary of what the agent remembers.
 
     Example:
@@ -1151,17 +1279,20 @@ def memory_show():
 
     mem = AgentMemory.load()
     info = mem.summary()
-    click.echo(f"\n  Agent Memory ({info['memory_dir']})\n")
+    if as_json:
+        print_json(info)
+        return
+    click.echo(f"  Agent Memory ({info['memory_dir']})")
     click.echo(f"    Preferences:  {info['n_preferences']}")
     click.echo(f"    Domain rules: {info['n_domain_rules']}")
     click.echo(
         f"    Run history:  {info['n_run_records']} ({info['n_successful_runs']} successful)"
     )
-    click.echo()
 
 
 @memory.command("preferences")
-def memory_preferences():
+@json_option()
+def memory_preferences(as_json: bool):
     """List all stored preferences.
 
     Example:
@@ -1170,19 +1301,22 @@ def memory_preferences():
     from .agents import AgentMemory
 
     mem = AgentMemory.load()
-    if not mem.preferences:
-        click.echo("\n  No preferences stored.\n")
+    if as_json:
+        print_json(dict(sorted(mem.preferences.items())))
         return
-    click.echo("\n  Preferences:\n")
+    if not mem.preferences:
+        click.echo("  No preferences stored.")
+        return
+    click.echo("  Preferences:")
     for key, value in sorted(mem.preferences.items()):
         click.echo(f"    {key}: {value}")
-    click.echo()
 
 
 @memory.command("set")
 @click.argument("key")
 @click.argument("value")
-def memory_set(key: str, value: str):
+@json_option()
+def memory_set(key: str, value: str, as_json: bool):
     """Set a preference (key-value pair).
 
     Example:
@@ -1201,11 +1335,15 @@ def memory_set(key: str, value: str):
         parsed = value
     mem.set_preference(key, parsed)
     mem.save()
-    click.echo(f"  ✓ Set '{key}' = {parsed}")
+    if as_json:
+        print_json({"key": key, "value": parsed})
+    else:
+        click.echo(f"  ✓ Set '{key}' = {parsed}")
 
 
 @memory.command("rules")
-def memory_rules():
+@json_option()
+def memory_rules(as_json: bool):
     """List all domain rules.
 
     Example:
@@ -1215,19 +1353,22 @@ def memory_rules():
 
     mem = AgentMemory.load()
     rules = mem.list_rules()
-    if not rules:
-        click.echo("\n  No domain rules stored.\n")
+    if as_json:
+        print_json(rules)
         return
-    click.echo("\n  Domain Rules:\n")
+    if not rules:
+        click.echo("  No domain rules stored.")
+        return
+    click.echo("  Domain Rules:")
     for rule in rules:
         name = rule.pop("name")
         click.echo(f"    {name}: {rule}")
-    click.echo()
 
 
 @memory.command("history")
 @click.option("--limit", "-n", default=10, help="Number of records to show")
-def memory_history(limit: int):
+@json_option()
+def memory_history(limit: int, as_json: bool):
     """Show recent agent run history.
 
     Example:
@@ -1237,11 +1378,14 @@ def memory_history(limit: int):
     from .agents import AgentMemory
 
     mem = AgentMemory.load()
-    if not mem.run_history:
-        click.echo("\n  No run history recorded.\n")
-        return
     recent = mem.run_history[-limit:]
-    click.echo(f"\n  Recent runs (last {len(recent)}):\n")
+    if as_json:
+        print_json([record.to_dict() for record in reversed(recent)])
+        return
+    if not recent:
+        click.echo("  No run history recorded.")
+        return
+    click.echo(f"  Recent runs (last {len(recent)}):")
     for record in reversed(recent):
         icon = "✓" if record.success else "✗"
         recipe_info = f" ({record.recipe_name})" if record.recipe_name else ""
@@ -1250,12 +1394,12 @@ def memory_history(limit: int):
             f"— {record.n_passed} passed, {record.n_failed} failed "
             f"[{record.duration_s:.2f}s]"
         )
-    click.echo()
 
 
 @memory.command("clear")
 @click.option("--confirm", is_flag=True, help="Skip confirmation prompt")
-def memory_clear(confirm: bool):
+@json_option()
+def memory_clear(confirm: bool, as_json: bool):
     """Clear all agent memory.
 
     Example:
@@ -1270,12 +1414,16 @@ def memory_clear(confirm: bool):
     mem.domain_rules = {}
     mem.run_history = []
     mem.save()
-    click.echo("  ✓ Agent memory cleared.")
+    if as_json:
+        print_json({"cleared": True})
+    else:
+        click.echo("  ✓ Agent memory cleared.")
 
 
 @memory.command("patterns")
 @click.option("--limit", "-n", type=int, default=10, help="Number of patterns to show")
-def memory_patterns(limit: int):
+@json_option()
+def memory_patterns(limit: int, as_json: bool):
     """Show learned usage patterns.
 
     Example:
@@ -1286,24 +1434,25 @@ def memory_patterns(limit: int):
 
     store = PatternStore()
     info = store.summary()
+    top = store.top_patterns(limit)
+    if as_json:
+        print_json(info | {"top": top})
+        return
 
-    click.echo(f"\n  Learned Patterns ({info['total_patterns']} total, "
-               f"{info['actionable_patterns']} actionable)\n")
+    click.echo(f"  Learned Patterns ({info['total_patterns']} total, "
+               f"{info['actionable_patterns']} actionable)")
 
     if info["kinds"]:
         click.echo("  By kind:")
         for kind, count in info["kinds"].items():
             click.echo(f"    {kind}: {count}")
-        click.echo()
 
-    top = store.top_patterns(limit)
     if top:
         click.echo("  Top patterns:")
         for p in top:
             click.echo(f"    [{p['kind']}] {p['trigger']} → {p['action']} (×{p['count']})")
     elif not info["total_patterns"]:
         click.echo("  No patterns learned yet. Use Sweet to build up your knowledge base.")
-    click.echo()
 
 
 @memory.command("forget")
@@ -1311,7 +1460,8 @@ def memory_patterns(limit: int):
 @click.option("--trigger", "-t", type=str, default=None, help="Pattern trigger to forget")
 @click.option("--all", "forget_all", is_flag=True, help="Forget all patterns")
 @click.option("--confirm", is_flag=True, help="Skip confirmation prompt")
-def memory_forget(kind: str | None, trigger: str | None, forget_all: bool, confirm: bool):
+@json_option()
+def memory_forget(kind: str | None, trigger: str | None, forget_all: bool, confirm: bool, as_json: bool):
     """Forget learned usage patterns.
 
     Example:
@@ -1337,7 +1487,10 @@ def memory_forget(kind: str | None, trigger: str | None, forget_all: bool, confi
 
     store = PatternStore()
     removed = store.forget(kind=kind, trigger=trigger)
-    click.echo(f"  ✓ Removed {removed} pattern(s).")
+    if as_json:
+        print_json({"removed": removed})
+    else:
+        click.echo(f"  ✓ Removed {removed} pattern(s).")
 
 
 # =============================================================================
@@ -1354,7 +1507,8 @@ def memory_forget(kind: str | None, trigger: str | None, forget_all: bool, confi
     help="Stages to run (ingestion, quality, transform, export). Repeatable.",
 )
 @click.option("--no-validate", is_flag=True, help="Disable validation between transform steps.")
-def pipeline(file: str, stages: tuple[str, ...], no_validate: bool):
+@json_option()
+def pipeline(file: str, stages: tuple[str, ...], no_validate: bool, as_json: bool):
     """Run a multi-agent pipeline on a data file.
 
     Without --stages, runs the standard pipeline:
@@ -1388,11 +1542,10 @@ def pipeline(file: str, stages: tuple[str, ...], no_validate: bool):
         for stage_name in stages:
             agent_cls = agent_map.get(stage_name)
             if agent_cls is None:
-                click.echo(
-                    f"  ✗ Unknown stage: '{stage_name}'. Available: {', '.join(agent_map.keys())}",
-                    err=True,
+                raise click.BadParameter(
+                    f"no stage '{stage_name}' (there are {', '.join(agent_map)})",
+                    param_hint="'--stages'",
                 )
-                raise SystemExit(1)
             kwargs = {}
             if stage_name == "transform":
                 kwargs["validate_between_steps"] = not no_validate
@@ -1402,10 +1555,17 @@ def pipeline(file: str, stages: tuple[str, ...], no_validate: bool):
 
     result = pipe.run()
 
-    # Display results
+    if as_json:
+        print_json(result.to_dict())
+    else:
+        _print_stages(result)
+    if not result.success:
+        raise SystemExit(1)
+
+
+def _print_stages(result) -> None:
     icon = "✓" if result.success else "✗"
-    click.echo(f"\n  {icon} {result.summary}")
-    click.echo(f"  Duration: {result.total_duration_s:.2f}s\n")
+    click.echo(f"  {icon} {result.summary} ({result.total_duration_s:.2f}s)")
 
     for stage_info in result.stages:
         s_icon = "✓" if stage_info["success"] else "✗"
@@ -1414,8 +1574,6 @@ def pipeline(file: str, stages: tuple[str, ...], no_validate: bool):
             f"{stage_info['n_passed']} passed, {stage_info['n_failed']} failed, "
             f"{stage_info['n_rolled_back']} rolled back"
         )
-
-    click.echo()
 
 
 # =============================================================================
@@ -1426,7 +1584,8 @@ def pipeline(file: str, stages: tuple[str, ...], no_validate: bool):
 @main.command(name="commit")
 @click.argument("file", type=click.Path(exists=True))
 @click.option("--message", "-m", required=True, help="Commit message describing this state")
-def vc_commit(file: str, message: str):
+@json_option()
+def vc_commit(file: str, message: str, as_json: bool):
     """Snapshot the current data state with a message.
 
     Example:
@@ -1437,15 +1596,18 @@ def vc_commit(file: str, message: str):
     ws = Workspace()
     ws.load(file)
     result = ws.commit(message)
-    click.echo(f"\n  ✓ Committed [{result['id']}] \"{result['message']}\"")
+    if as_json:
+        print_json(result)
+        return
+    click.echo(f"  ✓ Committed [{result['id']}] \"{result['message']}\"")
     click.echo(f"    Sheet: {result['sheet']} | Shape: {result['shape'][0]}×{result['shape'][1]}")
-    click.echo()
 
 
 @main.command(name="log")
 @click.argument("file", type=click.Path(exists=True))
 @click.option("--limit", "-n", type=int, default=None, help="Number of commits to show")
-def vc_log(file: str, limit: int | None):
+@json_option()
+def vc_log(file: str, limit: int | None, as_json: bool):
     """Show commit history for a dataset.
 
     Example:
@@ -1458,18 +1620,20 @@ def vc_log(file: str, limit: int | None):
     ws.load(file)
     entries = ws.version_log(limit=limit)
 
+    if as_json:
+        print_json(entries)
+        return
     if not entries:
-        click.echo("\n  No commits yet.\n")
+        click.echo("  No commits yet.")
         return
 
-    click.echo(f"\n  Commit history ({len(entries)} commits):\n")
+    click.echo(f"  Commit history ({len(entries)} commits):")
     for entry in entries:
         ts = entry["timestamp"][:19]
         shape = f"{entry['shape'][0]}×{entry['shape'][1]}"
         parent = f" ← {entry['parent_id']}" if entry["parent_id"] else ""
         click.echo(f"  [{entry['id']}] {ts} | {shape}{parent}")
         click.echo(f"    {entry['message']}")
-    click.echo()
 
 
 @main.command(name="diff")
@@ -1480,8 +1644,9 @@ def vc_log(file: str, limit: int | None):
     "--format", "fmt", type=click.Choice(["text", "json", "markdown"]), default="text"
 )
 @click.option("--sample", "-n", type=int, default=5, help="Example changed rows to show")
+@json_option()
 def vc_diff(
-    file1: str, file2: str | None, key: tuple[str, ...], fmt: str, sample: int
+    file1: str, file2: str | None, key: tuple[str, ...], fmt: str, sample: int, as_json: bool
 ):
     """Diff two datasets (schema, added/removed/changed rows, changed cells).
 
@@ -1492,9 +1657,12 @@ def vc_diff(
         sweet diff before.parquet after.parquet --key id
         sweet diff old.csv new.csv -k id --format json
         sweet diff data.csv            # against its last commit
+
+    Exits 1 if the data changed, 0 if not.
     """
+    fmt = "json" if as_json else fmt
     if file2 is None:
-        _diff_against_commit(file1, key)
+        _diff_against_commit(file1, key, fmt)
         return
 
     from .core.diff import diff_frames
@@ -1505,10 +1673,10 @@ def vc_diff(
         after = open_source(file2, lazy=True).frame
         result = diff_frames(before, after, key=list(key) or None)
     except (FileNotFoundError, ValueError) as e:
-        raise click.ClickException(str(e)) from e
+        raise Failed(str(e)) from e
 
     if fmt == "json":
-        click.echo(result.to_json(sample=sample))
+        print_json(result.to_dict(sample=sample))
     elif fmt == "markdown":
         click.echo(result.to_markdown(sample=sample))
     else:
@@ -1517,7 +1685,7 @@ def vc_diff(
 
 
 def _print_diff(result, sample: int) -> None:
-    click.echo(f"\n  {result.summary()}\n")
+    click.echo(f"  {result.summary()}")
     click.echo(f"  rows: {result.rows_before:,} → {result.rows_after:,}")
     if result.key:
         click.echo(
@@ -1540,24 +1708,25 @@ def _print_diff(result, sample: int) -> None:
         click.echo("\n  examples:")
         for ex in examples:
             click.echo(f"    {ex}")
-    click.echo()
 
 
-def _diff_against_commit(file1: str, key: tuple[str, ...]) -> None:
+def _diff_against_commit(file1: str, key: tuple[str, ...], fmt: str) -> None:
     from .core.workspace import Workspace
 
     ws = Workspace()
     ws.load(file1)
     result = ws.diff(key_columns=list(key) or None)
-    if not result["has_changes"]:
-        click.echo("\n  No changes detected.\n")
-        return
-    click.echo(f"\n  {result['summary']}")
-    if result["sample_changes"]:
-        click.echo(f"\n  Sample changes ({len(result['sample_changes'])} shown):")
-        for change in result["sample_changes"][:5]:
-            click.echo(f"    {change}")
-    click.echo()
+    if fmt == "json":
+        print_json(result)
+    elif not result["has_changes"]:
+        click.echo("  No changes detected.")
+    else:
+        click.echo(f"  {result['summary']}")
+        if result["sample_changes"]:
+            click.echo(f"  Sample changes ({len(result['sample_changes'][:5])} shown):")
+            for change in result["sample_changes"][:5]:
+                click.echo(f"    {change}")
+    raise SystemExit(1 if result["has_changes"] else 0)
 
 
 @main.command(name="run")
@@ -1565,7 +1734,7 @@ def _diff_against_commit(file1: str, key: tuple[str, ...]) -> None:
 @click.argument("steps", nargs=-1)
 @click.option("--input", "-i", "input_path", help="Run on this data instead of the pipeline's source")
 @click.option("--output", "-o", "output_path", help="Write the result here (format from extension)")
-@click.option("--format", "fmt", type=click.Choice(["text", "json"]), default="text")
+@json_option(legacy="format")
 @click.option("--show", type=int, default=10, help="Rows to preview when not writing output")
 @click.option("--no-validate", is_flag=True, help="Agent steps: skip validation between steps")
 @click.option("--no-rollback", is_flag=True, help="Agent steps: don't roll back on failure")
@@ -1577,7 +1746,7 @@ def run(
     steps: tuple[str, ...],
     input_path: str | None,
     output_path: str | None,
-    fmt: str,
+    as_json: bool,
     show: int,
     no_validate: bool,
     no_rollback: bool,
@@ -1606,35 +1775,35 @@ def run(
     if not target.endswith((".yaml", ".yml")):
         if not steps:
             raise click.UsageError("Give agent steps to run, or a .sweet.yaml pipeline")
-        _run_agent_steps(target, steps, fmt, no_validate, no_rollback)
+        _run_agent_steps(target, steps, as_json, no_validate, no_rollback, show)
         return
     if steps:
         raise click.UsageError("Agent steps can't be combined with a pipeline file")
     if follow:
-        _follow_pipeline(target, input_path, output_path, fmt, max_rows, duration)
+        _follow_pipeline(target, input_path, output_path, as_json, max_rows, duration)
         return
-    _replay_pipeline(target, input_path, output_path, fmt, show)
+    _replay_pipeline(target, input_path, output_path, as_json, show)
 
 
 def _follow_pipeline(
     pipeline_file: str,
     input_path: str | None,
     output_path: str | None,
-    fmt: str,
+    as_json: bool,
     max_rows: int | None,
     duration: float | None,
 ) -> None:
     import asyncio
-    import json
 
     from .core.pipeline import Pipeline
+    from .core.stats import jsonable
     from .core.stream import StreamSink, run_stream, stream_source
 
     pipeline = Pipeline.load(pipeline_file)
     source_spec = pipeline.source or {}
     target = input_path or source_spec.get("url") or source_spec.get("path")
     if target is None:
-        raise click.ClickException("Give a stream to follow with --input (a file, -, or ws://)")
+        raise click.UsageError("Give a stream to follow with --input (a file, -, or ws://)")
     stream_format = source_spec.get("format", "auto") if not input_path else "auto"
     if stream_format not in ("ndjson", "csv", "tsv", "text"):
         stream_format = "auto"
@@ -1643,7 +1812,7 @@ def _follow_pipeline(
         source = stream_source(target, format=stream_format, stdin=stdin)
         sink = StreamSink(output_path)
         progress = None
-        if output_path and fmt != "json":
+        if output_path and not as_json:
             progress = lambda i, o: click.echo(f"\r  {i:,} in → {o:,} out", nl=False, err=True)  # noqa: E731
         summary = asyncio.run(
             run_stream(pipeline.steps, source, sink, max_rows=max_rows, duration=duration, on_batch=progress)
@@ -1652,17 +1821,16 @@ def _follow_pipeline(
         click.echo("\n  Stopped.", err=True)
         return
     except ValueError as e:
-        raise click.ClickException(str(e)) from e
-    if fmt == "json":
-        click.echo(json.dumps(summary))
+        raise Failed(str(e)) from e
+    if as_json:  # On one line: it follows the rows, when they go to stdout
+        click.echo(json.dumps(jsonable(summary), ensure_ascii=False))
     elif output_path:
         click.echo(f"\n  ✓ {summary['rows_in']:,} rows in → {summary['rows_out']:,} out → {output_path}", err=True)
 
 
 def _replay_pipeline(
-    pipeline_file: str, input_path: str | None, output_path: str | None, fmt: str, show: int
+    pipeline_file: str, input_path: str | None, output_path: str | None, as_json: bool, show: int
 ) -> None:
-    import json
     import time
 
     from .core.create import is_inline
@@ -1678,9 +1846,9 @@ def _replay_pipeline(
     inline = input_path is None and is_inline(source)
     target = input_path or source.get("path") or source.get("uri")
     if target is None and not inline:
-        raise click.ClickException("The pipeline has no file source; pass --input")
+        raise click.UsageError("The pipeline has no file source; pass --input")
     if target and "***" in target:
-        raise click.ClickException(
+        raise click.UsageError(
             f"The pipeline's source ({target}) has its password removed; "
             "pass the connection string with --input"
         )
@@ -1702,7 +1870,7 @@ def _replay_pipeline(
         if output_path:
             write_file(df, output_path)
     except (StepError, ValueError, FileNotFoundError) as e:
-        raise click.ClickException(str(e)) from e
+        raise Failed(str(e)) from e
     elapsed = time.perf_counter() - start
 
     summary = {
@@ -1714,9 +1882,11 @@ def _replay_pipeline(
         "columns": df.width,
         "seconds": round(elapsed, 3),
         "schema_drift": drift,
+        "schema": _schema(df),
+        "head": [] if output_path else _head(df, show),
     }
-    if fmt == "json":
-        click.echo(json.dumps(summary, indent=2))
+    if as_json:
+        print_json(summary)
         return
     for message in drift:
         click.echo(f"  ⚠ {message}", err=True)
@@ -1727,7 +1897,7 @@ def _replay_pipeline(
     if output_path:
         click.echo(f"  → {output_path}")
     else:
-        click.echo(df.head(show))
+        click.echo(_preview(df, show))
 
 
 def _schema_drift(expected: dict[str, str] | None, frame) -> list[str]:
@@ -1754,6 +1924,7 @@ def _schema_drift(expected: dict[str, str] | None, frame) -> list[str]:
 @click.option("--table", help="For a database, run on this table or view")
 @click.option("--format", "input_format", help="The input's format (detected by default)")
 @click.option("--show", type=int, default=10, help="Rows to preview when not writing output")
+@json_option()
 def do_cmd(
     target: str,
     steps: tuple[str, ...],
@@ -1762,6 +1933,7 @@ def do_cmd(
     table: str | None,
     input_format: str | None,
     show: int,
+    as_json: bool,
 ):
     """Run steps, written as lines, on a file, URL, database, or stdin (-).
 
@@ -1801,9 +1973,16 @@ def do_cmd(
         if save_path:
             ws.save_pipeline(save_path)
     except (StepError, ValueError, FileNotFoundError) as e:
-        raise click.ClickException(str(e)) from e
+        raise Failed(str(e)) from e
     elapsed = time.perf_counter() - start
     applied = len(ws.pipeline().active_steps)
+    if as_json:
+        print_json(
+            {"target": target, "steps": applied, "rows": df.height, "columns": df.width,
+             "schema": _schema(df), "seconds": round(elapsed, 3), "output": output_path,
+             "pipeline": save_path, "head": [] if output_path else _head(df, show)}
+        )  # fmt: skip
+        return
     click.echo(
         f"  ✓ {applied} step(s) on {target}: {df.height:,} rows × {df.width} cols "
         f"in {elapsed:.2f}s"
@@ -1813,7 +1992,7 @@ def do_cmd(
     if output_path:
         click.echo(f"  → {output_path}")
     else:
-        click.echo(df.head(show))
+        click.echo(_preview(df, show))
 
 
 @main.command(name="compile")
@@ -1823,7 +2002,8 @@ def do_cmd(
 )
 @click.option("--output", "-o", "output_path", help="Write here instead of printing")
 @click.option("--source-name", default="raw", help="dbt source name")
-def compile_pipeline_cmd(pipeline_file: str, target: str, output_path: str | None, source_name: str):
+@json_option()
+def compile_pipeline_cmd(pipeline_file: str, target: str, output_path: str | None, source_name: str, as_json: bool):
     """Export a .sweet.yaml pipeline as a Polars script, DuckDB SQL, a dbt model, or marimo.
 
     \b
@@ -1842,16 +2022,22 @@ def compile_pipeline_cmd(pipeline_file: str, target: str, output_path: str | Non
             "marimo": pipeline.to_marimo,
         }[target]()
     except NotExportable as e:
-        raise click.ClickException(str(e)) from e
+        raise Failed(str(e)) from e
+    written = []
     if output_path:
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
         Path(output_path).write_text(code if code.endswith("\n") else code + "\n")
-        click.echo(f"  → {output_path}")
+        written.append(output_path)
         if target == "dbt":
             sources = Path(output_path).with_name("sources.yml")
             if not sources.exists():
                 sources.write_text(pipeline.to_dbt_sources(source_name=source_name))
-                click.echo(f"  → {sources}")
+                written.append(str(sources))
+    if as_json:
+        print_json({"to": target, "code": code, "written": written})
+    elif written:
+        for path in written:
+            click.echo(f"  → {path}")
     else:
         click.echo(code)
 
@@ -1866,7 +2052,8 @@ def compile_pipeline_cmd(pipeline_file: str, target: str, output_path: str | Non
 @click.argument("output", type=click.Path())
 @click.option("--description", "-d", default="", help="Description for the bundle")
 @click.option("--no-journal", is_flag=True, help="Exclude operation history")
-def share(file: str, output: str, description: str, no_journal: bool):
+@json_option()
+def share(file: str, output: str, description: str, no_journal: bool, as_json: bool):
     """Save a dataset as a shareable .sweet bundle.
 
     Example:
@@ -1878,16 +2065,22 @@ def share(file: str, output: str, description: str, no_journal: bool):
     ws = Workspace()
     ws.load(file)
     result = ws.save(output, description=description, include_journal=not no_journal)
-    size_kb = result.stat().st_size / 1024
-    click.echo(f"\n  ✓ Bundle saved: {result} ({size_kb:.1f} KB)")
+    size = result.stat().st_size
+    if as_json:
+        print_json(
+            {"bundle": str(result), "bytes": size, "sheets": list(ws.sheet_names),
+             "description": description}
+        )  # fmt: skip
+        return
+    click.echo(f"  ✓ Bundle saved: {result} ({size / 1024:.1f} KB)")
     click.echo(f"    Sheets: {len(ws.sheet_names)} | Description: {description or '(none)'}")
-    click.echo()
 
 
 @main.command(name="open")
 @click.argument("bundle", type=click.Path(exists=True))
 @click.option("--info", "info_only", is_flag=True, help="Just show bundle info, don't open TUI")
-def open_bundle(bundle: str, info_only: bool):
+@json_option()
+def open_bundle(bundle: str, info_only: bool, as_json: bool):
     """Open a .sweet bundle (inspect or launch TUI).
 
     Example:
@@ -1898,24 +2091,28 @@ def open_bundle(bundle: str, info_only: bool):
         from .core.workspace import Workspace
 
         info = Workspace.inspect_bundle(bundle)
+        if as_json:
+            print_json(info)
+            return
         manifest = info["manifest"]
-        click.echo(f"\n  Bundle: {bundle}")
+        click.echo(f"  Bundle: {bundle}")
         click.echo(f"  Created: {manifest['created_at'][:19]}")
         click.echo(f"  Description: {manifest.get('description') or '(none)'}")
         click.echo(f"  File size: {info['file_size'] / 1024:.1f} KB")
-        click.echo(f"\n  Sheets ({len(manifest['sheets'])}):")
+        click.echo(f"  Sheets ({len(manifest['sheets'])}):")
         for s in manifest["sheets"]:
             shape = f"{s['shape'][0]}×{s['shape'][1]}"
             click.echo(f"    • {s['name']} ({shape}, {s['n_transforms']} transforms)")
-        click.echo()
     else:
         from .core.workspace import Workspace
 
         ws = Workspace.open(bundle)
+        if as_json:
+            print_json({"bundle": bundle, "sheets": list(ws.sheet_names), "active": ws.current_sheet_name})
+            return
         click.echo(f"  ✓ Restored workspace from {bundle}")
         click.echo(f"    Sheets: {', '.join(ws.sheet_names)}")
         click.echo(f"    Active: {ws.current_sheet_name}")
-        click.echo()
 
 
 # =============================================================================
@@ -1926,7 +2123,7 @@ def open_bundle(bundle: str, info_only: bool):
 @main.command(name="semantic-types")
 @click.argument("file", type=click.Path(exists=True))
 @click.option("--min-confidence", "-c", default=0.4, type=float, help="Minimum confidence threshold")
-@click.option("--json-output", "as_json", is_flag=True, help="Output as JSON")
+@json_option(legacy="flag")
 def semantic_types(file: str, min_confidence: float, as_json: bool):
     """Infer semantic types for columns in a dataset.
 
@@ -1934,8 +2131,6 @@ def semantic_types(file: str, min_confidence: float, as_json: bool):
         sweet semantic-types sales.csv
         sweet semantic-types data.parquet --min-confidence 0.7
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
@@ -1943,22 +2138,21 @@ def semantic_types(file: str, min_confidence: float, as_json: bool):
     results = ws.semantic_types(min_confidence=min_confidence)
 
     if as_json:
-        click.echo(json_mod.dumps(results, indent=2))
+        print_json(results)
     else:
-        click.echo(f"\n  Semantic types for: {file}")
+        click.echo(f"  Semantic types for: {file}")
         click.echo(f"  {'Column':<25} {'Type':<15} {'Confidence':<12} Reasoning")
         click.echo(f"  {'─' * 25} {'─' * 15} {'─' * 12} {'─' * 30}")
         for r in results:
             conf = f"{r['confidence']:.0%}"
             click.echo(f"  {r['column']:<25} {r['semantic_type']:<15} {conf:<12} {r['reasoning']}")
-        click.echo()
 
 
 @main.command(name="discover-joins")
 @click.argument("files", nargs=-1, required=True, type=click.Path(exists=True))
 @click.option("--min-confidence", "-c", default=0.6, type=float, help="Minimum confidence threshold")
 @click.option("--min-overlap", "-o", default=0.3, type=float, help="Minimum value overlap ratio")
-@click.option("--json-output", "as_json", is_flag=True, help="Output as JSON")
+@json_option(legacy="flag")
 def discover_joins(files: tuple[str, ...], min_confidence: float, min_overlap: float, as_json: bool):
     """Discover potential joins across multiple datasets.
 
@@ -1966,8 +2160,6 @@ def discover_joins(files: tuple[str, ...], min_confidence: float, min_overlap: f
         sweet discover-joins orders.csv customers.csv
         sweet discover-joins *.csv --min-overlap 0.5
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
@@ -1976,18 +2168,14 @@ def discover_joins(files: tuple[str, ...], min_confidence: float, min_overlap: f
     results = ws.discover_joins(min_confidence=min_confidence, min_overlap=min_overlap)
 
     if as_json:
-        click.echo(json_mod.dumps(results, indent=2))
+        print_json(results)
+    elif not results:
+        click.echo("  No join relationships discovered.")
     else:
-        if not results:
-            click.echo("\n  No join relationships discovered.")
-            click.echo()
-            return
-        click.echo(f"\n  Discovered joins ({len(results)}):")
-        click.echo()
+        click.echo(f"  Discovered joins ({len(results)}):")
         for i, r in enumerate(results, 1):
             click.echo(f"  {i}. {r['description']}")
             click.echo(f"     Confidence: {r['confidence']:.0%} | Overlap: {r['overlap_ratio']:.0%}")
-            click.echo()
 
 
 # =============================================================================
@@ -2000,7 +2188,8 @@ def discover_joins(files: tuple[str, ...], min_confidence: float, min_overlap: f
 @click.option("--rows", "-n", default=1000, type=int, help="Number of rows to generate")
 @click.option("--seed", "-s", default=None, type=int, help="Random seed for reproducibility")
 @click.option("--output", "-o", default=None, type=click.Path(), help="Output file path")
-def synthesize(file: str, rows: int, seed: int | None, output: str | None):
+@json_option()
+def synthesize(file: str, rows: int, seed: int | None, output: str | None, as_json: bool):
     """Generate synthetic data matching a dataset's schema and profile.
 
     Example:
@@ -2015,14 +2204,22 @@ def synthesize(file: str, rows: int, seed: int | None, output: str | None):
 
     if output:
         ws.export(output)
-        click.echo(f"\n  ✓ Generated {rows} synthetic rows → {output}")
+    if as_json:
+        print_json(_made(ws.df, output))
+    elif output:
+        click.echo(f"  ✓ Generated {rows:,} synthetic rows → {output}")
     else:
-        # Show a preview
-        click.echo(f"\n  ✓ Generated {rows} synthetic rows from {file}")
-        click.echo(f"    Schema: {len(ws.df.columns)} columns, {ws.df.shape[0]} rows")
-        click.echo("\n  Preview (first 5 rows):")
-        click.echo(f"  {ws.df.head(5)}")
-    click.echo()
+        click.echo(f"  ✓ Generated {rows:,} synthetic rows from {file}")
+        click.echo(_preview(ws.df, 5))
+
+
+def _made(df, output: str | None, show: int = 5) -> dict:
+    """What a command that makes data made, for --json: its shape, schema, and first rows
+    (none, if it was written to `output`)."""
+    return {
+        "rows": df.height, "columns": df.width, "schema": _schema(df), "output": output,
+        "head": [] if output else _head(df, show),
+    }  # fmt: skip
 
 
 @main.command()
@@ -2034,7 +2231,8 @@ def synthesize(file: str, rows: int, seed: int | None, output: str | None):
     help="Imputation strategy",
 )
 @click.option("--output", "-o", default=None, type=click.Path(), help="Output file path")
-def impute(file: str, column: str, method: str, output: str | None):
+@json_option()
+def impute(file: str, column: str, method: str, output: str | None, as_json: bool):
     """Fill missing values in a column.
 
     Example:
@@ -2051,17 +2249,22 @@ def impute(file: str, column: str, method: str, output: str | None):
 
     if output:
         ws.export(output)
-        click.echo(f"\n  ✓ Imputed '{column}' ({method}): {before_nulls} → {after_nulls} nulls → {output}")
+    if as_json:
+        print_json(
+            {"column": column, "method": method, "nulls_before": before_nulls,
+             "nulls_after": after_nulls} | _made(ws.df, output)
+        )  # fmt: skip
     else:
-        click.echo(f"\n  ✓ Imputed '{column}' ({method}): {before_nulls} → {after_nulls} nulls")
-    click.echo()
+        to = f" → {output}" if output else ""
+        click.echo(f"  ✓ Imputed '{column}' ({method}): {before_nulls} → {after_nulls} nulls{to}")
 
 
 @main.command()
 @click.argument("file", type=click.Path(exists=True))
 @click.argument("kind", type=click.Choice(["fill_rate", "row_hash", "row_number"]))
 @click.option("--output", "-o", default=None, type=click.Path(), help="Output file path")
-def augment(file: str, kind: str, output: str | None):
+@json_option()
+def augment(file: str, kind: str, output: str | None, as_json: bool):
     """Add a derived column to a dataset.
 
     Example:
@@ -2077,12 +2280,13 @@ def augment(file: str, kind: str, output: str | None):
     col_name = f"_{kind}"
     if output:
         ws.export(output)
-        click.echo(f"\n  ✓ Added '{col_name}' column → {output}")
+    if as_json:
+        print_json({"column": col_name} | _made(ws.df, output))
+    elif output:
+        click.echo(f"  ✓ Added '{col_name}' column → {output}")
     else:
-        click.echo(f"\n  ✓ Added '{col_name}' column ({ws.df.shape[0]} rows, {ws.df.shape[1]} columns)")
-        click.echo("\n  Preview (first 5 rows):")
-        click.echo(f"  {ws.df.head(5)}")
-    click.echo()
+        click.echo(f"  ✓ Added '{col_name}' column ({ws.df.height:,} rows × {ws.df.width} columns)")
+        click.echo(_preview(ws.df, 5))
 
 
 # =============================================================================
@@ -2097,7 +2301,8 @@ def conventions():
 
 @conventions.command(name="init")
 @click.option("--path", "-p", default=".sweet/conventions.yaml", help="Output path")
-def conventions_init(path: str):
+@json_option()
+def conventions_init(path: str, as_json: bool):
     """Create a starter conventions.yaml file.
 
     Example:
@@ -2110,19 +2315,20 @@ def conventions_init(path: str):
 
     p = Path(path)
     if p.exists():
-        click.echo(f"  ✗ File already exists: {p}")
-        raise SystemExit(1)
+        raise Failed(f"File already exists: {p}")
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(generate_default_yaml())
-    click.echo(f"\n  ✓ Created conventions file: {p}")
+    if as_json:
+        print_json({"created": str(p)})
+        return
+    click.echo(f"  ✓ Created conventions file: {p}")
     click.echo("    Edit this file to define your team's standards.")
-    click.echo()
 
 
 @conventions.command(name="check")
 @click.argument("file", type=click.Path(exists=True))
 @click.option("--conventions-file", "-c", default=None, type=click.Path(exists=True), help="Path to conventions.yaml")
-@click.option("--json-output", "as_json", is_flag=True, help="Output as JSON")
+@json_option(legacy="flag")
 def conventions_check(file: str, conventions_file: str | None, as_json: bool):
     """Validate a dataset against team conventions.
 
@@ -2130,67 +2336,63 @@ def conventions_check(file: str, conventions_file: str | None, as_json: bool):
         sweet conventions check data.csv
         sweet conventions check data.csv -c .sweet/conventions.yaml
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
     ws.load(file)
     ws.load_conventions(conventions_file)
     violations = ws.check_conventions()
+    errors = [v for v in violations if v["severity"] == "error"]
 
     if as_json:
-        click.echo(json_mod.dumps(violations, indent=2))
+        print_json(violations)
     elif not violations:
-        click.echo(f"\n  ✓ {file} passes all conventions.")
-        click.echo()
+        click.echo(f"  ✓ {file} passes all conventions.")
     else:
-        errors = [v for v in violations if v["severity"] == "error"]
         warnings = [v for v in violations if v["severity"] == "warning"]
-        click.echo(f"\n  Conventions check: {file}")
-        click.echo(f"  {len(errors)} error(s), {len(warnings)} warning(s)")
-        click.echo()
+        click.echo(f"  Conventions check: {file}: {len(errors)} error(s), {len(warnings)} warning(s)")
         for v in violations:
             icon = "✗" if v["severity"] == "error" else "⚠"
             click.echo(f"  {icon} [{v['rule']}] {v['message']}")
-        click.echo()
-        if errors:
-            raise SystemExit(1)
+    if errors:
+        raise SystemExit(1)
 
 
 @conventions.command(name="show")
 @click.option("--conventions-file", "-c", default=None, type=click.Path(exists=True), help="Path to conventions.yaml")
-def conventions_show(conventions_file: str | None):
+@json_option()
+def conventions_show(conventions_file: str | None, as_json: bool):
     """Show the active conventions.
 
     Example:
         sweet conventions show
         sweet conventions show -c path/to/conventions.yaml
     """
+    from dataclasses import asdict
     from pathlib import Path
 
     from .core.conventions import find_conventions_file, load_conventions
 
-    if conventions_file:
-        path = Path(conventions_file)
-    else:
-        path = find_conventions_file()
-        if path is None:
-            click.echo("\n  No .sweet/conventions.yaml found.")
-            click.echo("  Run 'sweet conventions init' to create one.")
-            click.echo()
+    path = Path(conventions_file) if conventions_file else find_conventions_file()
+    if path is None:
+        if as_json:
+            print_json({"path": None})
             return
+        click.echo("  No .sweet/conventions.yaml found.")
+        click.echo("  Run 'sweet conventions init' to create one.")
+        return
 
     conv = load_conventions(path)
-    click.echo(f"\n  Conventions: {path}")
-    click.echo()
+    if as_json:
+        print_json({"path": str(path)} | asdict(conv))
+        return
+    click.echo(f"  Conventions: {path}")
     if conv.naming.columns or conv.naming.sheets:
         click.echo("  Naming:")
         if conv.naming.columns:
             click.echo(f"    Columns: {conv.naming.columns}")
         if conv.naming.sheets:
             click.echo(f"    Sheets: {conv.naming.sheets}")
-        click.echo()
     if conv.quality.max_null_pct < 100.0 or conv.quality.require_unique or conv.quality.banned_values:
         click.echo("  Quality:")
         if conv.quality.max_null_pct < 100.0:
@@ -2199,7 +2401,6 @@ def conventions_show(conventions_file: str | None):
             click.echo(f"    Require unique: {conv.quality.require_unique}")
         if conv.quality.banned_values:
             click.echo(f"    Banned values: {conv.quality.banned_values}")
-        click.echo()
 
 
 # =============================================================================
@@ -2212,7 +2413,8 @@ def conventions_show(conventions_file: str | None):
 @click.argument("text")
 @click.option("--dry-run", is_flag=True, help="Show the expression without applying it")
 @click.option("--output", "-o", default=None, type=click.Path(), help="Output file path")
-def nl_transform(file: str, text: str, dry_run: bool, output: str | None):
+@json_option()
+def nl_transform(file: str, text: str, dry_run: bool, output: str | None, as_json: bool):
     """Apply a natural language transform to a dataset.
 
     Example:
@@ -2228,28 +2430,32 @@ def nl_transform(file: str, text: str, dry_run: bool, output: str | None):
     if dry_run:
         result = ws.nl_translate(text)
         if result is None:
-            click.echo("\n  ✗ Could not translate to a Polars expression.")
-            raise SystemExit(1)
-        click.echo(f"\n  Translation (confidence: {result['confidence']:.0%}):")
+            raise Failed("Could not translate to a Polars expression.")
+        if as_json:
+            print_json(result)
+            return
+        click.echo(f"  Translation (confidence: {result['confidence']:.0%}):")
         click.echo(f"    {result['expression']}")
         click.echo(f"    Operation: {result['operation']}")
-        click.echo()
+        return
+    ws.nl_transform(text)
+    if output:
+        ws.export(output)
+    if as_json:
+        print_json({"text": text} | _made(ws.df, output))
+    elif output:
+        click.echo(f"  ✓ Applied → {output} ({ws.df.height:,} rows)")
     else:
-        ws.nl_transform(text)
-        if output:
-            ws.export(output)
-            click.echo(f"\n  ✓ Applied → {output} ({ws.df.shape[0]} rows)")
-        else:
-            click.echo(f"\n  ✓ Applied: {text}")
-            click.echo(f"    Result: {ws.df.shape[0]} rows × {ws.df.shape[1]} columns")
-        click.echo()
+        click.echo(f"  ✓ Applied: {text}")
+        click.echo(f"    Result: {ws.df.height:,} rows × {ws.df.width} columns")
 
 
 @main.command(name="nl-pipeline")
 @click.argument("file", type=click.Path(exists=True))
 @click.argument("text")
 @click.option("--output", "-o", default=None, type=click.Path(), help="Output file path")
-def nl_pipeline(file: str, text: str, output: str | None):
+@json_option()
+def nl_pipeline(file: str, text: str, output: str | None, as_json: bool):
     """Apply multiple natural language transforms (separated by 'then' or ';').
 
     Example:
@@ -2264,10 +2470,12 @@ def nl_pipeline(file: str, text: str, output: str | None):
 
     if output:
         ws.export(output)
-        click.echo(f"\n  ✓ Pipeline applied → {output} ({ws.df.shape[0]} rows)")
+    if as_json:
+        print_json({"text": text} | _made(ws.df, output))
+    elif output:
+        click.echo(f"  ✓ Pipeline applied → {output} ({ws.df.height:,} rows)")
     else:
-        click.echo(f"\n  ✓ Pipeline applied: {ws.df.shape[0]} rows × {ws.df.shape[1]} columns")
-    click.echo()
+        click.echo(f"  ✓ Pipeline applied: {ws.df.height:,} rows × {ws.df.width} columns")
 
 
 # =============================================================================
@@ -2278,7 +2486,7 @@ def nl_pipeline(file: str, text: str, output: str | None):
 @main.command(name="anomalies")
 @click.argument("file", type=click.Path(exists=True))
 @click.option("--z-threshold", default=3.0, type=float, help="Z-score threshold for outliers")
-@click.option("--json", "as_json", is_flag=True, help="Output as JSON")
+@json_option()
 def anomalies_cmd(file: str, z_threshold: float, as_json: bool):
     """Detect and explain anomalies in a dataset.
 
@@ -2287,8 +2495,6 @@ def anomalies_cmd(file: str, z_threshold: float, as_json: bool):
         sweet anomalies data.csv --z-threshold 2.5
         sweet anomalies data.csv --json
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
@@ -2296,18 +2502,16 @@ def anomalies_cmd(file: str, z_threshold: float, as_json: bool):
     results = ws.explain_anomalies(z_threshold=z_threshold)
 
     if as_json:
-        click.echo(json_mod.dumps(results, indent=2))
+        print_json(results)
     elif not results:
-        click.echo("\n  ✓ No anomalies detected.")
-        click.echo()
+        click.echo("  ✓ No anomalies detected.")
     else:
-        click.echo(f"\n  Found {len(results)} anomaly/anomalies:\n")
+        click.echo(f"  Found {len(results)} anomaly/anomalies:")
         for i, a in enumerate(results, 1):
             sev_icon = {"low": "○", "medium": "◑", "high": "●"}.get(a["severity"], "?")
             click.echo(f"  {i}. [{sev_icon} {a['severity']}] {a['description']}")
             if a.get("explanation"):
                 click.echo(f"     → {a['explanation']}")
-            click.echo()
 
 
 # =============================================================================
@@ -2318,7 +2522,7 @@ def anomalies_cmd(file: str, z_threshold: float, as_json: bool):
 @main.command(name="relationships")
 @click.argument("files", nargs=-1, type=click.Path(exists=True))
 @click.option("--min-match", default=0.5, type=float, help="Minimum match rate (0.0-1.0)")
-@click.option("--json", "as_json", is_flag=True, help="Output as JSON")
+@json_option()
 def relationships_cmd(files: tuple[str, ...], min_match: float, as_json: bool):
     """Discover relationships between multiple datasets.
 
@@ -2326,13 +2530,10 @@ def relationships_cmd(files: tuple[str, ...], min_match: float, as_json: bool):
         sweet relationships orders.csv customers.csv
         sweet relationships *.csv --min-match 0.7
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     if len(files) < 2:
-        click.echo("\n  ✗ Need at least 2 files to discover relationships.")
-        raise SystemExit(1)
+        raise click.UsageError("Need at least 2 files to discover relationships.")
 
     ws = Workspace()
     for f in files:
@@ -2341,16 +2542,14 @@ def relationships_cmd(files: tuple[str, ...], min_match: float, as_json: bool):
     results = ws.discover_relationships(min_match_rate=min_match)
 
     if as_json:
-        click.echo(json_mod.dumps(results, indent=2))
+        print_json(results)
     elif not results:
-        click.echo("\n  No relationships discovered between the loaded datasets.")
-        click.echo()
+        click.echo("  No relationships discovered between the loaded datasets.")
     else:
-        click.echo(f"\n  Discovered {len(results)} relationship(s):\n")
+        click.echo(f"  Discovered {len(results)} relationship(s):")
         for i, r in enumerate(results, 1):
             click.echo(f"  {i}. {r['description']}")
             click.echo(f"     Match rate: {r['match_rate']:.0%} | Confidence: {r['confidence']:.0%}")
-            click.echo()
 
 
 @main.command(name="auto-join")
@@ -2359,7 +2558,8 @@ def relationships_cmd(files: tuple[str, ...], min_match: float, as_json: bool):
 @click.option("--output", "-o", default=None, type=click.Path(), help="Output file path")
 @click.option("--join-type", default=None, type=click.Choice(["inner", "left"]), help="Join type")
 @click.option("--min-match", default=0.5, type=float, help="Minimum match rate")
-def auto_join_cmd(left_file: str, right_file: str, output: str | None, join_type: str | None, min_match: float):
+@json_option()
+def auto_join_cmd(left_file: str, right_file: str, output: str | None, join_type: str | None, min_match: float, as_json: bool):
     """Automatically join two datasets by discovering the best key.
 
     Example:
@@ -2370,18 +2570,20 @@ def auto_join_cmd(left_file: str, right_file: str, output: str | None, join_type
 
     ws = Workspace()
     ws.load(left_file)
-    left_name = ws.active_sheet_name
+    left_name = ws.sheet_names[-1]
     ws.load(right_file)
-    right_name = ws.active_sheet_name
+    right_name = ws.sheet_names[-1]
 
     ws.auto_join(left_name, right_name, min_match_rate=min_match, join_type=join_type)
 
     if output:
         ws.export(output)
-        click.echo(f"\n  ✓ Auto-joined → {output} ({ws.df.shape[0]} rows × {ws.df.shape[1]} cols)")
+    if as_json:
+        print_json(_made(ws.df, output))
+    elif output:
+        click.echo(f"  ✓ Auto-joined → {output} ({ws.df.height:,} rows × {ws.df.width} cols)")
     else:
-        click.echo(f"\n  ✓ Auto-joined: {ws.df.shape[0]} rows × {ws.df.shape[1]} columns")
-    click.echo()
+        click.echo(f"  ✓ Auto-joined: {ws.df.height:,} rows × {ws.df.width} columns")
 
 
 # =============================================================================
@@ -2392,18 +2594,16 @@ def auto_join_cmd(left_file: str, right_file: str, output: str | None, join_type
 @main.command(name="validate")
 @click.argument("file", type=click.Path(exists=True))
 @click.option("--rules", "-r", required=True, type=click.Path(exists=True), help="YAML rules file")
-@click.option("--json", "as_json", is_flag=True, help="Output as JSON")
+@json_option()
 def validate_cmd(file: str, rules: str, as_json: bool):
     """Validate a dataset against data quality rules.
 
-    Exit codes: 0 = all pass, 1 = warnings only, 2 = errors found.
+    Exits 1 if a rule fails with severity error (warnings alone exit 0).
 
     Example:
         sweet validate data.csv --rules rules.yaml
         sweet validate data.csv -r quality-checks.yaml --json
     """
-    import json as json_mod
-
     from .core.workspace import Workspace
 
     ws = Workspace()
@@ -2411,7 +2611,7 @@ def validate_cmd(file: str, rules: str, as_json: bool):
     result = ws.validate_rules(rules)
 
     if as_json:
-        click.echo(json_mod.dumps(result, indent=2))
+        print_json(result)
     else:
         checked = result["rules_checked"]
         passed = result["rules_passed"]
@@ -2419,20 +2619,16 @@ def validate_cmd(file: str, rules: str, as_json: bool):
         warnings = result["warning_count"]
 
         if result["passed"] and warnings == 0:
-            click.echo(f"\n  ✓ All {checked} rules passed.")
+            click.echo(f"  ✓ All {checked} rules passed.")
         else:
-            click.echo(f"\n  Checked {checked} rules: {passed} passed, {errors} error(s), {warnings} warning(s)\n")
+            click.echo(f"  Checked {checked} rules: {passed} passed, {errors} error(s), {warnings} warning(s)")
             for v in result["violations"]:
                 icon = "✗" if v["severity"] == "error" else "⚠"
                 click.echo(f"  {icon} [{v['severity']}] {v['rule_name']}: {v['message']}")
                 if v.get("sample_values"):
                     click.echo(f"    Samples: {v['sample_values']}")
-                click.echo()
 
-    # Exit codes
     if result["error_count"] > 0:
-        raise SystemExit(2)
-    elif result["warning_count"] > 0:
         raise SystemExit(1)
 
 
@@ -2448,7 +2644,7 @@ def recipe():
 
 @recipe.command(name="list")
 @click.option("--recipe-dir", "-d", default=None, type=click.Path(exists=True), help="Directory with recipe YAML files")
-@click.option("--json-output", "as_json", is_flag=True, help="Output as JSON")
+@json_option(legacy="flag")
 def recipe_list(recipe_dir: str | None, as_json: bool):
     """List available recipes.
 
@@ -2456,27 +2652,24 @@ def recipe_list(recipe_dir: str | None, as_json: bool):
         sweet recipe list
         sweet recipe list -d ./my-recipes
     """
-    import json
-
     from .core.recipes import list_recipes
 
     recipes = list_recipes(include_builtin=True, recipe_dir=recipe_dir)
 
     if as_json:
-        click.echo(json.dumps(recipes, indent=2))
+        print_json(recipes)
         return
 
     if not recipes:
-        click.echo("\n  No recipes found.\n")
+        click.echo("  No recipes found.")
         return
 
-    click.echo("\n  Available Recipes:\n")
+    click.echo("  Available Recipes:")
     for r in recipes:
         tags_str = f" [{', '.join(r['tags'])}]" if r.get("tags") else ""
         click.echo(f"    {r['name']}{tags_str}")
         click.echo(f"      {r['description']}")
         click.echo(f"      Steps: {r['steps']}  Source: {r['source']}")
-        click.echo()
 
 
 @recipe.command(name="run")
@@ -2485,7 +2678,7 @@ def recipe_list(recipe_dir: str | None, as_json: bool):
 @click.option("--param", "-p", multiple=True, help="Parameter as key=value")
 @click.option("--output", "-o", default=None, type=click.Path(), help="Output CSV path")
 @click.option("--stop-on-error/--no-stop-on-error", default=True, help="Stop at first error")
-@click.option("--json-output", "as_json", is_flag=True, help="Output result as JSON")
+@json_option(legacy="flag")
 def recipe_run(name: str, file: str, param: tuple, output: str | None, stop_on_error: bool, as_json: bool):
     """Run a recipe against a data file.
 
@@ -2494,8 +2687,6 @@ def recipe_run(name: str, file: str, param: tuple, output: str | None, stop_on_e
         sweet recipe run my-recipe.yaml data.csv -p sample_size=500
         sweet recipe run clean-csv data.csv -o cleaned.csv
     """
-    import json
-
     import polars as pl
 
     from .core.recipes import BUILTIN_RECIPES, execute_recipe, load_recipe
@@ -2514,8 +2705,7 @@ def recipe_run(name: str, file: str, param: tuple, output: str | None, stop_on_e
                 except ValueError:
                     params[k] = v
         else:
-            click.echo(f"  ✗ Invalid parameter format: {p} (expected key=value)")
-            raise SystemExit(1)
+            raise click.BadParameter(f"{p} isn't key=value", param_hint="'--param'")
 
     # Load recipe
     try:
@@ -2524,39 +2714,35 @@ def recipe_run(name: str, file: str, param: tuple, output: str | None, stop_on_e
         else:
             recipe_obj = load_recipe(name)
     except Exception as e:
-        click.echo(f"  ✗ Failed to load recipe: {e}")
-        raise SystemExit(1)
+        raise Failed(f"Failed to load recipe: {_message(e)}") from e
 
     # Load data
     try:
         df = pl.read_csv(file)
     except Exception as e:
-        click.echo(f"  ✗ Failed to read file: {e}")
-        raise SystemExit(1)
+        raise Failed(f"Failed to read file: {_message(e)}") from e
 
     # Execute
     result_df, result = execute_recipe(df, recipe_obj, params, stop_on_error=stop_on_error)
+    written = output if output and result.success else None
+    if written:
+        result_df.write_csv(written)
 
     if as_json:
-        click.echo(json.dumps(result.to_dict(), indent=2))
+        print_json(result.to_dict() | {"output": written})
     else:
-        click.echo(f"\n  Recipe: {result.recipe_name}")
+        click.echo(f"  Recipe: {result.recipe_name}")
         click.echo(f"  Status: {'✓ Success' if result.success else '✗ Failed'}")
         click.echo(f"  Steps:  {result.steps_completed}/{result.total_steps} completed")
-        click.echo()
         for sr in result.step_results:
             icon = "✓" if sr.success else "✗"
             click.echo(f"    {icon} [{sr.action}] {sr.message}")
             if sr.rows_before != sr.rows_after:
                 click.echo(f"      Rows: {sr.rows_before} → {sr.rows_after}")
-        click.echo()
         if result.error:
-            click.echo(f"  Error: {result.error}\n")
-
-    # Write output if requested
-    if output and result.success:
-        result_df.write_csv(output)
-        click.echo(f"  Output written to: {output}")
+            click.echo(f"  Error: {result.error}")
+        if written:
+            click.echo(f"  → {written}")
 
     if not result.success:
         raise SystemExit(1)
