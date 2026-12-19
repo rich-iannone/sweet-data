@@ -31,7 +31,16 @@ import polars as pl
 
 from .diff import CHANGED_PREFIX, OLD_PREFIX, TableDiff, diff_frames, old_column
 from .lesson import effect
-from .policy import MODES, Policy, PolicyError, detect_pii, is_agent
+from .policy import (
+    MODES,
+    REDACTED,
+    ColumnMask,
+    Policy,
+    PolicyError,
+    detect_pii,
+    is_agent,
+    references_any,
+)
 from .steps import Step, StepError, frame_schema, parse_dtype, sql_expr
 from .text_form import parse_step, split_steps, step_line
 from .view import ROW_ID, TableView
@@ -206,7 +215,8 @@ class Session:
         return frame.with_columns(exprs) if exprs else frame
 
     def _retaint(self, sheet_name: str) -> None:
-        """Extend masks to columns derived (by any step) from masked columns."""
+        """Extend masks to columns derived (by any step) from masked columns, and to
+        columns steps brought in that look like personal data, while PII masking is on."""
         if not self.policy.active:
             return
         sheet = self.workspace._workbook.sheets.get(sheet_name)
@@ -219,6 +229,7 @@ class Session:
             if base is not None
             else None
         )
+        base_columns = columns
         for record in sheet.transform_steps:
             after = list(record.output_schema)
             step_dict = (record.metadata or {}).get("step")
@@ -229,6 +240,30 @@ class Session:
                         "policy", policy=self.policy.to_dict(), reason="derived", columns=added
                     )
             columns = after
+        if base_columns is not None and sheet.transform_steps:
+            added = self._mask_new_pii(self.policy, sheet.lf, base_columns)
+            if added:
+                self.emit("policy", policy=self.policy.to_dict(), reason="pii", columns=added)
+
+    def _mask_new_pii(self, policy: Policy, frame: Any, before: list[str]) -> list[str]:
+        """While PII masking is on, mask the columns of `frame` that aren't in `before` (a
+        join or a concat brought them in, say) and look like personal data. Returns them."""
+        if not policy.mask_pii:
+            return []
+        new = [
+            c
+            for c in frame.lazy().collect_schema().names()
+            if c not in before and c not in policy.masks and not c.startswith("__sweet_")
+        ]
+        if not new:
+            return []
+        try:
+            found = detect_pii(frame.lazy().select(new))
+        except Exception:
+            return []
+        for column, kind in found.items():
+            policy.masks[column] = ColumnMask(column, "redact", "policy", f"detected PII ({kind})")
+        return list(found)
 
     def _require(self, author: str, need: str) -> None:
         """Check `author` may change data ("propose" or "auto" level)."""
@@ -432,6 +467,12 @@ class Session:
         if data["samples"] and is_agent(author):
             masked = self._mask_rows(pl.DataFrame(data["samples"]), alert.sheet, author)
             data["samples"] = masked.to_dicts()
+        if is_agent(author) and alert.sheet in self.workspace._workbook.sheets:
+            # (A rule that failed says why, maybe with values from the rows it read)
+            monitor = self.monitors.get(alert.sheet)
+            rule = monitor.rules.get(alert.rule) if monitor else None
+            reads = [alert.rule, getattr(rule, "sql", "")]
+            data["message"] = self._scrub(data["message"], alert.sheet, reads, always=True)
         return data
 
     def add_alert(
@@ -760,19 +801,32 @@ class Session:
             policy = copy.deepcopy(self.policy)
             before = self.view_for(name).columns
             for earlier in self.workspace.pending(name) if stacked else []:
-                later = self.workspace.stacked_frame(name, until=earlier.id)
-                later = earlier.step.apply(later.lazy()).collect_schema().names()
+                frame = self.workspace.stacked_frame(name, until=earlier.id)
+                frame = earlier.step.apply(frame.lazy())
+                later = frame.collect_schema().names()
                 policy.propagate(earlier.step, before, later, self.pii(name))
+                self._mask_new_pii(policy, frame, before)
                 before = later
             self._check_unmasking(step, policy, name)
         try:
             result = self.workspace.preview_step(step, sheet_name=name, stacked=stacked)
-        except (StepError, ValueError) as e:
+            if policy is not None:
+                after = (
+                    result.after.collect_schema().names() if result.after is not None else before
+                )
+                policy.propagate(step, before, after, self.pii(name))
+                if result.after is not None:
+                    self._mask_new_pii(policy, result.after, before)
+            summary = self._diff_summary(result, name, author, policy=policy)
+        except (StepError, ValueError, pl.exceptions.PolarsError) as e:
+            frame = self.workspace.stacked_frame(name) if stacked else None
+            if not isinstance(e, (StepError, ValueError)):
+                # (A lazy step can fail as its rows are read, here for the samples)
+                ran_on = self.workspace._workbook.sheets[name].frame if frame is None else frame
+                e = step.failure(ran_on, e)
+            if policy is not None:
+                e = self._masked_error(e, name, step, policy=policy, frame=frame)
             raise _step_error(step, e, author, line=line) from e
-        if policy is not None:
-            after = result.after.collect_schema().names() if result.after is not None else before
-            policy.propagate(step, before, after, self.pii(name))
-        summary = self._diff_summary(result, name, author, policy=policy)
         summary["effect"] = effect(step, result)
         return result, summary
 
@@ -784,6 +838,84 @@ class Session:
             raise PolicyError(
                 f"'{on}' is masked, and a pivot on it would show its values as column names"
             )
+
+    def _masked_error(
+        self,
+        error: Exception,
+        sheet: str,
+        step: Step,
+        *,
+        policy: Policy | None = None,
+        frame: Any = None,
+    ) -> Exception:
+        """`step`'s failure as an agent may read it (see `_scrub`). Free-form code might
+        read any column, so its errors are always scrubbed."""
+        code = step.kind in ("polars", "sql", "manual")
+        message = self._scrub(
+            str(error), sheet, _reads(step), policy=policy, frame=frame, always=code
+        )
+        return error if message == str(error) else StepError(message)
+
+    def _scrub(
+        self,
+        message: str,
+        sheet: str,
+        reads: list[str],
+        *,
+        policy: Policy | None = None,
+        frame: Any = None,
+        always: bool = False,
+    ) -> str:
+        """`message`, an error, without values of `sheet`'s masked columns: errors quote
+        the values that didn't fit ("'123-45-6789' in ssn doesn't fit Int64").
+
+        When what failed reads a masked column (`reads` are its texts, a step's label and
+        the text in its params) or might (`always`), what's quoted or listed in the message
+        is hidden, unless it's in `reads` (as a column's name is); and so, anywhere, is a
+        word that's one of the column's values. `frame` is the data it ran on (default: the
+        sheet's).
+        """
+        policy = policy or self.policy
+        if not policy.active:
+            return message
+        lf = self.workspace._workbook.sheets[sheet].lf
+        if frame is not None:
+            try:
+                frame.lazy().collect_schema()
+                lf = frame.lazy()
+            except Exception:
+                pass  # (The sheet's own data, then)
+        masked = policy.masked_columns(lf.collect_schema().names(), self.pii(sheet))
+        if not masked or not (always or references_any(" ".join(reads), masked)):
+            return message
+        # (A text quoted with quotes in it, as a step's label can be, is set aside first,
+        # so its quotes don't pair with others)
+        kept = sorted({t for t in reads if "'" in t or '"' in t}, key=len, reverse=True)
+        for i, text in enumerate(kept):
+            message = message.replace(text, f"\0{i}\0")
+
+        def hide(match: re.Match[str]) -> str:
+            text = match.group(0)
+            if "\0" in text or _written(text[1:-1], reads):
+                return text
+            return text[0] + REDACTED + text[-1]
+
+        message = _QUOTED.sub(hide, message)
+        for i, text in enumerate(kept):
+            message = message.replace(f"\0{i}\0", text)
+        words = [w for w in set(_WORD.findall(message)) - {REDACTED} if not _written(w, reads)]
+        values: set[str] = set()
+        for column in masked if words else []:
+            try:
+                text = pl.col(column).cast(pl.String)
+                found = lf.select(text.filter(text.is_in(words)).unique()).collect()
+            except Exception:
+                continue
+            values.update(v for v in found.get_column(column).to_list() if v)
+        for value in sorted(values, key=len, reverse=True):
+            word = rf"(?<!{_WORD_CHAR}){re.escape(value)}(?!{_WORD_CHAR})"
+            message = re.sub(word, REDACTED, message)
+        return message
 
     def _diff_summary(
         self,
@@ -860,6 +992,8 @@ class Session:
         try:
             self.workspace.apply_step(step, author=author)
         except (StepError, ValueError) as e:
+            if is_agent(author):
+                e = self._masked_error(e, sheet, step)
             raise _step_error(step, e, author, line=line) from e
         finally:
             if previous in self.workspace._workbook.sheets:
@@ -908,6 +1042,10 @@ class Session:
             else:
                 raise SessionError(f"Unknown action '{action}' (toggle, remove, move, replace)")
         except (StepError, ValueError) as e:
+            if is_agent(author):
+                # (Any of the sheet's steps may be the one that failed, run again)
+                reads = [t for s in ws.steps(name) for t in _reads(s)] + _texts(step)
+                raise SessionError(self._scrub(str(e), name, reads, always=True)) from e
             raise SessionError(str(e)) from e
         return self.steps(name, author=author)
 
@@ -994,7 +1132,8 @@ class Session:
         if mode is not None:
             self.policy.set_mode(mode, author=author)
         if mask is not None:
-            self.policy.add_mask(mask, method, author=author)
+            pii = {c: k for s in self.workspace.sheet_names for c, k in self.pii(s).items()}
+            self.policy.add_mask(mask, method, author=author, pii=pii)
         if unmask is not None:
             self.policy.remove_mask(unmask, author=author)
         if mask_pii is not None:
@@ -1231,6 +1370,39 @@ def _markdown(frame: pl.DataFrame, max_chars: int) -> tuple[str, int]:
         size += len(line) + 1
         shown += 1
     return "\n".join(lines), shown
+
+
+#: What an error quotes ('...' or "...", not an apostrophe) or lists ([...]), any of which
+#: may be a value
+_QUOTED = re.compile(r"(?<![A-Za-z])'[^'\n]*'|\"[^\"\n]*\"|\[[^\]\n]*\]")
+#: A word in an error, as a number or a code is written there
+_WORD_CHAR = r"[^\s'\"\[\](),;]"
+_WORD = re.compile(_WORD_CHAR + "+")
+
+
+def _reads(step: Step) -> list[str]:
+    """A step's texts, its label and the text in its params: the columns it reads, and
+    the values it was written with."""
+    try:
+        label = step.label
+    except Exception:  # (Its params may be what failed)
+        label = step.kind
+    return [label, *_texts(step.params)]
+
+
+def _written(text: str, reads: list[str]) -> bool:
+    """Whether `text` is in what was written (`reads`), as a whole word or more."""
+    word = re.compile(rf"(?<!{_WORD_CHAR}){re.escape(text)}(?!{_WORD_CHAR})")
+    return any(text == t or word.search(t) for t in reads)
+
+
+def _texts(value: Any) -> list[str]:
+    """The text in `value`: its strings and numbers, and its dicts' keys."""
+    if isinstance(value, dict):
+        return [t for k, v in value.items() for t in [str(k), *_texts(v)]]
+    if isinstance(value, (list, tuple)):
+        return [t for v in value for t in _texts(v)]
+    return [] if value is None else [str(value)]
 
 
 def _step_error(step: Step, error: Exception, author: str, *, line: bool = False) -> SessionError:
