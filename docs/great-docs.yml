@@ -1,0 +1,275 @@
+# Great Docs Configuration
+# See https://posit-dev.github.io/great-docs/user-guide/configuration.html
+#
+# Build it with `make docs` (Quarto 2, as `q2`, renders it). The terminal recordings in
+# `assets/termshow/` and the hero's animated logo are made by `python -m tools.docs`.
+
+module: sweet
+parser: google
+
+site_url: "https://rich-iannone.github.io/sweet-data/"
+display_name: Sweet Data
+
+dynamic: true
+
+# Logo, Favicon and Hero
+# ----------------------
+# The mark and the lockup are drawn by `python -m tools.readme`; the hero's animated lockup by
+# `python -m tools.docs` (the icing pours down the mark, and the letters drop in)
+logo:
+  light: ../assets/logo/lockup.light.svg
+  dark: ../assets/logo/lockup.dark.svg
+favicon: ../assets/logo/mark.light.svg
+
+homepage: index
+hero:
+  logo:
+    light: assets/hero.light.svg
+    dark: assets/hero.dark.svg
+    alt: >-
+      The Sweet Data logo: pink icing slides onto a square and pours down it in drips that make
+      a bar chart, and the letters of 'sweet data' drop in beside it
+  logo_height: 120px
+  name: false
+  tagline: "Fast, friendly data viewing and editing, right in your terminal"
+  badges: false
+
+# Theme
+# -----
+navbar_style: lilac
+content_style:
+  preset: lilac
+  pages: homepage
+accent_color:
+  light: "#db2777"
+  dark: "#f9a8d4"
+
+# Author Information
+# ------------------
+authors:
+  - name: Richard Iannone
+    role: Maintainer
+    email: riannone@me.com
+    github: rich-iannone
+    orcid: 0000-0003-3925-190X
+
+# Reference
+# ---------
+# The command line first, then the agents' tools, then the Python API
+ref_section_order:
+  - cli
+  - mcp
+  - python
+
+cli:
+  enabled: true
+  module: sweet.cli
+  name: main
+  # Explicit sections are authoritative: a command left out of every section gets no page
+  sections:
+    - title: Looking at data
+      desc: Print a table, its profile, or a query's result, with no viewer.
+      contents: [peek, profile, describe, query, scan, correlations]
+    - title: Changing data
+      desc: Run steps on a file and write the result, or make a table from scratch.
+      contents: [do, new, transform, augment, impute, export, load]
+    - title: Pipelines
+      desc: Replay a `.sweet.yaml` pipeline, play it as a lesson, or turn it into code.
+      contents: [run, compile, demo, codegen, generate, recipe]
+    - title: Checks and comparisons
+      desc: >-
+        Diff two tables, check one against rules, and find types, personal data, and outliers.
+        These exit 1 when they find something.
+      contents:
+        - diff
+        - validate
+        - infer-contract
+        - conventions
+        - detect-types
+        - suggest-casts
+        - semantic-types
+        - detect-pii
+        - detect-outliers
+        - anomalies
+        - suggest
+    - title: Joins
+      desc: Find how several tables relate, and join them.
+      contents: [relationships, discover-joins, auto-join]
+    - title: Agents and sessions
+      desc: The MCP server agents connect through, the viewers they attach to, and what they remember.
+      contents: [mcp, sessions, serve, memory, nl, nl-pipeline, pipeline]
+    - title: Sharing and history
+      desc: Bundles of data and steps to share, snapshots, HTML tables, and synthetic data.
+      contents: [share, open, commit, log, gt, synthesize]
+
+# The tools agents get from `sweet mcp`. `catalog` is a server that only lists them (each
+# `sweet mcp` builds its own, around a session)
+mcp:
+  enabled: true
+  module: sweet.session.mcp
+  server_var: catalog
+  name: Sweet
+  categories:
+    "Sessions":
+      - status
+      - launch_session
+      - attach
+    "Looking at data":
+      - sheets
+      - view
+      - profile
+      - query
+      - get_selection
+      - screen
+      - diff
+    "Changing data":
+      - open
+      - create_sheet
+      - propose_step
+      - wait
+      - steps
+      - undo
+      - redo
+      - export
+    "Showing the person":
+      - highlight
+      - command
+      - demo
+    "Live data":
+      - watch
+      - alerts
+    "Governance":
+      - set_policy
+
+reference:
+  - title: Workspace
+    desc: >-
+      Sweet's engine, without the viewer: sheets, steps written as lines, proposals, and
+      pipelines, as a Python API.
+    contents:
+      - name: Workspace
+        members:
+          - load
+          - do
+          - filter
+          - select
+          - sort
+          - query
+          - transform
+          - undo
+          - redo
+          - steps
+          - propose
+          - pending
+          - accept
+          - reject
+          - pipeline
+          - save_pipeline
+          - export
+          - df
+          - shape
+          - schema
+          - sheet_names
+          - switch
+          - branch
+        members_on_same_page: true
+
+# Community Pages
+# ---------------
+# ROADMAP.md is a private, gitignored plan, so it gets no page (and the homepage no link to it)
+show_roadmap: false
+
+# Agent Skill
+# -----------
+# The skill that comes with the Claude Code plugin, published as the site's skill
+skill:
+  file: ../integrations/claude-code/skills/sweet/SKILL.md
+
+# Navigation Icons
+# ----------------
+# Lucide icons, matched by an entry's text: the user-guide sections and pages, and the
+# reference sections. `tests/test_docs.py` checks that each key names an entry.
+nav_icons:
+  navbar:
+    User Guide: book-open
+    Reference: code-2
+  sidebar:
+    # User-guide sections
+    "Getting started": footprints
+    "Looking at data": eye
+    "Editing": pencil
+    "Pipelines and the shell": workflow
+    "Agents": bot
+    "More": plus
+    # User-guide pages
+    "Introduction": info
+    "Installation": download
+    "Quick start": rocket
+    "Opening data": folder-open
+    "Databases": database
+    "Moving around": move
+    "Inspector and overview": chart-column
+    "Big data": gauge
+    "Editing in steps": square-pen
+    "Steps as lines": terminal
+    "The steps panel": list-ordered
+    "Cells and the clipboard": clipboard
+    "Find and replace": search
+    "New sheets": file-plus
+    "Summarizing and reshaping": table-2
+    "Pipelines": git-branch
+    "Pipelines as code": file-code
+    "In the shell": square-terminal
+    "Checks and comparisons": git-compare
+    "Agents in your view": bot
+    "Proposals": git-pull-request
+    "Privacy and masks": eye-off
+    "Demonstrations": presentation
+    "Headless sessions": server
+    "Live data": activity
+    "From Python": code
+    "Keys": keyboard
+    # Reference sections that no guide page shares
+    "Changing data": pencil
+    "Joins": merge
+    "Agents and sessions": bot
+    "Sharing and history": share-2
+    "Sessions": plug
+    "Showing the person": pointer
+    "Governance": shield
+    "Workspace": box
+
+# Tags
+# ----
+tags:
+  enabled: true
+  icons:
+    Viewer: monitor
+    Editing: pencil
+    Steps: list-ordered
+    Shell: square-terminal
+    Pipelines: git-branch
+    Code: file-code
+    Checks: git-compare
+    Clipboard: clipboard
+    Find: search
+    Sheets: sheet
+    Privacy: eye-off
+    Agents: bot
+    Data: database
+    Live: activity
+    Python: code
+    Reference: book
+
+# On every page
+# -------------
+# The guides' recordings, each played while it's on the screen
+include_in_header:
+  - file: assets/players.html
+
+# Styles on every page (the homepage has its own besides, in `index.qmd`)
+# -----------------------------------------------------------------------
+quarto:
+  format:
+    html:
+      css: assets/site.css
