@@ -57,6 +57,8 @@ dependencies = [
     "click>=8.0.0",
     "pointblank>=1.0.0",
     "py-yaml12>=0.1.0",
+    # Tables as text, for `sweet peek` and `sweet do`
+    "gridwell>=0.1.0",
 ]
 requires-python = ">=3.12"
 
