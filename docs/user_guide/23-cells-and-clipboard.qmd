@@ -1,0 +1,168 @@
+---
+title: "Cells and the clipboard"
+guide-section: "Editing"
+bread-crumbs: false
+tags: [Editing, Clipboard]
+---
+
+# Cells and the clipboard
+
+Sweet edits like a spreadsheet: type into a cell, select a block and set it, copy cells out to a
+spreadsheet, and paste a table in from one (or from a web page). Every edit is a step, so `u`
+undoes it, and the file you opened is never changed.
+
+{{< termshow file="assets/termshow/cells.termshow.json" autoplay="false" loop="true" poster="8.0" >}}
+
+## Setting cells
+
+`Enter` (or `e`) opens the cell under the cursor, with its value ready to change. `Enter` again
+sets it, and `Esc` leaves it as it was. Type `∅` for null. In a column of numbers, dates, or
+true and false, a blank value is null too.
+
+If what you type doesn't fit the column (`n/a` in a column of whole numbers, say), Sweet offers
+to change the column's type to one that fits:
+
+```text
+n/a isn't a valid Int64, the type of revenue. Change revenue to String?
+```
+
+The first value you type into a text column with nothing in it yet (one you've just added, say)
+sets its type, without asking: type `2026-12-16`, and the column becomes a `Date` column.
+
+## Selecting
+
+`Shift` with an arrow key selects a block of cells, from where you started to the cursor. With
+a selection, `Enter` sets every selected cell to the same value (the prompt says how many), and
+`Delete` (or `Backspace`) clears them all to null. Without one, they work on the cell under the
+cursor.
+
+The other keys that work on a selection do so by its rows or columns: `x` deletes the selected
+rows, and `d` drops the selected columns, `C` changes their type, `F` fills their nulls, `D`
+removes rows that are duplicates in them, and `<` and `>` move them. Moving the cursor without
+`Shift` ends the selection.
+
+## Rows
+
+| Key | Does |
+|-----|------|
+| `+` | Insert an empty row below the cursor |
+| `O` | Insert an empty row above the cursor |
+| `x` | Delete the row under the cursor (or the selected rows) |
+
+## Copying
+
+`y` copies the cell under the cursor, or the selected cells as tab-separated text, the way a
+spreadsheet pastes them as cells. Nulls copy as empty cells. Sweet puts the text on the system
+clipboard (with `pbcopy` on a Mac, `wl-copy`, `xclip`, or `xsel` on Linux, and PowerShell on
+Windows) and on the terminal's, so copying works over SSH too, in a terminal that allows it.
+
+## Pasting
+
+`Ctrl+V` pastes what's on the clipboard, and so does your terminal's own paste (`Cmd+V`, say).
+A single value sets the cell under the cursor, or every selected cell, as if you'd typed it.
+
+A table (copied from a spreadsheet, a CSV file, or a web page) opens **Paste a table**, which
+shows the table as Sweet reads it and asks where it goes:
+
+```text
+2 rows × 4 columns, from the clipboard
+[x] First row is column names
+
+Paste it
+At the cursor        4 columns, but only 3 from country on
+After the last row   2 rows, 4 of 4 columns by name
+As a new sheet       2 rows × 4 columns, each column with its own type
+```
+
+- **At the cursor** fills the cells from the cursor across and down, over what's there (and on
+  past the last row, if it's longer).
+- **After the last row** adds the rows to the end. If the table's first row names the sheet's
+  columns, each value goes in its column by name, in any order and in any case; otherwise they
+  go in column by column.
+- **As a new sheet** opens the table as a sheet of its own, named `pasted`. Each column is read
+  as numbers, as true and false, or as dates if all of its values are, and as text otherwise
+  (codes like `007` keep their zeros).
+
+Sweet starts on the choice that fits: after the last row if at least half of the table's column
+names are the sheet's, as a new sheet if none are, and at the cursor otherwise. A choice that can't
+work says why and can't be picked. `Ctrl+S` pastes, and `Esc` cancels.
+
+A table copied from a web page (one of Wikipedia's, say) comes with footnote markers, headers
+split over two rows, and rows split in two. Sweet untangles these, so the rows come out as the
+page shows them, and numbers lose their thousands separators and read `−` as a minus.
+
+## Columns
+
+{{< termshow file="assets/termshow/columns.termshow.json" autoplay="false" loop="true" poster="6.5" >}}
+
+| Key | Does |
+|-----|------|
+| `=` | Add a column, to the right of the cursor: a name, or `name = SQL` to compute it |
+| `R` | Rename the column (or double-click its header) |
+| `<` / `>` | Move the column (or the selected columns) left / right |
+| `d` | Drop the column (or the selected columns) |
+| `C` | Change the column's type (or the selected columns' types) |
+
+`=` with a name alone (`notes`) adds an empty text column to type into. With an expression, in
+DuckDB's SQL, it computes the column: `bonus = revenue / 10`, or `region_code = upper(left(region,
+2))`. Give an expression to a column that exists, and Sweet shows the new values as a preview
+first.
+
+Presses of `<` or `>` in a row make a single step, and moving the columns back to where they
+started takes the step away. **Move column to the start** and **Move column to the end** are in
+the command palette (`Ctrl+P`).
+
+## Changing a column's type
+
+`C` lists the types a column can be, starting on the one its values look like: a column of
+dates stored as text starts on `Date`.
+
+| Type | For |
+|------|-----|
+| `String` | text |
+| `Int64` | whole numbers |
+| `Float64` | decimal numbers |
+| `Boolean` | true and false (and text like yes and no, and 1 and 0) |
+| `Date` | dates (text like `2026-12-16`) |
+| `Datetime` | dates and times (text like `2026-12-16 09:30`) |
+| `Time` | times of day (text like `09:30:00`) |
+| `Categorical` | text from a small set of values |
+
+{{< termshow file="assets/termshow/cast.termshow.json" autoplay="false" loop="true" poster="9.6" >}}
+
+Text from a spreadsheet often has numbers in it with other things around them: money, shares,
+weights. Here, every column is text:
+
+```text
+item      amount       discount  weight
+Teapot    $1,234.50    15%       1,250 g
+Tea tin   ($14.25)     0%        120 g
+```
+
+**Numbers in text** reads the number in each value: `$1,234.50` as `1234.5`, `($14.25)` (the
+way accounts write a negative amount) as `-14.25`, `15%` as `15`, and `1,250 g` as `1250`. When
+a column looks like numbers in text, `C` starts with it ticked. For several columns at once,
+select them first. If a value doesn't fit, the form says which, and what would help:
+
+```text
+Step 'cast discount, weight: Float64' failed: '15%' in discount doesn't fit Float64 (nor do 7 others)
+Tick “Numbers in text” to read the number in each value
+```
+
+**Strict** (ticked to begin with) stops the change if any value doesn't fit. Untick it, and
+those values become null instead. Either way, the change is shown as a preview first: `a` makes
+it, and `r` doesn't.
+
+## Edits in a pipeline
+
+A cell edit, an inserted row, and a deleted row are steps like the others, but they're kept by the
+row's place in the data, not by what's in it. Run a saved pipeline on other data, and they change
+the rows in the same places. For a change that should follow the data, make it with a step that says
+what to change: `replace`, `fill`, or a `filter` (see [Find and replace](24-find-and-replace.qmd)
+and [Steps as lines](21-steps-as-lines.qmd)).
+
+## More than 10,000 rows
+
+Keys that work on rows (setting, clearing, copying, pasting, and deleting them) take up to
+10,000 rows at a time. Sweet says what to do instead for more: a `filter` to remove rows, a step
+(`n`) to change them, or `w` to save them to a file rather than copy them.
