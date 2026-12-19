@@ -1,7 +1,7 @@
 {
   "name": "sweet",
   "displayName": "Sweet",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "description": "Work on data live in the Sweet terminal viewer: look, profile, and propose changes the person reviews as diffs.",
   "author": {
     "name": "Richard Iannone"
