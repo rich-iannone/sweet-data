@@ -535,7 +535,7 @@ class TestMCP:
         proposal = await self.call(
             mcp, "propose_step", step={"kind": "filter", "params": {"sql": "amount > 0"}}
         )
-        assert proposal.startswith("Proposed") and "−1 rows" in proposal
+        assert proposal.startswith("Proposed") and "Effect: removes 1 of 3 rows" in proposal
         assert "waiting for the person" in await self.call(mcp, "steps")
         assert "cell" in await self.call(mcp, "highlight", row=1, column="amount", note="negative")
         assert "cleared" in await self.call(mcp, "highlight", clear=True)
@@ -665,7 +665,8 @@ class TestHeadless:
         applied = await self.call(
             mcp, "propose_step", step={"kind": "filter", "params": {"sql": "amount > 0"}}
         )
-        assert applied.startswith("Applied: filter amount > 0 (step ") and "−1 rows" in applied
+        assert applied.startswith("Applied: filter amount > 0 (step ")
+        assert "\nEffect: removes 1 of 3 rows\n" in applied
         assert "of 2" in await self.call(mcp, "view")
         await self.call(mcp, "undo")
         assert "of 3" in await self.call(mcp, "view")
@@ -689,7 +690,7 @@ class TestHeadless:
             mcp, "propose_step", step={"kind": "filter", "params": {"sql": "revenue > 100"}}
         )
         assert applied.startswith("Applied: filter revenue > 100 (step ")
-        assert "−1 rows" in applied
+        assert "Effect: removes 1 of 2 rows" in applied
         assert "of 1" in await self.call(mcp, "view")
 
     async def test_proposals_say_nobody_can_accept_them(self, session):
