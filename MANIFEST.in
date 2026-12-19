@@ -1,3 +1,6 @@
 # The README's figures and the old GIFs (18 MB) stay out of the source distribution: the
 # README links them by their GitHub URLs, and nothing in the package uses them
 prune assets
+
+# The docs site (it's built from the repository)
+prune docs
