@@ -1,0 +1,155 @@
+---
+title: "Demonstrations"
+guide-section: "Agents"
+bread-crumbs: false
+tags: [Agents, Pipelines]
+---
+
+# Demonstrations
+
+Ask an agent to walk you through something, and it can demonstrate it in your view: a step at a
+time, each one shown as what it changed, with what it did and why, while you press `Space` to go
+on. The steps save as a lesson, which anyone can play again, on the same data or on next month's.
+
+{{< termshow file="assets/termshow/agent-demonstrate.termshow.json" autoplay="false" loop="true" poster="16.2" >}}
+
+## Asking for one
+
+Ask for it as you'd ask a person: "Walk me through tidying this, a step at a time." The agent
+starts a demonstration, and the strip says so:
+
+```text
+● agent:claude (propose)  ·  demo (space: next)  ·  ctrl+x stop agents · M mode
+```
+
+Each thing the agent does that you'd see (opening data, pointing at a row, a step, or a line it
+says) waits until you press `Space`. What it says shows in the strip, in italics:
+
+```text
+● agent:claude (propose)  ·  demo (space: next)  ·  “First, the duplicates”  ·  ctrl+x stop agents · M mode
+```
+
+## Each step
+
+Each step the agent proposes is previewed as it comes, in the grid, as its diff: the cells it
+changes are highlighted, the rows it adds are green, and the ones it removes are struck through.
+The header says whose step it is and what it changes, and the caption below the grid says what it
+did and, in italics, the agent's note on why:
+
+```text
+ PREVIEW  space or a accept · r reject   dedupe (agent:claude)  −2 rows
+```
+
+```text
+dedupe: removes 2 of 32 rows
+Two rows were pasted twice.
+```
+
+`Space` accepts it and lets the agent go on, and `r` rejects it, as with any proposal (see
+[Proposals](41-proposals.qmd)). In auto mode, where the agent's steps apply as it makes them,
+each one shows the same way until the next one comes, and `u` undoes it.
+
+## At its own pace
+
+An agent can also demonstrate without waiting for `Space`, going on by itself after a moment at
+each action. `+` and `-` make it faster or slower, from a quarter of its speed to four times it,
+and the strip shows the speed:
+
+```text
+● agent:claude (propose)  ·  demo (1.5× · +/- speed)  ·  ctrl+x stop agents · M mode
+```
+
+Its proposals still wait for you: `Space` or `a` accepts each one.
+
+## Taking over
+
+Any other key takes control: the agent stops where it is, and the viewer is yours, to look
+around or try something.
+
+```text
+You took control. The agent waits until you resume (ctrl+r).
+```
+
+| Key | Does, in a demonstration |
+|-----|--------------------------|
+| `Space` | Accept the step shown, and let the agent go on |
+| `a` / `r` | Accept or reject the step shown |
+| `+` / `-` | Faster or slower, when it goes on by itself |
+| `Ctrl+R` | Give control back to the agent, after you've taken it |
+| `Ctrl+X` | End the demonstration, and stop every agent |
+| Any other key | Take control |
+
+## Lessons
+
+A demonstration saves as a lesson: ask the agent to save it, and it saves the steps as a
+pipeline, with each step's note. Or press `p` and save it yourself. Any pipeline is a lesson,
+including one you write by hand (see [Pipelines](30-pipelines.qmd)), and the notes are what make
+it a good one.
+
+`sweet demo` plays one, on its own data or, with `-i`, on other data:
+
+```bash
+sweet demo tidy-signups.sweet.yaml
+sweet demo tidy-signups.sweet.yaml -i signups-2027.parquet
+```
+
+{{< termshow file="assets/termshow/lesson.termshow.json" autoplay="false" loop="true" poster="10.5" >}}
+
+The viewer opens the data before the first step. Each `Space` makes the next step, showing what
+it changed, and the header and caption say how far along you are:
+
+```text
+ LESSON 1/5  space next · ⌫ back · Esc leave   tidy-signups  −2 rows
+```
+
+```text
+1/5  dedupe: removes 2 of 32 rows
+Two rows were pasted twice.
+```
+
+| Key | Does, in a lesson |
+|-----|-------------------|
+| `Space` | Make the next step |
+| `Backspace` | Take the last step back |
+| `Esc` | Leave the lesson |
+
+The sheet keeps the steps you've played when you leave, so you can carry on from there:
+
+```text
+Left the lesson after 2 of 5 steps: the sheet keeps them · u undoes one, and p saves them as a pipeline
+```
+
+On other data, a step can fail: then the caption says why (`fails here: Column(s) not found:
+referrer`), and the lesson stops there, for `Backspace` to go back. An agent can play a lesson
+for you, too, in the viewer you have open.
+
+## As text
+
+`--print` prints a lesson instead, each step with what it did on the data:
+
+```bash
+sweet demo tidy-signups.sweet.yaml --print
+```
+
+```text
+tidy-signups: 5 steps on signups.parquet (32 rows × 6 columns)
+
+1. dedupe: removes 2 of 32 rows
+   Two rows were pasted twice.
+2. fill team down: changes 25 cells in team
+   The spreadsheet names each team on its first row only.
+3. cast joined: Date: makes joined Date
+   The dates came in as text.
+4. cast seats: Int64 or null: makes seats Int64, emptying 1 cell that doesn't fit
+   One sign-up's seats say n/a, so it has none.
+5. fill referrer with 'unknown': changes 12 cells in referrer
+
+After 5 steps: 30 rows × 6 columns
+```
+
+If a step fails, `sweet demo --print` exits with 1, so a lesson in a repository can be checked in
+CI, against the data it's for. `--json` prints it as JSON. With no viewer open, an agent playing a
+lesson gets it as this text.
+
+See the [`sweet demo` reference](../reference/cli/demo.qmd), and the agent's
+[`demo` tool](../reference/mcp/demo.qmd).
