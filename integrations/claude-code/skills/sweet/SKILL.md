@@ -49,6 +49,9 @@ highlight, and every change you propose, as a diff they accept or reject.
   send those as objects, `{"kind": ..., "params": {...}}`.
 - One logical change per step, and one step per call. The response previews the effect
   (rows removed, cells changed); check that it matches your intent before moving on.
+- Give a step a `note` when the reason isn't obvious from the step itself ("Refunds are
+  negative, so they'd skew the average"): one line, shown to the person with its diff and
+  saved with the step.
 - To summarize or reshape, use the steps made for it rather than `sql`: `aggregate`,
   `pivot`, `unpivot`, `split`, `combine`, `bin`, `slice`, `sample`, and `concat`, like
   `"aggregate by region: total = sum(revenue)"`. They export to Polars and SQL, and the
@@ -71,7 +74,12 @@ highlight, and every change you propose, as a diff they accept or reject.
 - `highlight` a row (use the `#` row id from `view`), a column, or a cell with a short
   `note` to show the person what you mean. Clear your highlights when you're done.
 - For walkthroughs, `demo` with action `start` (mode `step` lets the person advance with
-  space), `narrate` each point, and `end` afterwards.
+  space), `narrate` each point, and `end` afterwards. While it's on, each step you propose
+  shows as its diff under a caption (its label, what it did, and its note), and space
+  accepts it. Give each step a note, since the caption is what the person reads.
+- A demonstration saves as a lesson: `export` with `what: pipeline` keeps the notes, and
+  `demo` with action `play` and its `path` opens it in the viewer for the person to step
+  through at their own pace (or returns it as text, with no viewer).
 
 ## Respect masks and control
 
