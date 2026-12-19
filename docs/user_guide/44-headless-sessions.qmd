@@ -1,0 +1,89 @@
+---
+title: "Headless sessions"
+guide-section: "Agents"
+bread-crumbs: false
+tags: [Agents, Pipelines]
+---
+
+# Headless sessions
+
+An agent needn't have a viewer to work in. With none open, `sweet mcp` gives it a session of its
+own, with no screen: it opens data, makes steps, checks what they did, and saves the result, or
+the pipeline that makes it. It's how an agent tidies a table while you do something else, or
+works where there's no terminal for a viewer, as in CI.
+
+{{< termshow file="assets/termshow/agent-headless.termshow.json" autoplay="false" loop="true" poster="12.6" >}}
+
+## How it starts
+
+`sweet mcp` works headless when no viewer is running. Until the agent opens data, it still looks
+for one: open a viewer then, and it attaches to that instead. `--headless` keeps it headless,
+whatever's running:
+
+```json
+{
+  "mcpServers": {
+    "sweet": { "type": "stdio", "command": "sweet", "args": ["mcp", "--headless", "--client", "claude"] }
+  }
+}
+```
+
+## Steps apply at once
+
+With nobody to accept proposals, a headless session starts in auto mode: each step the agent
+makes applies as it makes it, and comes back with what it did:
+
+```text
+Applied: filter fare >= 0 (step 99f49122).
+Effect: removes 2 of 8 rows
+```
+
+Every step is still a step, as in the viewer, so the agent can list them, undo and redo them,
+and turn them off, move them, or change them. Nothing is written to a file until the agent
+exports it:
+
+| `export` writes | As |
+|-----------------|----|
+| `what: pipeline` | A `.sweet.yaml` pipeline, notes and all, to replay with `sweet run` |
+| `what: polars`, `sql`, `dbt`, or `marimo` | Code, as `sweet compile` writes it (see [Pipelines as code](31-pipelines-as-code.qmd)) |
+| `what: data` | The data, in the format its file's extension says |
+
+So you can ask for the pipeline and run it yourself:
+
+```bash
+sweet run tidy-fares.sweet.yaml -o fares-clean.parquet
+```
+
+## Its mode and masks
+
+A headless session reads `.sweet/policy.yaml` as the viewer does, looking in the folder `sweet mcp`
+starts in, then in each folder above. Its masks apply, and its mode takes the place of auto (see
+[Privacy and masks](42-privacy-and-masks.qmd)). A policy file that can't be read stops the server,
+rather than leaving its masks off. `--mode` overrides the file's mode:
+
+```bash
+sweet mcp --headless --mode read-only   # look, but change nothing
+```
+
+`SWEET_MASK_PII=1` masks what looks like personal data, as it does for the viewer.
+
+## What needs a viewer
+
+A headless session has no screen, so the tools about one have nothing to work with: `screen` says no
+viewer is attached, and there's no selection to ask about, or viewer command to run. A lesson an
+agent plays comes back as text, as `sweet demo --print` prints it (see
+[Demonstrations](43-demonstrations.qmd)).
+
+To bring you in, the agent can open a viewer beside itself with `launch_session`, or attach to
+one you've opened, with `attach`. Either way, it works in the viewer from then on (in the
+viewer's mode), and what it opened headless stays behind.
+
+| Option | Does |
+|--------|------|
+| `--headless` | Don't attach to a viewer |
+| `--mode` | The agent's mode while headless: `read-only`, `propose`, or `auto` (auto, to begin with) |
+| `--client` | The name the agent goes by (`agent:claude`) |
+| `--labs` | Add an older, larger set of tools, while headless |
+
+See the [`sweet mcp` reference](../reference/cli/mcp.qmd) for every option, and the
+[MCP reference](../reference/mcp/index.qmd) for every tool.
