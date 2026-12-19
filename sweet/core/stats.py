@@ -73,10 +73,10 @@ class ColumnStats:
 
     def to_dict(self) -> dict[str, Any]:
         """JSON-friendly form (for agents and the CLI)."""
-        d = {k: _jsonable(v) for k, v in self.__dict__.items()}
+        d = {k: jsonable(v) for k, v in self.__dict__.items()}
         d["null_fraction"] = round(self.null_fraction, 6)
         if self.top_values is not None:
-            d["top_values"] = [[_jsonable(v), c] for v, c in self.top_values]
+            d["top_values"] = [[jsonable(v), c] for v, c in self.top_values]
         return d
 
 
@@ -99,13 +99,13 @@ def _rebin(counts: list[int], width: int) -> list[int]:
     return [sum(counts[int(i * size) : int((i + 1) * size)]) for i in range(width)]
 
 
-def _jsonable(value: Any) -> Any:
+def jsonable(value: Any) -> Any:
     if isinstance(value, float) and (math.isnan(value) or math.isinf(value)):
         return None
     if isinstance(value, (list, tuple)):
-        return [_jsonable(v) for v in value]
+        return [jsonable(v) for v in value]
     if isinstance(value, dict):
-        return {k: _jsonable(v) for k, v in value.items()}
+        return {k: jsonable(v) for k, v in value.items()}
     if value is None or isinstance(value, (str, int, float, bool)):
         return value
     return str(value)
@@ -136,6 +136,9 @@ def summarize(
             aggs.append(distinct.approx_n_unique().alias(f"{i}_unique"))
         if kind in ("numeric", "temporal"):
             aggs += [col.min().alias(f"{i}_min"), col.max().alias(f"{i}_max")]
+        if schema[name].is_float():  # The histogram's range, without NaN and ±inf
+            finite = col.filter(col.is_finite())
+            aggs += [finite.min().alias(f"{i}_lo"), finite.max().alias(f"{i}_hi")]
         if kind == "numeric" and schema[name] != pl.Boolean:
             as_float = col.cast(pl.Float64)
             aggs += [
@@ -182,6 +185,10 @@ def summarize(
         if st.kind in ("numeric", "temporal") and st.min is not None and st.max is not None:
             physical = col.to_physical().cast(pl.Float64) if st.kind == "temporal" else col
             lo, hi = _physical(st.min, schema[name]), _physical(st.max, schema[name])
+            if schema[name].is_float():  # NaN and ±inf have no bin
+                physical, lo, hi = col.filter(col.is_finite()), first[f"{i}_lo"], first[f"{i}_hi"]
+                if lo is None:
+                    continue
             if schema[name].is_integer() and hi - lo + 1 <= bins:
                 # Small integer ranges get one bin per value
                 n_bins, width = int(hi - lo) + 1, 1.0
