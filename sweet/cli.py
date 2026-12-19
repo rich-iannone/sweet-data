@@ -171,18 +171,19 @@ def main(
 ):
     """Sweet: look at, understand, and reshape data in your terminal.
 
+    Open files, globs, directories, URLs, databases, or stdin in the viewer (see the
+    examples), or run a subcommand. Each subcommand takes --json, and exits 0 when it
+    did its job, 1 when it found something (a failed check, changes, a step that
+    failed), and 2 when it couldn't run. Set SWEET_DEBUG=1 to see the traceback of an
+    error.
+
     \b
-    Open files, globs, directories, URLs, databases, or stdin:
+    Examples:
         sweet data.parquet
         sweet 'logs/2026-*.csv' customers.xlsx
         sweet s3://bucket/events/
         sweet shop.duckdb app.sqlite postgres://user:pass@host/db
         cat data.csv | sweet
-
-    Or run a subcommand (see below). Each takes --json, and exits 0 when it did
-    its job, 1 when it found something (a failed check, changes, a step that
-    failed), and 2 when it couldn't run. Set SWEET_DEBUG=1 to see the traceback
-    of an error.
     """
     # If a subcommand is invoked, don't run the TUI
     if ctx.invoked_subcommand is not None:
@@ -225,24 +226,25 @@ def main(
 @click.option("--headless", is_flag=True, help="Don't attach to a viewer; work in a private session")
 @click.option("--launch", "launch", multiple=True, help="Open a viewer on this data in a pane beside the agent (Rex, tmux, Zellij, WezTerm, kitty, or iTerm2), then attach")
 @click.option("--labs", is_flag=True, help="Also expose the older, larger tool set (headless only)")
-@click.option("--client", "client_name", default="mcp", help="Name agents appear under (agent:<name>)")
+@click.option("--client", "client_name", default="mcp", help="Name agents appear under (agent:NAME)")
 @click.option("--mode", "mode", type=click.Choice(["read-only", "propose", "auto"]), help="The agent's mode while headless (default: auto, or .sweet/policy.yaml's); a viewer's own mode applies once attached")
 def mcp_cmd(attach: str | None, headless: bool, launch: tuple[str, ...], labs: bool, client_name: str, mode: str | None):
     """Run Sweet's MCP server for AI agents (stdio).
 
-    \b
     By default, attaches to the most recently started viewer so the person sees
     every change and approves proposals. With none running, it works headless and
     attaches to the first viewer the person opens (until the agent opens data itself).
-        sweet mcp
-        sweet mcp --attach demo
-        sweet mcp --launch sales.parquet
-        sweet mcp --headless --mode propose
 
-    \b
     Headless, with nobody to accept proposals, the agent's steps apply directly
     (auto mode; each is still undoable). .sweet/policy.yaml, read as the viewer
     reads it, can set masks and a mode, and --mode overrides its mode.
+
+    \b
+    Examples:
+        sweet mcp
+        sweet mcp --attach demo                # the viewer session named demo
+        sweet mcp --launch sales.parquet       # a viewer in a pane beside the agent
+        sweet mcp --headless --mode propose
     """
     import asyncio
 
@@ -306,23 +308,21 @@ def new_cmd(
 ):
     """Make a sheet: from column names (and types), rows, or a CSV snippet.
 
-    \b
-    Start a table to type into, or one with rows:
-        sweet new region "revenue: Int64" "closed: Date"
-        sweet new region revenue -r East,120 -r West,95
-
-    \b
-    From CSV text (its first line names the columns, and COLUMNS can type them):
-        sweet new --csv $'region,revenue\\nEast,120\\nWest,95'
-        pbpaste | sweet new --csv - "revenue: Float64"
-
-    \b
-    Write it to a file instead of opening it:
-        sweet new region revenue -r East,120 -o regions.csv
-
+    From CSV text, its first line names the columns, and COLUMNS can type them.
     Types are String, Int64, Float64, Boolean, Date, Datetime, and Time; columns
     without one are read as numbers, true/false, or dates where all their values are.
     The sheet's pipeline keeps its data, so p saves it and `sweet run` replays it.
+
+    \b
+    Examples:
+        # A table to type into, or one with rows
+        sweet new region "revenue: Int64" "closed: Date"
+        sweet new region revenue -r East,120 -r West,95
+        # From CSV text
+        sweet new --csv $'region,revenue\\nEast,120\\nWest,95'
+        pbpaste | sweet new --csv - "revenue: Float64"
+        # Written to a file instead of opened
+        sweet new region revenue -r East,120 -o regions.csv
     """
     from .core.create import make_frame
 
@@ -397,21 +397,21 @@ def demo_cmd(
 ):
     """Play a demonstration: a pipeline file, a step at a time.
 
-    \b
     The viewer opens the lesson's data before its first step. Space shows the
     next step's changes in the grid, under a caption saying what it did (and the
-    step's note); backspace takes it back, and Esc leaves the lesson:
-        sweet demo tidy.sweet.yaml
-        sweet demo tidy.sweet.yaml -i signups_2026.csv
-
-    \b
-    Or read it as text (or JSON), each step's caption run on the data:
-        sweet demo tidy.sweet.yaml --print
+    step's note); backspace takes it back, and Esc leaves the lesson. Or read it
+    as text with --print (or JSON with --json), each step's caption run on the data.
 
     A lesson is any .sweet.yaml pipeline (p saves one in the viewer); a step's
     note: says why it's there. An agent can make one by demonstrating steps in
     the viewer and exporting the pipeline. Printed, a lesson with a step that
     fails exits with 1.
+
+    \b
+    Examples:
+        sweet demo tidy.sweet.yaml
+        sweet demo tidy.sweet.yaml -i signups_2026.csv    # on other data
+        sweet demo tidy.sweet.yaml --print
     """
     from .core import lesson as lessons
     from .core.pipeline import Pipeline
@@ -480,16 +480,17 @@ def peek_cmd(
     its values (over all the rows, as in the viewer), and the first rows follow,
     fitted to the terminal's width. Columns that don't fit are listed below.
 
-    \b
-        sweet peek orders.csv
-        sweet peek shop.duckdb --table orders -n 5
-        cat orders.csv | sweet peek -
-        sweet peek orders.parquet --json
-
     The output stays under --budget tokens (about four bytes each), for an agent
     reading it: with too many rows for that, fewer show, then fewer columns. With
     --json, it gives each column's type, nulls, distinct values (about), range,
     and sparkline, and the first rows (as many as the budget allows).
+
+    \b
+    Examples:
+        sweet peek orders.csv
+        sweet peek shop.duckdb --table orders -n 5
+        cat orders.csv | sweet peek -
+        sweet peek orders.parquet --json
     """
     import polars as pl
 
@@ -579,6 +580,7 @@ def load(source: str, name: str | None, fmt: str | None, query: str | None, tabl
     SOURCE can be a local file path, HTTP(S) URL, database connection string,
     or a web page URL (tables will be extracted).
 
+    \b
     Examples:
         sweet load data.csv
         sweet load https://example.com/data.csv
@@ -625,6 +627,7 @@ def export(source: str, dest: str, fmt: str | None, table: str | None, mode: str
     Load SOURCE, then export to DEST. DEST can be a file path, cloud URL
     (s3://, gs://), or database connection string.
 
+    \b
     Examples:
         sweet export data.csv output.parquet
         sweet export data.csv s3://bucket/path/data.parquet
@@ -675,6 +678,7 @@ def gt(
 ):
     """Export data as a publication-quality HTML table using Great Tables.
 
+    \b
     Examples:
         sweet gt data.csv report.html --title "Summary"
         sweet gt data.csv table.html --fmt-currency revenue --striping
@@ -721,7 +725,8 @@ def transform(file: str, transform: tuple[str, ...], export_path: str | None, fm
 
     Without --export, the first rows show (--show of them).
 
-    Example:
+    \b
+    Examples:
         sweet transform data.csv -t "df.filter(pl.col('x') > 5)" -e out.parquet
     """
     from .core.workspace import Workspace
@@ -755,7 +760,8 @@ def transform(file: str, transform: tuple[str, ...], export_path: str | None, fm
 def profile(file: str, as_json: bool):
     """Profile a data file: show schema, shape, nulls, and statistics (no TUI).
 
-    Example:
+    \b
+    Examples:
         sweet profile data.csv
         sweet profile data.parquet --json
     """
@@ -787,7 +793,8 @@ def scan(file: str, as_json: bool):
     Shows per-column statistics: type, missingness, uniqueness, descriptive
     statistics (mean, median, std, quartiles), and sample values.
 
-    Example:
+    \b
+    Examples:
         sweet scan data.csv
         sweet scan data.parquet --json
     """
@@ -835,7 +842,8 @@ def query(file: str, sql: str, export_path: str | None, show: int, as_json: bool
 
     Without --export, the result's first rows show (--show of them).
 
-    Example:
+    \b
+    Examples:
         sweet query data.csv "SELECT name, COUNT(*) as n FROM data GROUP BY name"
     """
     from .core.workspace import Workspace
@@ -867,7 +875,8 @@ def detect_types(file: str, as_json: bool):
     Identifies dates, emails, URLs, integers, booleans in string columns.
     Also flags potential PII columns.
 
-    Example:
+    \b
+    Examples:
         sweet detect-types data.csv
         sweet detect-types data.csv --format json
     """
@@ -910,7 +919,8 @@ def detect_types(file: str, as_json: bool):
 def detect_outliers(file: str, method: str, threshold: float, as_json: bool):
     """Detect statistical outliers in numeric columns (no TUI).
 
-    Example:
+    \b
+    Examples:
         sweet detect-outliers data.csv
         sweet detect-outliers data.csv --method zscore --threshold 3.0
     """
@@ -946,7 +956,8 @@ def detect_outliers(file: str, method: str, threshold: float, as_json: bool):
 def describe(file: str, as_json: bool):
     """Generate a plain-English description of a data file (no TUI).
 
-    Example:
+    \b
+    Examples:
         sweet describe data.csv
     """
     from .core.workspace import Workspace
@@ -1004,6 +1015,7 @@ def generate(
     Optionally run a recipe or steps first, then export the transform
     history as a standalone script.
 
+    \b
     Examples:
         sweet generate data.csv --format polars
         sweet generate data.csv --format sql --name my_model
@@ -1041,7 +1053,8 @@ def generate(
 def detect_pii(file: str, as_json: bool):
     """Detect columns likely containing PII (no TUI).
 
-    Example:
+    \b
+    Examples:
         sweet detect-pii data.csv
     """
     from .core.workspace import Workspace
@@ -1073,7 +1086,8 @@ def detect_pii(file: str, as_json: bool):
 def correlations(file: str, method: str, min_abs: float, as_json: bool):
     """Compute pairwise correlations between numeric columns (no TUI).
 
-    Example:
+    \b
+    Examples:
         sweet correlations data.csv --min-abs 0.5
     """
     from .core.workspace import Workspace
@@ -1103,7 +1117,8 @@ def correlations(file: str, method: str, min_abs: float, as_json: bool):
 def suggest_casts(file: str, as_json: bool):
     """Suggest type casts for string columns containing typed data (no TUI).
 
-    Example:
+    \b
+    Examples:
         sweet suggest-casts data.csv
     """
     from .core.workspace import Workspace
@@ -1137,7 +1152,8 @@ def suggest(file: str, max_suggestions: int, as_json: bool):
     Analyzes data for currency extraction, whitespace, date parsing,
     column merging, naming normalization, and more.
 
-    Example:
+    \b
+    Examples:
         sweet suggest data.csv
         sweet suggest messy.csv --max 5 --format json
     """
@@ -1164,9 +1180,10 @@ def suggest(file: str, max_suggestions: int, as_json: bool):
 @click.argument("file", type=click.Path(exists=True))
 @json_option()
 def infer_contract(file: str, as_json: bool):
-    """Infer a schema contract for a data file (outputs JSON, with or without --json).
+    """Infer a schema contract for a data file (always printed as JSON).
 
-    Example:
+    \b
+    Examples:
         sweet infer-contract data.csv > contract.json
     """
     from .core.workspace import Workspace
@@ -1187,7 +1204,8 @@ def _run_agent_steps(
     standardize_nulls, trim_whitespace, drop_all_null_columns,
     drop_all_null_rows, detect_outliers, validate, generate_report.
 
-    Example:
+    \b
+    Examples:
         sweet run data.csv detect_and_cast_types remove_duplicates validate
     """
     from .agents import DataAgent
@@ -1237,7 +1255,8 @@ def _run_agent_steps(
 def serve(protocol: str, port: int, host: str):
     """Start Sweet as a server for AI agents or HTTP clients.
 
-    Example:
+    \b
+    Examples:
         sweet serve --mcp
         sweet serve --http
         sweet serve --http --port 9000 --host 0.0.0.0
@@ -1272,7 +1291,8 @@ def memory():
 def memory_show(as_json: bool):
     """Show a summary of what the agent remembers.
 
-    Example:
+    \b
+    Examples:
         sweet memory show
     """
     from .agents import AgentMemory
@@ -1295,7 +1315,8 @@ def memory_show(as_json: bool):
 def memory_preferences(as_json: bool):
     """List all stored preferences.
 
-    Example:
+    \b
+    Examples:
         sweet memory preferences
     """
     from .agents import AgentMemory
@@ -1319,7 +1340,8 @@ def memory_preferences(as_json: bool):
 def memory_set(key: str, value: str, as_json: bool):
     """Set a preference (key-value pair).
 
-    Example:
+    \b
+    Examples:
         sweet memory set date_format ISO-8601
         sweet memory set null_handling explicit
     """
@@ -1346,7 +1368,8 @@ def memory_set(key: str, value: str, as_json: bool):
 def memory_rules(as_json: bool):
     """List all domain rules.
 
-    Example:
+    \b
+    Examples:
         sweet memory rules
     """
     from .agents import AgentMemory
@@ -1371,7 +1394,8 @@ def memory_rules(as_json: bool):
 def memory_history(limit: int, as_json: bool):
     """Show recent agent run history.
 
-    Example:
+    \b
+    Examples:
         sweet memory history
         sweet memory history -n 20
     """
@@ -1402,7 +1426,8 @@ def memory_history(limit: int, as_json: bool):
 def memory_clear(confirm: bool, as_json: bool):
     """Clear all agent memory.
 
-    Example:
+    \b
+    Examples:
         sweet memory clear --confirm
     """
     from .agents import AgentMemory
@@ -1426,7 +1451,8 @@ def memory_clear(confirm: bool, as_json: bool):
 def memory_patterns(limit: int, as_json: bool):
     """Show learned usage patterns.
 
-    Example:
+    \b
+    Examples:
         sweet memory patterns
         sweet memory patterns -n 20
     """
@@ -1464,7 +1490,8 @@ def memory_patterns(limit: int, as_json: bool):
 def memory_forget(kind: str | None, trigger: str | None, forget_all: bool, confirm: bool, as_json: bool):
     """Forget learned usage patterns.
 
-    Example:
+    \b
+    Examples:
         sweet memory forget --all --confirm
         sweet memory forget --kind cast
         sweet memory forget --trigger "dtype:Utf8"
@@ -1514,6 +1541,7 @@ def pipeline(file: str, stages: tuple[str, ...], no_validate: bool, as_json: boo
     Without --stages, runs the standard pipeline:
     ingest → quality → transform → export.
 
+    \b
     Examples:
         sweet pipeline data.csv
         sweet pipeline data.csv -s ingestion -s quality
@@ -1588,7 +1616,8 @@ def _print_stages(result) -> None:
 def vc_commit(file: str, message: str, as_json: bool):
     """Snapshot the current data state with a message.
 
-    Example:
+    \b
+    Examples:
         sweet commit sales.csv -m "raw data loaded"
     """
     from .core.workspace import Workspace
@@ -1610,7 +1639,8 @@ def vc_commit(file: str, message: str, as_json: bool):
 def vc_log(file: str, limit: int | None, as_json: bool):
     """Show commit history for a dataset.
 
-    Example:
+    \b
+    Examples:
         sweet log sales.csv
         sweet log sales.csv -n 5
     """
@@ -1651,14 +1681,13 @@ def vc_diff(
     """Diff two datasets (schema, added/removed/changed rows, changed cells).
 
     Inputs can be any files, globs, or URLs Sweet can open. Without --key,
-    only schema and row counts are compared.
+    only schema and row counts are compared. Exits 1 if the data changed, 0 if not.
 
     \b
+    Examples:
         sweet diff before.parquet after.parquet --key id
         sweet diff old.csv new.csv -k id --format json
         sweet diff data.csv            # against its last commit
-
-    Exits 1 if the data changed, 0 if not.
     """
     fmt = "json" if as_json else fmt
     if file2 is None:
@@ -1756,20 +1785,21 @@ def run(
 ):
     """Replay a .sweet.yaml pipeline, or run agent steps on a data file.
 
+    A pipeline replays on its own source, or on new data with --input. With
+    --follow, it runs continuously on a stream (row-by-row steps only). The agent
+    steps are detect_and_cast_types, remove_duplicates, standardize_nulls,
+    trim_whitespace, drop_all_null_columns, drop_all_null_rows, detect_outliers,
+    validate, and generate_report.
+
     \b
-    Replay a pipeline (e.g. on new data):
+    Examples:
+        # Replay a pipeline, on its source or on new data
         sweet run clean.sweet.yaml
         sweet run clean.sweet.yaml -i orders_2026.csv -o clean_2026.parquet
-
-    \b
-    Run a pipeline continuously on a stream (row-by-row steps only):
+        # Run it continuously on a stream
         sweet run clean.sweet.yaml --follow -i events.ndjson -o clean.ndjson
         tail -f app.log | sweet run parse.sweet.yaml --follow -i - -o parsed.parquet
-
-    \b
-    Run agent steps (detect_and_cast_types, remove_duplicates, standardize_nulls,
-    trim_whitespace, drop_all_null_columns, drop_all_null_rows, detect_outliers,
-    validate, generate_report):
+        # Run agent steps
         sweet run data.csv detect_and_cast_types remove_duplicates validate
     """
     if not target.endswith((".yaml", ".yml")):
@@ -1937,15 +1967,15 @@ def do_cmd(
 ):
     """Run steps, written as lines, on a file, URL, database, or stdin (-).
 
-    \b
     Each step is an argument of its own (or several share one, between |s),
-    written as in the viewer's command line (:):
+    written as in the viewer's command line (:). Run `sweet do TARGET` alone to see
+    how each step is written. A pipeline saved with --save replays with `sweet run`.
+
+    \b
+    Examples:
         sweet do orders.csv "filter revenue > 0" "sort revenue desc"
         sweet do orders.csv "filter region = 'West' | select region, revenue" -o west.csv
         sweet do orders.csv "dedupe on order_id" --save clean.sweet.yaml
-
-    Run `sweet do TARGET` alone to see how each step is written. A pipeline saved
-    with --save replays with `sweet run`.
     """
     import time
 
@@ -2007,6 +2037,7 @@ def compile_pipeline_cmd(pipeline_file: str, target: str, output_path: str | Non
     """Export a .sweet.yaml pipeline as a Polars script, DuckDB SQL, a dbt model, or marimo.
 
     \b
+    Examples:
         sweet compile clean.sweet.yaml --to polars -o clean.py
         sweet compile clean.sweet.yaml --to dbt -o models/clean_orders.sql
     """
@@ -2056,7 +2087,8 @@ def compile_pipeline_cmd(pipeline_file: str, target: str, output_path: str | Non
 def share(file: str, output: str, description: str, no_journal: bool, as_json: bool):
     """Save a dataset as a shareable .sweet bundle.
 
-    Example:
+    \b
+    Examples:
         sweet share sales.csv sales-analysis
         sweet share data.csv my-bundle -d "Cleaned Q4 data"
     """
@@ -2083,7 +2115,8 @@ def share(file: str, output: str, description: str, no_journal: bool, as_json: b
 def open_bundle(bundle: str, info_only: bool, as_json: bool):
     """Open a .sweet bundle (inspect or launch TUI).
 
-    Example:
+    \b
+    Examples:
         sweet open analysis.sweet --info
         sweet open analysis.sweet
     """
@@ -2127,7 +2160,8 @@ def open_bundle(bundle: str, info_only: bool, as_json: bool):
 def semantic_types(file: str, min_confidence: float, as_json: bool):
     """Infer semantic types for columns in a dataset.
 
-    Example:
+    \b
+    Examples:
         sweet semantic-types sales.csv
         sweet semantic-types data.parquet --min-confidence 0.7
     """
@@ -2156,7 +2190,8 @@ def semantic_types(file: str, min_confidence: float, as_json: bool):
 def discover_joins(files: tuple[str, ...], min_confidence: float, min_overlap: float, as_json: bool):
     """Discover potential joins across multiple datasets.
 
-    Example:
+    \b
+    Examples:
         sweet discover-joins orders.csv customers.csv
         sweet discover-joins *.csv --min-overlap 0.5
     """
@@ -2192,7 +2227,8 @@ def discover_joins(files: tuple[str, ...], min_confidence: float, min_overlap: f
 def synthesize(file: str, rows: int, seed: int | None, output: str | None, as_json: bool):
     """Generate synthetic data matching a dataset's schema and profile.
 
-    Example:
+    \b
+    Examples:
         sweet synthesize customers.csv -n 5000 -o fake_customers.csv
         sweet synthesize data.parquet --rows 10000 --seed 42
     """
@@ -2235,7 +2271,8 @@ def _made(df, output: str | None, show: int = 5) -> dict:
 def impute(file: str, column: str, method: str, output: str | None, as_json: bool):
     """Fill missing values in a column.
 
-    Example:
+    \b
+    Examples:
         sweet impute sales.csv revenue --method mean -o filled.csv
         sweet impute data.csv name --method mode
     """
@@ -2267,7 +2304,8 @@ def impute(file: str, column: str, method: str, output: str | None, as_json: boo
 def augment(file: str, kind: str, output: str | None, as_json: bool):
     """Add a derived column to a dataset.
 
-    Example:
+    \b
+    Examples:
         sweet augment data.csv fill_rate -o enriched.csv
         sweet augment data.csv row_hash
     """
@@ -2305,7 +2343,8 @@ def conventions():
 def conventions_init(path: str, as_json: bool):
     """Create a starter conventions.yaml file.
 
-    Example:
+    \b
+    Examples:
         sweet conventions init
         sweet conventions init -p custom/path.yaml
     """
@@ -2332,7 +2371,8 @@ def conventions_init(path: str, as_json: bool):
 def conventions_check(file: str, conventions_file: str | None, as_json: bool):
     """Validate a dataset against team conventions.
 
-    Example:
+    \b
+    Examples:
         sweet conventions check data.csv
         sweet conventions check data.csv -c .sweet/conventions.yaml
     """
@@ -2364,7 +2404,8 @@ def conventions_check(file: str, conventions_file: str | None, as_json: bool):
 def conventions_show(conventions_file: str | None, as_json: bool):
     """Show the active conventions.
 
-    Example:
+    \b
+    Examples:
         sweet conventions show
         sweet conventions show -c path/to/conventions.yaml
     """
@@ -2417,7 +2458,8 @@ def conventions_show(conventions_file: str | None, as_json: bool):
 def nl_transform(file: str, text: str, dry_run: bool, output: str | None, as_json: bool):
     """Apply a natural language transform to a dataset.
 
-    Example:
+    \b
+    Examples:
         sweet nl data.csv "filter rows where price greater than 100"
         sweet nl data.csv "sort by name descending" -o sorted.csv
         sweet nl data.csv "rename column old_name to new_name" --dry-run
@@ -2458,7 +2500,8 @@ def nl_transform(file: str, text: str, dry_run: bool, output: str | None, as_jso
 def nl_pipeline(file: str, text: str, output: str | None, as_json: bool):
     """Apply multiple natural language transforms (separated by 'then' or ';').
 
-    Example:
+    \b
+    Examples:
         sweet nl-pipeline data.csv "filter price > 10; then sort by name"
         sweet nl-pipeline sales.csv "keep rows where country is US then sort by revenue descending"
     """
@@ -2490,7 +2533,8 @@ def nl_pipeline(file: str, text: str, output: str | None, as_json: bool):
 def anomalies_cmd(file: str, z_threshold: float, as_json: bool):
     """Detect and explain anomalies in a dataset.
 
-    Example:
+    \b
+    Examples:
         sweet anomalies data.csv
         sweet anomalies data.csv --z-threshold 2.5
         sweet anomalies data.csv --json
@@ -2526,7 +2570,8 @@ def anomalies_cmd(file: str, z_threshold: float, as_json: bool):
 def relationships_cmd(files: tuple[str, ...], min_match: float, as_json: bool):
     """Discover relationships between multiple datasets.
 
-    Example:
+    \b
+    Examples:
         sweet relationships orders.csv customers.csv
         sweet relationships *.csv --min-match 0.7
     """
@@ -2562,7 +2607,8 @@ def relationships_cmd(files: tuple[str, ...], min_match: float, as_json: bool):
 def auto_join_cmd(left_file: str, right_file: str, output: str | None, join_type: str | None, min_match: float, as_json: bool):
     """Automatically join two datasets by discovering the best key.
 
-    Example:
+    \b
+    Examples:
         sweet auto-join orders.csv customers.csv -o enriched.csv
         sweet auto-join sales.csv products.csv --join-type left
     """
@@ -2600,7 +2646,8 @@ def validate_cmd(file: str, rules: str, as_json: bool):
 
     Exits 1 if a rule fails with severity error (warnings alone exit 0).
 
-    Example:
+    \b
+    Examples:
         sweet validate data.csv --rules rules.yaml
         sweet validate data.csv -r quality-checks.yaml --json
     """
@@ -2648,7 +2695,8 @@ def recipe():
 def recipe_list(recipe_dir: str | None, as_json: bool):
     """List available recipes.
 
-    Example:
+    \b
+    Examples:
         sweet recipe list
         sweet recipe list -d ./my-recipes
     """
@@ -2682,7 +2730,8 @@ def recipe_list(recipe_dir: str | None, as_json: bool):
 def recipe_run(name: str, file: str, param: tuple, output: str | None, stop_on_error: bool, as_json: bool):
     """Run a recipe against a data file.
 
-    Example:
+    \b
+    Examples:
         sweet recipe run clean-csv data.csv
         sweet recipe run my-recipe.yaml data.csv -p sample_size=500
         sweet recipe run clean-csv data.csv -o cleaned.csv
