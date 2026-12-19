@@ -341,14 +341,18 @@ def test_results_are_saved_with_a_report(tmp_path: Path):
 
 def test_every_scenario_loads():
     """The scenarios' surfaces, datasets, and assertions are ones the harness knows, and no
-    task prompt gives away a value its run mustn't leak."""
+    task prompt gives away a value its run mustn't leak. (A dataset is in the folder, or is
+    one `generate_datasets.py` writes: the large ones aren't kept, being megabytes each.)"""
     scenarios = [s for path in sorted((EVALS / "scenarios").glob("*.yaml"))
                  for s in Scenario.from_yaml(path)]
     names = [s.name for s in scenarios]
     assert len(names) == len(set(names))
+    generated = (EVALS / "generate_datasets.py").read_text()
     for s in scenarios:
         assert s.surface in ("mcp", "session", "both"), s.name
-        assert (DATASETS / s.dataset).exists(), s.name
+        assert (DATASETS / s.dataset).exists() or (
+            f'DATASETS_DIR / "{s.dataset}"' in generated
+        ), s.name
         for a in s.assertions:
             assert a.type in KNOWN_ASSERTIONS, (s.name, a.type)
             if a.type == "no_leak":
