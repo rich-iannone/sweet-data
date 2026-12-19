@@ -10,15 +10,18 @@ Flow:
 3. Registers them with a chatlas Chat instance (assistant)
 4. Runs the agent loop (chatlas handles tool-call cycling automatically)
 5. User model evaluates the result and optionally steers
-6. Records all tool calls, conversation, and thinking for scoring
+6. Records all tool calls, conversation, and thinking for scoring, and the tokens used
 """
 
 from __future__ import annotations
 
 import asyncio
+import json
+import tempfile
 import time
 from pathlib import Path
 from typing import Any
+from unittest.mock import patch
 
 from chatlas import ChatAnthropic, ChatOpenAI, Tool
 
@@ -89,8 +92,8 @@ class MCPAgentClient:
     """
 
     # Default models
-    DEFAULT_ASSISTANT_MODEL = "claude-opus-4-6"
-    DEFAULT_USER_MODEL = "claude-sonnet-4-6"
+    DEFAULT_ASSISTANT_MODEL = "claude-opus-5"
+    DEFAULT_USER_MODEL = "claude-sonnet-5"
 
     def __init__(
         self,
@@ -100,55 +103,48 @@ class MCPAgentClient:
         max_turns: int = 20,
         max_steering_turns: int = 3,
         tool_subset: set[str] | None = None,
-        enable_thinking: bool = True,
-        thinking_budget: int = 10000,
+        reasoning: str | int | None = "medium",
     ):
+        """`max_turns` caps the assistant's tool calls (past it, tools say to finish up).
+        `reasoning` is the assistant's thinking: an effort ("low" to "max", adaptive
+        thinking), a budget of tokens, or None for none."""
         self.assistant_model = assistant_model or model or self.DEFAULT_ASSISTANT_MODEL
         self.user_model = user_model or self.DEFAULT_USER_MODEL
         self.max_turns = max_turns
         self.max_steering_turns = max_steering_turns
         self.tool_subset = tool_subset or EVAL_TOOLS
-        self.enable_thinking = enable_thinking
-        self.thinking_budget = thinking_budget
+        self.reasoning = reasoning
         self._tool_calls: list[ToolCall] = []
         self._conversation: list[ConversationMessage] = []
         self._workspace: Workspace | None = None
+        self._result_chars = 0
+        self._steering_chats: list[Any] = []
+        self._output_dir: Path | None = None
 
     # Backward compat property
     @property
     def model(self) -> str:
         return self.assistant_model
 
-    def _create_chat(self, system_prompt: str, model: str, with_thinking: bool = False) -> Any:
+    def _create_chat(self, system_prompt: str, model: str, reasoning: Any = None) -> Any:
         """Create a chatlas Chat instance for the given model."""
-        if "claude" in model.lower() or "sonnet" in model.lower() or "opus" in model.lower():
-            chat = ChatAnthropic(
-                system_prompt=system_prompt,
-                model=model,
-                max_tokens=16384 if with_thinking else 4096,
-            )
-            if with_thinking and self.enable_thinking:
-                chat.set_model_params(
-                    kwargs={
-                        "thinking": {
-                            "type": "enabled",
-                            "budget_tokens": self.thinking_budget,
-                        }
-                    }
-                )
-            return chat
-        elif "gpt" in model.lower() or "o1" in model.lower():
-            return ChatOpenAI(
-                system_prompt=system_prompt,
-                model=model,
-            )
-        else:
-            # Default to Anthropic
-            return ChatAnthropic(
-                system_prompt=system_prompt,
-                model=model,
-                max_tokens=16384 if with_thinking else 4096,
-            )
+        if "gpt" in model.lower() or "o1" in model.lower():
+            return ChatOpenAI(system_prompt=system_prompt, model=model)
+        return ChatAnthropic(
+            system_prompt=system_prompt,
+            model=model,
+            max_tokens=16384 if reasoning else 4096,
+            reasoning=reasoning,
+        )
+
+    def _over_budget(self) -> str | None:
+        """What a tool says once the assistant has used its `max_turns` tool calls."""
+        if len(self._tool_calls) < self.max_turns:
+            return None
+        return (
+            f"Error: this task's budget of {self.max_turns} tool calls is used up. Don't call "
+            "any more tools: reply with what you've done and found."
+        )
 
     def _reset_workspace(self) -> Workspace:
         """Reset the global MCP workspace to a fresh state."""
@@ -164,12 +160,15 @@ class MCPAgentClient:
 
         def tool_func(**kwargs: Any) -> str:
             start = time.time()
+            text = self._over_budget()
             try:
-                result = asyncio.run(call_tool(tool_name, kwargs))
-                text = result[0].text if result else "No result"
+                if text is None:
+                    result = asyncio.run(call_tool(tool_name, kwargs))
+                    text = result[0].text if result else "No result"
             except Exception as e:
                 text = f"Error: {e}"
             duration = time.time() - start
+            self._result_chars += len(text)
 
             self._tool_calls.append(
                 ToolCall(
@@ -183,13 +182,13 @@ class MCPAgentClient:
 
         return tool_func
 
+    def _tools(self) -> list[Any]:
+        """The MCP tools the assistant gets."""
+        return [t for t in asyncio.run(list_tools()) if t.name in self.tool_subset]
+
     def _register_tools(self, chat: Any) -> None:
         """Register MCP tools with the chatlas Chat instance."""
-        tools = asyncio.run(list_tools())
-
-        for mcp_tool in tools:
-            if mcp_tool.name not in self.tool_subset:
-                continue
+        for mcp_tool in self._tools():
 
             func = self._make_tool_func(mcp_tool.name)
 
@@ -267,8 +266,8 @@ class MCPAgentClient:
                 "a brief, specific instruction to guide the assistant. Be direct and actionable."
             ),
             model=self.user_model,
-            with_thinking=False,
         )
+        self._steering_chats.append(user_chat)
 
         eval_prompt = (
             f"TASK: {scenario.task_prompt}\n\n"
@@ -283,23 +282,36 @@ class MCPAgentClient:
             return None  # No steering needed
         return result  # Steering message
 
+    surface = "mcp"
+
     def run_scenario(self, scenario: Scenario, dataset_dir: Path) -> EvalResult:
         """Run a complete eval scenario and return results."""
+        from sweet.agents import memory
+        from sweet.core.patterns import PatternStore
+
+        # (The legacy memory tools' store, and the patterns learned, out of the user's home)
+        with (
+            tempfile.TemporaryDirectory(prefix="sweet-eval-") as output_dir,
+            tempfile.TemporaryDirectory(prefix="sweet-eval-memory-") as memory_dir,
+            patch.object(memory, "DEFAULT_MEMORY_DIR", Path(memory_dir)),
+            patch.object(PatternStore, "DEFAULT_DIR", Path(memory_dir)),
+        ):
+            self._output_dir = Path(output_dir)
+            result = self._run(scenario, dataset_dir)
+        self._output_dir = None
+        return result
+
+    def _run(self, scenario: Scenario, dataset_dir: Path) -> EvalResult:
         self._tool_calls = []
         self._conversation = []
+        self._result_chars = 0
+        self._steering_chats = []
         start_time = time.time()
         steering_count = 0
 
-        # Reset workspace
-        ws = self._reset_workspace()
-
-        # Build system prompt
+        self._reset_workspace()
         system_prompt = self._build_system_prompt(scenario, dataset_dir)
-
-        # Create assistant chat and register tools
-        chat = self._create_chat(
-            system_prompt, self.assistant_model, with_thinking=self.enable_thinking
-        )
+        chat = self._create_chat(system_prompt, self.assistant_model, reasoning=self.reasoning)
         self._register_tools(chat)
 
         try:
@@ -337,7 +349,7 @@ class MCPAgentClient:
             return EvalResult(
                 scenario_name=scenario.name,
                 model=self.assistant_model,
-                surface="mcp",
+                surface=self.surface,
                 passed=False,
                 tool_calls=self._tool_calls,
                 total_turns=len(self._tool_calls),
@@ -347,6 +359,7 @@ class MCPAgentClient:
                 assistant_model=self.assistant_model,
                 conversation=conversation,
                 steering_count=steering_count,
+                metrics=self._metrics(chat, system_prompt),
             )
 
         total_time = time.time() - start_time
@@ -359,6 +372,9 @@ class MCPAgentClient:
         context = {
             "tool_calls": self._tool_calls,
             "final_response": final_text,
+            "assistant_texts": [m.content for m in conversation if m.role == "assistant"],
+            "output_dir": self._output_dir,
+            "session": getattr(self, "_session", None),
         }
         assertion_results = scorer.score(self._workspace, scenario, context)
         all_passed = all(p for p, _ in assertion_results)
@@ -366,7 +382,7 @@ class MCPAgentClient:
         return EvalResult(
             scenario_name=scenario.name,
             model=self.assistant_model,
-            surface="mcp",
+            surface=self.surface,
             passed=all_passed,
             assertion_results=assertion_results,
             tool_calls=self._tool_calls,
@@ -377,7 +393,26 @@ class MCPAgentClient:
             assistant_model=self.assistant_model,
             conversation=conversation,
             steering_count=steering_count,
+            metrics=self._metrics(chat, system_prompt),
         )
+
+    def _metrics(self, chat: Any, system_prompt: str) -> dict[str, Any]:
+        """What the run cost: the assistant's tokens (and the steering model's, apart),
+        its cost when chatlas knows the model's prices, and the surface's size (the tool
+        schemas as they're sent)."""
+        schema = [t.schema for t in chat.get_tools()]
+        return {
+            "tokens": _usage([chat]),
+            "steering_tokens": _usage(self._steering_chats),
+            "cost": _cost(chat),
+            "tool_count": len(schema),
+            "tool_schema_chars": len(json.dumps(schema, default=str)),
+            "system_prompt_chars": len(system_prompt),
+            "tool_result_chars": self._result_chars,
+            "tool_calls": len(self._tool_calls),
+            "tool_budget_used_up": len(self._tool_calls) > self.max_turns,
+            "reasoning": self.reasoning,
+        }
 
     def _build_system_prompt(self, scenario: Scenario, dataset_dir: Path) -> str:
         """Build the system prompt for the agent."""
@@ -389,6 +424,7 @@ You have access to tools for loading, inspecting, transforming, and exporting da
 IMPORTANT CONTEXT:
 - The dataset file is located at: {dataset_path}
 - Use the sweet_load tool with this exact path to load data.
+- Write any files you're asked for to: {self._output_dir}
 - After loading, use sweet_inspect to understand the data before transforming.
 - If a transform fails or produces unexpected results, use sweet_undo and try a different approach.
 - When you have completed the task, respond with a brief summary of what you accomplished.
@@ -415,3 +451,37 @@ TOOL GUIDE — use the most specific tool for each task:
     def workspace(self) -> Workspace | None:
         """Access the workspace after a run (for assertions)."""
         return self._workspace
+
+
+def _usage(chats: list[Any]) -> dict[str, int]:
+    """The tokens `chats` used, over every request: input (new, written to the cache, and
+    read from it), output (with thinking), and the total."""
+    totals = {"input": 0, "cache_write": 0, "cache_read": 0, "output": 0, "requests": 0}
+    for chat in chats:
+        for turn in chat.get_turns() if chat is not None else []:
+            if turn.role != "assistant":
+                continue
+            usage = getattr(getattr(turn, "completion", None), "usage", None)
+            if usage is not None:
+                totals["input"] += usage.input_tokens or 0
+                totals["cache_write"] += getattr(usage, "cache_creation_input_tokens", 0) or 0
+                totals["cache_read"] += getattr(usage, "cache_read_input_tokens", 0) or 0
+                totals["output"] += usage.output_tokens or 0
+            elif getattr(turn, "tokens", None):  # (Another provider: input, output, cached)
+                totals["input"] += turn.tokens[0]
+                totals["output"] += turn.tokens[1]
+                totals["cache_read"] += turn.tokens[2]
+            else:
+                continue
+            totals["requests"] += 1
+    totals["total"] = sum(totals[k] for k in ("input", "cache_write", "cache_read", "output"))
+    return totals
+
+
+def _cost(chat: Any) -> float | None:
+    """The assistant's cost in dollars, if chatlas has the model's prices."""
+    try:
+        cost = chat.get_cost()
+    except Exception:
+        return None
+    return round(float(cost), 4) if cost is not None else None
