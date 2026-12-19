@@ -199,6 +199,8 @@ class ViewerApp(App):
         self._preview_sort: list[tuple[str, bool]] = []  # The view's sort before a preview
         # Each agent's toast about its proposals waiting: author -> (message, notification)
         self._proposal_toasts: dict[str, tuple[str, Notification]] = {}
+        # Each alert rule's toast: (sheet, rule) -> (its alerts, their rows, notification)
+        self._alert_toasts: dict[tuple[str, str], tuple[int, int, Notification]] = {}
         self._last_panel: Widget | None = None  # The side panel opened most recently
         # Moving columns with < and >: (the move step's id, the column order before it)
         self._move_run: tuple[str, list[str]] | None = None
@@ -2403,10 +2405,7 @@ class ViewerApp(App):
             self.grid.reload()
         elif event == "alert":
             alert = data.get("alert", {})
-            severity = "error" if alert.get("severity") == "error" else "warning"
-            self.notify(
-                f"⚠ {alert.get('sheet')}: {alert.get('message')}", severity=severity, timeout=8
-            )
+            self._alert_toast(alert)
             expiry = time.monotonic() + 3.0
             for seq in alert.get("seqs", [])[:500]:
                 self._flash[seq] = expiry
@@ -2481,6 +2480,29 @@ class ViewerApp(App):
             # it even if the proposals come in a burst before any message is handled)
             self._notifications.add(toast)
             self._refresh_notifications()
+
+    ALERT_SECONDS = 8
+
+    def _alert_toast(self, alert: dict[str, Any]) -> None:
+        """Toast an alert, in place of its rule's last toast if that's still up: a rule that
+        each batch of a fast feed breaks has one toast, counting the rows."""
+        key = (alert.get("sheet", ""), alert.get("rule", ""))
+        alerts, rows = 1, int(alert.get("count") or 0)
+        old = self._alert_toasts.pop(key, None)
+        if old is not None and not old[2].has_expired and old[2] in self._notifications:
+            alerts, rows = old[0] + 1, old[1] + rows
+            self._unnotify(old[2], refresh=False)
+        message = escape(f"⚠ {alert.get('sheet')}: {alert.get('message')}")
+        if alerts > 1 and alert.get("kind") == "row":
+            message += f"\n[dim]{rows:,} rows so far, in {alerts:,} batches[/dim]"
+        elif alerts > 1:
+            message += f"\n[dim]{alerts:,} times so far[/dim]"
+        severity = "error" if alert.get("severity") == "error" else "warning"
+        toast = Notification(message, severity=severity, timeout=self.ALERT_SECONDS, markup=True)
+        self._alert_toasts[key] = (alerts, rows, toast)
+        # (Added now, as App.notify's handler would, so that the next alert replaces it)
+        self._notifications.add(toast)
+        self._refresh_notifications()
 
     def _update_agent_strip(self) -> None:
         strip = self.query_one("#agent-strip", Static)
