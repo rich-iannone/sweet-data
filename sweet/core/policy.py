@@ -14,10 +14,16 @@ screen) passes through `Policy.mask_frame()`. Masking is off until a human turns
 it on (a policy file, a flag, or the TUI) or the agent's user asks for it.
 Agents may add or tighten masks, never remove them.
 
-Masks follow data: a renamed or derived column stays masked, and free-form code
-or SQL that references a masked column masks *every* column it outputs (fail
-closed). Masks hide values, not existence: row counts, null counts, and distinct
-counts of masked columns remain visible.
+Masks follow data: a renamed or derived column stays masked (as does one a step
+writes over from a masked one), and free-form code or SQL that references a masked
+column masks *every* column it outputs (fail closed). With `mask_pii` on, columns a
+step brings in (a join, a concat) are checked for PII as they arrive. The errors an
+agent reads are scrubbed of masked values (`Session._scrub`).
+
+Masks hide values, not existence: row counts, null counts, and distinct counts of
+masked columns remain visible. Agents can still filter on a masked column, so a
+guessed value's row count says whether it's there: that's an inference the agent
+instructions forbid, not one Sweet can stop.
 """
 
 from __future__ import annotations
@@ -78,16 +84,20 @@ class Policy:
         self.mode = mode
 
     def add_mask(
-        self, column: str, method: str = "redact", *, author: str = "human", reason: str = ""
+        self,
+        column: str,
+        method: str = "redact",
+        *,
+        author: str = "human",
+        reason: str = "",
+        pii: dict[str, str] | None = None,
     ) -> None:
+        """Mask `column`. An agent may only tighten its mask, including one it has as
+        detected personal data (`pii`, the columns detected) while `mask_pii` is on."""
         if method not in METHODS:
             raise ValueError(f"Unknown mask method '{method}'. Choose from: {', '.join(METHODS)}")
-        existing = self.masks.get(column)
-        if (
-            existing is not None
-            and is_agent(author)
-            and _strength(method) < _strength(existing.method)
-        ):
+        existing = self.masked_columns([column], pii).get(column)
+        if existing is not None and is_agent(author) and _strength(method) < _strength(existing):
             raise PolicyError(f"Agents can't weaken the mask on '{column}'")
         self.masks[column] = ColumnMask(column, method, author, reason)
 
@@ -175,7 +185,13 @@ class Policy:
             if kind == "manual" or references_any(code, masked):
                 tainted = list(after)  # Fail closed: anything could carry masked values
         else:
-            tainted = [c for c in new_columns if references_any(str(params), masked)]
+            # The columns it writes: new ones, and ones it writes over (`into` a column
+            # there already, as "aggregate by name: amount = max(ssn)" does)
+            outputs = params.get("into") or []
+            outputs = [outputs] if isinstance(outputs, str) else list(outputs)
+            outputs += list(params.get("aggs") or {})
+            written = new_columns + [c for c in outputs if c in after and c not in new_columns]
+            tainted = [c for c in written if references_any(str(params), masked)]
         added = []
         for column in tainted:
             if column not in self.masks and column not in masked:
