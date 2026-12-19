@@ -12,6 +12,7 @@ import io
 import re
 import time
 from collections.abc import Callable
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -23,7 +24,7 @@ from textual.containers import Horizontal
 from textual.events import Resize
 from textual.notifications import Notification
 from textual.widget import Widget
-from textual.widgets import Static, Tab, Tabs
+from textual.widgets import Input, Static, Tab, Tabs
 
 from ...core.clipboard import (
     PastedTable,
@@ -34,12 +35,13 @@ from ...core.clipboard import (
     to_tsv,
     write_clipboard,
 )
+from ...core import lesson as lessons
 from ...core.create import is_inline
 from ...core.databases import SERVERS, database_format, is_database_source, redact
-from ...core.diff import STATUS
+from ...core.diff import STATUS, TableDiff
 from ...core.find import count_matches, match_expr, next_match
 from ...core.io import write_file
-from ...core.pipeline import PIPELINE_SUFFIX
+from ...core.pipeline import PIPELINE_SUFFIX, Pipeline
 from ...core.steps import Step, StepError, dtype_name, q, typed_value, value_filter_step
 from ...core.view import ROW_ID, TableView
 from ...core.workspace import Workspace
@@ -62,6 +64,19 @@ from .steps_panel import ComposerScreen, StepsPanel
 _COMMAND_ACTIONS = frozenset(c.action.split("(")[0] for c in COMMANDS)
 
 
+@dataclass
+class _Lesson:
+    """A lesson being played (see `sweet.core.lesson`): its steps, the sheet they play on,
+    and each one applied so far, with its diff."""
+
+    name: str
+    sheet: str
+    steps: list[Step]
+    where: str  # Where its data comes from
+    shown: list[tuple[Step, TableDiff]] = field(default_factory=list)
+    error: str = ""  # Why the next step fails, once it has
+
+
 class ViewerApp(App):
     """Open anything; look, understand, and reshape it."""
 
@@ -73,9 +88,11 @@ class ViewerApp(App):
     Screen { layout: vertical; }
     #topbar { height: 1; background: $panel; color: $text; padding: 0 1; }
     #topbar .muted { color: $text-muted; }
-    #topbar, #status, #agent-strip { text-wrap: nowrap; text-overflow: ellipsis; }
+    #topbar, #status, #agent-strip, #caption { text-wrap: nowrap; text-overflow: ellipsis; }
     Tabs { height: 2; }
     Tabs.hidden { display: none; }
+    #caption { height: auto; max-height: 2; background: $boost; padding: 0 1; }
+    #caption.hidden { display: none; }
     #main { height: 1fr; layers: default drawer; }
     #main > .-drawer { layer: drawer; }
     #grid { width: 1fr; height: 1fr; }
@@ -138,12 +155,16 @@ class ViewerApp(App):
         follow: bool = False,
         stdin_fd: int | None = None,
         new_sheet: tuple[str, pl.DataFrame | None] | None = None,
+        lesson: tuple[Pipeline, str | None, str | None] | None = None,
     ) -> None:
         super().__init__()
         self.targets = list(targets or [])
         # A sheet to make on starting (`sweet new`): its name, and its data (None: the
         # columns of an empty one)
         self.new_sheet = new_sheet
+        # A lesson to play on starting (`sweet demo`): its pipeline, its file, and the
+        # data to play it on instead of its source
+        self.lesson = lesson
         self.stdin_data = stdin_data
         # Live data: open targets as streams (`follow`), reading piped stdin from `stdin_fd`
         self.follow = follow
@@ -170,8 +191,10 @@ class ViewerApp(App):
         self.sheet: str | None = None
         self._tab_sheets: dict[str, str] = {}  # tab id -> sheet name
         # A pending change shown as a diff preview: (kind, payload, title), where
-        # kind is "add" (a Step), "replace" ((step id, Step)), or "proposal" (id)
+        # kind is "add" (a Step), "replace" ((step id, Step)), or "proposal" (id); or
+        # "shown" (a Step), a step already applied, shown as its diff in a demonstration
         self._pending: tuple[str, Any, str] | None = None
+        self._lesson: _Lesson | None = None  # The lesson being played (`play_lesson`)
         self._preview_sort: list[tuple[str, bool]] = []  # The view's sort before a preview
         # Each agent's toast about its proposals waiting: author -> (message, notification)
         self._proposal_toasts: dict[str, tuple[str, Notification]] = {}
@@ -196,6 +219,7 @@ class ViewerApp(App):
     def compose(self) -> ComposeResult:
         yield Static("sweet", id="topbar")
         yield Tabs(id="sheets", classes="hidden")
+        yield Static("", id="caption", classes="hidden")
         with Horizontal(id="main"):
             yield StepsPanel(id="steps", classes="hidden")
             yield DataView(id="grid")
@@ -244,6 +268,11 @@ class ViewerApp(App):
             self.open_target(target, follow=self.follow)
         if self.new_sheet is not None:
             self._start_sheet(*self.new_sheet)
+        if self.lesson is not None:
+            pipeline, path, data = self.lesson
+            error = self.play_lesson(pipeline, path=path, input=data)
+            if error:
+                self.notify(escape(error), severity="error", timeout=10)
         self._update_empty_state()
         self.grid.focus()
         self.set_interval(0.5, self._live_tick)
@@ -253,6 +282,8 @@ class ViewerApp(App):
                 if self.targets and self.targets[0] != "-"
                 else self.new_sheet[0]
                 if self.new_sheet
+                else lessons.title(self.lesson[0], self.lesson[1])
+                if self.lesson
                 else "sweet"
             )
             self.server = SessionServer(
@@ -462,10 +493,16 @@ class ViewerApp(App):
         if name != self.sheet:
             self._close_find()
             self._close_line()
+            if self._pending is not None and self._pending[0] == "shown":
+                self._end_preview()  # (A step shown is only a way of looking at its sheet)
         self.sheet = name
         self.workspace._workbook.set_current_sheet(name)
         self.grid.set_view(self.views[name])
         self._data_changed(reset_cursor=False)
+        lesson = self._lesson if self._lesson_here() else None
+        if lesson is not None and lesson.shown and self._pending is None:
+            step, diff = lesson.shown[-1]  # (Back to the lesson where it was)
+            self._start_preview(("shown", step, step.label), diff)
 
     def _sync_tab(self, name: str) -> None:
         tabs = self.query_one("#sheets", Tabs)
@@ -526,6 +563,7 @@ class ViewerApp(App):
         self._update_inspector()
 
     def _update_topbar(self) -> None:
+        self._update_caption()
         view = self.view
         if view is None:
             return
@@ -537,9 +575,32 @@ class ViewerApp(App):
         step_text = f" · {steps} step{'s' if steps != 1 else ''}" if steps else ""
         topbar = self.query_one("#topbar", Static)
         # (The keys come first, so a narrow window cuts the description, not them)
-        if self._pending is not None and view.diff is not None:
+        lesson = self._lesson if self._lesson_here() else None
+        if lesson is not None:
+            done, total = len(lesson.shown), len(lesson.steps)
+            keys = "[b]space[/b] next · [b]⌫[/b] back · [b]Esc[/b] leave"
+            if done == total:
+                keys = "[b]space[/b] finish · [b]⌫[/b] back"
+            summary = view.diff.summary() if view.diff is not None else f"{shape} rows"
             topbar.update(
-                "[b reverse] PREVIEW [/] [b]a[/b] accept · [b]r[/b] reject   "
+                f"[b reverse] LESSON {done}/{total} [/] {keys}   "
+                f"[b]{escape(lesson.name)}[/b]  {summary}"
+            )
+            return
+        if self._pending is not None and self._pending[0] == "shown" and view.diff is not None:
+            stepping = self.session.demo is not None and self.session.demo["mode"] == "step"
+            keys = ("[b]space[/b] next · " if stepping else "") + "[b]Esc[/b] live data"
+            topbar.update(
+                f"[b reverse] APPLIED [/] {keys}   "
+                f"[b]{escape(self._pending[2])}[/b]  {view.diff.summary()}"
+            )
+            return
+        if self._pending is not None and view.diff is not None:
+            keys = "[b]a[/b] accept · [b]r[/b] reject"
+            if self._pending[0] == "proposal" and self.session.demo is not None:
+                keys = "[b]space[/b] or [b]a[/b] accept · [b]r[/b] reject"
+            topbar.update(
+                f"[b reverse] PREVIEW [/] {keys}   "
                 f"[b]{escape(self._pending[2])}[/b]  {view.diff.summary()}"
             )
             return
@@ -568,6 +629,49 @@ class ViewerApp(App):
             f"[b]{view.sheet}[/b]  {shape} rows × {len(self.grid.columns)} cols"
             f"  [dim]{mode}{step_text}   {escape(where)}[/dim]"
         )
+
+    def _caption(self) -> tuple[str, str, str, str] | None:
+        """The caption over the grid, as (counter, label, what it does, note): in a lesson,
+        for a step shown in a demonstration, and for a proposal previewed in one (or with a
+        note). None when there's none."""
+        view = self.view
+        if view is None:
+            return None
+        lesson = self._lesson if self._lesson_here() else None
+        if lesson is not None:
+            done, total = len(lesson.shown), len(lesson.steps)
+            if lesson.error:
+                step = lesson.steps[done]
+                return f"{done + 1}/{total}", step.label, f"fails here: {lesson.error}", step.note
+            if not lesson.shown:
+                counted = f"{total} step{'s' * (total != 1)} on {lesson.where}"
+                return f"0/{total}", lesson.name, f"{counted} · space shows the first", ""
+            step, diff = lesson.shown[-1]
+            return f"{done}/{total}", step.label, lessons.effect(step, diff), step.note
+        pending = self._pending
+        if pending is None or view.diff is None:
+            return None
+        if pending[0] == "shown":
+            step = pending[1]
+        elif pending[0] == "proposal":
+            proposal = next((p for p in self.workspace.proposals if p.id == pending[1]), None)
+            step = proposal.step if proposal is not None else None
+            if step is None or (self.session.demo is None and not step.note):
+                return None
+        else:
+            return None
+        return "", step.label, lessons.effect(step, view.diff), step.note
+
+    def _update_caption(self) -> None:
+        bar = self.query_one("#caption", Static)
+        caption = self._caption()
+        bar.set_class(caption is None, "hidden")
+        if caption is None:
+            return
+        counter, label, does, note = caption
+        line = f"[b]{escape(counter)}[/b]  " if counter else ""
+        line += f"[b]{escape(label)}[/b]: {escape(does)}"
+        bar.update(line + (f"\n[i]{escape(note)}[/i]" if note else ""))
 
     def _update_status(self) -> None:
         grid = self.grid
@@ -629,6 +733,12 @@ class ViewerApp(App):
         """True if the live data is shown; otherwise explain how to get back to it."""
         view = self.view
         if view is None:
+            return False
+        if self._lesson_here():
+            self.notify("This sheet is playing a lesson: Esc leaves it first", severity="warning")
+            return False
+        if self._pending is not None and self._pending[0] == "shown":
+            self.notify("This shows a step's changes: Esc goes back to the live data first")
             return False
         if self._pending is not None:
             self.notify("Accept (a) or reject (r) the preview first", severity="warning")
@@ -1706,7 +1816,7 @@ class ViewerApp(App):
 
     def on_steps_panel_selected(self, event: StepsPanel.Selected) -> None:
         view = self.view
-        if view is None or self._pending is not None:
+        if view is None or self._pending is not None or self._lesson_here():
             return
         total = len(self.workspace.steps(view.sheet))
         try:
@@ -1735,6 +1845,9 @@ class ViewerApp(App):
             return
         if event.kind == "branch":
             self._branch(int(event.target))
+            return
+        if self._lesson_here() or (self._pending is not None and self._pending[0] == "shown"):
+            self._require_live()  # (Which says how to leave it)
             return
         if self._pending is not None:
             self.notify("Accept (a) or reject (r) the preview first", severity="warning")
@@ -1810,8 +1923,9 @@ class ViewerApp(App):
 
     def _start_preview(self, pending: tuple[str, Any, str], diff) -> None:
         view = self.view
+        if self._pending is None:
+            self._preview_sort = list(view.sort)  # (A preview in place of another keeps it)
         self._pending = pending
-        self._preview_sort = list(view.sort)
         view.set_mode(diff=diff)
         self._data_changed(reset_cursor=True)
 
@@ -1828,7 +1942,14 @@ class ViewerApp(App):
         self._data_changed()
 
     def action_accept(self) -> None:
-        """Accept the preview, or else the oldest proposal waiting on this sheet."""
+        """Accept the preview, or else the oldest proposal waiting on this sheet. (A step
+        shown in a demonstration is applied already: a closes it.)"""
+        if self._lesson_here():
+            self.notify(self.LESSON_KEYS)
+            return
+        if self._pending is not None and self._pending[0] == "shown":
+            self._end_preview()
+            return
         if self._pending is None:
             self._decide(True)
             return
@@ -1911,6 +2032,12 @@ class ViewerApp(App):
 
     def action_reject(self) -> None:
         """Reject the preview, or else the oldest proposal waiting on this sheet."""
+        if self._lesson_here():
+            self.notify(self.LESSON_KEYS)
+            return
+        if self._pending is not None and self._pending[0] == "shown":
+            self.notify("That step is applied already: u undoes it, and Esc shows the live data")
+            return
         if self._pending is None:
             self._decide(False)
             return
@@ -1931,7 +2058,9 @@ class ViewerApp(App):
             self._close_find()  # One thing per press
         elif self._close_drawer():
             pass  # One thing per press: the next Esc leaves the preview or time travel
-        elif self._pending is not None and self._pending[0] == "proposal":
+        elif self._lesson_here():
+            self._leave_lesson()
+        elif self._pending is not None and self._pending[0] in ("proposal", "shown"):
             self._end_preview()
         elif self._pending is not None:
             self.action_reject()
@@ -1939,6 +2068,145 @@ class ViewerApp(App):
             self.view.set_mode()
             self._data_changed()
         self.grid.focus()
+
+    # -- demonstrations -----------------------------------------------------------------
+
+    #: What the keys do in a lesson
+    LESSON_KEYS = "In a lesson, space shows the next step, backspace goes back, and Esc leaves it"
+
+    def _lesson_here(self) -> bool:
+        """Whether the sheet in view is playing a lesson."""
+        return self._lesson is not None and self.sheet == self._lesson.sheet
+
+    def show_step(self, sheet: str, step: Step, diff: TableDiff) -> None:
+        """Show a step an agent just applied in a demonstration as its diff, under its
+        caption, until the next one comes (or Esc)."""
+        view = self.view
+        if view is None or view.sheet != sheet or view.at_step is not None or self._lesson_here():
+            return
+        if self._pending is not None and self._pending[0] != "shown":
+            return  # (The person's own preview stays)
+        view.invalidate()
+        self._start_preview(("shown", step, f"{step.label} ({step.author})"), diff)
+
+    def play_lesson(
+        self, pipeline: Pipeline, *, path: str | None = None, input: str | None = None
+    ) -> str | None:
+        """Open a lesson's data as a new sheet, before its first step, for the person to step
+        through (see `sweet.core.lesson`): with `input`, that data instead of the lesson's
+        own. Returns why it can't, or None."""
+        if self._pending is not None and self._pending[0] in ("add", "replace"):
+            return "The person is previewing a change of their own: decide on it first"
+        if self._pending is not None:
+            self._end_preview()
+        steps = pipeline.active_steps
+        if not steps:
+            return "The lesson has no steps to play"
+        name = lessons.title(pipeline, path)
+        source = pipeline.source or {}
+        if input is None and is_inline(source):
+            try:
+                frame = pipeline.load_source()
+            except (StepError, ValueError) as e:
+                return f"Couldn't read the lesson's data: {e}"
+            sheet = self.workspace.make_sheet(frame, name)
+            self._add_sheet_view(sheet)
+        else:
+            target = input or lessons.source_path(pipeline, path)
+            if target is None:
+                return "The lesson has no data to start from: give it some with --input"
+            own = input is None  # (Its source says how to read its own data)
+            try:
+                names = self.workspace.read_sheets(
+                    target,
+                    lazy=self.lazy,
+                    format=source.get("format") if own else None,
+                    table=source.get("table") if own else None,
+                    query=source.get("query") if own else None,
+                )
+            except Exception as e:
+                return f"Couldn't read {redact(target)}: {redact(str(e))}"
+            for opened in names:
+                self._add_sheet_view(opened, show=opened == names[0])
+            sheet = names[0]
+        self._lesson = _Lesson(name, sheet, steps, lessons.where(pipeline, input))
+        self._saved[sheet] = ()  # (The lesson keeps its data, or says where it is)
+        self._data_changed()
+        self.grid.focus()
+        return None
+
+    def _lesson_next(self) -> None:
+        """Apply the lesson's next step and show its diff (or, after the last, leave it)."""
+        lesson, ws, view = self._lesson, self.workspace, self.view
+        done = len(lesson.shown)
+        if lesson.error:
+            self.notify(
+                f"{escape(lesson.steps[done].label)} fails here, so the lesson stops: "
+                "backspace goes back, and Esc leaves it",
+                severity="warning",
+            )
+            return
+        if done == len(lesson.steps):
+            self._leave_lesson()
+            return
+        step = Step.from_dict(lesson.steps[done].to_dict())  # (A copy, as the sheet keeps it)
+        try:
+            diff = ws.preview_step(step, sheet_name=lesson.sheet)
+            ws.apply_step(step)
+        except (StepError, ValueError) as e:
+            lesson.error = lessons.why(step, e)
+            self.notify(escape(lesson.error), severity="error", timeout=8)
+            self._update_topbar()
+            return
+        lesson.shown.append((step, diff))
+        self._saved[lesson.sheet] = self._saved_as(lesson.sheet)  # (As the lesson has them)
+        view.invalidate()
+        self._start_preview(("shown", step, step.label), diff)
+
+    def _lesson_back(self) -> None:
+        """Take back the lesson's last step, showing the one before it."""
+        lesson, ws, view = self._lesson, self.workspace, self.view
+        if lesson.error:
+            lesson.error = ""  # (The failing step was never applied)
+            self._update_topbar()
+            return
+        if not lesson.shown:
+            self.notify("This is the start of the lesson: space shows its first step")
+            return
+        step, _ = lesson.shown.pop()
+        last = next((op for op in reversed(ws._journal) if op.snapshot is not None), None)
+        try:
+            if last is not None and last.sheet == lesson.sheet and last.step.get("id") == step.id:
+                ws.undo()  # (Leaving no trace in its history)
+            else:
+                ws.remove_step(step.id, sheet_name=lesson.sheet)
+        except (StepError, ValueError) as e:
+            self.notify(str(e), severity="error", timeout=8)
+            return
+        self._saved[lesson.sheet] = self._saved_as(lesson.sheet)
+        view.invalidate()
+        if lesson.shown:
+            before, diff = lesson.shown[-1]
+            self._start_preview(("shown", before, before.label), diff)
+        else:
+            self._end_preview()
+
+    def _leave_lesson(self) -> None:
+        """Stop playing the lesson: its sheet keeps the steps shown so far."""
+        lesson, self._lesson = self._lesson, None
+        if self._pending is not None and self._pending[0] == "shown":
+            self._end_preview()
+        else:
+            self._data_changed()
+        done, total = len(lesson.shown), len(lesson.steps)
+        if done == total:
+            message = f"Lesson done: the sheet keeps its {_plural(done, 'step')}"
+        else:
+            message = f"Left the lesson after {done} of {_plural(total, 'step')}"
+            message += ": the sheet keeps them" if done else ""
+        if done:
+            message += " · u undoes one, and p saves them as a pipeline"
+        self.notify(message, timeout=8)
 
     def _branch(self, index: int) -> None:
         view = self.view
@@ -2096,9 +2364,14 @@ class ViewerApp(App):
         if event in ("step", "amend", "transform", "undo", "redo") and by_agent:
             for view in self.views.values():
                 view.invalidate()
-            self._data_changed()
+            if self._pending is not None and self._pending[0] == "shown":
+                self._end_preview()  # (Its diff is out of date: a step comes with its own)
+            else:
+                self._data_changed()
         elif event in ("propose", "accept", "reject", "drop"):
             pending = self._pending
+            if event == "propose" and by_agent and self._demo_previews(data.get("sheet")):
+                self._preview_next()  # (A demonstration shows each proposal as it comes)
             if event == "drop":
                 label = Step.from_dict(data["step"]).label if data.get("step") else "a step"
                 self.notify(
@@ -2137,10 +2410,28 @@ class ViewerApp(App):
             for seq in alert.get("seqs", [])[:500]:
                 self._flash[seq] = expiry
             self.grid.refresh()
+        if event == "demo" and self.session.demo is None:
+            if self._pending is not None and self._pending[0] == "shown":
+                self._end_preview()
+        if event == "demo":
+            self._update_topbar()  # (A demonstration captions proposals, and space takes them)
         if event in ("agent", "narrate", "demo", "control", "policy", "propose"):
             self._update_agent_strip()
         if event == "narrate" and data.get("text"):
             self._update_status()
+
+    def _demo_previews(self, sheet: str | None) -> bool:
+        """Whether a demonstration would preview a proposal on `sheet` as it comes: it's in
+        view, live (or showing a step), and the person isn't busy with a preview."""
+        view = self.view
+        return (
+            self.session.demo is not None
+            and view is not None
+            and view.sheet == sheet
+            and view.at_step is None
+            and not self._lesson_here()
+            and (self._pending is None or self._pending[0] == "shown")
+        )
 
     #: How many proposals an agent's toast lists, and how long it stays without a decision
     TOAST_PROPOSALS, TOAST_SECONDS = 3, 3600
@@ -2149,7 +2440,10 @@ class ViewerApp(App):
         """One toast per agent with proposals waiting, listing them with the keys that
         decide them: replaced as the agent proposes more, and gone once they're decided."""
         waiting: dict[str, list[Any]] = {}
+        previewed = self._pending[1] if self._pending and self._pending[0] == "proposal" else None
         for proposal in self.workspace.proposals:
+            if self.session.demo is not None and proposal.id == previewed:
+                continue  # (A demonstration's caption says what it is, and space takes it)
             waiting.setdefault(proposal.author, []).append(proposal)
         for author in [a for a in self._proposal_toasts if a not in waiting]:
             self._unnotify(self._proposal_toasts.pop(author)[1])
@@ -2213,17 +2507,35 @@ class ViewerApp(App):
         strip.update("  ·  ".join(parts))
 
     def on_key(self, event) -> None:
-        """During demos: space advances, +/- change speed, other keys take control.
+        """In a lesson, space shows the next step and backspace goes back. During demos,
+        space accepts a proposal previewed and lets the agent go on, +/- change speed, and
+        other keys (but a and r, which decide proposals) take control.
 
-        (Space, + and = are also commands; during a demo they're the demo's.)
+        (Space, +, = and backspace are also commands; in a lesson or a demo they're its.)
         """
+        if self.screen.is_modal or isinstance(self.focused, Input):
+            return  # (Typing)
+        if self._lesson_here():
+            if event.key in ("space", "backspace"):
+                self._lesson_next() if event.key == "space" else self._lesson_back()
+                event.prevent_default()
+                event.stop()
+            return
         session = self.session
         if session.demo is None:
             return
-        if event.key == "space" and session.demo["mode"] == "step" and session.control != "human":
-            session.advance()
+        stepping = session.demo["mode"] == "step" and session.control != "human"
+        pending = self._pending
+        proposal = pending is not None and pending[0] == "proposal"
+        if event.key == "space" and (stepping or proposal):
+            if proposal:
+                self.action_accept()
+            if stepping:
+                session.advance()
             event.prevent_default()
             event.stop()
+        elif event.key in ("a", "r"):
+            pass  # (Deciding on the agent's proposals is part of the demonstration)
         elif event.key in ("plus", "equals_sign", "minus", "underscore"):
             faster = event.key in ("plus", "equals_sign")
             session.set_speed(session.demo["speed"] * (1.5 if faster else 1 / 1.5))
@@ -2298,11 +2610,7 @@ class ViewerApp(App):
                 "sheets": list(self.views),
                 "inspector_open": not self.inspector.has_class("hidden"),
                 "steps_panel_open": not self.steps_panel.has_class("hidden"),
-                "mode": "preview"
-                if self._pending is not None
-                else (
-                    "history" if self.view is not None and self.view.at_step is not None else "live"
-                ),
+                "mode": self._mode(),
                 "preview": self.view.diff.to_dict()
                 if self.view is not None and self.view.diff
                 else None,
@@ -2322,7 +2630,28 @@ class ViewerApp(App):
             }
         if not self.command_line.has_class("hidden"):
             state["command_line"] = self.command_line.input.value
+        lesson = self._lesson if self._lesson_here() else None
+        if lesson is not None:
+            state["lesson"] = {
+                "name": lesson.name,
+                "step": len(lesson.shown),
+                "of": len(lesson.steps),
+                "error": lesson.error or None,
+            }
+        caption = self._caption()
+        if caption is not None:
+            counter, label, does, note = caption
+            state["caption"] = f"{counter}  {label}: {does}".strip() + (f"\n{note}" if note else "")
         return state
+
+    def _mode(self) -> str:
+        """What the grid shows: the live data, a lesson, a step applied in a demonstration,
+        a preview, or the data as of an earlier step ("history")."""
+        if self._lesson_here():
+            return "lesson"
+        if self._pending is not None:
+            return "applied" if self._pending[0] == "shown" else "preview"
+        return "history" if self.view is not None and self.view.at_step is not None else "live"
 
 
 def _type_for(text: str) -> str:
@@ -2417,6 +2746,7 @@ def run_viewer(
     follow: bool = False,
     stdin_fd: int | None = None,
     new_sheet: tuple[str, pl.DataFrame | None] | None = None,
+    lesson: tuple[Pipeline, str | None, str | None] | None = None,
 ) -> None:
     ViewerApp(
         targets,
@@ -2427,6 +2757,7 @@ def run_viewer(
         follow=follow,
         stdin_fd=stdin_fd,
         new_sheet=new_sheet,
+        lesson=lesson,
     ).run()
 
 
