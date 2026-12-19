@@ -237,6 +237,13 @@ def evals_dataset(name: str):
     return lambda path: shutil.copy(source, path)
 
 
+def launch_file(name: str):
+    """A writer of one of the launch video's files, as it is there (airquality.csv is R's,
+    with its missing readings as NA)."""
+    source = Path(__file__).parents[1] / "tools" / "launch" / name
+    return lambda path: shutil.copy(source, path)
+
+
 FILES = {
     "orders.parquet": orders,
     "readings.parquet": readings,
@@ -252,4 +259,5 @@ FILES = {
     "contacts.csv": evals_dataset("contacts_pii.csv"),
     "orders.csv": evals_dataset("orders.csv"),
     "customers.csv": evals_dataset("customers.csv"),
+    "airquality.csv": launch_file("airquality.csv"),
 }

@@ -32,7 +32,6 @@ import re
 import shutil
 import subprocess
 import sys
-import sysconfig
 import tempfile
 import time
 from pathlib import Path
@@ -105,11 +104,13 @@ def _python(source: Path, tmp: Path) -> str:
     process's Python a base's agent would open this tree's viewer (the editable install).
     This one has no `sweet` script, so the viewer runs `python -m sweet` with it, and since
     its packages are added by a path, their .pth files (the editable install's finder)
-    aren't read."""
+    aren't read. (All its site-packages: under `uv run --with`, this Python's own has only
+    the extras, and the project's is another, added by a .pth.)"""
     venv = tmp / "py"
     subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
     site = next((venv / "lib").glob("python*/site-packages"))
-    (site / "demo.pth").write_text(f"{source}\n{sysconfig.get_paths()['purelib']}\n")
+    packages = [p for p in sys.path if Path(p).name == "site-packages"]
+    (site / "demo.pth").write_text("\n".join([str(source), *packages]) + "\n")
     return str(venv / "bin" / "python")
 
 

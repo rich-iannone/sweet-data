@@ -95,6 +95,20 @@ def test_effects_of_new_and_changed_values(signups):
     assert effect(signups, "replace 'north' with 'N' in area") == "changes 2 cells in area"
 
 
+def test_effect_of_a_cast_that_empties_cells():
+    """A cast "or null" loses the values that don't fit its type, so it says how many (a
+    value that was already missing isn't counted)."""
+    frame = pl.DataFrame({"ozone": ["41", "NA", "12", None], "solar": ["190", "NA", "NA", "1"]})
+    assert effect(frame, "cast ozone: Int64 or null") == (
+        "makes ozone Int64, emptying 1 cell that doesn't fit"
+    )
+    diff = diff_step(frame, parse_step("cast ozone, solar: Int64 or null"))
+    assert diff.effect() == "makes ozone Int64 and solar Int64, emptying 3 cells that don't fit"
+    assert diff.emptied_by_column == {"ozone": 1, "solar": 2}
+    assert diff.to_dict()["columns"]["emptied_cells"] == {"ozone": 1, "solar": 2}
+    assert "emptied_cells" not in diff_step(frame, parse_step("drop solar")).to_dict()["columns"]
+
+
 def test_effect_of_a_new_table(signups):
     """An aggregate's rows aren't the ones it started with: it says what it makes."""
     said = effect(signups, "aggregate by area: total = sum(amount), orders = count()")

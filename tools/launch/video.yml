@@ -1,0 +1,203 @@
+title: Sweet Data's 90-second video
+summary: >
+  One take, with no cuts, recorded in real time in a scratch Rex session: the agent on the
+  left opens Sweet in the pane beside itself, makes a small table, demonstrates five steps on
+  it, and then cleans a real dataset while the person approves each step's diff in the grid.
+  `python -m tools.launch --video` draws it as the launch GIF's clips are drawn, between two
+  cards, and makes an MP4. The agent's side is scripted (`tools/demo/agent.py`): what it says
+  and which tools it calls are written here, and the calls go to the real `sweet mcp`, as
+  an agent's do. The closing card's footnote says so.
+# airquality.csv is R's airquality (daily readings in New York, May to September 1973, from
+# the New York State Department of Conservation and the National Weather Service), as Great
+# Tables ships it (data/x-airquality.csv), with its missing readings as NA.
+footnote: >-
+  Recorded in one take, in real time. The agent's messages and calls are scripted; Sweet,
+  and everything it did, is real.
+
+scenes:
+  - id: take
+    title: An agent beside Sweet
+    rex: true
+    files: [airquality.csv]
+    panes: [[54, 38], [112, 38]]
+    window: [agent, sweet]
+    chat:
+      # 1–12: a small table, and a demonstration of five steps on it
+      - say: >-
+          Show me how you'd tidy an orders table and total it by region. Make a small one
+          beside you, and demonstrate each step.
+      - call: launch_session
+        args: {targets: []}
+        lines: 2
+        pause: 2.5
+      - call: create_sheet
+        args:
+          name: orders
+          rows:
+            - {order: 1, customer: Ann, region: "N", amount: 12.5, qty: 2}
+            - {order: 2, customer: Bo, region: South, amount: 8.0, qty: 1}
+            - {order: 2, customer: Bo, region: South, amount: 8.0, qty: 1}
+            - {order: 3, customer: Cy, region: East, amount: -4.0, qty: 1}
+            - {order: 4, customer: Di, region: "N", amount: 20.0, qty: 3}
+            - {order: 5, customer: Ed, region: South, amount: 15.0, qty: 2}
+            - {order: 6, customer: Fay, region: East, amount: 9.5, qty: 4}
+        pause: 2
+      - call: demo
+        args: {action: start, mode: step}
+        pause: 0.5
+      - call: propose_step
+        args: {step: dedupe, note: "Bo's order was entered twice."}
+        lines: 2
+        pause: 0.5
+      - call: propose_step
+        args: {step: "filter amount > 0", note: "Cy's order is a refund, kept apart."}
+        lines: 2
+        pause: 0.5
+      - call: propose_step
+        args:
+          step: "replace 'N' with 'North' in region"
+          note: "Two orders say N for North."
+        lines: 2
+        pause: 0.5
+      - call: propose_step
+        args: {step: "mutate total = amount * qty", note: "Each order's total."}
+        lines: 2
+        pause: 0.5
+      - call: propose_step
+        args:
+          step: "aggregate by region: revenue = sum(total)"
+          note: "One row per region, for the summary."
+        lines: 2
+        pause: 0.5
+      - call: wait
+        args: {timeout: 120}
+        lines: 1
+        pause: 0.5
+      - call: demo
+        args: {action: end}
+        lines: 1
+        pause: 0.5
+      - reply: That's the five steps, and the revenue of each region.
+        pause: 2
+      # 13–24: a real dataset, its steps proposed and approved in the grid
+      - say: >-
+          Now a real one: airquality.csv, New York's air in 1973. Clean it up, and I'll
+          approve each step.
+      - call: open
+        args: {target: airquality.csv}
+        lines: 2
+        pause: 1.5
+      - call: profile
+        args: {columns: [Ozone, Solar_R]}
+        lines: 5
+        pause: 2
+      - call: propose_step
+        args:
+          step: "cast Ozone, Solar_R: Int64 or null"
+          note: "Missing readings say NA, so both came in as text."
+        lines: 2
+        pause: 0.6
+      - call: propose_step
+        args:
+          step: "mutate date = make_date(1973, Month, Day)"
+          note: "Each reading's date, from its month and day."
+        lines: 2
+        pause: 0.6
+      # (Each column that goes is dropped once its new one is in, so the new one fits in
+      # the grid beside the others while it's previewed)
+      - call: propose_step
+        args: {step: "drop Month, Day", note: "The date takes their place."}
+        lines: 2
+        pause: 0.6
+      - call: propose_step
+        args:
+          step: "mutate temp_c = round((Temp - 32) * 5 / 9, 1)"
+          note: "The temperature in Celsius."
+        lines: 2
+        pause: 0.6
+      - call: propose_step
+        args: {step: drop Temp, note: "temp_c takes its place."}
+        lines: 2
+        pause: 0.6
+      - reply: I've proposed five steps. Review them in Sweet.
+        pause: 0.5
+      - call: wait
+        args: {timeout: 120}
+        lines: 9
+        pause: 1
+      - call: export
+        args: {what: polars, path: clean_airquality.py}
+        lines: 1
+        pause: 1
+      - reply: >-
+          All five are in: 153 days, each with its date and the temperature in Celsius, and
+          the missing readings empty. The steps are Polars code in clean_airquality.py.
+        pause: 5
+    steps:
+      - turn: 2
+        settle: 1
+        caption: Asked for a demonstration, the agent opens Sweet in the pane beside itself
+      - turn: 3
+        settle: 1.5
+        caption: It makes a small table of orders, with a few problems in it
+      - turn: 4
+        settle: 1
+        caption: "It starts a demonstration: each step waits for the person's space"
+      - send: space
+        turn: 5
+        settle: 3.2
+        caption: Each step shows as its diff in the grid, with what it does and the agent's note
+      - send: space
+        turn: 6
+        settle: 3
+        caption: Space accepts it, and the agent goes on to the next
+      - send: space
+        turn: 7
+        settle: 3
+        caption: Changed cells are marked
+      - send: space
+        turn: 8
+        settle: 3
+        caption: A new column is marked as added
+      - send: space
+        turn: 9
+        settle: 3.5
+        caption: "A summary is a new table: one row per region"
+      - send: space
+        turn: 12
+        settle: 1
+        caption: The last space accepts it, and the demonstration ends
+      - turn: 15
+        settle: 2.5
+        caption: "Then a real dataset: missing readings say NA, so two columns are text"
+      - turn: 21
+        until: "● wait\\("
+        settle: 1.5
+        caption: The agent proposes five steps, and waits
+      - send: t
+        settle: 1.8
+        caption: The person opens the steps panel, where the proposals wait
+      # (Enter previews the first, and t closes the panel, so the grid has the room)
+      - send: enter t
+        settle: 4
+        caption: "The first, previewed in the grid: it says how many NAs it empties"
+      - send: a
+        settle: 3.2
+        caption: "Accepted, and the next one previewed: each reading's date"
+      - send: a
+        settle: 3
+        caption: Month and Day, dropped
+      - send: a
+        settle: 3.2
+        caption: The temperature in Celsius
+      - send: a
+        settle: 3
+        caption: And Temp, dropped
+      - send: a
+        turn: 23
+        settle: 1.5
+        caption: The last one accepted, and the agent hears back
+      - turn: 24
+        settle: 1
+        hold: 4
+        caption: All five steps are saved as Polars code
