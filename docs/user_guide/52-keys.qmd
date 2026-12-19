@@ -1,0 +1,193 @@
+---
+title: "Keys"
+guide-section: "More"
+bread-crumbs: false
+tags: [Viewer, Reference]
+---
+
+# Keys
+
+Every key in the viewer, on one page. The palette (`Ctrl+P`) has every command, too, with its key
+beside it, including the few that have no key. Keys are case-sensitive: `s` and `S` sort
+ascending and descending.
+
+## Moving around
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `←` `↓` `↑` `→`, or `h` `j` `k` `l` | Go to the next cell over |
+| `Page Up`, `Page Down` | Go a screenful up or down |
+| `g` or `Ctrl+Home` | Go to the first row |
+| `G` or `Ctrl+End` | Go to the last row |
+| `Home`, `End` | Go to the first column, the last column |
+| `Ctrl+G` | Go to a row, by its number (`-1` is the last row) |
+| `Shift` + an arrow | Select a block of cells, from the cursor |
+| `Ctrl+P` | The palette: every command, and **Go to column** for each column |
+| `]`, `[` | The next sheet, the sheet before |
+:::
+
+See [Moving around](12-moving-around.qmd).
+
+## Looking
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `i` | Show or hide the inspector, for the column under the cursor |
+| `o` | The overview, of every column |
+| `t` | Show or hide the steps panel |
+| `s`, `S` | Sort by the column, ascending or descending (again to stop) |
+| `c` | Clear the sort |
+| `/` | Find values in the sheet (or the selected columns) |
+:::
+
+A sort is a way of looking, not a step: it changes nothing. See
+[Inspector and overview](13-inspector-and-overview.qmd), and
+[Find and replace](24-find-and-replace.qmd).
+
+## Editing
+
+Each change is a step (see [Editing in steps](20-editing-in-steps.qmd)). Some apply at once, and
+`u` undoes them. The rest show a preview first, for you to accept or reject.
+
+::: {.sw-keys}
+| Key | Step | Made |
+|-----|------|------|
+| `f`, `!` | Keep, or drop, the rows with the value under the cursor | at once |
+| `Enter` or `e` | Set the cell (or the selected cells) to a value | at once |
+| `Delete` or `Backspace` | Clear the cell (or the selected cells), to null | at once |
+| `+`, `O` | Insert a row below, or above | at once |
+| `x` | Delete the row (or the selected rows) | at once |
+| `d` | Drop the column (or the selected columns) | at once |
+| `=` | Add a column: a name, or `name = SQL` to compute it | at once |
+| `R` | Rename the column (or double-click its header) | at once |
+| `<`, `>` | Move the column (or the selected columns) left, or right | at once |
+| `C` | Change the column's type (or the selected columns') | previewed |
+| `F` | Fill the column's nulls, with a value, or down or up | previewed |
+| `D` | Remove duplicate rows | previewed |
+| `n` | A new step, written in SQL or Polars | previewed |
+| `:` | Steps written as lines, or a row number to go to | at once |
+:::
+
+## Previews and history
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `a` | Accept the preview, or else the oldest proposal waiting |
+| `r` | Reject the preview, or else the oldest proposal waiting |
+| `N` | In a preview, go to the next row it changes |
+| `Esc` | Leave a preview, or the data as it was at an earlier step |
+| `u` | Undo the last change |
+| `U` | Redo it |
+:::
+
+## Cells and the clipboard
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `y` | Copy the cell (or the selected cells, as tab-separated text) |
+| `Ctrl+V` | Paste a value into the cell (or the selected cells), or a table from a spreadsheet or a web page |
+:::
+
+See [Cells and the clipboard](23-cells-and-clipboard.qmd).
+
+## Files and sheets
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `Ctrl+O` | Open a file, as a new sheet |
+| `Ctrl+N` | Start a new, empty sheet |
+| `w` | Save the sheet's data, as a file |
+| `p` | Save the sheet's steps, as a pipeline |
+| `q` | Quit (asking first, if there's anything you haven't saved; `q` again quits) |
+:::
+
+**Open database…** and **Query database…** are in the palette. See
+[Opening data](10-opening-data.qmd), [Databases](11-databases.qmd), and
+[New sheets](25-new-sheets.qmd).
+
+## Agents
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `M` | Change the agents' mode: read-only, propose, auto |
+| `Ctrl+X` | Stop every agent: read-only, and any demonstration ends |
+| `Ctrl+R` | Give control back to an agent, after you've taken it |
+| `m` | Mask the column from agents (again to unmask it) |
+| `H` | Clear agents' highlights |
+:::
+
+**Mask detected PII from agents** is in the palette. See
+[Agents in your view](40-agents-in-your-view.qmd), and
+[Privacy and masks](42-privacy-and-masks.qmd).
+
+## Live data
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `Space` | Freeze the view, or catch up and follow the newest rows |
+| `A` | Add an alert: a SQL condition every new row should meet |
+:::
+
+See [Live data](50-live-data.qmd).
+
+## In the steps panel
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `Enter` | Show the data as it was after the step (or preview a proposal) |
+| `Space` | Turn the step off, or on again |
+| `x`, `Delete`, or `Backspace` | Remove the step |
+| `K`, `J` (or `Shift+↑`, `Shift+↓`) | Move the step earlier, or later |
+| `e` | Edit the step, as a preview |
+| `b` | Branch: a new sheet, from the data as it was after the step |
+| `L` | Show the code as SQL, or as Polars again |
+| `a`, `r` | Accept, or reject, the proposal under the cursor |
+:::
+
+See [The steps panel](22-steps-panel.qmd).
+
+## In the find bar, at `:`, and in forms
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `Enter` or `↓` | Find: go to the next match |
+| `↑` | Find: go to the match before |
+| `Tab` | Find: go to the options, then the replacement. At `:`: complete a verb or a column |
+| `↑`, `↓` | At `:`: an earlier line, or a later one |
+| `Ctrl+S` | In a form (like `n`'s): preview the step |
+| `Esc` | Close the find bar, the command line, or a form |
+:::
+
+## In a demonstration
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `Space` | Accept the step shown, and let the agent go on |
+| `a`, `r` | Accept, or reject, the step shown |
+| `+`, `-` | Faster, or slower, when the agent goes on by itself |
+| `Ctrl+R` | Give control back to the agent |
+| `Ctrl+X` | End the demonstration, and stop every agent |
+| Any other key | Take control |
+:::
+
+See [Demonstrations](43-demonstrations.qmd).
+
+## In a lesson
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `Space` | Make the next step |
+| `Backspace` | Take the last step back |
+| `Esc` | Leave the lesson, keeping the steps made so far |
+:::
