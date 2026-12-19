@@ -6,7 +6,7 @@ for comparing token efficiency with the legacy tool surface.
 
 Run with:
   pytest evals/test_session_evals.py -v
-  pytest evals/test_session_evals.py --models=claude-sonnet-4-6 --no-steering
+  pytest evals/test_session_evals.py --models=claude-sonnet-5 --no-steering
 """
 
 from __future__ import annotations
@@ -15,7 +15,13 @@ from pathlib import Path
 
 import pytest
 
-from evals.conftest import ASSISTANT_MODELS, SCENARIOS_DIR, USER_MODEL, requires_anthropic
+from evals.conftest import (
+    ASSISTANT_MODELS,
+    SCENARIOS_DIR,
+    USER_MODEL,
+    reasoning,
+    requires_anthropic,
+)
 from evals.framework import Scenario, print_summary, save_results
 from evals.surfaces.session_client import SessionAgentClient
 
@@ -23,7 +29,7 @@ from evals.surfaces.session_client import SessionAgentClient
 def _session_scenarios() -> list[Scenario]:
     scenarios = []
     for yaml_file in sorted(SCENARIOS_DIR.glob("*.yaml")):
-        scenarios += [s for s in Scenario.from_yaml(yaml_file) if s.surface == "session"]
+        scenarios += [s for s in Scenario.from_yaml(yaml_file) if s.surface in ("session", "both")]
     return scenarios
 
 
@@ -49,6 +55,7 @@ def test_session_scenario(scenario: Scenario, datasets_dir: Path, results_dir: P
             user_model=USER_MODEL,
             max_turns=scenario.max_turns,
             max_steering_turns=0 if no_steering else 3,
+            reasoning=reasoning(request.config),
         )
         result = client.run_scenario(scenario, datasets_dir)
         save_results([result], results_dir)
