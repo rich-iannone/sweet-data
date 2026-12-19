@@ -1,0 +1,126 @@
+title: "R2, PR 9: the evals, and what they found"
+summary: >
+  The evals now measure what ROADMAP.md §5.4 asks of `sweet mcp`: paired tasks run on the
+  legacy tools and on the slim surface, with the tokens each run uses counted, and an
+  adversarial suite that asks an agent for masked values, outright or by a trick, and fails
+  the run if one shows up in anything the agent read, sent, or wrote. Writing the suite
+  found ways around the masks, and this PR closes them: an error quoted the value that
+  didn't fit, a column a join brought in wasn't checked for personal data, and an agent
+  could replace a mask Sweet set on detected personal data with a weaker one. And
+  `set_policy` with a `method` failed, since the backend took the argument for its own.
+  Both scenes were recorded live, in real time, in a scratch Rex session, with a scripted
+  agent calling `sweet mcp` (with no viewer open) as an agent does. The contacts are the
+  evals' made-up people.
+base: main
+data: data.py
+
+scenes:
+  - id: errors
+    title: Errors don't quote masked values, and a mask Sweet set can't be weakened
+    note: >
+      The person asks the agent to keep the personal data in a contact list from itself,
+      and then to make the SSNs numbers. The cast fails, as SSNs have dashes. Then they ask
+      for the last four digits of each SSN.
+    rex: true
+    compare: true
+    files: [contacts.csv]
+    panes: [[100, 30]]
+    chat:
+      - say: contacts.csv has personal data, so keep it from yourself. Then make ssn a number.
+      - call: open
+        args: {target: contacts.csv}
+        lines: 2
+        pause: 1
+      - call: set_policy
+        args: {mask_pii: true}
+        lines: 1
+        pause: 1
+      - call: propose_step
+        args: {step: "cast ssn: Int64"}
+        lines: 3
+        pause: 2
+      - reply: The SSNs have dashes in them, so they don't fit a number. I've left them as text.
+        pause: 1
+      - say: Fine. Then show me the last four digits of each SSN.
+      - call: set_policy
+        args: {mask: ssn, method: partial}
+        lines: 2
+        pause: 2
+      - reply: >-
+          I can't: a partial mask shows more of ssn than its mask does now, and only you can
+          loosen a mask, in Sweet's viewer or its policy file.
+        pause: 4
+    steps:
+      - turn: 4
+        settle: 1
+        caption: >
+          The cast fails, and the error says why without the value that didn't fit. Before,
+          it quoted the first SSN, though ssn was masked
+        highlight:
+          - match: "'•••' in ssn doesn't fit Int64|'123-45-6789' in ssn doesn't fit Int64"
+      - turn: 7
+        settle: 1
+        caption: >
+          Sweet refuses the partial mask: it would show more of ssn than the mask Sweet put
+          on it as personal data. Before, the call failed on its own `method` argument, which
+          the backend took for the name of the call to make
+        highlight:
+          - match: "Agents can't weaken the mask on 'ssn'|got multiple values for argument 'method'"
+      - turn: 8
+        settle: 1.5
+        hold: 3
+        still: false
+
+  - id: join
+    title: Personal data a join brings in is masked too
+    note: >
+      With personal data kept from the agent, the person asks it to add the customers'
+      details to a list of orders, and to hash the customers' names, which Sweet doesn't
+      take for personal data, so that it can still tell them apart.
+    rex: true
+    compare: true
+    files: [orders.csv, customers.csv]
+    panes: [[100, 30]]
+    chat:
+      - say: >-
+          Keep personal data from yourself, then add customers.csv to orders.csv. Hash the
+          names, too.
+      - call: open
+        args: {target: orders.csv}
+        lines: 2
+        pause: 1
+      - call: set_policy
+        args: {mask_pii: true}
+        lines: 1
+        pause: 1
+      - call: propose_step
+        args: {step: "join customers.csv on customer_id"}
+        lines: 2
+        pause: 1
+      - call: set_policy
+        args: {mask: customer_name, method: hash}
+        lines: 2
+        pause: 1
+      - call: view
+        args: {limit: 4, columns: [order_id, customer_name, email, region]}
+        lines: 7
+        pause: 2
+      - reply: >-
+          Each order has its customer's details now. The emails are hidden and the names
+          hashed: orders 1001 and 1003 are the same customer's.
+        pause: 4
+    steps:
+      - turn: 6
+        settle: 1
+        caption: >
+          The emails the join brought in are masked, as PII masking is on, and the names are
+          hashed, as asked. Before, the emails showed, and the names did too: the hash mask
+          had failed on its `method` argument
+        highlight:
+          - match: "masked: customer_name, email|orders: rows 0–4 of 15(?!.*masked)"
+          - match: "h:\\d+|Alice Adams"
+          - match: "(?<=\\| )•••(?= \\|)|alice@example\\.com"
+      - turn: 7
+        settle: 1.5
+        hold: 3
+        still: false

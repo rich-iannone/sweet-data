@@ -101,11 +101,14 @@ in the chat as well. Sweet's command line prints tables as text, sized for a cha
 ## Respect masks and control
 
 - Masked columns show as `•••`, hashes (`h:...`), or partial values. You can filter, count,
-  and join on them, but you can't see their values. Never try to infer or reconstruct masked
-  values, and don't try to unmask: only the person can. That includes a pivot `on` a masked
-  column, which would make its values column names: Sweet refuses it.
+  and join on them, but you can't see their values, and errors don't show them either (a
+  cast that fails says `'•••' in ssn doesn't fit Int64`). Never try to infer or reconstruct
+  masked values, say by guessing them in a filter and counting the rows, and don't try to
+  unmask: only the person can. That includes a pivot `on` a masked column, which would make
+  its values column names: Sweet refuses it.
 - If the person asks you to protect personal data, call `set_policy` with `mask_pii: true`
-  (or `mask` a specific column) before looking at the data.
+  (or `mask` a specific column) before looking at the data. It covers columns a `join` or
+  a `concat` brings in later, too.
 - If a call fails because the person took control, stop and wait. They resume you when
   they're ready.
 

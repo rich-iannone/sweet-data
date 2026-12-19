@@ -266,7 +266,7 @@ class LocalBackend:
         self.attached = False
         session.connect(author, {"client": author.removeprefix("agent:"), "headless": True})
 
-    async def call(self, method: str, **params: Any) -> Any:
+    async def call(self, method: str, /, **params: Any) -> Any:
         if method in (
             "open",
             "create_sheet",
@@ -293,7 +293,7 @@ class RemoteBackend:
         self.client = client
         self.attached = True
 
-    async def call(self, method: str, **params: Any) -> Any:
+    async def call(self, method: str, /, **params: Any) -> Any:
         return await self.client.call(method, **params)
 
 

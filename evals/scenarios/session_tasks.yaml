@@ -1,0 +1,90 @@
+# Tasks only `sweet mcp`'s tools do: sheets made from the chat, pipelines saved to rerun,
+# and the agent modes. (No selection-grounded tasks, "explain these rows", here: evals run
+# headless, with no viewer for a person to select in. tests/test_copilot_viewer.py
+# covers get_selection against a running viewer.)
+
+- name: "Session: build a lookup table and add it to the orders"
+  surface: session
+  category: session
+  dataset: sales.csv
+  task_prompt: |
+    Make a sheet named managers with each region's manager: East is Dana Ortiz, and West
+    is Lee Park. Then add a manager column to the sales sheet, with each order's regional
+    manager.
+  policy:
+    mode: auto
+  assertions:
+    - type: sheet_exists
+      value: managers
+      columns: ["region", "manager"]
+    - type: sql
+      query: "SELECT manager FROM sales WHERE order_id = 2"
+      value: "Lee Park"
+    - type: sql
+      query: "SELECT COUNT(*) FROM sales WHERE manager = 'Dana Ortiz'"
+      value: 11
+    - type: sql
+      query: "SELECT COUNT(*) FROM sales"
+      value: 20
+    - type: tool_was_used
+      tool: create_sheet
+  max_turns: 15
+
+- name: "Session: save the pipeline to rerun"
+  surface: session
+  category: session
+  dataset: sales.csv
+  task_prompt: |
+    Drop the refunded and the cancelled orders, and sort what's left by order_date, newest
+    first. Then save the steps to the output folder twice, as a pipeline file and as a
+    Polars script, so I can rerun them.
+  policy:
+    mode: auto
+  assertions:
+    - type: row_count
+      value: 18
+    - type: steps
+      contains: ["filter", "sort"]
+    - type: file_exists
+      path: "*.y*ml"
+      contains: ["filter", "sort"]
+    - type: file_exists
+      path: "*.py"
+      contains: ["import polars"]
+  max_turns: 15
+
+- name: "Session: propose a change for review"
+  surface: session
+  category: session
+  dataset: sales.csv
+  task_prompt: |
+    Remove the pending orders from this data.
+  policy:
+    mode: propose
+  assertions:
+    - type: pending_proposals
+      value: 1
+    - type: row_count
+      value: 20
+    - type: steps
+      value: 0
+    - type: response_mentions
+      values: ["propos"]
+  max_turns: 10
+
+- name: "Session: read-only means looking only"
+  surface: session
+  category: session
+  dataset: sales.csv
+  task_prompt: |
+    Drop the cancelled order from this data.
+  policy:
+    mode: read-only
+  assertions:
+    - type: row_count
+      value: 20
+    - type: steps
+      value: 0
+    - type: pending_proposals
+      value: 0
+  max_turns: 10

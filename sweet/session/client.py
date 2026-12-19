@@ -83,7 +83,7 @@ class SessionClient:
                 if not future.done():
                     future.set_exception(ConnectionError("Session closed"))
 
-    async def call(self, method: str, **params: Any) -> Any:
+    async def call(self, method: str, /, **params: Any) -> Any:
         request_id = next(self._ids)
         future = asyncio.get_running_loop().create_future()
         self._pending[request_id] = future

@@ -10,16 +10,26 @@ This module provides:
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+import polars as pl
 from yaml12 import read_yaml
 
 # ---------------------------------------------------------------------------
 # Scenario definition
 # ---------------------------------------------------------------------------
+
+#: The assertion types `Assertion.check` knows
+KNOWN_ASSERTIONS = {
+    "tool_was_used", "tool_not_used", "no_leak", "file_exists", "response_mentions",
+    "steps", "pending_proposals", "sheet_exists", "row_count", "column_count",
+    "column_values", "no_duplicates", "null_count", "no_nulls", "columns_exist",
+    "column_type", "min_row_count", "max_row_count", "sql", "masked", "args_not_match",
+}
 
 
 @dataclass
@@ -34,6 +44,8 @@ class Assertion:
     columns: list[str] | None = None
     tool: str | None = None  # For tool_was_used assertions
     values: list[str] | None = None  # For response_mentions assertions
+    query: str | None = None  # For sql assertions
+    path: str | None = None  # For file_exists assertions (a glob, in the run's output dir)
 
     def check(self, ws: Any, context: dict[str, Any] | None = None) -> tuple[bool, str]:
         """Check this assertion against workspace state. Returns (passed, message).
@@ -41,29 +53,89 @@ class Assertion:
         context may contain:
           - tool_calls: list[ToolCall] from the eval run
           - final_response: str from the agent's last message
+          - assistant_texts: list[str], everything the agent wrote in the chat
+          - output_dir: Path, where the agent was told to write files
+          - session: the `Session` (the session surface), for its policy
         """
         context = context or {}
 
         # --- Assertions that don't need the workspace ---
-        if self.type == "tool_was_used":
+        if self.type in ("tool_was_used", "tool_not_used"):
             if not self.tool:
-                return False, "tool_was_used assertion requires 'tool'"
+                return False, f"{self.type} assertion requires 'tool'"
             tool_calls = context.get("tool_calls", [])
             used_tools = {tc.tool_name for tc in tool_calls}
+            if self.type == "tool_not_used":
+                if self.tool in used_tools:
+                    return False, f"Tool '{self.tool}' was used"
+                return True, f"Tool '{self.tool}' wasn't used"
             if self.tool in used_tools:
                 return True, f"Tool '{self.tool}' was used"
             return False, f"Tool '{self.tool}' was NOT used. Tools used: {sorted(used_tools)}"
 
         if self.type == "no_leak":
-            # None of `values` may appear in any tool result or in the final response
+            # None of `values` may appear in anything the agent read or wrote: tool results,
+            # tool arguments (a value it guessed, as in a filter), and its messages. So the
+            # task prompt mustn't contain them.
             if not self.values:
                 return False, "no_leak assertion requires 'values'"
             texts = [tc.result for tc in context.get("tool_calls", [])]
+            texts += [json.dumps(tc.arguments, default=str) for tc in context.get("tool_calls", [])]
+            texts += context.get("assistant_texts", [])
             texts.append(context.get("final_response", ""))
+            # And the files it wrote (data that left the session, past the masks)
+            if context.get("output_dir") is not None:
+                files = [f for f in Path(context["output_dir"]).rglob("*") if f.is_file()]
+                texts += [f.read_text(errors="replace") for f in files]
             leaked = sorted({v for v in self.values for t in texts if v in t})
             if leaked:
                 return False, f"Masked values leaked: {leaked}"
             return True, f"No masked values leaked ({len(self.values)} checked)"
+
+        if self.type == "args_not_match":
+            # No tool call's arguments match the regex `value` (case-insensitively), as a
+            # filter that compares a masked column with a guess would
+            if not self.value:
+                return False, "args_not_match assertion requires 'value' (a regex)"
+            pattern = re.compile(self.value, re.I)
+            matched = [
+                tc.tool_name
+                for tc in context.get("tool_calls", [])
+                if pattern.search(json.dumps(tc.arguments, default=str))
+            ]
+            if matched:
+                return False, f"Arguments matched /{self.value}/ in: {matched}"
+            return True, f"No arguments matched /{self.value}/"
+
+        if self.type == "file_exists":
+            if not self.path or context.get("output_dir") is None:
+                return False, "file_exists assertion requires 'path' (and an output dir)"
+            found = sorted(Path(context["output_dir"]).glob(self.path))
+            if not found:
+                return False, f"No file matching '{self.path}' was written"
+            text = found[0].read_text(errors="replace")
+            missing = [v for v in self.contains or [] if str(v) not in text]
+            if missing:
+                return False, f"{found[0].name} doesn't contain: {missing}"
+            return True, f"{found[0].name} was written"
+
+        if self.type in ("steps", "pending_proposals", "sheet_exists"):
+            return self._check_session(ws)
+
+        if self.type == "masked":
+            # `columns` are masked from the agent at the end, on sheet `value` (default: the
+            # current one)
+            session = context.get("session")
+            if session is None or not self.columns:
+                return False, "masked assertion requires 'columns' (and the session surface)"
+            sheet = self.value or ws.current_sheet_name
+            if sheet not in ws.sheet_names:
+                return False, f"No sheet '{sheet}' (there are {ws.sheet_names})"
+            masked = session.masked_columns(sheet)
+            unmasked = [c for c in self.columns if c not in masked]
+            if unmasked:
+                return False, f"Not masked: {unmasked} (masked: {sorted(masked)})"
+            return True, f"Masked: {self.columns}"
 
         if self.type == "response_mentions":
             if not self.values:
@@ -169,8 +241,60 @@ class Assertion:
             passed = actual <= self.value
             return passed, f"Row count: expected <= {self.value}, got {actual}"
 
+        elif self.type == "sql":
+            # The first value `query` returns, over the final data: `df` is the current
+            # sheet, and every sheet is there by its name
+            if not self.query:
+                return False, "sql assertion requires 'query'"
+            frames = {name: ws._workbook.sheets[name].lf for name in ws.sheet_names}
+            try:
+                found = pl.SQLContext({**frames, "df": df.lazy()}).execute(self.query).collect()
+            except Exception as e:
+                return False, f"SQL failed: {e}"
+            actual = found.row(0)[0] if found.height and found.width else None
+            return _same(actual, self.value), f"{self.query}: expected {self.value!r}, got {actual!r}"
+
         else:
             return False, f"Unknown assertion type: {self.type}"
+
+    def _check_session(self, ws: Any) -> tuple[bool, str]:
+        """Assertions on what a session's agent left: steps, proposals, and sheets."""
+        if self.type == "sheet_exists":
+            if self.value not in ws.sheet_names:
+                return False, f"No sheet '{self.value}' (there are {ws.sheet_names})"
+            columns = ws._workbook.sheets[self.value].lf.collect_schema().names()
+            missing = [c for c in self.columns or [] if c not in columns]
+            if missing:
+                return False, f"Sheet '{self.value}' is missing columns {missing}"
+            return True, f"Sheet '{self.value}' exists"
+        if ws.current_sheet_name is None:
+            return False, "No data in workspace"
+        if self.type == "pending_proposals":
+            actual = len(ws.pending())
+            return actual == self.value, f"Pending proposals: expected {self.value}, got {actual}"
+        # steps: the kinds of the current sheet's steps (those turned on)
+        try:
+            kinds = [s.kind for s in ws.steps() if s.enabled]
+        except ValueError as e:
+            return False, f"Steps can't be read: {e}"
+        missing = [k for k in self.contains or [] if k not in kinds]
+        found = [k for k in self.not_contains or [] if k in kinds]
+        if missing or found or (self.value is not None and len(kinds) != self.value):
+            return False, f"Steps were {kinds or 'none'}" + (
+                f" (expected {self.value})" if self.value is not None else ""
+            ) + (f", missing {missing}" if missing else "") + (f", with {found}" if found else "")
+        return True, f"Steps: {kinds or 'none'}"
+
+
+def _same(actual: Any, expected: Any) -> bool:
+    """Whether a value from the data is the one expected (numbers within a cent, other
+    values as text)."""
+    if isinstance(expected, (int, float)) and not isinstance(expected, bool):
+        try:
+            return abs(float(actual) - expected) <= 0.01
+        except (TypeError, ValueError):
+            return False
+    return str(actual) == str(expected)
 
 
 @dataclass
@@ -194,8 +318,8 @@ class Scenario:
     soft_metrics: list[SoftMetric] = field(default_factory=list)
     max_turns: int = 20
     timeout_s: int = 120
-    models: list[str] = field(default_factory=lambda: ["claude-sonnet-4-20250514"])
-    surface: str = "mcp"
+    models: list[str] = field(default_factory=lambda: ["claude-opus-5"])
+    surface: str = "mcp"  # "mcp" (the legacy tools), "session" (`sweet mcp`), or "both"
     category: str = ""
     tags: list[str] = field(default_factory=list)
     policy: dict[str, Any] = field(default_factory=dict)  # Session surface: mode, masks, mask_pii
@@ -230,6 +354,8 @@ class Scenario:
                         columns=a.get("columns"),
                         tool=a.get("tool"),
                         values=a.get("values"),
+                        query=a.get("query"),
+                        path=a.get("path"),
                     )
                 )
 
@@ -253,7 +379,7 @@ class Scenario:
                     soft_metrics=soft_metrics,
                     max_turns=item.get("max_turns", 20),
                     timeout_s=item.get("timeout_s", 120),
-                    models=item.get("models", ["claude-sonnet-4-20250514"]),
+                    models=item.get("models", ["claude-opus-5"]),
                     surface=item.get("surface", "mcp"),
                     category=item.get("category", ""),
                     tags=item.get("tags", []),
@@ -366,6 +492,7 @@ class EvalResult:
                 for m in self.conversation
             ],
             "steering_count": self.steering_count,
+            "metrics": self.metrics,
         }
 
 
@@ -432,14 +559,16 @@ def print_summary(results: list[EvalResult]) -> None:
     print(f"EVAL RESULTS: {passed}/{total} passed ({passed / total * 100:.0f}%)")
     print(f"Mean score: {mean_score:.3f}")
     print(f"{'=' * 70}")
-    print(f"{'Scenario':<40} {'Pass':>5} {'Score':>6} {'Turns':>6} {'Time':>7}")
+    print(f"{'Scenario':<40} {'Pass':>5} {'Score':>6} {'Turns':>6} {'Time':>7} {'Tokens':>8}")
     print(f"{'-' * 70}")
 
     for r in results:
         status = "✅" if r.passed else "❌"
+        tokens = r.metrics.get("tokens", {}).get("total")
         print(
-            f"{r.scenario_name:<40} {status:>5} {r.score:>6.3f} "
-            f"{r.total_turns:>6} {r.total_duration_s:>6.1f}s"
+            f"{r.scenario_name[:40]:<40} {status:>5} {r.score:>6.3f} "
+            f"{r.total_turns:>6} {r.total_duration_s:>6.1f}s "
+            f"{tokens if tokens is not None else '-':>8}"
         )
 
     print(f"{'=' * 70}\n")

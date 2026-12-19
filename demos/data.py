@@ -1,5 +1,6 @@
 """Tables for demo scripts: `FILES` maps a file name to a function that writes it."""
 
+import shutil
 import sqlite3
 from datetime import date, timedelta
 from pathlib import Path
@@ -230,6 +231,12 @@ def stores(path: Path) -> None:
     ).write_csv(path)
 
 
+def evals_dataset(name: str):
+    """A writer of one of the evals' datasets, as it is there (made-up people)."""
+    source = Path(__file__).parents[1] / "evals" / "datasets" / name
+    return lambda path: shutil.copy(source, path)
+
+
 FILES = {
     "orders.parquet": orders,
     "readings.parquet": readings,
@@ -242,4 +249,7 @@ FILES = {
     "trips.parquet": trips,
     "sales.csv": sales,
     "stores.csv": stores,
+    "contacts.csv": evals_dataset("contacts_pii.csv"),
+    "orders.csv": evals_dataset("orders.csv"),
+    "customers.csv": evals_dataset("customers.csv"),
 }

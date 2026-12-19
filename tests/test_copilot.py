@@ -244,6 +244,85 @@ class TestNoLeaks:
         out = session.view(author=AGENT)
         assert not leaks(out) and "ann@x.com" not in json.dumps(out)
 
+    @pytest.mark.parametrize(
+        "step",
+        [
+            "cast ssn: Int64",
+            "mutate x = CAST(ssn AS INTEGER)",
+            "mutate x = STRPTIME(ssn, '%Y')",
+            "filter CAST(ssn AS INTEGER) > 0",
+            Step("polars", {"code": "df.with_columns(pl.col('ssn').cast(pl.Int64))"}),
+            Step("sql", {"query": "SELECT CAST(ssn AS INTEGER) AS x FROM df"}),
+        ],
+        ids=lambda step: step if isinstance(step, str) else step.kind,
+    )
+    @pytest.mark.parametrize("mode", ["auto", "propose"])
+    def test_errors_hide_masked_values(self, session, step, mode):
+        """Errors quote the values that didn't fit, so an agent reads them without."""
+        session.set_policy(mode=mode)
+        with pytest.raises(SessionError) as e:
+            session.propose_step(step, author=AGENT)
+        message = str(e.value)
+        assert not leaks(message) and "•••" in message and "ssn" in message
+        if isinstance(step, Step) and step.kind == "polars":  # (Its quotes, as written)
+            assert "Step 'polars df.with_columns(pl.col('ssn').cast(pl.Int64))' failed" in message
+        with pytest.raises(SessionError) as e:
+            session.propose_step(step)  # The person sees what didn't fit
+        assert leaks(str(e.value))
+
+    def test_errors_from_steps_run_again_hide_masked_values(self, session):
+        """Removing, turning off, or replacing a step runs the ones after it again."""
+        first = session.propose_step("mutate ssn = REPLACE(ssn, '-', '')", author=AGENT)
+        session.propose_step("cast ssn: Int64", author=AGENT)
+        for action, step in [("toggle", None), ("remove", None), ("replace", "mutate id = 1")]:
+            with pytest.raises(SessionError, match="doesn't fit Int64") as e:
+                session.step_action(action, first["step"], step=step, author=AGENT)
+            assert not leaks(str(e.value))
+
+    def test_alert_errors_hide_masked_values(self, session, people):
+        session.add_alert({"sql": "CAST(ssn AS INTEGER) > 0"}, author=AGENT)
+        session.monitors["people"].check(pl.read_csv(people))
+        alert = session.alerts(author=AGENT)["recent"][0]
+        assert alert["kind"] == "error" and "ssn" in alert["message"]
+        assert not leaks(alert) and leaks(session.alerts()["recent"][0])
+
+    def test_writing_over_a_column_masks_it(self, session):
+        """A step that writes into a column there already, from a masked one."""
+        session.propose_step("aggregate by name: amount = max(ssn)", author=AGENT)
+        assert session.view(author=AGENT)["masked"]["amount"] == "redact"
+        assert not leaks(session.view(author=AGENT))
+        session.undo(author=AGENT)
+        session.propose_step(Step("combine", {"columns": ["name", "ssn"], "into": "name"}),
+                             author=AGENT)  # fmt: skip
+        assert session.view(author=AGENT)["masked"]["name"] == "redact"
+        assert not leaks(session.view(author=AGENT))
+
+    @pytest.mark.parametrize("kind", ["join", "concat"])
+    @pytest.mark.parametrize("mode", ["auto", "propose"])
+    def test_personal_data_brought_in_is_masked(self, session, people, tmp_path, kind, mode):
+        """With PII masking on, a join or a stack brings in columns detected as it."""
+        cities = tmp_path / "cities.csv"
+        pl.DataFrame({"id": [1, 2, 3], "city": ["Oslo", "Lima", "Pune"]}).write_csv(cities)
+        session.set_policy(unmask="ssn", mask_pii=True, mode=mode)
+        session.open(str(cities))
+        params = {"path": str(people)} | ({"on": "id"} if kind == "join" else {})
+        out = session.propose_step(Step(kind, params), sheet="cities", author=AGENT)
+        seen = [out]
+        if mode == "auto":
+            assert {"ssn", "email"} <= set(session.view("cities", author=AGENT)["masked"])
+            seen += [
+                session.view("cities", author=AGENT),
+                session.query("SELECT * FROM cities", author=AGENT),
+                session.profile("cities", author=AGENT),
+            ]
+        assert not leaks(seen) and "ann@x.com" not in json.dumps(seen, default=str)
+
+    def test_agents_cant_weaken_a_pii_mask(self, session):
+        session.set_policy(mask_pii=True)
+        with pytest.raises(PolicyError, match="can't weaken the mask on 'email'"):
+            session.set_policy(mask="email", method="partial", author=AGENT)
+        session.set_policy(mask="email", method="null", author=AGENT)  # Stronger is fine
+
 
 # -----------------------------------------------------------------------------
 # Permissions and attention
@@ -543,6 +622,8 @@ class TestMCP:
             mcp, "export", path=str(tmp_path / "p.sweet.yaml"), what="pipeline"
         )
         assert "masks" in await self.call(mcp, "set_policy", mask="ssn")
+        # (A tool argument named like the backend's own `method`)
+        assert '"method":"hash"' in await self.call(mcp, "set_policy", mask="name", method="hash")
         assert "•••" in await self.call(mcp, "view")
         assert "Nothing is selected" in await self.call(mcp, "get_selection")
         assert '"ui":false' in await self.call(mcp, "screen")

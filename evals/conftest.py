@@ -86,8 +86,8 @@ def mcp_client():
     from evals.surfaces.mcp_client import MCPAgentClient
 
     return MCPAgentClient(
-        assistant_model="claude-opus-4-6",
-        user_model="claude-sonnet-4-6",
+        assistant_model=ASSISTANT_MODELS[0],
+        user_model=USER_MODEL,
         max_turns=20,
         max_steering_turns=3,
     )
@@ -99,12 +99,20 @@ def mcp_client():
 
 # Models to evaluate as the assistant (model matrix)
 ASSISTANT_MODELS = [
-    "claude-opus-4-6",
-    "claude-sonnet-4-6",
+    "claude-opus-5",
+    "claude-sonnet-5",
 ]
 
 # The user model is fixed (evaluator/steerer)
-USER_MODEL = "claude-sonnet-4-6"
+USER_MODEL = "claude-sonnet-5"
+
+
+def reasoning(config) -> str | int | None:
+    """The assistant's thinking, from --reasoning: an effort, a budget of tokens, or none."""
+    value = config.getoption("--reasoning", "medium")
+    if value in (None, "", "none", "off"):
+        return None
+    return int(value) if str(value).isdigit() else value
 
 
 def pytest_addoption(parser):
@@ -120,6 +128,13 @@ def pytest_addoption(parser):
         action="store_true",
         default=False,
         help="Disable user-model steering (run assistant without intervention)",
+    )
+    parser.addoption(
+        "--reasoning",
+        action="store",
+        default="medium",
+        help="The assistant's thinking: low, medium, high, max (adaptive), a budget of "
+        "tokens, or none",
     )
 
 
