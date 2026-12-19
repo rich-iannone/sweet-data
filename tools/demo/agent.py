@@ -48,20 +48,25 @@ def width() -> int:
 
 
 def wrap(text: str, indent: int) -> list[str]:
+    """`text` in lines that fit the pane after `indent` (broken at spaces, not hyphens, so a
+    result's JSON isn't broken inside an id)."""
     lines = []
     for paragraph in text.splitlines() or [""]:
-        lines += textwrap.wrap(paragraph, width() - indent - 1) or [""]
+        lines += textwrap.wrap(paragraph, width() - indent - 1, break_on_hyphens=False) or [""]
     return lines
 
 
 async def say(text: str) -> None:
-    """The person's message, typed out, on a band as wide as the pane."""
-    sys.stdout.write(f"{PROMPT}{DIM}> {RESET}{PROMPT}")
-    for ch in text:
-        sys.stdout.write(ch)
-        sys.stdout.flush()
-        await asyncio.sleep(TYPE_GAP)
-    sys.stdout.write(" " * max(width() - len(text) - 2, 0) + f"{RESET}\n\n")
+    """The person's message, typed out, on a band as wide as the pane (wrapped at words,
+    so the band runs under every line)."""
+    for n, line in enumerate(wrap(text, 2)):
+        sys.stdout.write(f"{PROMPT}{DIM}{'> ' if n == 0 else '  '}{RESET}{PROMPT}")
+        for ch in line:
+            sys.stdout.write(ch)
+            sys.stdout.flush()
+            await asyncio.sleep(TYPE_GAP)
+        sys.stdout.write(" " * max(width() - len(line) - 2, 0) + f"{RESET}\n")
+    sys.stdout.write("\n")
 
 
 def call_head(tool: str, args: dict[str, Any] | str) -> str:
