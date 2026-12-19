@@ -1,0 +1,276 @@
+---
+title: ""
+---
+
+Sweet Data puts your data on screen the moment you ask for it. Point the `sweet` command at a
+Parquet file with ten million rows, a folder of CSVs, a bucket in S3, a database, or a live
+feed, and the first rows are up in under a second. Then work with it, right there: each change
+shows you what it would do before it happens, it's kept as a step you can undo, switch off, or
+replay on next month's file, and your agent works in the same view you're looking at.
+
+```{=html}
+<link rel="stylesheet" href="assets/homepage.css">
+<script src="assets/homepage.js" defer></script>
+```
+
+::: {.sw-cta}
+[Get started](user_guide/02-quick-start.qmd){.sw-btn .sw-btn-primary}
+[Read the User Guide](user_guide/00-introduction.qmd){.sw-btn}
+[Browse the reference](reference/cli/index.qmd){.sw-btn}
+
+```{=html}
+<button type="button" class="sw-install" data-copy="pip install sweet-data" aria-label="Copy the install command">
+  <code><span class="sw-prompt">$</span> pip install sweet-data</code>
+  <i class="bi bi-clipboard" aria-hidden="true"></i>
+</button>
+```
+:::
+
+::: {.sw-screen}
+{{< termshow file="assets/termshow/open.termshow.json" autoplay="true" loop="true" controls="false" poster="4.7" >}}
+:::
+
+```{=html}
+<div class="sw-stats" role="list">
+  <div class="sw-stat" role="listitem"><span class="sw-stat-num" data-count="10" data-suffix="M">10M</span><span class="sw-stat-label">rows on screen in half a second</span></div>
+  <div class="sw-stat" role="listitem"><span class="sw-stat-num" data-count="70" data-suffix=" ms">70 ms</span><span class="sw-stat-label">to sort all ten million</span></div>
+  <div class="sw-stat" role="listitem"><span class="sw-stat-num" data-count="8">8</span><span class="sw-stat-label">file formats, and four kinds of database</span></div>
+  <div class="sw-stat" role="listitem"><span class="sw-stat-num" data-count="24">24</span><span class="sw-stat-label">tools for your agent</span></div>
+  <div class="sw-stat" role="listitem"><span class="sw-stat-num" data-count="4">4</span><span class="sw-stat-label">kinds of code a pipeline becomes</span></div>
+</div>
+```
+
+## Open anything, fast {.sw-heading data-eyebrow="Open"}
+
+Files, globs, folders, buckets, Hugging Face datasets, URLs, databases, and stdin all open the
+same way. Big and remote data is scanned lazily with Polars, so Sweet reads what the screen
+needs rather than the whole thing, and the statistics over every row fill in behind you. Each
+column is headed by its type, its share of nulls, and a sparkline of its values.
+
+```{=html}
+<pre class="sw-term"><code><span class="sw-p">$</span> sweet sales.csv
+<span class="sw-p">$</span> sweet <span class="sw-s">'logs/2026-*.parquet'</span> customers.xlsx   <span class="sw-c"># a glob and a workbook, as two sheets</span>
+<span class="sw-p">$</span> sweet s3://bucket/events/*.parquet           <span class="sw-c"># or gs://, or az://</span>
+<span class="sw-p">$</span> sweet hf://datasets/org/name                 <span class="sw-c"># a Hugging Face dataset</span>
+<span class="sw-p">$</span> sweet shop.duckdb app.sqlite                 <span class="sw-c"># a sheet for each table and view</span>
+<span class="sw-p">$</span> sweet postgres://user@host:5432/analytics    <span class="sw-c"># or mysql://, read-only</span>
+<span class="sw-p">$</span> cat data.csv | sweet</code></pre>
+```
+
+A database opens with a sheet for each of its tables and views, and **Query database…** runs
+SQL in it, in its own dialect, and opens the rows as a new sheet:
+
+```{=html}
+<div class="sw-screen" data-src="assets/termshow/databases.termshow.json"></div>
+```
+
+[Opening data →](user_guide/10-opening-data.qmd){.sw-more}
+[Databases →](user_guide/11-databases.qmd){.sw-more}
+[Big data →](user_guide/14-big-data.qmd){.sw-more}
+
+## Every change, previewed {.sw-heading data-eyebrow="Edit"}
+
+Each edit is one key. `F` fills a column's nulls, `C` changes its type (reading "\$1,234.50" as
+the number in it, if you like), and `D` drops duplicate rows, and each shows you what it would
+change first: changed cells are marked and removed rows are struck through, until `a` accepts
+it. Every change is a step, so you can undo it, switch it off, or read it as code.
+
+```{=html}
+<div class="sw-screen" data-src="assets/termshow/edit.termshow.json"></div>
+```
+
+[Editing in steps →](user_guide/20-editing-in-steps.qmd){.sw-more}
+[Cells and the clipboard →](user_guide/23-cells-and-clipboard.qmd){.sw-more}
+[Find and replace →](user_guide/24-find-and-replace.qmd){.sw-more}
+
+## Write steps the way you'd say them {.sw-heading data-eyebrow="Steps"}
+
+Press `:` and write a step as a line: `filter region = 'West' | sort -revenue`, or
+`aggregate by region: total = sum(revenue)`. As you type, the line below says how the step is
+written and which columns fit, and `Tab` finishes the word.
+
+```{=html}
+<div class="sw-screen" data-src="assets/termshow/command-line.termshow.json"></div>
+```
+
+The same line is how a step is written everywhere else, too: in a pipeline file, in the
+shell, in an agent's proposal, and in Python.
+
+```{=html}
+<div class="sw-lines">
+  <div class="sw-place"><span class="sw-place-name">In the viewer</span><code>:<span class="sw-line">filter fare &gt;= 0</span></code></div>
+  <div class="sw-place"><span class="sw-place-name">In the shell</span><code>sweet do trips.parquet "<span class="sw-line">filter fare &gt;= 0</span>"</code></div>
+  <div class="sw-place"><span class="sw-place-name">In a pipeline file</span><code>- do: "<span class="sw-line">filter fare &gt;= 0</span>"</code></div>
+  <div class="sw-place"><span class="sw-place-name">In an agent's proposal</span><code>propose_step {"step": "<span class="sw-line">filter fare &gt;= 0</span>"}</code></div>
+  <div class="sw-place"><span class="sw-place-name">In Python</span><code>ws.do("<span class="sw-line">filter fare &gt;= 0</span>")</code></div>
+</div>
+```
+
+[Steps as lines →](user_guide/21-steps-as-lines.qmd){.sw-more}
+[The steps panel →](user_guide/22-steps-panel.qmd){.sw-more}
+
+## Your agent, in your view {.sw-heading data-eyebrow="Agents"}
+
+Open your data in one pane and your agent (Claude Code, Cursor, or any MCP client) in
+another, or ask the agent to open it beside itself. `sweet mcp` attaches it to the viewer
+you're looking at, so you see each row it reads and each cell it points at, and nothing it
+suggests touches your data until you accept it.
+
+```{=html}
+<div class="sw-screen" data-src="assets/termshow/agent-review.termshow.json"></div>
+
+<div class="sw-cards">
+  <a class="sw-card" href="user-guide/proposals.html">
+    <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2"/></svg>
+    <span class="sw-card-title">Proposals, not changes</span>
+    <span class="sw-card-text">An agent's steps wait for you: <code>a</code> accepts one, <code>r</code> rejects it, and the steps panel previews each first.</span>
+  </a>
+  <a class="sw-card" href="user-guide/privacy-and-masks.html">
+    <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
+    <span class="sw-card-title">Masks it can't loosen</span>
+    <span class="sw-card-text"><code>m</code> masks a column, so the agent sees <code>•••</code> where you see the data. It can tighten a mask, but never loosen one.</span>
+  </a>
+  <a class="sw-card" href="user-guide/agents-in-your-view.html">
+    <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
+    <span class="sw-card-title">You set its mode</span>
+    <span class="sw-card-text"><code>M</code> goes from read-only to propose to auto, and <code>Ctrl+X</code> stops the agent at once.</span>
+  </a>
+</div>
+```
+
+[Agents in your view →](user_guide/40-agents-in-your-view.qmd){.sw-more}
+[Privacy and masks →](user_guide/42-privacy-and-masks.qmd){.sw-more}
+
+## An agent that shows its work {.sw-heading data-eyebrow="Lessons"}
+
+Ask an agent to demonstrate, and each step it proposes shows as its diff, under a line saying
+what it did and the agent's note on why. `Space` accepts it and lets the agent go on. Saved
+as a pipeline, the demonstration keeps its notes, and `sweet demo` plays it back at your own
+pace, with or without the agent.
+
+```{=html}
+<div class="sw-screen" data-src="assets/termshow/agent-demonstrate.termshow.json"></div>
+```
+
+[Demonstrations →](user_guide/43-demonstrations.qmd){.sw-more}
+[Headless sessions →](user_guide/44-headless-sessions.qmd){.sw-more}
+
+## Live data, with alerts {.sw-heading data-eyebrow="Live"}
+
+Follow a growing file, piped stdin, or a WebSocket feed. The grid tails new rows, the headers
+update as they arrive, and your steps apply to the new rows as well. `Space` freezes the view
+and catches up again, and `A` adds an alert, a SQL condition every new row should meet.
+
+```{=html}
+<div class="sw-screen" data-src="assets/termshow/live.termshow.json" data-poster="23.6"></div>
+```
+
+[Live data →](user_guide/50-live-data.qmd){.sw-more}
+
+## Pipelines, and the shell {.sw-heading data-eyebrow="Shell"}
+
+Press `p` and the steps become a `.sweet.yaml` file, each one the line you'd write at `:`. Run
+it again on new data, turn it into Polars, SQL, a dbt model, or a marimo notebook, or check
+what it changed, with no viewer at all.
+
+```{=html}
+<div class="sw-screen" data-src="assets/termshow/cli-pipelines.termshow.json"></div>
+
+<pre class="sw-term"><code><span class="sw-p">$</span> sweet run signups.sweet.yaml -i signups_2027.parquet -o clean.parquet   <span class="sw-c"># replay it</span>
+<span class="sw-p">$</span> sweet compile signups.sweet.yaml --to polars -o clean.py                <span class="sw-c"># or sql, dbt, marimo</span>
+<span class="sw-p">$</span> sweet do sales.csv <span class="sw-s">"filter revenue &gt; 0"</span> <span class="sw-s">"sort -revenue"</span>                 <span class="sw-c"># steps, with no file</span>
+<span class="sw-p">$</span> sweet diff before.parquet after.parquet --key id                        <span class="sw-c"># what changed?</span>
+<span class="sw-p">$</span> sweet peek sales.csv                                                    <span class="sw-c"># a look, as text</span></code></pre>
+```
+
+[Pipelines →](user_guide/30-pipelines.qmd){.sw-more}
+[In the shell →](user_guide/32-in-the-shell.qmd){.sw-more}
+[The CLI reference →](reference/cli/index.qmd){.sw-more}
+
+## From Python {.sw-heading data-eyebrow="Python"}
+
+The same workspace, steps, and pipelines are a Python API.
+
+```python
+from sweet import Workspace
+
+ws = Workspace()
+ws.load("sales.csv")
+ws.do("filter revenue > 0 | sort -revenue")  # Steps as lines, as at `:`
+ws.select("region", "revenue")               # or as methods
+
+ws.export("clean.parquet")
+ws.save_pipeline("sales.sweet.yaml")  # Replay it with `sweet run`
+print(ws.pipeline().to_sql())         # One DuckDB query, step by step
+```
+
+[From Python →](user_guide/51-from-python.qmd){.sw-more}
+
+## Why Sweet Data? {.sw-heading data-eyebrow="Why"}
+
+What you'd usually do, struck through the way Sweet marks a row it's about to remove.
+
+```{=html}
+<div class="sw-why" role="table">
+  <div class="sw-why-row sw-why-head" role="row"><div role="columnheader">You want to</div><div class="sw-why-usual" role="columnheader">Usually</div><div class="sw-why-sweet" role="columnheader">With Sweet Data</div></div>
+  <div class="sw-why-row" role="row"><div class="sw-why-task" role="cell">Look at a 10-million-row Parquet file</div><div class="sw-why-usual" role="cell"><span>Start Python, read it, and print <code>.head()</code></span></div><div class="sw-why-sweet" role="cell"><code>sweet trips.parquet</code>, and it's on screen in under a second</div></div>
+  <div class="sw-why-row" role="row"><div class="sw-why-task" role="cell">See what's in a bucket</div><div class="sw-why-usual" role="cell"><span>Download the files first</span></div><div class="sw-why-sweet" role="cell"><code>sweet s3://bucket/events/*.parquet</code> scans them where they are</div></div>
+  <div class="sw-why-row" role="row"><div class="sw-why-task" role="cell">Look around a database</div><div class="sw-why-usual" role="cell"><span>Open a SQL client and query table by table</span></div><div class="sw-why-sweet" role="cell"><code>sweet shop.duckdb</code>, with every table and view a sheet</div></div>
+  <div class="sw-why-row" role="row"><div class="sw-why-task" role="cell">Tidy up a spreadsheet export</div><div class="sw-why-usual" role="cell"><span>Fix it by hand, with no record of what you did</span></div><div class="sw-why-sweet" role="cell">Previewed steps, saved as a pipeline you can rerun next month</div></div>
+  <div class="sw-why-row" role="row"><div class="sw-why-task" role="cell">Put the cleanup into production</div><div class="sw-why-usual" role="cell"><span>Rewrite it as code</span></div><div class="sw-why-sweet" role="cell"><code>sweet compile</code> writes it as Polars, SQL, a dbt model, or a marimo notebook</div></div>
+  <div class="sw-why-row" role="row"><div class="sw-why-task" role="cell">Get an agent's help</div><div class="sw-why-usual" role="cell"><span>Paste rows into a chat, or let it change files you can't see</span></div><div class="sw-why-sweet" role="cell">It works in your view, and nothing changes until you accept</div></div>
+  <div class="sw-why-row" role="row"><div class="sw-why-task" role="cell">Keep an eye on a feed</div><div class="sw-why-usual" role="cell"><span><code>tail -f</code> and squint</span></div><div class="sw-why-sweet" role="cell"><code>sweet --follow</code>, with columns, live headers, and alerts</div></div>
+</div>
+```
+
+## Find your way around {.sw-heading data-eyebrow="Guide"}
+
+```{=html}
+<div class="sw-cards">
+  <a class="sw-card" href="user-guide/opening-data.html">
+    <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M2 12s3.6-7 10-7 10 7 10 7-3.6 7-10 7S2 12 2 12Z"/><circle cx="12" cy="12" r="3"/></svg>
+    <span class="sw-card-title">Looking at data</span>
+    <span class="sw-card-text">Files, buckets, and databases; moving through ten million rows; the inspector and the overview.</span>
+  </a>
+  <a class="sw-card" href="user-guide/editing-in-steps.html">
+    <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L8 18l-4 1 1-4Z"/><path d="m14.5 5.5 3 3"/></svg>
+    <span class="sw-card-title">Editing</span>
+    <span class="sw-card-text">Cells, rows, and columns; previewed casts, fills, and dedupes; the steps panel; new sheets.</span>
+  </a>
+  <a class="sw-card" href="user-guide/pipelines.html">
+    <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/><path d="M6.5 10v3.5a2 2 0 0 0 2 2H14"/></svg>
+    <span class="sw-card-title">Pipelines and the shell</span>
+    <span class="sw-card-text">Steps saved as a file, replayed and compiled; <code>sweet do</code>, <code>peek</code>, <code>diff</code>, and <code>validate</code>.</span>
+  </a>
+  <a class="sw-card" href="user-guide/agents-in-your-view.html">
+    <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="8" width="16" height="12" rx="3"/><path d="M12 4v4M9 13v1.5M15 13v1.5M2 13v3M22 13v3"/></svg>
+    <span class="sw-card-title">Agents</span>
+    <span class="sw-card-text">An agent beside your view: its proposals, your masks, its demonstrations, and headless sessions.</span>
+  </a>
+  <a class="sw-card" href="user-guide/live-data.html">
+    <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>
+    <span class="sw-card-title">Live data</span>
+    <span class="sw-card-text">Growing files, stdin, and WebSockets, followed as rows arrive, with alerts on the new ones.</span>
+  </a>
+  <a class="sw-card" href="user-guide/keys.html">
+    <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
+    <span class="sw-card-title">Every key</span>
+    <span class="sw-card-text">Each key the viewer knows, on one page; <code>Ctrl+P</code> finds them all by name.</span>
+  </a>
+</div>
+```
+
+```{=html}
+<div class="sw-end">
+  <h2>Point it at your data</h2>
+  <p>Install it, and open the file you've been meaning to look at.</p>
+  <div class="sw-cta">
+    <a class="sw-btn sw-btn-primary" href="user-guide/quick-start.html">Get started</a>
+    <a class="sw-btn" href="user-guide/installation.html">Installation</a>
+    <button type="button" class="sw-install" data-copy="pip install sweet-data" aria-label="Copy the install command">
+      <code><span class="sw-prompt">$</span> pip install sweet-data</code>
+      <i class="bi bi-clipboard" aria-hidden="true"></i>
+    </button>
+  </div>
+</div>
+```
