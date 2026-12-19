@@ -1,0 +1,814 @@
+/* The homepage (with assets/homepage.js): the calls to action, the stats, the sections and
+   their recordings, the line written everywhere, the comparison, and the guide's cards */
+
+.gd-homepage {
+  --sw-ink: var(--gd-text-primary, #1f1720);
+  --sw-muted: var(--gd-text-muted, #6b6470);
+  --sw-surface: var(--gd-bg-secondary, #fbf6f8);
+  --sw-panel: var(--gd-bg-primary, #fff);
+  --sw-border: var(--gd-border-color, #eee3e8);
+  --sw-pink: #db2777;
+  --sw-pink-soft: rgba(255, 79, 154, 0.1);
+  --sw-pink-line: rgba(240, 54, 138, 0.45);
+  --sw-btn-bg: #1f1720;
+  --sw-btn-fg: #fff;
+  /* (The icing, from berry through pink to caramel) */
+  --sw-glaze: linear-gradient(90deg, #f0368a, #ff4f9a 38%, #ff8cc0 70%, #ffa62b);
+  --sw-shadow: 0 18px 40px -28px rgba(120, 20, 70, 0.45);
+  /* (A removed row, and a changed cell, as Sweet's previews mark them) */
+  --sw-removed: #c81e3a;
+  --sw-removed-soft: rgba(200, 30, 58, 0.06);
+  --sw-changed-soft: rgba(255, 79, 154, 0.11);
+  --sw-term: #1e1e1e;
+  --sw-mono: var(--bs-font-monospace, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  --sw-radius: 14px;
+}
+
+:is(body.quarto-dark, html.quarto-dark, [data-bs-theme="dark"]) .gd-homepage,
+body.quarto-dark.gd-homepage {
+  --sw-ink: var(--gd-text-primary, #f3e9ef);
+  --sw-muted: var(--gd-text-muted, #a79ba3);
+  --sw-surface: var(--gd-bg-secondary, #1b1519);
+  --sw-panel: var(--gd-bg-primary, #121013);
+  --sw-border: var(--gd-border-color, #3a2c35);
+  --sw-pink: #f9a8d4;
+  --sw-pink-soft: rgba(255, 140, 192, 0.12);
+  --sw-pink-line: rgba(255, 140, 192, 0.5);
+  --sw-btn-bg: #fbe7f1;
+  --sw-btn-fg: #1a1016;
+  --sw-shadow: 0 18px 40px -26px rgba(0, 0, 0, 0.9);
+  --sw-removed: #ff6b81;
+  --sw-removed-soft: rgba(255, 107, 129, 0.08);
+  --sw-changed-soft: rgba(255, 140, 192, 0.13);
+}
+
+/* ── The hero, the lead, the calls to action ──────────────────────────────────────────────── */
+
+.gd-homepage .gd-hero-tagline {
+  color: var(--sw-muted);
+  font-size: 1.3rem;
+}
+
+.gd-homepage #quarto-document-content > p:first-of-type {
+  font-size: 1.15rem;
+  line-height: 1.65;
+}
+
+.sw-cta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.6rem;
+  margin: 1.5rem 0 1.8rem;
+}
+
+.sw-cta > p {
+  display: contents;
+}
+
+.sw-btn {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  padding: 0.52rem 1.1rem;
+  border: 1px solid var(--sw-border);
+  border-radius: 999px;
+  background: var(--sw-panel);
+  font-weight: 600;
+  font-size: 0.95rem;
+  text-decoration: none;
+  transition:
+    border-color 0.15s,
+    transform 0.15s;
+}
+
+.gd-homepage a.sw-btn,
+.gd-homepage a.sw-btn:hover {
+  color: var(--sw-ink);
+  text-decoration: none;
+}
+
+.sw-btn:hover {
+  border-color: var(--sw-pink-line);
+  transform: translateY(-1px);
+}
+
+.gd-homepage a.sw-btn-primary,
+.gd-homepage a.sw-btn-primary:hover {
+  background: var(--sw-btn-bg);
+  border-color: var(--sw-btn-bg);
+  color: var(--sw-btn-fg);
+}
+
+/* (A glow of icing, on hover) */
+.sw-btn-primary::before {
+  content: "";
+  position: absolute;
+  inset: -3px;
+  z-index: -1;
+  border-radius: inherit;
+  background: var(--sw-glaze);
+  opacity: 0;
+  filter: blur(7px);
+  transition: opacity 0.25s;
+}
+
+.sw-btn-primary:hover::before {
+  opacity: 0.85;
+}
+
+.sw-install {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.7rem;
+  padding: 0.46rem 0.95rem;
+  border: 1px dashed var(--sw-border);
+  border-radius: 999px;
+  background: var(--sw-surface);
+  color: var(--sw-ink);
+  font-size: 0.9rem;
+  cursor: pointer;
+  transition: border-color 0.15s;
+}
+
+.sw-install:hover {
+  border-color: var(--sw-pink-line);
+}
+
+.gd-homepage .sw-install code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  font-size: 0.88rem;
+}
+
+.sw-prompt {
+  color: var(--sw-muted);
+  user-select: none;
+}
+
+.sw-install i {
+  color: var(--sw-muted);
+}
+
+.sw-install.sw-copied i {
+  color: var(--sw-pink);
+}
+
+/* ── The recordings ───────────────────────────────────────────────────────────────────────── */
+
+/* A recording on the homepage, on a glow of icing; the script puts the player in it as it
+   nears the screen (with its chapters below, to jump to) */
+.sw-screen {
+  position: relative;
+  margin: 1.4rem 0 1.2rem;
+}
+
+.sw-screen::before {
+  content: "";
+  position: absolute;
+  inset: 8% 4% -2%;
+  z-index: -1;
+  border-radius: 30px;
+  background: var(--sw-glaze);
+  filter: blur(38px);
+  opacity: 0.16;
+}
+
+:is(body.quarto-dark, html.quarto-dark, [data-bs-theme="dark"]) .sw-screen::before {
+  opacity: 0.22;
+}
+
+.gd-homepage .sw-screen .gd-termshow {
+  margin: 0;
+  border-radius: 12px;
+  box-shadow:
+    0 24px 50px -30px rgba(120, 20, 70, 0.55),
+    0 2px 6px -2px rgba(0, 0, 0, 0.25);
+}
+
+/* (Its place, until it's loaded: a terminal's color, with a shimmer of icing) */
+.sw-screen.sw-waiting {
+  min-height: 300px;
+  border-radius: 12px;
+  background: var(--sw-term);
+  overflow: hidden;
+}
+
+.sw-screen.sw-waiting::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgba(255, 140, 192, 0.1) 50%, transparent 70%);
+  background-size: 250% 100%;
+  animation: sw-shimmer 1.6s linear infinite;
+}
+
+@keyframes sw-shimmer {
+  from { background-position: 120% 0; }
+  to { background-position: -120% 0; }
+}
+
+.gd-homepage ol.sw-chapters {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(230px, 1fr));
+  gap: 0.4rem;
+  margin: 0.8rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.sw-chapters button {
+  position: relative;
+  display: flex;
+  gap: 0.55rem;
+  width: 100%;
+  height: 100%;
+  padding: 0.45rem 0.65rem 0.55rem;
+  border: 1px solid var(--sw-border);
+  border-radius: 10px;
+  background: var(--sw-panel);
+  color: var(--sw-muted);
+  font-size: 0.8rem;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+  overflow: hidden;
+  transition:
+    border-color 0.15s,
+    color 0.15s,
+    background 0.2s;
+}
+
+.sw-chapters button:hover {
+  border-color: var(--sw-pink-line);
+  color: var(--sw-ink);
+}
+
+.sw-chapters .sw-now button {
+  border-color: var(--sw-pink-line);
+  background: var(--sw-pink-soft);
+  color: var(--sw-ink);
+}
+
+.sw-ch-num {
+  color: var(--sw-pink);
+  font-family: var(--sw-mono);
+  font-weight: 700;
+}
+
+.gd-homepage .sw-chapters kbd {
+  margin-right: 0.25rem;
+  padding: 0 0.3rem;
+  border: 1px solid var(--sw-border);
+  border-radius: 4px;
+  background: var(--sw-surface);
+  color: var(--sw-ink);
+  font-size: 0.74rem;
+  box-shadow: none;
+}
+
+/* (How far the recording is into the chapter) */
+.sw-chapters button::after {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 2px;
+  background: var(--sw-glaze);
+  transform-origin: left;
+  transform: scaleX(var(--sw-p, 0));
+}
+
+/* ── The stats ────────────────────────────────────────────────────────────────────────────── */
+
+.sw-stats {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  margin: 1.6rem 0 1rem;
+  border: 1px solid var(--sw-border);
+  border-radius: var(--sw-radius);
+  background: color-mix(in srgb, var(--sw-panel) 80%, transparent);
+  overflow: hidden;
+}
+
+/* (A line of icing along the top, poured in as the numbers count) */
+.sw-stats::before {
+  content: "";
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 3px;
+  background: var(--sw-glaze);
+  transform-origin: left;
+  transform: scaleX(var(--sw-drawn, 1));
+  transition: transform 1.6s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.sw-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  padding: 1rem 0.9rem 0.85rem;
+  border-left: 1px solid var(--sw-border);
+}
+
+.sw-stat:first-child {
+  border-left: 0;
+}
+
+.sw-stat-num {
+  font-family: var(--sw-mono);
+  font-size: 1.55rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.15;
+  letter-spacing: -0.02em;
+  background: var(--sw-glaze);
+  background-size: 500% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  white-space: nowrap;
+}
+
+.sw-stat:nth-child(1) .sw-stat-num { background-position: 0% 0; }
+.sw-stat:nth-child(2) .sw-stat-num { background-position: 25% 0; }
+.sw-stat:nth-child(3) .sw-stat-num { background-position: 50% 0; }
+.sw-stat:nth-child(4) .sw-stat-num { background-position: 75% 0; }
+.sw-stat:nth-child(5) .sw-stat-num { background-position: 100% 0; }
+
+.sw-stat-label {
+  color: var(--sw-muted);
+  font-size: 0.8rem;
+  line-height: 1.3;
+}
+
+/* ── Section headings ─────────────────────────────────────────────────────────────────────── */
+
+.gd-homepage section.sw-heading {
+  margin-top: 4.4rem;
+}
+
+.gd-homepage section.sw-heading > h2 {
+  margin-top: 0.35rem;
+  border-bottom: 0;
+  font-size: 1.95rem;
+  font-weight: 700;
+  letter-spacing: -0.025em;
+}
+
+.sw-eyebrow {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  color: var(--sw-muted);
+  font-family: var(--sw-mono);
+  font-size: 0.74rem;
+  letter-spacing: 0.18em;
+  text-transform: uppercase;
+}
+
+.sw-eyebrow-num {
+  color: var(--sw-pink);
+  font-weight: 700;
+}
+
+/* (A line of icing with a drip off it, poured as the section comes into view) */
+.sw-eyebrow svg {
+  width: 46px;
+  height: 14px;
+  overflow: visible;
+}
+
+.sw-eyebrow svg path {
+  fill: none;
+  stroke: var(--sw-pink);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-dasharray: 70;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset 0.6s cubic-bezier(0.7, 0, 0.3, 1) 0.15s;
+}
+
+.sw-armed .sw-eyebrow svg path {
+  stroke-dashoffset: 70;
+}
+
+.sw-armed .sw-eyebrow.sw-in svg path {
+  stroke-dashoffset: 0;
+}
+
+/* Things that rise into place as they come into view (only when the script has armed them) */
+.sw-rise {
+  opacity: 0;
+  transform: translateY(18px);
+  transition:
+    opacity 0.7s ease,
+    transform 0.8s cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition-delay: calc(var(--sw-delay, 0) * 1ms);
+}
+
+.sw-rise.sw-in {
+  opacity: 1;
+  transform: none;
+}
+
+.gd-homepage a.sw-more {
+  display: inline-flex;
+  margin: 0.2rem 0.4rem 0 0;
+  padding: 0.22rem 0.7rem;
+  border: 1px solid var(--sw-border);
+  border-radius: 999px;
+  color: var(--sw-ink);
+  font-size: 0.84rem;
+  font-weight: 600;
+  text-decoration: none;
+  transition: border-color 0.15s;
+}
+
+.gd-homepage a.sw-more:hover {
+  border-color: var(--sw-pink-line);
+}
+
+/* Terminal text written out on the page (commands, a pipeline file) */
+.gd-homepage pre.sw-term {
+  margin: 1rem 0;
+  padding: 0.9rem 1.1rem;
+  border: 0;
+  border-radius: 12px;
+  background: var(--sw-term);
+  color: #e0e0e0;
+  font-size: 0.84rem;
+  line-height: 1.6;
+  overflow-x: auto;
+}
+
+.gd-homepage pre.sw-term code {
+  padding: 0;
+  background: none;
+  color: inherit;
+  white-space: pre;
+}
+
+.sw-term .sw-c { color: #8a8590; }
+.sw-term .sw-p { color: #ff4f9a; user-select: none; }
+.sw-term .sw-s { color: #ffb3d4; }
+.sw-term .sw-k { color: #ffa62b; }
+
+/* ── One line, everywhere ─────────────────────────────────────────────────────────────────── */
+
+/* (A terminal's worth of places, one to a row, with the line typed into each at once) */
+.sw-lines {
+  margin: 1.3rem 0 1rem;
+  padding: 0.5rem 0;
+  border-radius: 12px;
+  background: var(--sw-term);
+  overflow-x: auto;
+}
+
+.sw-place {
+  display: grid;
+  grid-template-columns: 12.5rem 1fr;
+  align-items: baseline;
+  gap: 1rem;
+  padding: 0.42rem 1.1rem;
+}
+
+.sw-place + .sw-place {
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.sw-place-name {
+  color: #8a8590;
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.gd-homepage .sw-place code {
+  padding: 0;
+  background: none;
+  color: #cfc7cc;
+  font-size: 0.84rem;
+  white-space: pre;
+}
+
+.sw-place .sw-line {
+  color: #ff8cc0;
+  font-weight: 600;
+}
+
+/* (The cursor, while it's typed) */
+.sw-place .sw-line::after {
+  content: "";
+  display: none;
+  width: 0.5em;
+  height: 1.05em;
+  margin-left: 1px;
+  vertical-align: -0.15em;
+  background: #ff4f9a;
+  opacity: 0.85;
+}
+
+.sw-typing .sw-line::after {
+  display: inline-block;
+}
+
+/* ── Why Sweet Data: what you'd usually do, struck through as a removed row ───────────────── */
+
+.gd-homepage .sw-why {
+  margin: 1.3rem 0 1rem;
+  border: 1px solid var(--sw-border);
+  border-radius: var(--sw-radius);
+  overflow: hidden;
+  font-size: 0.92rem;
+}
+
+.sw-why-row {
+  display: grid;
+  grid-template-columns: 1fr 1.15fr 1.35fr;
+  border-top: 1px solid var(--sw-border);
+}
+
+.sw-why-row:first-child {
+  border-top: 0;
+}
+
+.sw-why-row > div {
+  padding: 0.7rem 0.9rem;
+  line-height: 1.45;
+}
+
+.sw-why-head > div {
+  color: var(--sw-muted);
+  font-size: 0.74rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.sw-why-task {
+  font-weight: 600;
+}
+
+.sw-why-row .sw-why-usual {
+  background: var(--sw-removed-soft);
+  color: var(--sw-muted);
+}
+
+.sw-why-row:not(.sw-why-head) .sw-why-usual span {
+  text-decoration: line-through;
+  text-decoration-color: var(--sw-removed);
+  text-decoration-thickness: 1.5px;
+}
+
+.sw-why-row .sw-why-sweet {
+  border-left: 3px solid var(--sw-pink-line);
+  background: var(--sw-changed-soft);
+}
+
+.gd-homepage .sw-why code {
+  font-size: 0.82rem;
+}
+
+/* ── Cards ────────────────────────────────────────────────────────────────────────────────── */
+
+.sw-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.8rem;
+  margin: 1.4rem 0 1rem;
+}
+
+.gd-homepage a.sw-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding: 1.05rem 1.1rem 1.1rem;
+  border: 1px solid var(--sw-border);
+  border-radius: var(--sw-radius);
+  background: var(--sw-panel);
+  color: var(--sw-ink);
+  text-decoration: none;
+  overflow: hidden;
+  transition:
+    transform 0.2s,
+    box-shadow 0.3s,
+    border-color 0.2s;
+}
+
+/* (On hover, a border of icing, and a drip from the top edge) */
+.sw-card::before {
+  content: "";
+  position: absolute;
+  inset: -1px;
+  padding: 1px;
+  border-radius: inherit;
+  background: var(--sw-glaze);
+  -webkit-mask:
+    linear-gradient(#000 0 0) content-box,
+    linear-gradient(#000 0 0);
+  -webkit-mask-composite: xor;
+  mask:
+    linear-gradient(#000 0 0) content-box exclude,
+    linear-gradient(#000 0 0);
+  opacity: 0;
+  transition: opacity 0.25s;
+  pointer-events: none;
+}
+
+.sw-card::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  right: 28px;
+  width: 7px;
+  height: 26px;
+  border-radius: 0 0 4px 4px;
+  background: linear-gradient(#ff4f9a, #ff8cc0);
+  transform: scaleY(0);
+  transform-origin: top;
+  transition: transform 0.35s cubic-bezier(0.3, 1.4, 0.5, 1);
+  pointer-events: none;
+}
+
+.gd-homepage a.sw-card:hover {
+  transform: translateY(-3px);
+  box-shadow: var(--sw-shadow);
+  color: var(--sw-ink);
+}
+
+.sw-card:hover::before {
+  opacity: 1;
+}
+
+.sw-card:hover::after {
+  transform: scaleY(1);
+}
+
+.sw-icon {
+  width: 30px;
+  height: 30px;
+  margin-bottom: 0.3rem;
+  overflow: visible;
+}
+
+.sw-icon path,
+.sw-icon circle,
+.sw-icon rect {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  transition: stroke 0.2s;
+}
+
+.sw-card:hover .sw-icon :is(path, circle, rect) {
+  stroke: var(--sw-pink);
+}
+
+.sw-card-title {
+  font-weight: 700;
+  font-size: 1.02rem;
+}
+
+.sw-card-text {
+  color: var(--sw-muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+
+.gd-homepage .sw-card-text code {
+  padding: 0 0.2em;
+  font-size: 0.8rem;
+}
+
+/* The last call to action */
+.sw-end {
+  position: relative;
+  margin: 4.5rem 0 1rem;
+  padding: 2.2rem 1.5rem 2rem;
+  border: 1px solid var(--sw-border);
+  border-radius: 20px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, var(--sw-changed-soft), transparent 60%),
+    radial-gradient(100% 120% at 100% 100%, rgba(255, 166, 43, 0.1), transparent 60%),
+    var(--sw-panel);
+  text-align: center;
+  overflow: hidden;
+}
+
+.gd-homepage .sw-end h2 {
+  margin: 0 0 0.5rem;
+  border: 0;
+  font-size: 1.7rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.gd-homepage .sw-end p {
+  max-width: 560px;
+  margin: 0 auto;
+  color: var(--sw-muted);
+}
+
+.sw-end .sw-cta {
+  justify-content: center;
+  margin-bottom: 0;
+}
+
+/* ── Smaller screens ──────────────────────────────────────────────────────────────────────── */
+
+@media (max-width: 900px) {
+  .sw-stats {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .sw-stat:nth-child(4) {
+    border-left: 0;
+  }
+
+  .sw-stat:nth-child(n + 4) {
+    border-top: 1px solid var(--sw-border);
+  }
+
+  .sw-cards {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .sw-stats {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .sw-stat:nth-child(n) {
+    border-left: 1px solid var(--sw-border);
+    border-top: 1px solid var(--sw-border);
+  }
+
+  .sw-stat:nth-child(odd) {
+    border-left: 0;
+  }
+
+  .sw-stat:nth-child(-n + 2) {
+    border-top: 0;
+  }
+
+  .sw-cards,
+  .sw-why-row {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .sw-why-head {
+    display: none;
+  }
+
+  .sw-place {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.2rem;
+  }
+
+  .sw-why-row .sw-why-sweet {
+    border-left: 0;
+    border-top: 2px solid var(--sw-pink-line);
+  }
+
+  .gd-homepage section.sw-heading > h2 {
+    font-size: 1.6rem;
+  }
+}
+
+/* ── Reduced motion: everything in place, at once ─────────────────────────────────────────── */
+
+@media (prefers-reduced-motion: reduce) {
+  .sw-rise {
+    opacity: 1;
+    transform: none;
+    transition: none;
+  }
+
+  .sw-armed .sw-eyebrow svg path {
+    stroke-dashoffset: 0;
+    transition: none;
+  }
+
+  .sw-screen.sw-waiting::after {
+    animation: none;
+  }
+}
+
+@media print {
+  .sw-screen::before {
+    display: none;
+  }
+}
