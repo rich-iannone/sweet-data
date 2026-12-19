@@ -95,6 +95,33 @@ class TestKeyedDiff:
         with pytest.raises(ValueError, match="not in both"):
             diff_frames(pl.DataFrame({"a": [1]}), pl.DataFrame({"b": [1]}), key="a")
 
+    def test_a_key_that_repeats(self):
+        """Matching by a key that repeats would pair every row of a value with every other
+        (four rows each, East twice, said "rows: 6 → 6"), so it's an error, naming the
+        value on the most rows. Rows with a missing key match nothing, so they're fine."""
+        before = pl.DataFrame(
+            {"region": ["East", "West", "East", None, None], "v": [1, 2, 3, 4, 5]}
+        )
+        after = pl.DataFrame({"region": ["East", "West", "North"], "v": [1, 2, 3]})
+        with pytest.raises(
+            ValueError, match=r"^Key region isn't unique in the first table: 'East' is on 2 rows$"
+        ):
+            diff_frames(before, after, key="region")
+        with pytest.raises(ValueError, match="in the second table"):
+            diff_frames(after, before.lazy(), key="region")
+        d = diff_frames(
+            after, after.with_columns(pl.lit(None, pl.String).alias("region")), key="region"
+        )
+        assert (d.rows_removed, d.rows_added) == (3, 3)
+        pairs = pl.DataFrame({"a": [1, 1, 2, 2, 2], "b": ["x", "x", "y", "y", "y"]})
+        with pytest.raises(
+            ValueError, match=r"Key \(a, b\) isn't unique .*: \(2, 'y'\) is on 3 rows"
+        ):
+            diff_frames(pairs, pairs, key=["a", "b"])
+        # (A step's rows can repeat a row id, as a join's matches do)
+        lineage = pl.DataFrame({ROW_ID: [0, 1, 1], "v": [1, 2, 2]})
+        assert diff_frames(lineage.head(2), lineage, key=[ROW_ID]).rows_after == 3
+
     def test_without_key_counts_only(self):
         d = diff_frames(pl.DataFrame({"a": [1, 2]}), pl.DataFrame({"a": [1]}))
         assert d.key is None and d.frame is None

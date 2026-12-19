@@ -339,6 +339,31 @@ def _differs(old: pl.Expr, new: pl.Expr, source: pl.DataType, target: pl.DataTyp
     return ~(old.is_null() & new.is_null())
 
 
+def check_key(frame: pl.DataFrame | pl.LazyFrame, keys: list[str], where: str) -> None:
+    """Raise ValueError if `keys` don't pick out one row each in `frame` (rows with a
+    missing key match nothing, so they're left out): matching rows by a key that repeats
+    would pair every one of a value's rows with every other's."""
+    repeated = (
+        frame.lazy()
+        .drop_nulls(keys)
+        .group_by(keys)
+        .agg(pl.len().alias("__sweet_n"))
+        .filter(pl.col("__sweet_n") > 1)
+        .sort("__sweet_n", *keys, descending=[True] + [False] * len(keys))
+        .head(1)
+        .collect()
+    )
+    if repeated.height:
+        row = repeated.row(0, named=True)
+        name, value = keys[0], repr(row[keys[0]])
+        if len(keys) > 1:
+            name = f"({', '.join(keys)})"
+            value = f"({', '.join(repr(row[k]) for k in keys)})"
+        raise ValueError(
+            f"Key {name} isn't unique {where}: {value} is on {row['__sweet_n']:,} rows"
+        )
+
+
 def diff_frames(
     before: pl.DataFrame | pl.LazyFrame,
     after: pl.DataFrame | pl.LazyFrame,
@@ -349,8 +374,9 @@ def diff_frames(
     """Compare `before` and `after`.
 
     Args:
-        key: Column(s) identifying rows in both frames. Without a key, only
-            schema and row counts are compared (`frame` is None).
+        key: Column(s) identifying rows in both frames (one row each, or it raises
+            ValueError). Without a key, only schema and row counts are compared
+            (`frame` is None).
         reordered: Whether matched rows changed order. Computed for lineage
             (ROW_ID) diffs if not given.
     """
@@ -380,6 +406,9 @@ def diff_frames(
         raise ValueError(f"Key column(s) not in both tables: {', '.join(missing)}")
 
     lineage = keys == [ROW_ID]
+    if not lineage:  # (A step's rows can repeat a row id, as a join's matches do)
+        check_key(b, keys, "in the first table")
+        check_key(a, keys, "in the second table")
     if lineage and reordered is None:
         reordered = bool(
             a.select((pl.col(ROW_ID).drop_nulls().diff() < 0).any()).collect().item() or False

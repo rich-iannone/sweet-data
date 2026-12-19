@@ -1,0 +1,213 @@
+title: "Sweet R2 · the 1.0 release"
+summary: >
+  This round makes the 1.0 release: the package is marked Production/Stable, the Claude Code
+  plugin's version is 1.0.0 like the package's, the README's count of agents' tools is right,
+  and `python -m tools.launch 1.0.0` makes the launch GIF (the video came with PR 10). Trying
+  the built wheel in a fresh environment found one bug: `sweet diff --key` with a column
+  whose values repeat paired every row of a value with every other's, so two files of four
+  rows, East on two, said "rows: 6 → 6". Now it says the key isn't unique, naming the value,
+  and exits 2. The viewer itself doesn't change, so there's no "before" here. These scenes
+  are R2's highlights that the video and the launch GIF don't show, recorded from this
+  branch, as stills for the release notes. The two with an agent were recorded live, in a
+  scratch Rex session, with a scripted agent talking to `sweet mcp` over stdio, as Claude
+  Code does.
+base: main
+data: data.py
+
+scenes:
+  - id: line
+    title: Steps written as lines, at `:`
+    note: >
+      240 sales lines. `:` opens a command line under the grid, and two steps go on one
+      line, between a `|`: the West's sales, biggest first.
+    size: [110, 28]
+    open: [sales.csv]
+    steps:
+      - press: colon
+        still: false
+      - type: "filter reg"
+        caption: >
+          As a line is typed, the hint below says how the step is written and which columns
+          fit, and `Tab` finishes the word
+        highlight: CommandLine
+      - press: tab
+        still: false
+      - type: " = 'West' | sort -revenue"
+        still: false
+      - press: enter
+        caption: >
+          Both steps apply: the West's 60 sales, biggest first (`u` undoes them one at a
+          time). The same lines work in pipelines, `sweet do`, an agent's proposals, and
+          Python
+        highlight:
+          - column: revenue
+          - match: "60 rows[^│]*?cols"
+
+  - id: stack
+    title: An agent's proposals stack, and `a` accepts them from the grid
+    note: >
+      The agent opens an invoice beside itself, its amounts and discounts text like
+      "$1,234.50" and "15%". It proposes reading them as numbers, then a net column computed
+      from them, and waits. The person presses `a` twice.
+    rex: true
+    files: [invoice.csv]
+    panes: [[58, 30], [96, 30]]
+    chat:
+      - say: >-
+          The amounts and discounts in invoice.csv are text. Open it beside you, make them
+          numbers, and add each line's net amount.
+      - call: launch_session
+        args: {targets: [invoice.csv]}
+        lines: 2
+        pause: 3
+      - call: propose_step
+        args: {step: "cast amount, discount: Float64 numbers in text"}
+        lines: 3
+        pause: 2.5
+      - call: propose_step
+        args: {step: "mutate net = round(amount * (100 - discount) / 100, 2)"}
+        lines: 3
+        pause: 3
+      - reply: >-
+          I've proposed two steps: reading the amounts and discounts as numbers, then a net
+          column computed from them. Press a in Sweet to accept each one.
+        pause: 1
+      - call: wait
+        args: {timeout: 120}
+        lines: 4
+      - reply: >-
+          Both are in. The refund, ($14.25), reads as -14.25, so its net amount is negative
+          too.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1.5
+        still: false
+      - turn: 4
+        settle: 1.2
+        caption: >
+          The net column is checked on top of the pending cast, before anything is accepted,
+          and one toast lists what the agent proposes, with the keys that decide it
+        highlight:
+          - match: "on top of 1(?: pending)?"
+          - match: "agent:claude proposes 2 steps"
+      - turn: 5
+        until: "● wait\\("
+        settle: 1.5
+        still: false
+      - send: a
+        until: "Accepted cast"
+        timeout: 5
+        still: false
+      - send: a
+        turn: 6
+        settle: 1.2
+        caption: >
+          Pressing `a` twice on the grid accepts both, oldest first, and `wait` tells the
+          agent: each line's net, after its discount
+        highlight:
+          - match: "Accepted \\[\\w+\\] mutate[^│]*[^│ ]"
+          - match: "\\bnet(?= *│ *$)"
+      - turn: 7
+        settle: 2
+        hold: 3
+        still: false
+
+  - id: reshape
+    title: Summarize and reshape, as steps
+    note: >
+      The same 240 sales lines, totaled by region and month and pivoted, on one line at `:`.
+    size: [110, 26]
+    open: [sales.csv]
+    steps:
+      - press: colon
+        still: false
+      - type: "aggregate by region, month: total = sum(revenue) | pivot region by month: total"
+        still: false
+      - press: enter
+        caption: >
+          Two steps make a table of revenue with a row for each region and a column for each
+          month. `aggregate`, `pivot` and `unpivot`, `split`, `combine`, `bin`, `slice`,
+          `sample`, and `concat` are new kinds of step
+        highlight:
+          - match: "4 rows[^│]*?cols"
+          - column: 2026-01
+      - press: t L
+        caption: >
+          Like every step, they compile to Polars and to DuckDB SQL: `L` in the steps panel
+          shows the aggregate as a SELECT and the pivot as DuckDB's PIVOT
+        highlight:
+          - match: 'SELECT "region", "month", sum\(revenue\)'
+          - match: 'PIVOT \(SELECT[^…│]*…?'
+
+  - id: new
+    title: A sheet from scratch
+    note: >
+      With nothing open, `Ctrl+N` starts an empty sheet to type into (`sweet new` does it
+      from the shell, with the columns, types, or rows given).
+    size: [100, 22]
+    open: []
+    steps:
+      - press: ctrl+n
+        caption: >
+          An empty sheet of text columns, and the toast says how to fill it
+        highlight: Toast
+      - press: enter
+        still: false
+      - type: East
+        still: false
+      - press: enter right enter
+        still: false
+      - type: "120"
+        still: false
+      - press: enter
+        caption: >
+          A column's first value sets its type: **column_2** became whole numbers when 120
+          was typed in. Saved as a pipeline, the sheet keeps its rows, so `sweet run` replays
+          it with no file
+        highlight:
+          - column: column_2
+
+  - id: chat
+    title: An agent shows the person what it saw, with `sweet peek` and `sweet do`
+    note: >
+      Asked what's in the sales lines, the agent runs `sweet peek` in its shell, and then
+      `sweet do` for the totals by region. Both print plain text tables, sized to fit and
+      kept under a budget of tokens, so the agent can show them in the chat.
+    rex: true
+    files: [sales.csv]
+    panes: [[100, 31]]
+    chat:
+      - say: What's in sales.csv? And which region sold the most?
+      - bash: sweet peek sales.csv -n 4
+        lines: 15
+        timeout: 8
+        pause: 2
+      - bash: >-
+          sweet do sales.csv "aggregate by region: total = sum(revenue)" "sort -total"
+        lines: 11
+        timeout: 8
+        pause: 2
+      - reply: >-
+          240 sales lines from four regions over the first half of 2026. The West sold the
+          most, 33,960, but only just: the North, last, sold 33,120.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          `sweet peek` prints each column's name, type (and share of nulls, if it has any),
+          and a sparkline over every row, then the first rows, as text fitted to the pane
+        highlight:
+          - match: "sales\\.csv: 240 rows × 5 columns"
+      - turn: 3
+        settle: 1
+        caption: >
+          `sweet do` runs steps written as lines and prints the result the same way. Every
+          command takes `--json`, and exits 0, 1 (it found something), or 2 (it couldn't run)
+        highlight:
+          - match: "✓ 2 step\\(s\\)[^│]*[^│ ]"
+      - turn: 4
+        settle: 1.5
+        hold: 3
+        still: false

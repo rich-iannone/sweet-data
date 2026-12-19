@@ -305,6 +305,10 @@ def _diff_by_keys(
     for kc in key_columns:
         if kc not in left.columns or kc not in right.columns:
             raise ValueError(f"Key column '{kc}' not found in both DataFrames")
+    from .diff import check_key
+
+    check_key(left, key_columns, "in the version compared")
+    check_key(right, key_columns, "in the current data")
 
     # Select shared columns for comparison
     left_sub = left.select(shared_cols)

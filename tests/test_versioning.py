@@ -191,6 +191,13 @@ class TestDiff:
         assert result.rows_removed == 1
         assert result.rows_added == 0
 
+    def test_key_based_diff_needs_a_key_that_doesnt_repeat(self):
+        twice = pl.concat([SAMPLE_DF, SAMPLE_DF.head(1)])
+        with pytest.raises(ValueError, match="Key id isn't unique in the current data: 1 is on 2"):
+            diff(SAMPLE_DF, twice, key_columns=["id"])
+        with pytest.raises(ValueError, match="in the version compared"):
+            diff(twice, SAMPLE_DF, key_columns=["id"])
+
     def test_sample_changes_positional(self):
         result = diff(SAMPLE_DF, MODIFIED_DF, max_sample=5)
         assert len(result.sample_changes) > 0

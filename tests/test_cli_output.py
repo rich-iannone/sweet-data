@@ -235,6 +235,11 @@ def test_checks_exit_1_when_they_find_something(orders, tmp_path):
     pl.read_csv(orders).head(5).write_csv(other)
     result = sweet("diff", orders, other, "--json")
     assert result.exit_code == 1 and json.loads(result.stdout)["rows"]["after"] == 5
+    result = sweet("diff", orders, other, "--key", "region")  # (Ten rows say East)
+    assert result.exit_code == 2
+    assert result.output == (
+        "Error: Key region isn't unique in the first table: 'East' is on 10 rows\n"
+    )
 
 
 def test_the_viewer_needs_a_terminal(orders, monkeypatch):
