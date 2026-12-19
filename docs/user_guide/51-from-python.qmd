@@ -1,0 +1,206 @@
+---
+title: "From Python"
+guide-section: "More"
+bread-crumbs: false
+tags: [Python, Pipelines]
+---
+
+# From Python
+
+What the viewer does, it does through a `Workspace`: sheets, the steps on each, proposals, and
+pipelines. It's a Python API, too, for a script, a notebook, or a test, with the same steps
+written the same way.
+
+```python
+from sweet import Workspace
+
+ws = Workspace()
+ws.load("fares.csv")
+ws.do("cast fare: Float64 numbers in text")
+ws.do("filter fare >= 0")
+ws.df
+```
+
+```text
+shape: (6, 3)
+┌──────┬──────┬─────┐
+│ trip ┆ fare ┆ tip │
+│ ---  ┆ ---  ┆ --- │
+│ i64  ┆ f64  ┆ f64 │
+╞══════╪══════╪═════╡
+│ 1    ┆ 12.5 ┆ 2.0 │
+│ 2    ┆ 8.0  ┆ 0.0 │
+│ 4    ┆ 31.2 ┆ 5.5 │
+│ 5    ┆ 15.0 ┆ 3.0 │
+│ 7    ┆ 22.4 ┆ 4.0 │
+│ 8    ┆ 7.25 ┆ 1.0 │
+└──────┴──────┴─────┘
+```
+
+## Loading data
+
+`load` opens a file, a URL (`https://`, `s3://`, and the like), or a table in a database, by
+the database's URL, as a new sheet named for it. `load_df` makes a sheet from a Polars
+DataFrame you have already:
+
+```python
+ws.load("https://example.com/fares.parquet", name="remote")
+# A database by its URL: duckdb:///, sqlite:///, postgres://, or mysql://
+ws.load("duckdb:///shop.duckdb", table="orders")
+ws.load_df(df, name="sample")
+```
+
+The first sheet you load is the active one, which the other methods work on, until `switch`
+makes another one active (see [Sheets](#sheets)). `ws.df` is the active sheet's data, as a
+Polars DataFrame, `ws.shape` its rows and columns, and `ws.schema` its column types:
+
+```python
+ws.schema
+```
+
+```text
+{'trip': 'Int64', 'fare': 'String', 'tip': 'Float64'}
+```
+
+## Steps
+
+`do` takes steps as lines, written as they are at the viewer's `:` (see
+[Steps as lines](21-steps-as-lines.qmd)). Several go on lines of their own, or between `|`s, and
+they apply in turn. If one fails, none of them is applied, and the error says which:
+
+```python
+ws.do("sort -fare | slice 0 2")
+```
+
+```text
+StepError: Step 2 of 2 (slice 0 2): After "slice 0": expected "from", not "2". Write it like: slice first 100
+```
+
+Each method returns the workspace, so they chain:
+
+```python
+ws = (
+    Workspace()
+    .load("fares.csv")
+    .do("cast fare: Float64 numbers in text | filter fare >= 0")
+    .select("trip", "fare")
+    .sort("fare", descending=True)
+)
+```
+
+Some steps have methods of their own, too:
+
+| Method | Makes |
+|--------|-------|
+| `select("trip", "fare")` | A `select` step, keeping those columns |
+| `sort("fare", descending=True)` | A `sort` step |
+| `filter("pl.col('fare') > 20")` | A `filter` step, from a Polars expression |
+| `query("select trip, fare + tip as total from fares")` | A step of SQL, on the sheet (by its name) |
+| `transform("df.with_columns(pl.col('fare').round(0))")` | A step of Polars code, on `df` |
+
+`steps()` lists a sheet's steps, each with its `label`, `author`, `note`, and whether it's
+`enabled`. `undo()` and `redo()` work as `u` and `U` do in the viewer.
+
+## Proposals
+
+`propose` records a step as a proposal, as an agent's comes to you in the viewer, and `accept`
+and `reject` decide it (see [Proposals](41-proposals.qmd)). A proposal is checked on top of the
+ones before it, and they apply in order:
+
+```python
+p = ws.propose(
+    {"do": "mutate total = fare + tip", "note": "Fare and tip together."},
+    author="agent:claude",
+)
+[q.step.label for q in ws.pending()]   # ['mutate total = fare + tip']
+ws.accept(p.id)
+```
+
+## Sheets
+
+`branch` copies the active sheet, steps and all, as a new one to try something on, and makes
+it the active one. `switch` makes another sheet the active one, and `sheet_names` lists them:
+
+```python
+ws.branch("big")
+ws.filter("pl.col('fare') > 20")
+ws.sheet_names    # ['fares', 'big']
+ws.switch("fares")
+```
+
+## Pipelines
+
+`pipeline()` is the active sheet's steps as a pipeline, and `save_pipeline` writes it as a
+`.sweet.yaml` file, for `sweet run` and the viewer to replay (see [Pipelines](30-pipelines.qmd)).
+A proposal you accepted keeps its note, and who made it:
+
+```python
+ws.save_pipeline("tidy-fares.sweet.yaml")
+```
+
+```yaml
+version: 2
+name: fares
+source:
+  path: fares.csv
+  format: csv
+schema:
+  trip: Int64
+  fare: String
+  tip: Float64
+steps:
+  - do: "cast fare: Float64 numbers in text"
+    id: c40ce4be
+  - do: filter fare >= 0
+    id: 90ce9699
+  - do: mutate total = fare + tip
+    id: 12823dc2
+    note: Fare and tip together.
+    author: agent:claude
+```
+
+A pipeline is code, too, as `sweet compile` writes it (see
+[Pipelines as code](31-pipelines-as-code.qmd)):
+
+```python
+# Or .to_sql(), .to_dbt(), or .to_marimo()
+print(ws.pipeline().to_polars_script())
+```
+
+And it runs on other data, as a DataFrame of the same columns:
+
+```python
+from sweet.core.pipeline import Pipeline
+
+Pipeline.load("tidy-fares.sweet.yaml").run(next_month)
+```
+
+## Saving the data
+
+`export` writes the active sheet, in the format its extension says, or to a database table:
+
+```python
+ws.export("fares-clean.parquet")
+# mode is "replace", "append", or "fail" (if the table is there already)
+ws.export("duckdb:///shop.duckdb", table="fares", mode="replace")
+```
+
+## In a notebook
+
+`SweetWidget` shows a DataFrame in Jupyter or marimo, with its shape, its columns' types and
+nulls, and its first rows. `%sweet` does the same, once `%load_ext sweet` has loaded it:
+
+```python
+from sweet import SweetWidget
+
+SweetWidget(df, title="Fares", max_rows=20)
+```
+
+```python
+%load_ext sweet
+%sweet df --rows 20
+```
+
+`to_workspace()` turns a widget into a workspace, to make steps on its data.
+
+See the [`Workspace` reference](../reference/Workspace.qmd) for every method.
