@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import datetime as dt
 import io
+import os
 import re
 import time
 from collections.abc import Callable
@@ -2736,6 +2737,15 @@ def _short_path(path: str, limit: int = 60) -> str:
     return path[:keep] + "…" + path[-(limit - keep - 1) :]
 
 
+class NoTerminal(RuntimeError):
+    """The viewer was started with no terminal to draw on and read keys from: in a script,
+    say, or an agent's shell, where it would wait for keys that never come."""
+
+
+def _has_terminal() -> bool:
+    return os.isatty(0) and os.isatty(2)  # (Textual reads keys from stdin, draws on stderr)
+
+
 def run_viewer(
     targets: list[str],
     *,
@@ -2748,6 +2758,18 @@ def run_viewer(
     new_sheet: tuple[str, pl.DataFrame | None] | None = None,
     lesson: tuple[Pipeline, str | None, str | None] | None = None,
 ) -> None:
+    """Open the viewer on `targets`.
+
+    Raises:
+        NoTerminal: With no terminal (stdin and stderr) to run in.
+    """
+    if not _has_terminal():
+        first = targets[0] if targets else ""
+        if re.fullmatch(r"[a-z][a-z-]*", first) and not Path(first).exists():  # (A typo)
+            raise NoTerminal(f"There's no command {first} (sweet --help lists them)")
+        raise NoTerminal(
+            "The viewer needs a terminal: for a look at data as text, use sweet peek"
+        )
     ViewerApp(
         targets,
         stdin_data=stdin_data,
@@ -2761,4 +2783,4 @@ def run_viewer(
     ).run()
 
 
-__all__ = ["ViewerApp", "run_viewer"]
+__all__ = ["NoTerminal", "ViewerApp", "run_viewer"]
