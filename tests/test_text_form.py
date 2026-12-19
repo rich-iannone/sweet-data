@@ -436,11 +436,11 @@ def test_sweet_do_errors(sales_csv, tmp_path):
     assert 'Give steps to run, like "filter revenue > 0"' in result.output
     assert "  sort [-]col [desc], ... [nulls last]" in result.output  # (Every form)
     result = sweet("do", sales_csv, "sort revenue", "srot cost")
-    assert result.exit_code == 1
+    assert result.exit_code == 2  # (Couldn't run)
     assert "Step 2 of 2 (srot cost): Unknown step 'srot'. Did you mean sort?" in result.output
     assert "Traceback" not in result.output
     result = sweet("do", tmp_path / "nope.csv", "sort a")
-    assert result.exit_code == 1 and "Error" in result.output
+    assert result.exit_code == 2 and "Error" in result.output
     db = tmp_path / "two.duckdb"
     with duckdb.connect(str(db)) as conn:
         conn.sql("create table a as select 1 as x; create table b as select 2 as y")

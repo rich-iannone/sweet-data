@@ -7,6 +7,10 @@
     {"say": text}               the person's message
     {"call": tool, "args": {}}  a tool call (dimmed while it runs), and the first `lines`
                                 (default 2) of its result
+    {"bash": command}           a shell command, run as an agent's shell tool runs one (with
+                                no terminal, and `sweet` this Python's), and the first
+                                `lines` (default 2) of its output; it's stopped after
+                                `timeout` seconds (default 10)
     {"reply": text}             the agent's answer
     {"person": [args]}          the person runs `sweet args` in a pane beside the agent's
     {"pause": seconds}          a wait (every turn is followed by one, of 1.5 s by default)
@@ -23,7 +27,9 @@ from __future__ import annotations
 import asyncio
 import json
 import os
+import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import textwrap
@@ -58,8 +64,12 @@ async def say(text: str) -> None:
     sys.stdout.write(" " * max(width() - len(text) - 2, 0) + f"{RESET}\n\n")
 
 
-def call_head(tool: str, args: dict[str, Any]) -> str:
-    shown = ", ".join(f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in args.items())
+def call_head(tool: str, args: dict[str, Any] | str) -> str:
+    """`tool(args)`, cut to the pane; `args` as JSON, or as it is if it's text (a
+    command)."""
+    shown = args if isinstance(args, str) else ", ".join(
+        f"{k}: {json.dumps(v, ensure_ascii=False)}" for k, v in args.items()
+    )  # fmt: skip
     head = f"{tool}({shown})"
     return head if len(head) <= width() - 3 else head[: width() - 5] + "…)"
 
@@ -70,14 +80,40 @@ def show_running(head: str) -> None:
     sys.stdout.flush()
 
 
-def show_call(head: str, result: str, error: bool, lines: int) -> None:
+def show_call(head: str, result: str, error: bool, lines: int, *, output: bool = False) -> None:
+    """A call's head and the first `lines` of its result: wrapped, and dimmed, or, for a
+    command's `output` (a table, say), as it is, cut to the pane."""
     print(f"\r\x1b[2K{RED if error else GREEN}●{RESET} {BOLD}{head}{RESET}")
-    body = wrap(result, 5)
+    body = [line[: width() - 5] for line in result.splitlines()] if output else wrap(result, 5)
     if len(body) > lines:
         body = [*body[: lines - 1], f"… +{len(body) - lines + 1} lines"]
     for n, line in enumerate(body):
-        print(f"  {DIM}{'⎿' if n == 0 else ' '}{RESET}  {RED if error else DIM}{line}{RESET}")
+        style = RED if error and (n == 0 or not output) else "" if output else DIM
+        print(f"  {DIM}{'⎿' if n == 0 else ' '}{RESET}  {style}{line}{RESET}")
     print()
+
+
+def run_bash(command: str, timeout: float) -> tuple[str, bool]:
+    """What `command` prints (its stdout, then its stderr), and whether it failed, run as an
+    agent's shell tool runs one: its output piped, with no terminal, and stopped after
+    `timeout` seconds. `sweet` is this Python's, as for `person_opens`."""
+    words = shlex.split(command)
+    if words[0] == "sweet":
+        words = [sys.executable, "-m", "sweet", *words[1:]]
+    process = subprocess.Popen(
+        words, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+        text=True, env=dict(os.environ, COLUMNS=str(width() - 5)), start_new_session=True,
+    )  # fmt: skip
+    try:
+        out, err = process.communicate(timeout=timeout)
+    except subprocess.TimeoutExpired:
+        os.killpg(process.pid, signal.SIGKILL)
+        process.communicate()
+        return f"Command timed out after {timeout:g}s", True
+    printed = (out + err).rstrip("\n")
+    if process.returncode:
+        return f"Exit code {process.returncode}\n{printed}", True
+    return printed, False
 
 
 def reply(text: str) -> None:
@@ -129,6 +165,13 @@ async def main(path: Path) -> None:
                         result = await client.call_tool(turn["call"], turn.get("args", {}))
                         text = "\n".join(c.text for c in result.content if c.type == "text")
                         show_call(head, text, bool(result.is_error), turn.get("lines", 2))
+                    elif "bash" in turn:
+                        head = call_head("Bash", turn["bash"])
+                        show_running(head)
+                        printed, failed = await asyncio.to_thread(
+                            run_bash, turn["bash"], turn.get("timeout", 10)
+                        )
+                        show_call(head, printed, failed, turn.get("lines", 2), output=True)
                     elif "reply" in turn:
                         reply(turn["reply"])
                     elif "person" in turn:

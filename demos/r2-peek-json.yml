@@ -1,0 +1,138 @@
+title: "R2, PR 8: show the work in the chat"
+summary: >
+  An agent can now show its work in the chat, in tables it gets from Sweet's command line.
+  `sweet peek` prints a file's columns (each one's name, type, share of nulls, and a
+  sparkline over all its rows) and its first rows as plain text, fitted to the width and
+  kept under a budget of tokens, with the columns that don't fit listed below. `sweet do`,
+  `sweet run`, and `sweet query` print their results the same way, drawn by gridwell.
+  Every command takes `--json`, and every command exits 0 when it did its job, 1 when it
+  found something, and 2 when it couldn't run, with the error on one line. Before, there
+  was no `sweet peek`, `sweet do` printed Polars' table, and most commands had no
+  `--json`. A command Sweet didn't know (`peek`, or a typo) was taken for a file to open:
+  with an option it didn't know, Sweet stopped with a usage error, and without one, it
+  opened the viewer, which, with no terminal, waited until the shell gave up. Both scenes
+  were recorded live, in real time, in a scratch Rex session, with a scripted agent
+  running commands as an agent's shell tool does (output piped, no terminal).
+base: main
+data: data.py
+
+scenes:
+  - id: peek
+    title: The agent looks at a file with `sweet peek`, and shows the person what it saw
+    note: >
+      The person asks what's in a table of 200 orders. The agent runs `sweet peek`, and the
+      table comes back as text in the chat. Then it looks at the column that didn't fit,
+      with two others, under a budget of 350 tokens.
+    rex: true
+    compare: true
+    files: [orders.parquet]
+    panes: [[100, 34]]
+    chat:
+      - say: What's in orders.parquet? Show me a few rows.
+      - bash: sweet peek orders.parquet -n 5
+        lines: 17
+        timeout: 8
+        pause: 2
+      - reply: >-
+          It's 200 orders in 8 columns. A quarter have no region, and the amounts run from
+          0 to about 1,427. The note column didn't fit, so here it is with region and
+          amount:
+        pause: 1
+      - bash: sweet peek orders.parquet -c note,region,amount --budget 350
+        lines: 16
+        timeout: 8
+        pause: 2
+      - reply: One order in five has a note, about the delivery; the rest have none.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          `sweet peek` prints the orders as text: each column's name, type, share of nulls,
+          and a sparkline over all 200 rows, then the first 5 rows, fitted to the pane, with
+          the column that didn't fit listed below. Before, there was no `sweet peek`: Sweet
+          took `peek` for a file to open, and stopped at `-n`, an option it didn't know
+        highlight:
+          - match: "orders\\.parquet: 200 rows × 8 columns|Error: No such option '-n'\\."
+          - match: "str · 25% ∅"
+          - match: "\\+ 1 more column: note \\(str\\)"
+      - turn: 4
+        settle: 1
+        compare: false
+        caption: >
+          `-c` picks the columns, and `--budget` keeps the output under 350 tokens: 6 rows
+          fit, and the last line says so. Long values are cut at 32 characters
+        highlight:
+          - match: "… 194 more rows \\(6 shown, to stay under 350 tokens\\)"
+          - match: "Left at the side door; customer…"
+      - turn: 5
+        settle: 1.5
+        hold: 3
+        still: false
+
+  - id: results
+    title: Results as tables, `--json`, and one-line errors
+    note: >
+      Asked for the West's revenue each month, the agent runs the steps with `sweet do`,
+      and the result comes back as a table. Then it writes the West's sales to a file,
+      reading what was written as JSON, and mistypes a command.
+    rex: true
+    compare: true
+    files: [sales.csv]
+    panes: [[100, 34]]
+    chat:
+      - say: In sales.csv, what's the West's revenue each month?
+      - bash: >-
+          sweet do sales.csv "filter region = 'West'" "aggregate by month: total =
+          sum(revenue)"
+        lines: 14
+        timeout: 8
+        pause: 2
+      - reply: >-
+          It comes to 5,230 to 5,310 a month from January to March, and 6,010 to 6,090 from
+          April to June.
+        pause: 1
+      - say: Save the West's sales as west.csv, and take a look at it.
+      - bash: sweet do sales.csv "filter region = 'West'" -o west.csv --json
+        lines: 9
+        timeout: 8
+        pause: 2
+      - bash: sweet peak west.csv
+        lines: 3
+        timeout: 8
+        pause: 1.5
+      - reply: >-
+          west.csv has the West's 60 sales, with all 5 columns. (I mistyped peek, and Sweet
+          said so.)
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          `sweet do` prints the result as `sweet peek` does: each column's name and type,
+          numbers right-aligned, in a table fitted to the pane. Before, it printed Polars'
+          table, with its shape on top and the types between dashed lines
+        highlight:
+          - match: "│ month      │      total │|shape: \\(6, 2\\)"
+          - match: "│ str        │        i64 │|│ str     ┆ i64   │"
+      - turn: 5
+        settle: 1
+        caption: >
+          With `--json`, `sweet do` prints what it did as JSON: the steps, the shape, and
+          each column's type (and, further down, the file written). Every command takes
+          `--json` now. Before, `sweet do` had none, and the error exited 2
+        highlight:
+          - match: "\"rows\": 60,|Error: No such option '--json'\\."
+          - match: "\"columns\": 5,|Exit code 2"
+      - turn: 6
+        settle: 1
+        caption: >
+          A mistyped command is an error on one line, exiting 2 at once. Before, Sweet took
+          `peak` for a file to open in its viewer, which, with no terminal, waited until the
+          shell gave up
+        highlight:
+          - match: "Error: There's no command peak \\(sweet --help lists them\\)|Command timed out after 8s"
+      - turn: 7
+        settle: 1.5
+        hold: 3
+        still: false

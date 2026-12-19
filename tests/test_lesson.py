@@ -144,6 +144,26 @@ def test_lesson_as_text(lesson, monkeypatch, tmp_path):
     ]
 
 
+def test_lesson_as_data(lesson, signups):
+    pipeline = Pipeline.load(lesson)
+    played = lessons.to_dict(pipeline, signups, lesson=lesson)
+    assert played == {
+        "lesson": "tidy-signups", "on": "signups.csv", "rows": 4, "columns": 5, "length": 3,
+        "steps": [
+            {"label": "dedupe on email keep last", "effect": "removes 1 of 4 rows",
+             "note": "People who signed up twice keep their latest row."},
+            {"label": "filter amount > 0", "effect": "removes 2 of 3 rows", "note": ""},
+            {"label": "rename name -> person", "effect": "renames name to person", "note": ""},
+        ],
+        "after": {"rows": 1, "columns": 5},
+    }  # fmt: skip
+    assert lessons.as_text(played) == lessons.to_text(pipeline, signups, lesson=lesson)
+    failed = lessons.to_dict(pipeline, signups.drop("amount"), lesson=lesson)
+    assert len(failed["steps"]) == 1 and "after" not in failed
+    assert failed["failed"]["step"] == 2 and failed["failed"]["label"] == "filter amount > 0"
+    assert "amount" in failed["failed"]["error"]
+
+
 def test_lesson_on_other_data(lesson, tmp_path):
     other = tmp_path / "other.csv"
     pl.DataFrame({"name": ["Ed"], "email": ["e@x.org"], "amount": [3]}).write_csv(other)
@@ -358,9 +378,26 @@ def test_sweet_demo(lesson, monkeypatch):
     assert result.exit_code != 0 and "has no steps to play" in result.output
 
 
+def test_sweet_demo_json(lesson, monkeypatch, signups):
+    import json
+
+    monkeypatch.chdir(lesson.parent)
+    result = CliRunner().invoke(cli.main, ["demo", str(lesson), "--json"])
+    assert result.exit_code == 0, result.output
+    played = json.loads(result.output)
+    assert played["lesson"] == "tidy-signups" and played["after"] == {"rows": 1, "columns": 5}
+    other = lesson.parent / "other.csv"
+    signups.drop("amount").write_csv(other)
+    result = CliRunner().invoke(cli.main, ["demo", str(lesson), "--json", "--input", str(other)])
+    assert result.exit_code == 1  # (A step fails: it ran, and found that)
+    assert json.loads(result.output)["failed"]["step"] == 2
+    result = CliRunner().invoke(cli.main, ["demo", str(lesson), "--print", "-i", str(other)])
+    assert result.exit_code == 1 and "2. filter amount > 0: fails here: " in result.output
+
+
 def test_sweet_demo_print_needs_data(tmp_path):
     path = tmp_path / "x.sweet.yaml"
     Pipeline(steps=[parse_step("sort a")]).save(path)
     result = CliRunner().invoke(cli.main, ["demo", str(path), "--print"])
-    assert result.exit_code != 0 and "give it some with --input" in result.output
+    assert result.exit_code == 2 and "give it some with --input" in result.output
 
