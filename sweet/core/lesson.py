@@ -13,8 +13,8 @@ A demonstration (a *lesson*) is an ordinary pipeline file whose steps have notes
 `sweet demo lesson.sweet.yaml` opens it in the viewer before its first step, and the
 person steps through it, each step's diff in the grid under its caption (see
 `sweet.ui.viewer`). `sweet demo --print`, and an agent without a viewer, read it as text
-(`to_text`). A caption is the step's label and what it did, in words:
-"dedupe email keep last: removes 14 of 2,310 rows".
+(`to_text`), and `sweet demo --json` as data (`to_dict`). A caption is the step's label
+and what it did, in words: "dedupe email keep last: removes 14 of 2,310 rows".
 """
 
 from __future__ import annotations
@@ -138,6 +138,43 @@ def title(pipeline: Pipeline, lesson: str | Path | None = None) -> str:
     return Path(lesson).name.removesuffix(".yaml").removesuffix(".yml").removesuffix(".sweet")
 
 
+def to_dict(
+    pipeline: Pipeline,
+    frame: pl.DataFrame,
+    *,
+    lesson: str | Path | None = None,
+    input: str | None = None,
+) -> dict:
+    """A lesson as data, run on `frame` (read from `input`, if it was given): each step's
+    label, effect, and note, the shape it leaves, and, if a step fails, which and why."""
+    steps = pipeline.active_steps
+    result: dict = {
+        "lesson": title(pipeline, lesson),
+        "on": where(pipeline, input),
+        "rows": frame.height,
+        "columns": frame.width,
+        "length": len(steps),
+        "steps": [],
+    }
+    last = None
+    try:
+        for step, diff in walk(pipeline, frame):
+            result["steps"].append(
+                {"label": step.label, "effect": effect(step, diff), "note": step.note}
+            )
+            last = diff
+    except StepError as e:
+        failing = steps[len(result["steps"])]
+        result["failed"] = {
+            "step": len(result["steps"]) + 1, "label": failing.label, "error": why(failing, e)
+        }  # fmt: skip
+        return result
+    if last is not None and last.after is not None:
+        names = [c for c in last.after.collect_schema().names() if not c.startswith("__sweet_")]
+        result["after"] = {"rows": last.rows_after, "columns": len(names)}
+    return result
+
+
 def to_text(
     pipeline: Pipeline,
     frame: pl.DataFrame,
@@ -147,24 +184,22 @@ def to_text(
 ) -> str:
     """A lesson as text: each step's caption and note, numbered, run on `frame` (read
     from `input`, if it was given)."""
-    steps = pipeline.active_steps
-    count = f"{len(steps)} step{'s' * (len(steps) != 1)}"
-    start = f"{count} on {where(pipeline, input)} ({shape(frame.height, frame.width)})"
-    lines = [f"{title(pipeline, lesson)}: {start}", ""]
-    last, done = None, 0
-    try:
-        for step, diff in walk(pipeline, frame):
-            done += 1
-            lines.append(f"{done}. {caption(step, diff)}")
-            if step.note:
-                lines.append(f"   {step.note}")
-            last = diff
-    except StepError as e:
-        lines.append(f"{done + 1}. {steps[done].label}: fails here: {why(steps[done], e)}")
-        return "\n".join(lines)
-    if last is not None and last.after is not None:
-        names = [c for c in last.after.collect_schema().names() if not c.startswith("__sweet_")]
-        lines += ["", f"After {count}: {shape(last.rows_after, len(names))}"]
+    return as_text(to_dict(pipeline, frame, lesson=lesson, input=input))
+
+
+def as_text(played: dict) -> str:
+    """`to_dict`'s account of a lesson, as `to_text` tells it."""
+    count = f"{played['length']} step{'s' * (played['length'] != 1)}"
+    start = f"{count} on {played['on']} ({shape(played['rows'], played['columns'])})"
+    lines = [f"{played['lesson']}: {start}", ""]
+    for i, step in enumerate(played["steps"], 1):
+        lines.append(f"{i}. {step['label']}: {step['effect']}")
+        if step["note"]:
+            lines.append(f"   {step['note']}")
+    if failed := played.get("failed"):
+        lines.append(f"{failed['step']}. {failed['label']}: fails here: {failed['error']}")
+    elif after := played.get("after"):
+        lines += ["", f"After {count}: {shape(after['rows'], after['columns'])}"]
     return "\n".join(lines)
 
 
