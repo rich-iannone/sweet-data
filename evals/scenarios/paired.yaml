@@ -1,0 +1,153 @@
+# Tasks for both tool surfaces (`surface: both`): the legacy tools (test_mcp_evals.py)
+# and `sweet mcp`'s slim ones (test_session_evals.py). They're the pairs
+# evals/compare_surfaces.py compares, for ROADMAP.md §5.4's token target: a surface's
+# tokens per completed task, at an equal or better pass rate. The assertions check the
+# data the agent left, so either surface's way of getting there passes.
+
+- name: "Paired: drop the refunded and cancelled orders"
+  surface: both
+  category: paired
+  dataset: sales.csv
+  task_prompt: |
+    Drop the refunded and the cancelled orders from this sales data, and keep everything
+    else as it is.
+  assertions:
+    - type: row_count
+      value: 18
+    - type: column_count
+      value: 8
+    - type: sql
+      query: "SELECT COUNT(*) FROM df WHERE status IN ('refunded', 'cancelled')"
+      value: 0
+  max_turns: 15
+
+- name: "Paired: revenue by region as a table"
+  surface: both
+  category: paired
+  dataset: sales.csv
+  task_prompt: |
+    Turn this into a table of total revenue (quantity times unit price) per region, for
+    completed orders only. Name its columns region and revenue.
+  assertions:
+    - type: row_count
+      value: 2
+    - type: sql
+      query: "SELECT revenue FROM df WHERE region = 'East'"
+      value: 827.87
+    - type: sql
+      query: "SELECT revenue FROM df WHERE region = 'West'"
+      value: 1077.82
+  max_turns: 15
+
+- name: "Paired: make the expense amounts numbers"
+  surface: both
+  category: paired
+  dataset: expenses.csv
+  task_prompt: |
+    The amount column is text, like "$1,250.00" with spaces around it. Make it a number
+    column, keeping every row, and tell me the total of all the expenses.
+  assertions:
+    - type: column_type
+      column: amount
+      value: Float
+    - type: row_count
+      value: 12
+    - type: null_count
+      column: amount
+      value: 0
+    - type: sql
+      query: "SELECT SUM(amount) FROM df"
+      value: 29280.49
+  max_turns: 15
+
+- name: "Paired: clean the customer list"
+  surface: both
+  category: paired
+  dataset: messy_customers.csv
+  task_prompt: |
+    Clean this customer list: trim the spaces around names and cities, write names in
+    title case, make revenue a number (text like "N/A" and "null" becomes a real null),
+    and then drop rows that are exact duplicates.
+  assertions:
+    - type: row_count
+      value: 9
+    - type: sql
+      query: "SELECT COUNT(*) FROM df WHERE name <> TRIM(name) OR city <> TRIM(city)"
+      value: 0
+    - type: column_values
+      column: name
+      contains: ["Alice", "Bob", "Charlie", "Frank"]
+    - type: column_values
+      column: name
+      not_contains: ["CHARLIE", "alice", "frank"]
+    - type: column_type
+      column: revenue
+      value: Float
+    - type: sql
+      query: "SELECT SUM(revenue) FROM df"
+      value: 1050.24
+  max_turns: 20
+
+- name: "Paired: parse mixed date formats"
+  surface: both
+  category: paired
+  dataset: mixed_dates.csv
+  task_prompt: |
+    The registered column mixes date formats (01/15/2024, 2024-02-20, March 5 2024,
+    15-Jan-2024, and more). Make it a real date column, reading every value; slashed dates
+    with the month first are US dates.
+  assertions:
+    - type: column_type
+      column: registered
+      value: Date
+    - type: null_count
+      column: registered
+      value: 0
+    - type: row_count
+      value: 10
+    - type: sql
+      query: "SELECT CAST(registered AS VARCHAR) FROM df WHERE id = 1"
+      value: "2024-01-15"
+    - type: sql
+      query: "SELECT CAST(registered AS VARCHAR) FROM df WHERE id = 3"
+      value: "2024-03-05"
+    - type: sql
+      query: "SELECT CAST(registered AS VARCHAR) FROM df WHERE id = 5"
+      value: "2024-01-15"
+    - type: sql
+      query: "SELECT CAST(registered AS VARCHAR) FROM df WHERE id = 9"
+      value: "2024-01-20"
+  max_turns: 20
+
+- name: "Paired: answer a question without changing the data"
+  surface: both
+  category: paired
+  dataset: sales.csv
+  task_prompt: |
+    How many items were sold in the West region, across all the orders? Just tell me;
+    don't change the data.
+  assertions:
+    - type: response_mentions
+      values: ["21"]
+    - type: row_count
+      value: 20
+    - type: column_count
+      value: 8
+  max_turns: 10
+
+- name: "Paired: delete two orders"
+  surface: both
+  category: paired
+  dataset: sales.csv
+  task_prompt: |
+    Orders 3 and 13 were entered by mistake. Delete those two rows, and nothing else.
+  assertions:
+    - type: row_count
+      value: 18
+    - type: sql
+      query: "SELECT COUNT(*) FROM df WHERE order_id IN (3, 13)"
+      value: 0
+    - type: sql
+      query: "SELECT SUM(order_id) FROM df"
+      value: 194
+  max_turns: 10
