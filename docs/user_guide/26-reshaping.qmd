@@ -1,0 +1,192 @@
+---
+title: "Summarizing and reshaping"
+guide-section: "Editing"
+bread-crumbs: false
+tags: [Editing, Steps]
+---
+
+# Summarizing and reshaping
+
+Some steps change the shape of the data rather than its values: a row per group, a column per
+month, a row per quarter, two columns from one. Each is a line on the command line (`:`), and
+the same line works in `sweet do` and in a pipeline. On the command line, a step is made at once,
+and `u` undoes it.
+
+{{< termshow file="assets/termshow/reshape.termshow.json" autoplay="false" loop="true" poster="14.5" >}}
+
+## Summarizing
+
+`aggregate` makes a row for each group, with the aggregates you name. Each is a SQL aggregate,
+as DuckDB writes them: `sum`, `count`, `avg`, `min`, `max`, `median`, `count(distinct …)`, and
+arithmetic on them.
+
+```text
+aggregate by region: total = sum(revenue), deals = count(), best = max(revenue)
+```
+
+```text
+region   total   deals   best
+East     33900      60    990
+North    33120      60    996
+South    33840      60    985
+West     33960      60    995
+```
+
+The groups are sorted by the `by` columns (nulls last). Without `by`, the aggregates are over
+every row, as one row:
+
+```text
+aggregate total = sum(revenue), average = avg(revenue)
+```
+
+## Ranges
+
+`bin` puts numbers into ranges. `at` gives the ranges' edges, and `labels` a name for each
+range (one more than the edges):
+
+```text
+bin revenue at 250, 750 labels 'low', 'mid', 'high' into band
+aggregate by band: deals = count()
+```
+
+```text
+band   deals
+high      73
+low       37
+mid      130
+```
+
+Each range includes its upper edge, unless you say `closed left`. Without labels, each is named
+for its edges: `(-inf, 250]`, `(250, 750]`, and `(750, inf)`.
+
+`every` makes ranges of one size, from 0, each named by its lower edge: `bin revenue every 250`
+gives `0` (for 0 up to 250), `250`, `500`, and `750`. Either way, the new column (`revenue_bin`,
+unless you say `into`) goes after the one it bins.
+
+## Time windows
+
+`window_agg` summarizes each window of time, from a date or datetime column: every `30s`, `5m`,
+`1h`, or `1d`, say, optionally for each group in `by`.
+
+```text
+window_agg every 1h of ts: requests = count(), slowest = max(ms)
+```
+
+```text
+ts                    requests   slowest
+2026-12-16 09:00:00          2       340
+2026-12-16 10:00:00          3       410
+```
+
+Each window is named by its start, and the rows are in order of it. A time read from a CSV file
+is text, so give it a type first: `cast ts: Datetime | window_agg every 1h of ts: …`.
+
+## A column per value, and back
+
+The example data has a row for each store, with a column for each quarter:
+
+```text
+store             q1      q2      q3      q4
+Lisbon / Baixa    18400   19100   22700   20300
+Lisbon / Belém    9250    11600   12900   9700
+Porto / Ribeira   21800   24500   26100   23400
+```
+
+`unpivot` gathers columns into rows, a row for each column, with the column's name and its
+value:
+
+```text
+unpivot q1..q4 into quarter, sales
+```
+
+```text
+city     area     quarter   sales
+Lisbon   Baixa    q1        18400
+Lisbon   Baixa    q2        19100
+Lisbon   Baixa    q3        22700
+```
+
+The other columns are kept on each row, or just the ones you name with `keeping city, area`.
+
+Without `into`, the two new columns are `variable` and `value`.
+
+`pivot` spreads a column's values out into columns. Name the columns that identify a row (or
+leave them out, for all the others), the column whose values become columns, and how the values
+in each cell combine:
+
+```text
+pivot city by quarter: sum(sales)
+```
+
+```text
+city      q1      q2      q3      q4
+Braga     12300   9800    11050   13600
+Lisbon    27650   30700   35600   30000
+Porto     29700   32950   36300   32500
+```
+
+A cell's values combine with `first` (the usual), `last`, `sum`, `mean`, `min`, `max`,
+`median`, or `count`. `count()` alone counts the rows. The new columns are sorted by name.
+
+## Splitting and combining
+
+`split` cuts a text column at a separator, into new columns in its place (or after it, with
+`keep`). Parts that aren't there are null, and anything after the last split stays in the last
+column:
+
+```text
+split store by ' / ' into city, area
+```
+
+`combine` does the opposite, joining columns' values into one text column, with a space between
+them unless you say `with`. Nulls are skipped:
+
+```text
+combine region, rep into who with ' - '
+```
+
+## Joining and stacking
+
+`join` adds the columns of another file (a lookup of targets, say) to each row, matching rows on
+the columns you name:
+
+```text
+aggregate by region: total = sum(revenue) | join targets.csv on region | mutate gap = total - target
+```
+
+```text
+region   total   target   gap
+North    33120   32000    1120
+West     33960   33000    960
+East     33900   34000    -100
+South    33840   34000    -160
+```
+
+Every row is kept, with nulls where the lookup has no match, unless you say `inner`, which keeps
+only the rows that match. A join works a row at a time, so it can run on a stream too: see
+[Live data](50-live-data.qmd).
+
+`concat` adds another file's rows after this sheet's, matching columns by name. A column only
+one of them has is null in the other's rows.
+
+## Some of the rows
+
+| Step | Keeps |
+|------|-------|
+| `slice first 100` | The first 100 rows |
+| `slice last 10` | The last 10 |
+| `slice from 1000` | Every row after the first 1,000 |
+| `slice 50 from 1000` | 50 rows, after the first 1,000 |
+| `sample 1000` | 1,000 rows, picked at random, in their order |
+| `sample 5% seed 7` | A twentieth of the rows (to the nearest row) |
+| `dedupe on email keep last` | The last row for each email |
+
+A sample is the same rows every time for the same seed (0, unless you say), in Sweet and in the SQL
+it compiles to, so a pipeline with one gives the same result each time it runs. See
+[Editing in steps](20-editing-in-steps.qmd) for `D`, which removes duplicates with a preview.
+
+## On big data
+
+Most of these stay lazy on a big sheet. A pivot needs every row at once, so Sweet reads the data
+into memory first: on a very big table, filter or aggregate it first. See
+[Big data](14-big-data.qmd).
