@@ -510,6 +510,14 @@ class TestViewerLive:
             assert app._flash, "violating rows should flash"
             assert any("violate temp < 60" in a.message for a in app.session.recent_alerts)
 
+            # Broken again while its toast is up: the one toast counts both
+            with feed.open("a") as f:
+                f.write(lines([{"id": 9, "temp": 95.0, "site": "b"}]))
+            await settle(pilot, 1.0)
+            toasts = [n for n in app._notifications if "violate temp < 60" in n.message]
+            assert len(toasts) == 1
+            assert "2 rows so far, in 2 batches" in toasts[0].message
+
     async def test_scrolling_up_stops_following(self, feed):
         from sweet.ui.viewer import ViewerApp
 

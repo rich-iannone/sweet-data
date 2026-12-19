@@ -873,6 +873,46 @@ def test_tool_names_unique():
     assert len(names) == len(set(names))
 
 
+async def test_the_catalog_lists_the_tools():
+    """The docs site's MCP reference lists the tools from `catalog`, which runs none: each as
+    agents get it, but with a list of types written out, each parameter described, and the
+    step forms listed as code."""
+    from mcp import Client, MCPError
+
+    from sweet.session.mcp import catalog
+
+    async with Client(catalog) as client:
+        listed = (await client.list_tools()).tools
+        with pytest.raises(MCPError, match="Method not found"):
+            await client.call_tool("status", {})
+    assert [t.name for t in listed] == [t.name for t in TOOLS]
+    tools = {t.name: t for t in listed}
+    step = {"type": "string or object", "description": "The step's line, or {kind, params}"}
+    assert tools["propose_step"].input_schema["properties"]["step"] == step
+    view = tools["view"].input_schema["properties"]["limit"]
+    assert view == {"type": "integer", "description": "How many rows to show", "default": 20}
+    for documented, tool in zip(listed, TOOLS, strict=True):
+        shown = documented.input_schema["properties"]
+        for name, p in tool.input_schema["properties"].items():
+            if isinstance(p.get("type"), list):
+                p = p | {"type": " or ".join(p["type"])}
+            assert shown[name] | p == shown[name], f"{tool.name}.{name}"
+            assert shown[name]["description"]
+        assert documented.model_dump(exclude={"input_schema", "description"}) == tool.model_dump(
+            exclude={"input_schema", "description"}
+        )
+        if STEP_HELP not in tool.description:
+            # As agents get it, but with "such as" for "e.g." and its JSON as code
+            text = documented.description.replace("(such as ", "(e.g. ").replace("`", "")
+            assert text == tool.description
+    alerts = tools["alerts"].description
+    assert '`{"sql": "temp_c < 60"}`' in alerts
+    agents = next(t for t in TOOLS if t.name == "propose_step").description
+    shown = tools["propose_step"].description
+    assert shown.startswith(agents.removesuffix(STEP_HELP))
+    assert "\n- `filter <condition>`\n" in shown
+
+
 async def test_sweet_mcp_over_stdio(people, sessions_dir, tmp_path):
     """`sweet mcp --headless` speaks MCP over stdio (official client), and with nobody to
     accept proposals, the agent's steps apply."""

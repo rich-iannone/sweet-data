@@ -1365,6 +1365,12 @@ class TestPipeline:
         assert "- do: filter revenue > 0\n" in text
         assert "- do: rename city -> metro\n" in text
 
+    def test_yaml_ends_its_last_line(self, pipeline):
+        """A saved pipeline is a text file, whose last line ends (`cat` it, and the prompt is
+        on a line of its own)."""
+        for text in (pipeline.to_yaml(), pipeline.to_dbt_sources()):
+            assert text.endswith("\n") and not text.endswith("\n\n")
+
     def test_future_version_rejected(self):
         with pytest.raises(StepError, match="newer than this Sweet supports"):
             Pipeline.from_dict({"version": 99, "steps": []})
