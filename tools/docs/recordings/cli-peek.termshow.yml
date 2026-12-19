@@ -1,0 +1,12 @@
+# sweet peek: a table's columns and first rows, as text
+title: "sweet peek prints a table's columns and first rows: a look without the viewer"
+files: [trips.parquet, shop.duckdb]
+steps:
+  - marker: "sweet peek: each column's type, nulls, and sparkline, then the first rows"
+  - sleep: 0.4
+  - run: sweet peek trips.parquet -n 6
+  - sleep: 3.6
+  - marker: "A database's table, or a few columns"
+  - run: clear
+  - run: sweet peek shop.duckdb --table orders -n 4 -c order_id,quantity,ordered,status
+  - sleep: 4

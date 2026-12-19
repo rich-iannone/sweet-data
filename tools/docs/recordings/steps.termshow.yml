@@ -1,0 +1,45 @@
+# The steps panel: time travel, toggling, and SQL
+title: Sweet Data's steps panel goes back to an earlier step, turns one off, and shows SQL
+files: [sales.csv]
+record:
+  cols: 104
+steps:
+  - hide
+  - type: sweet sales.csv
+  - enter
+  - wait_for: "240 rows"
+    screen: true
+  - type: ":"
+  - type: "filter revenue > 500 | sort -revenue | mutate bonus = revenue * 0.1"
+    delay: 0.01
+  - enter
+  - sleep: 1
+  - show
+  - marker: "t: the steps, each with its code"
+  - sleep: 0.8
+  - type: t
+  - sleep: 2.8
+  - marker: "Enter on a step shows the data as it was then"
+  - key: up
+    count: 2
+    delay: 0.5
+  - sleep: 0.4
+  - enter
+  - sleep: 2.8
+  - marker: "Space turns a step off (and on again)"
+  - key: down
+    count: 2
+    delay: 0.4
+  - enter
+  - sleep: 1.2
+  - key: up
+    count: 2
+    delay: 0.4
+  - sleep: 0.4
+  - type: " "
+  - sleep: 2.8
+  - type: " "
+  - sleep: 1.4
+  - marker: "L shows each step as SQL"
+  - type: L
+  - sleep: 3.5

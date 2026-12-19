@@ -1,0 +1,45 @@
+# Adding, renaming, moving, and dropping columns
+title: Sweet Data adds a column from an expression, renames one, moves one, and drops one
+files: [sales.csv]
+steps:
+  - hide
+  - type: sweet sales.csv
+  - enter
+  - wait_for: "240 rows"
+    screen: true
+  - key: end
+  - sleep: 0.5
+  - show
+  - marker: "= adds a column: a name, or name = SQL"
+  - sleep: 0.8
+  - type: "="
+  - sleep: 1
+  - type: bonus = revenue / 10
+    delay: 0.08
+  - sleep: 0.8
+  - enter
+  - sleep: 2.2
+  - marker: "R renames the column under the cursor"
+  - key: left
+    count: 2
+    delay: 0.3
+  - type: R
+  - sleep: 0.8
+  - key: ctrl+u
+  - type: seller
+    delay: 0.1
+  - sleep: 0.6
+  - enter
+  - sleep: 2
+  - marker: "< and > move it"
+  - type: "<"
+  - sleep: 0.8
+  - type: "<"
+  - sleep: 0.8
+  - type: "<"
+  - sleep: 1.6
+  - marker: "d drops one"
+  - key: right
+  - sleep: 0.6
+  - type: d
+  - sleep: 3

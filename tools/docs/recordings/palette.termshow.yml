@@ -1,0 +1,23 @@
+# The command palette
+title: Sweet Data's command palette finds a command by a few of its letters, and runs it
+files: [signups.parquet]
+steps:
+  - hide
+  - type: sweet signups.parquet
+  - enter
+  - wait_for: "32 rows"
+    screen: true
+  - key: right
+  - sleep: 0.5
+  - show
+  - marker: "Ctrl+P: every command, with its key"
+  - sleep: 1
+  - key: ctrl+p
+  - sleep: 3
+  - marker: Type a few letters to find one
+  - type: nulls
+    delay: 0.15
+  - sleep: 2.4
+  - marker: "Enter runs it: here, the form to fill the team's nulls"
+  - enter
+  - sleep: 3.5

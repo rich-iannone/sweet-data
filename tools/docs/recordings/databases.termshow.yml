@@ -1,0 +1,34 @@
+# A DuckDB file, its tables and views, and a query in it
+title: Sweet Data opens a DuckDB database, goes through its tables, and runs SQL in it
+files: [shop.duckdb]
+record:
+  cols: 104
+steps:
+  - marker: Open a database
+  - sleep: 0.5
+  - type: sweet shop.duckdb
+  - sleep: 0.3
+  - enter
+  - wait_for: "customer_id"
+    screen: true
+  - sleep: 2.6
+  - marker: Each table is a sheet
+  - type: "]"
+  - sleep: 1.8
+  - type: "]"
+  - sleep: 1.8
+  - type: "]"
+  - sleep: 2.2
+  - marker: "Query database… runs SQL there, and opens the rows as a sheet"
+  - key: ctrl+p
+  - sleep: 0.8
+  - type: query
+  - sleep: 0.8
+  - enter
+  - sleep: 1
+  - key: ctrl+u
+  - type: "SELECT status, count(*) AS orders, sum(quantity) AS items FROM orders GROUP BY status ORDER BY orders DESC"
+    delay: 0.04
+  - sleep: 1
+  - enter
+  - sleep: 3.5

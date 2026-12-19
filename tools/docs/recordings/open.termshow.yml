@@ -1,0 +1,45 @@
+# The homepage's hero, as the README's first figure: ten million taxi trips, opened, inspected,
+# filtered, sorted, and the filter undone
+title: Sweet Data opens ten million taxi trips, inspects, filters, sorts, and undoes
+files: [trips.parquet]
+record:
+  cols: 104
+steps:
+  - marker: Open anything, in a blink
+  - sleep: 0.6
+  - type: sweet trips.parquet
+  - sleep: 0.3
+  - enter
+  - wait_for: "10,000,000 rows"
+    screen: true
+  - sleep: 2.4
+  - marker: The inspector, with a column's statistics over every row
+  - key: right
+    count: 5
+    delay: 0.18
+  - type: i
+  - wait_for: Distribution
+    screen: true
+  - sleep: 3
+  - marker: Keep the rows with this value
+  - type: i
+  - key: left
+    count: 3
+    delay: 0.18
+  - sleep: 0.4
+  - type: f
+  - wait_for: "1,800,536 rows"
+    screen: true
+  - sleep: 2.6
+  - marker: Sort them, largest fares first
+  - key: right
+    count: 3
+    delay: 0.18
+  - sleep: 0.4
+  - type: S
+  - sleep: 3
+  - marker: Undo the filter, and the sort spans all ten million
+  - type: u
+  - wait_for: "10,000,000 rows"
+    screen: true
+  - sleep: 3.5

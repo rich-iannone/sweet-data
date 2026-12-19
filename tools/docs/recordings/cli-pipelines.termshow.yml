@@ -1,0 +1,18 @@
+# A pipeline file: its steps, replayed, and compiled
+title: "A pipeline file: its steps as lines, replayed with sweet run, and compiled to Polars"
+files: [signups.parquet, tidy-signups.sweet.yaml]
+record:
+  rows: 30
+steps:
+  - marker: "A pipeline is a file of steps, each a line (with a note)"
+  - sleep: 0.4
+  - run: cat tidy-signups.sweet.yaml
+  - sleep: 3.4
+  - marker: "sweet run replays it, on its data or on new data with -i"
+  - run: clear
+  - run: sweet run tidy-signups.sweet.yaml --show 4
+  - sleep: 3.4
+  - marker: "sweet compile writes it as Polars, SQL, dbt, or marimo"
+  - run: clear
+  - run: sweet compile tidy-signups.sweet.yaml --to polars
+  - sleep: 4

@@ -1,0 +1,30 @@
+# Following a live feed, freezing it, and an alert
+title: Sweet Data follows a live feed of sensor readings, freezes it, and alerts on a condition
+files: [examples/sensor_feed.py]
+record:
+  timeout: 60
+steps:
+  - hide
+  - run: "perl -e 'alarm 45; exec @ARGV' python sensor_feed.py feed.ndjson --drift-after 8 --interval 0.4 &"
+  - sleep: 1
+  - run: clear
+  - show
+  - marker: "--follow shows rows as they arrive"
+  - sleep: 0.5
+  - type: sweet --follow feed.ndjson
+  - sleep: 0.3
+  - enter
+  - sleep: 4.5
+  - marker: "Space freezes the view, and again follows on"
+  - type: " "
+  - sleep: 3
+  - type: " "
+  - sleep: 2
+  - marker: "A adds an alert: a condition every new row should meet"
+  - type: A
+  - sleep: 1
+  - type: temp_c < 30
+    delay: 0.12
+  - sleep: 0.6
+  - enter
+  - sleep: 9

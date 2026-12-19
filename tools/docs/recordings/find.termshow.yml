@@ -1,0 +1,38 @@
+# Find, then replace with a preview
+title: Sweet Data finds text in a sheet, then replaces it with a preview
+files: [signups.parquet]
+record:
+  cols: 104
+steps:
+  - hide
+  - type: sweet signups.parquet
+  - enter
+  - wait_for: "32 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "/ finds text in every column"
+  - sleep: 0.8
+  - type: /
+  - sleep: 1
+  - type: "@atlas.io"
+    delay: 0.12
+  - sleep: 1.6
+  - marker: "↓ goes to the next match"
+  - key: down
+    count: 3
+    delay: 0.7
+  - sleep: 1
+  - marker: "Replace previews the change in every match"
+  - key: tab
+    count: 4
+    delay: 0.25
+  - sleep: 0.5
+  - type: "@atlas.dev"
+    delay: 0.12
+  - sleep: 0.8
+  - enter
+  - sleep: 3
+  - marker: "a accepts it, as a step"
+  - type: a
+  - sleep: 3

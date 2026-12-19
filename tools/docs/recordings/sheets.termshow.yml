@@ -1,0 +1,22 @@
+# Several files at once, each a sheet, and the overview of one
+title: Sweet Data opens three files as sheets, goes between them, and shows an overview
+files: [cities.parquet, stores.csv, sales.csv]
+steps:
+  - marker: Open several files at once
+  - sleep: 0.5
+  - type: sweet cities.parquet stores.csv sales.csv
+  - sleep: 0.3
+  - enter
+  - wait_for: "240 rows"
+    screen: true
+  - sleep: 2.2
+  - marker: "] and [ go from sheet to sheet"
+  - type: "]"
+  - sleep: 2
+  - type: "]"
+  - sleep: 2
+  - type: "]"
+  - sleep: 2
+  - marker: "o: every column of the sheet at once"
+  - type: o
+  - sleep: 4

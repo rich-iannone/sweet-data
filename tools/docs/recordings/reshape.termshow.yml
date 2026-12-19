@@ -1,0 +1,37 @@
+# Split, unpivot, and pivot
+title: Sweet Data splits a column, unpivots the quarters into rows, and pivots them back by city
+files: [stores.csv]
+steps:
+  - hide
+  - type: sweet stores.csv
+  - enter
+  - wait_for: "5 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "A store per row, with a column per quarter"
+  - sleep: 2
+  - marker: "split a column into several"
+  - type: ":"
+  - sleep: 0.5
+  - type: "split store by ' / ' into city, area"
+    delay: 0.06
+  - sleep: 0.8
+  - enter
+  - sleep: 2.4
+  - marker: "unpivot: a column per quarter becomes a row per quarter"
+  - type: ":"
+  - sleep: 0.5
+  - type: "unpivot q1..q4 into quarter, sales"
+    delay: 0.06
+  - sleep: 0.8
+  - enter
+  - sleep: 2.6
+  - marker: "pivot: back to a column per quarter, a row per city"
+  - type: ":"
+  - sleep: 0.5
+  - type: "pivot city by quarter: sum(sales)"
+    delay: 0.06
+  - sleep: 0.8
+  - enter
+  - sleep: 3.4

@@ -1,0 +1,14 @@
+# sweet do: steps as lines, from the shell
+title: "sweet do runs steps written as lines on a file, and saves them as a pipeline"
+files: [sales.csv]
+steps:
+  - marker: "sweet do: steps written as the : line writes them"
+  - sleep: 0.4
+  - run: "sweet do sales.csv \"filter region = 'West'\" \"aggregate by month: revenue = sum(revenue)\""
+  - sleep: 3.4
+  - marker: "--save keeps them as a pipeline, and sweet run replays it"
+  - run: clear
+  - run: "sweet do sales.csv \"filter region = 'West' | aggregate by month: revenue = sum(revenue)\" --save west.sweet.yaml -o west.csv"
+  - sleep: 1.4
+  - run: sweet run west.sweet.yaml --show 3
+  - sleep: 3.6
