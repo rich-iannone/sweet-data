@@ -35,6 +35,7 @@ CHANGED_PREFIX = "__sweet_chg::"
 _IN_BEFORE = "__sweet_in_before"
 _IN_AFTER = "__sweet_in_after"
 _SUFFIX = "__sweet_after"
+_EMPTIED = "__sweet_emptied::"
 
 
 def old_column(name: str) -> str:
@@ -62,6 +63,8 @@ class TableDiff:
         rows_before / rows_after: Row counts.
         rows_added / rows_removed / rows_changed / rows_unchanged: By status.
         changed_by_column: Changed-cell counts per shared column.
+        emptied_by_column: Per retyped column, the cells its new type left empty (values
+            that don't fit it, as a cast "or null" makes them).
         reordered: Whether matched rows changed order (lineage diffs).
         frame: The display frame (see module docs); None if rows aren't matched.
         after: The after frame (for display when rows aren't matched).
@@ -78,6 +81,7 @@ class TableDiff:
     rows_changed: int = 0
     rows_unchanged: int = 0
     changed_by_column: dict[str, int] = field(default_factory=dict)
+    emptied_by_column: dict[str, int] = field(default_factory=dict)
     reordered: bool = False
     frame: pl.LazyFrame | None = field(default=None, repr=False)
     after: pl.LazyFrame | None = field(default=None, repr=False)
@@ -163,10 +167,17 @@ class TableDiff:
             parts.append("drops " + _columns(removed))
         if self.type_changes:
             if len(self.type_changes) > 3:
-                parts.append(f"retypes {len(self.type_changes)} columns")
+                retyped = f"retypes {len(self.type_changes)} columns"
             else:
-                said = [f"{c} {new}" for c, (_, new) in self.type_changes.items()]
-                parts.append("makes " + _listed(said))
+                retyped = "makes " + _listed(
+                    [f"{c} {new}" for c, (_, new) in self.type_changes.items()]
+                )
+            # (Values that don't fit the new type are lost, so the count is said)
+            emptied = sum(self.emptied_by_column.values())
+            if emptied:
+                fit = "doesn't fit" if emptied == 1 else "don't fit"
+                retyped += f", emptying {emptied:,} cell{'s' * (emptied != 1)} that {fit}"
+            parts.append(retyped)
         # (A retyped column's values read differently, 10 as 10.0, say: its type says it)
         changed = {
             c: n for c, n in self.changed_by_column.items() if n and c not in self.type_changes
@@ -201,6 +212,7 @@ class TableDiff:
                 "removed": self.removed_columns,
                 "type_changes": {c: list(t) for c, t in self.type_changes.items()},
                 "changed_cells": self.changed_by_column,
+                **({"emptied_cells": self.emptied_by_column} if self.emptied_by_column else {}),
             },
             "reordered": self.reordered,
         }
@@ -448,6 +460,11 @@ def diff_frames(
                     )
                 ],
                 *[pl.col(changed_column(c)).sum().alias(c) for c in changed_flags],
+                *[
+                    (pl.col(changed_column(c)) & pl.col(c).is_null()).sum().alias(_EMPTIED + c)
+                    for c in changed_flags
+                    if c in result.type_changes
+                ],
             ]
         )
         .collect(engine="streaming")
@@ -460,6 +477,9 @@ def diff_frames(
     result.rows_before = result.rows_removed + result.rows_changed + result.rows_unchanged
     result.rows_after = result.rows_added + result.rows_changed + result.rows_unchanged
     result.changed_by_column = {c: int(stats[c]) for c in changed_flags}
+    result.emptied_by_column = {
+        c: int(stats[_EMPTIED + c]) for c in changed_flags if stats.get(_EMPTIED + c)
+    }
     result.frame = flags_frame
     return result
 
