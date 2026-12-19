@@ -5,7 +5,9 @@ The screen comes from the capture's rows. Each distinct row is drawn once (in `<
 placed with `<use>` wherever and whenever it shows, so a row that never changes is one
 element and a cursor moving down a column is two rows changing. A scene can start at a shell
 prompt (`prompt`), and can have an agent's chat beside the viewer (`chat`), with what it
-said and the tools it called appearing as the agent's steps play.
+said and the tools it called appearing as the agent's steps play. A scene recorded in Rex
+(`rex: true`) is its panes side by side, as recorded (its chat is one of them), with a title
+over each (`window`, a list).
 """
 
 from __future__ import annotations
@@ -402,7 +404,8 @@ def figure(scene: dict, capture: dict, theme: str) -> str:
     """The scene as an SVG for the README, in the light or dark theme."""
     t = THEMES[theme]
     cols, rows = capture["size"]
-    chat_cols = scene.get("chat_width", 36) if "chat" in scene else 0
+    # (A Rex scene's chat is on screen already, in a pane of its own)
+    chat_cols = scene.get("chat_width", 36) if "chat" in scene and not scene.get("rex") else 0
     colors, glyphs = Colors(), Glyphs()
     lines = Rows(colors, glyphs)
 
@@ -440,6 +443,17 @@ def figure(scene: dict, capture: dict, theme: str) -> str:
     for n, dot in enumerate(TERM["dots"]):
         body.append(f'<circle cx="{wx + 18 + n * 20}" cy="{wy + BAR / 2}" r="6" fill="{dot}"/>')
     titles = [(sx + screen_w / 2, scene.get("window", "sweet"))]
+    if scene.get("rex"):
+        # Over each pane (with a column between each, as recorded), the last one Sweet's
+        panes = [pane_cols for pane_cols, _ in scene.get("panes", [[cols, rows]])]
+        names = scene.get("window") or [""] * (len(panes) - 1) + ["sweet"]
+        if len(names) != len(panes):
+            raise ValueError(f"{scene['id']} has {len(panes)} panes and {len(names)} titles")
+        starts = [sum(panes[:n]) + n for n in range(len(panes))]
+        titles = [
+            (sx + (start + pane_cols / 2) * CELL_W, name)
+            for start, pane_cols, name in zip(starts, panes, names, strict=True)
+        ]
     if chat_cols:
         divider = wx + PAD + chat_w + PAD
         body.append(
