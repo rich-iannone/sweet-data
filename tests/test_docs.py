@@ -1,0 +1,224 @@
+"""The docs site: its config names real pages, its links and recordings exist, and the guides
+cover every command, tool, key, and step."""
+
+import inspect
+import re
+from pathlib import Path
+
+import pytest
+import yaml
+
+from sweet.cli import main
+from sweet.core.text_form import FORMS
+from sweet.session.mcp import PARAM_HELP, TOOLS, _for_readers
+from sweet.ui.viewer.commands import COMMANDS
+
+ROOT = Path(__file__).resolve().parent.parent
+DOCS = ROOT / "docs"
+GUIDES = sorted((DOCS / "user_guide").glob("*.qmd"))
+CONFIG = yaml.safe_load((DOCS / "great-docs.yml").read_text())
+
+LINK = re.compile(r"\]\(([^)\s]+?\.qmd)(#[^)]*)?\)")
+BUNDLE = re.compile(r'(?:file|data-src)="(assets/termshow/[^"]+)"')
+
+
+def front_matter(path: Path) -> dict:
+    text = path.read_text()
+    assert text.startswith("---\n"), f"{path.name} has no front matter"
+    return yaml.safe_load(text.split("---\n", 2)[1])
+
+
+def cli_sections() -> dict[str, list[str]]:
+    return {s["title"]: s["contents"] for s in CONFIG["cli"]["sections"]}
+
+
+def test_guides_have_titles_sections_and_headings():
+    for path in GUIDES:
+        meta = front_matter(path)
+        assert meta.get("guide-section"), f"{path.name} has no guide-section"
+        assert meta.get("bread-crumbs") is False, path.name
+        assert f"\n# {meta['title']}\n" in path.read_text(), (
+            f"{path.name}'s heading isn't its title"
+        )
+
+
+def test_nav_icons_name_entries():
+    """Each sidebar icon is for a guide, a guide section, or a reference section, and each guide
+    and section has one."""
+    icons = CONFIG["nav_icons"]["sidebar"]
+    guides = {front_matter(p)["title"] for p in GUIDES}
+    sections = {front_matter(p)["guide-section"] for p in GUIDES}
+    reference = (
+        set(cli_sections())
+        | set(CONFIG["mcp"]["categories"])
+        | {r["title"] for r in CONFIG["reference"]}
+    )
+    assert set(icons) - (guides | sections | reference) == set()
+    assert (guides | sections) - set(icons) == set()
+
+
+def test_tags_have_icons():
+    icons = CONFIG["tags"]["icons"]
+    for path in GUIDES:
+        for tag in front_matter(path).get("tags", []):
+            assert tag in icons, f"{path.name}'s tag {tag!r} has no icon"
+
+
+def test_cli_sections_cover_every_command():
+    listed = [name for contents in cli_sections().values() for name in contents]
+    assert len(listed) == len(set(listed)), "A command is in more than one section"
+    commands = {name for name, command in main.commands.items() if not command.hidden}
+    assert set(listed) == commands
+
+
+def test_cli_help_has_no_tags():
+    """The CLI reference shows each option's help as Markdown, where `<name>` reads as an HTML
+    tag and disappears: write a placeholder as click does, `NAME`."""
+    tagged = [
+        f"{name} {param.name}"
+        for name, command in main.commands.items()
+        for param in command.params
+        if re.search(r"<[A-Za-z]", getattr(param, "help", None) or "")
+    ]
+    assert tagged == []
+
+
+def test_cli_summaries_are_plain_text():
+    """The CLI reference's index shows each command's summary as prose, where Pandoc's smart
+    punctuation makes the `--` of `--json` an en dash, and `<name>` reads as an HTML tag."""
+    marked = [
+        name
+        for name, command in main.commands.items()
+        if re.search(r"--|<[A-Za-z]", command.get_short_help_str(200))
+    ]
+    assert marked == []
+
+
+def test_cli_examples_close_the_help():
+    """Click rewraps a paragraph unless it starts with `\\b`, and the CLI reference shows as
+    examples only what follows an `Examples:` line: so each command's examples come last, under
+    `\\b` and `Examples:`, and no command line is anywhere else (where both would run it into
+    the prose)."""
+    commands = [("sweet", main)]
+    for name, command in main.commands.items():
+        commands.append((name, command))
+        commands += [(f"{name} {sub}", c) for sub, c in getattr(command, "commands", {}).items()]
+    misplaced = []
+    for name, command in commands:
+        help_text = inspect.cleandoc(command.help or "")
+        prose, _, examples = help_text.partition("\b\nExamples:\n")
+        if examples and not all(line.startswith("    ") for line in examples.splitlines()):
+            misplaced.append(f"{name}: something after its examples")
+        if "\b" in prose or re.search(r"^\s*(?:\S+ \| )?sweet\b", prose, flags=re.MULTILINE):
+            misplaced.append(f"{name}: a command line outside its examples")
+    assert misplaced == []
+
+
+def test_mcp_categories_cover_every_tool():
+    listed = [name for tools in CONFIG["mcp"]["categories"].values() for name in tools]
+    assert len(listed) == len(set(listed)), "A tool is in more than one category"
+    assert set(listed) == {tool.name for tool in TOOLS}
+
+
+def test_mcp_reference_describes_every_parameter():
+    """The reference reads the tools through `_for_readers`, which describes each parameter the
+    tool's own schema leaves to its description, and names only parameters there are."""
+    for tool in TOOLS:
+        properties = tool.input_schema["properties"]
+        assert set(PARAM_HELP.get(tool.name, {})) - set(properties) == set(), tool.name
+        shown = _for_readers(tool).input_schema["properties"]
+        assert [name for name, p in shown.items() if not p.get("description")] == [], tool.name
+        prose = re.sub(r"`[^`]*`", "", _for_readers(tool).description)
+        assert not re.search(r"<[A-Za-z]", prose), tool.name
+        # Great Docs ends a tool's summary at its first ". "
+        assert not re.search(r"\b(?:e\.g|i\.e|etc|vs)\.\s", prose), tool.name
+
+
+def _link_ok(page: Path, target: str) -> bool:
+    if (page.parent / target).exists():
+        return True
+    resolved = (page.parent / target).resolve()
+    try:
+        parts = resolved.relative_to(DOCS).parts
+    except ValueError:
+        return False
+    commands = {name.replace("-", "_") for name in main.commands}
+    tools = {tool.name for tool in TOOLS}
+    match parts:
+        case ("skills.qmd",):
+            return "skill" in CONFIG
+        case ("reference", "index.qmd") | ("reference", "Workspace.qmd"):
+            return True
+        case ("reference", "cli", name):
+            return name.removesuffix(".qmd") in commands | {"index", "sweet"}
+        case ("reference", "mcp", name):
+            return name.removesuffix(".qmd") in tools | {"index"}
+    return False
+
+
+@pytest.mark.parametrize("page", [*GUIDES, DOCS / "index.qmd"], ids=lambda p: p.name)
+def test_links_go_to_pages(page):
+    broken = [m.group(1) for m in LINK.finditer(page.read_text()) if not _link_ok(page, m.group(1))]
+    assert broken == []
+
+
+SPLIT_LINK = re.compile(r"\[[^\]\[\n]*\n[^\]\[\n]*\]\(")
+
+
+@pytest.mark.parametrize("page", [*GUIDES, DOCS / "index.qmd"], ids=lambda p: p.name)
+def test_link_text_is_on_one_line(page):
+    """Great Docs points a link at the page's published name (`13-inspector-and-overview.qmd`
+    is published as `inspector-and-overview.html`) only when the link's text is on one line."""
+    text = re.sub(r"```.*?```", "", page.read_text(), flags=re.DOTALL)
+    text = re.sub(r"`[^`\n]*`", "code", text)
+    assert [m.group(0) for m in SPLIT_LINK.finditer(text)] == []
+
+
+def test_recordings_exist_and_are_used():
+    pages = [*GUIDES, DOCS / "index.qmd"]
+    used = {m.group(1) for page in pages for m in BUNDLE.finditer(page.read_text())}
+    bundles = {f"assets/termshow/{p.name}" for p in (DOCS / "assets/termshow").glob("*.json")}
+    assert used - bundles == set(), "A page plays a recording that isn't there"
+    assert bundles - used == set(), "A recording no page plays"
+
+
+def test_recordings_have_sources():
+    """Each recording is made by `python -m tools.docs`: from a script, or an agent scene."""
+    scenes = yaml.safe_load((ROOT / "demos/docs-agents.yml").read_text())["scenes"]
+    agents = {f"agent-{scene['id']}" for scene in scenes}
+    scripts = {
+        p.name.removesuffix(".termshow.yml") for p in (ROOT / "tools/docs/recordings").glob("*.yml")
+    }
+    for bundle in (DOCS / "assets/termshow").glob("*.json"):
+        assert bundle.name.removesuffix(".termshow.json") in agents | scripts, bundle.name
+
+
+KEY_NAMES = {
+    "enter": "Enter", "delete": "Delete", "backspace": "Backspace", "escape": "Esc",
+    "space": "Space", "slash": "/", "colon": ":", "plus": "+", "equals_sign": "=",
+    "exclamation_mark": "!", "less_than_sign": "<", "greater_than_sign": ">",
+    "left_square_bracket": "[", "right_square_bracket": "]",
+}  # fmt: skip
+
+
+def _written(key: str) -> str:
+    if key.startswith("ctrl+"):
+        return "Ctrl+" + key.removeprefix("ctrl+").upper()
+    return KEY_NAMES.get(key, key)
+
+
+def test_keys_page_has_every_key():
+    text = (DOCS / "user_guide/52-keys.qmd").read_text()
+    missing = [
+        f"{command.id}: {key}"
+        for command in COMMANDS
+        if command.key
+        for key in command.key.split(",")
+        if f"`{_written(key)}`" not in text
+    ]
+    assert missing == []
+
+
+def test_steps_as_lines_has_every_verb():
+    text = (DOCS / "user_guide/21-steps-as-lines.qmd").read_text()
+    assert [verb for verb in FORMS if f"<td><code>{verb}</code></td>" not in text] == []
