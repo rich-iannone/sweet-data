@@ -146,9 +146,9 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="propose_step",
-        description="Change data by adding a step. In 'propose' mode the person sees a diff and accepts or rejects it (wait returns the decision). Proposals stack: each is previewed on top of the ones still pending, so you can propose several in a row, each building on the last. In 'auto' mode (where a headless session, with no viewer, starts) it applies. Returns a preview of the effect. "
+        description="Change data by adding a step. In 'propose' mode the person sees a diff and accepts or rejects it (wait returns the decision). Proposals stack: each is previewed on top of the ones still pending, so you can propose several in a row, each building on the last. In 'auto' mode (where a headless session, with no viewer, starts) it applies. Returns a preview of the effect. note is one line for the person about why: it shows with the step's diff (under its caption, in a demonstration) and is saved with the step in the pipeline file. "
         + STEP_HELP,
-        inputSchema=_obj({"step": STEP, "sheet": SHEET}, ["step"]),
+        inputSchema=_obj({"step": STEP, "sheet": SHEET, "note": S}, ["step"]),
     ),
     Tool(
         name="wait",
@@ -209,9 +209,10 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="demo",
-        description="Demonstrate in the viewer: action start (mode continuous|step, speed 0.25-4), narrate (text shown to the person), or end.",
+        description="Demonstrate in the viewer: action start (mode continuous|step, speed 0.25-4), narrate (text shown to the person), or end. While a demo is on, each step you propose shows its diff in the grid with a caption (its label, what it did, and its note) and space accepts it. export what=pipeline saves the steps, notes and all, as a lesson; action play (path: a pipeline file, absolute or from the viewer's folder) opens one in the viewer for the person to step through, or returns it as text without a viewer.",
         inputSchema=_obj(
-            {"action": S, "mode": S, "speed": {"type": "number"}, "text": S}, ["action"]
+            {"action": S, "mode": S, "speed": {"type": "number"}, "text": S, "path": S},
+            ["action"],
         ),
     ),
     Tool(
@@ -276,6 +277,7 @@ class LocalBackend:
             "undo",
             "redo",
             "step_action",
+            "play",
         ):
             await self.session.gate(self.author)
         result = getattr(self.session, method)(**params, author=self.author)
@@ -391,7 +393,11 @@ class SweetMCP:
                 return _json(await call("narrate", text=args.get("text", "")))
             if action == "end":
                 return _json(await call("end_demo"))
-            raise ValueError("demo action must be start, narrate, or end")
+            if action == "play":
+                if not args.get("path"):
+                    raise ValueError("demo action play needs path: the lesson's pipeline file")
+                return _format_play(await call("play", path=args["path"]))
+            raise ValueError("demo action must be start, narrate, end, or play")
         if name == "command":
             return _json(await call("command", command_id=args["id"]))
         if name == "watch":
@@ -547,12 +553,19 @@ def _format_proposal(r: dict[str, Any]) -> str:
         )
     else:
         head = f"Applied{_said(r)} (step {r['step']})."
-    text = f"{head}\nEffect: {preview.get('summary', '')}"
+    text = f"{head}\nEffect: {preview.get('effect') or preview.get('summary', '')}"
     if preview.get("samples"):
         text += "\nExamples: " + _json(preview["samples"])
     if r.get("note"):
         text += f"\n{r['note']}"
     return text
+
+
+def _format_play(r: dict[str, Any]) -> str:
+    steps = f"{r['steps']} step{'s' if r['steps'] != 1 else ''}"
+    if r["status"] == "playing":
+        return f"Playing the lesson {r['lesson']} ({steps}). {r['note']}\n{r['outline']}"
+    return f"{r['note']}\n{r['text']}"
 
 
 def _format_wait(r: dict[str, Any]) -> str:
