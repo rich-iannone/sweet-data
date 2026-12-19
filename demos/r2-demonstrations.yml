@@ -1,0 +1,286 @@
+title: "R2, PR 7: demonstrations"
+summary: >
+  An agent can now demonstrate. While a demo is on, each step it proposes shows in the grid
+  as its diff, under a one-line caption that says what the step did ("dedupe: removes 1 of 7
+  rows"), with the agent's note on why. `Space` accepts it and lets the agent go on. A step's
+  note is saved with it, so a demonstration saves as a pipeline file, a lesson, and
+  `sweet demo lesson.sweet.yaml` plays one back at the person's pace: `Space` shows each
+  step's diff and caption, `Backspace` goes back, and `Esc` leaves. An agent can play one too,
+  in the viewer or, with none, as text. Before, a proposal in a demo was only listed in a
+  toast, its diff hidden until the person opened it, a step had nowhere to keep a note
+  (`propose_step` refused one), and there was no way to play a pipeline step by step. All
+  three scenes were recorded live, in real time, in a scratch Rex session, with a scripted
+  agent talking to `sweet mcp` over stdio, as Claude Code does.
+base: main
+data: data.py
+
+scenes:
+  - id: demonstrate
+    title: The agent makes a small table and demonstrates five steps, the person pressing space
+    note: >
+      The agent opens an empty viewer beside itself, makes a table of seven orders, and
+      starts a demo in step mode. It proposes five steps, each with a note. The person
+      presses `Space` to see each one and to accept it. Then the agent saves the steps as a
+      lesson.
+    rex: true
+    compare: true
+    panes: [[60, 32], [96, 32]]
+    chat:
+      - say: >-
+          Show me how you'd clean up an orders table and total it by region: make a small
+          one beside you, and demonstrate each step.
+      - call: launch_session
+        args: {targets: []}
+        lines: 2
+        pause: 2.5
+      - call: create_sheet
+        args:
+          name: orders
+          rows:
+            - {order: 1, customer: Ann, region: "N", amount: 12.5, qty: 2}
+            - {order: 2, customer: Bo, region: South, amount: 8.0, qty: 1}
+            - {order: 2, customer: Bo, region: South, amount: 8.0, qty: 1}
+            - {order: 3, customer: Cy, region: East, amount: -4.0, qty: 1}
+            - {order: 4, customer: Di, region: "N", amount: 20.0, qty: 3}
+            - {order: 5, customer: Ed, region: South, amount: 15.0, qty: 2}
+            - {order: 6, customer: Fay, region: East, amount: 9.5, qty: 4}
+        lines: 1
+        pause: 2
+      - call: demo
+        args: {action: start, mode: step}
+        lines: 1
+        pause: 0.5
+      - call: propose_step
+        args: {step: dedupe, note: "Bo's order was entered twice."}
+        lines: 5
+        pause: 0.5
+      - call: propose_step
+        args: {step: "filter amount > 0", note: "Cy's order is a refund, kept apart."}
+        lines: 3
+        pause: 0.5
+      - call: propose_step
+        args:
+          step: "replace 'N' with 'North' in region"
+          note: "Two orders say N for North."
+        lines: 3
+        pause: 0.5
+      - call: propose_step
+        args: {step: "mutate total = amount * qty", note: "Each order's total."}
+        lines: 3
+        pause: 0.5
+      - call: propose_step
+        args:
+          step: "aggregate by region: revenue = sum(total)"
+          note: "One row per region, for the summary."
+        lines: 3
+        pause: 0.5
+      - call: wait
+        args: {timeout: 120}
+        lines: 2
+        pause: 1
+      - call: export
+        args: {what: pipeline, path: clean-orders.sweet.yaml}
+        lines: 2
+        pause: 1
+      - call: demo
+        args: {action: end}
+        lines: 1
+        pause: 0.5
+      - reply: >-
+          That's the five steps: three rows, one per region. I've saved them with their notes
+          as clean-orders.sweet.yaml, which keeps the table too, so sweet demo
+          clean-orders.sweet.yaml plays them back at your pace.
+        pause: 4
+    steps:
+      - turn: 3
+        settle: 1.5
+        caption: The agent opens an empty viewer beside itself and makes the orders
+        still: false
+      - turn: 4
+        settle: 1.6
+        caption: It starts a demo in step mode, so each action waits for the person's space
+        still: false
+      - send: space
+        turn: 5
+        settle: 1.5
+        caption: >
+          The first proposal shows as its diff in the grid (the duplicate order struck out),
+          under a caption with its label, what it does, and the agent's note, and the top bar
+          says space accepts it. The agent's result gives the effect in the same words.
+          Before, `propose_step` refused the note, so nothing was proposed
+        highlight:
+          - match: "dedupe: removes 1 of 7 rows|Bad parameters for propose_step:"
+          - match: "Bo's order was entered twice\\."
+          - match: "space or a accept"
+          - match: "Effect: removes 1 of 7 rows"
+      - send: space
+        turn: 6
+        settle: 1.5
+        caption: >
+          The next space accepts the dedupe and lets the agent go on: the refund is the next
+          diff, "removes 1 of 6 rows"
+        compare: false
+        highlight:
+          - match: "filter amount > 0: removes 1 of 6 rows"
+          - match: "Cy's order is a refund, kept apart\\."
+      - send: space
+        turn: 7
+        settle: 1.5
+        caption: >
+          Changed cells are marked in the grid, and the caption counts them ("changes 2
+          cells in region")
+        compare: false
+        highlight:
+          - match: "replace 'N' with 'North' in region: changes 2 cells in region"
+      - send: space
+        turn: 8
+        settle: 1.5
+        caption: A new column is marked as added, and the caption names it
+        compare: false
+        highlight:
+          - match: "mutate total = amount \\* qty: adds the column total"
+      - send: space
+        turn: 9
+        settle: 1.5
+        caption: >
+          A summary makes a new table, so the caption says what it turns the rows into:
+          "turns 5 rows into 3 with region and revenue"
+        compare: false
+        highlight:
+          - match: "turns 5 rows into 3 with region and revenue"
+          - match: "One row per region, for the summary\\."
+      - send: space
+        turn: 11
+        settle: 0.6
+        caption: >
+          The last `Space` accepts the summary, and `wait` tells the agent. `export` saves the
+          five steps, each with its note, as a lesson
+        compare: false
+        highlight:
+          - match: "\\{\"path\":\"clean-orders\\.sweet\\.yaml\",\"steps\":5\\}"
+          - match: "3 rows × 2 cols"
+      - turn: 13
+        settle: 2
+        hold: 3
+        still: false
+
+  - id: lesson
+    title: "`sweet demo` plays a lesson on the sign-ups, at the person's pace"
+    note: >
+      A lesson on tidying `signups.parquet` (a pipeline file whose steps have notes) sits
+      beside it. The person plays it with `sweet demo`, pressing `Space` for each step and
+      `Backspace` to go back one.
+    rex: true
+    compare: true
+    files: [signups.parquet, tidy-signups.sweet.yaml]
+    panes: [[60, 32], [96, 32]]
+    chat:
+      - say: >-
+          I'll step through the tidy-signups lesson myself first, then we can run it on next
+          month's file.
+        pause: 0.5
+      - person: [demo, tidy-signups.sweet.yaml]
+        pause: 2
+    steps:
+      - turn: 2
+        until: "0/5|Couldn't open"
+        timeout: 10
+        settle: 1.5
+        caption: >
+          `sweet demo tidy-signups.sweet.yaml` opens the lesson's data before its first step.
+          The caption names the lesson, what it plays on, and the key to start. Before, there
+          was no `demo` command: Sweet looked for a file called demo, and opened the lesson as
+          a table of its lines
+        highlight:
+          - match: "0/5  tidy-signups[^│]*[^│ ]|Couldn't open demo: File not found: demo"
+          - match: "LESSON 0/5"
+      - send: space
+        settle: 1.2
+        compare: false
+        caption: >
+          A space shows the first step's diff (the two pasted rows struck out) with its
+          caption and note
+        highlight:
+          - match: "1/5  dedupe: removes 2 of 32 rows"
+          - match: "Two rows were pasted twice\\."
+      - send: space
+        settle: 1.2
+        compare: false
+        caption: The second fills in each team's name, and the changed cells are marked
+        highlight:
+          - match: "2/5  fill team down: changes 25 cells in team"
+      - send: space
+        settle: 1.2
+        compare: false
+        caption: >
+          The third reads the dates as dates, and its caption gives joined's new type
+        highlight:
+          - match: "3/5  cast joined: Date: makes joined Date"
+      - send: backspace
+        settle: 1.2
+        compare: false
+        caption: >
+          After the third, `Backspace` takes it back, and the lesson shows the second again
+        highlight:
+          - match: "2/5  fill team down[^│]*[^│ ]"
+      - send: space space
+        settle: 1.2
+        compare: false
+        caption: >
+          Casting a column says its new type, and the note says what happens to the seats
+          that say n/a
+        highlight:
+          - match: "4/5  cast seats: Int64 or null: makes seats Int64"
+          - match: "One sign-up's seats say n/a, so it has none\\."
+      - send: space
+        settle: 1.2
+        compare: false
+        caption: At the last step, the top bar says space finishes
+        highlight:
+          - match: "space finish"
+          - match: "5/5  fill referrer with 'unknown': changes 12 cells in referrer"
+      - send: space
+        settle: 1.5
+        hold: 3
+        compare: false
+        caption: >
+          After the last step, `Space` finishes. The sheet keeps the lesson's five steps, to
+          undo or to save
+        highlight:
+          - match: "Lesson done[^│]*[^│ ]"
+
+  - id: text
+    title: With no viewer, an agent reads a lesson as text
+    note: >
+      An agent asked about the lesson, with no viewer open, plays it with `demo` (action
+      `play`). It gets each step's caption, run on the lesson's data. `sweet demo --print`
+      gives the person the same.
+    rex: true
+    compare: true
+    files: [signups.parquet, tidy-signups.sweet.yaml]
+    panes: [[100, 30]]
+    chat:
+      - say: What does tidy-signups.sweet.yaml do to the sign-ups?
+      - call: demo
+        args: {action: play, path: tidy-signups.sweet.yaml}
+        lines: 15
+        pause: 1.5
+      - reply: >-
+          It removes the two rows pasted twice, fills in each team's name, reads the dates
+          and seats as dates and numbers (the n/a becomes empty), and marks the 12 sign-ups
+          with no referrer as unknown. That leaves 30 rows.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1.2
+        caption: >
+          `demo` with action `play` and no viewer returns the lesson as text: each step with
+          what it did on the data, and its note. Before, `demo` took only start, narrate, and
+          end
+        highlight:
+          - match: "tidy-signups: 5 steps on signups\\.parquet[^│]*[^│ ]|demo action must be[^│]*[^│ ]"
+          - match: "After 5 steps: 30 rows × 6 columns"
+      - turn: 3
+        settle: 1.5
+        hold: 3
+        still: false
