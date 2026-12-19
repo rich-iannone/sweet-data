@@ -209,7 +209,17 @@ sweet do sales.csv "filter region = 'West' | select region, revenue" -o west.csv
 sweet do sales.csv "dedupe on order_id" --save clean.sweet.yaml          # replay it with sweet run
 ```
 
-There's more for scripts and CI: `sweet profile`, `sweet validate` (with exit codes for warnings and errors), `sweet detect-pii`, `sweet gt` for a [Great Tables](https://posit-dev.github.io/great-tables/) HTML table, and others in `sweet --help`.
+To look at data without opening the viewer, `sweet peek` prints each column's name, type, share of nulls, and a sparkline of its values (over all the rows), with the first rows below, as plain text fitted to the terminal. It stays under a budget of tokens, showing fewer rows (then fewer columns) to fit, so an agent in a chat can look at your data and show you what it saw:
+
+```bash
+sweet peek sales.csv                       # the first 10 rows, under each column's header
+sweet peek sales.csv -n 5 -c region,revenue
+sweet peek shop.duckdb --table orders --budget 500
+```
+
+`sweet do`, `sweet run`, and `sweet query` print their results the same way. Every command takes `--json` and prints what it did as JSON, and every command has the same exit codes: 0 when it did its job, 1 when it ran and found something (a rule that failed in `sweet validate`, changes in `sweet diff`, a step that failed), and 2 when it couldn't run (a missing file or a bad option, say). An error is one line; set `SWEET_DEBUG=1` to see its traceback.
+
+There's more for scripts and CI: `sweet profile`, `sweet validate` (exiting 1 when a rule with the severity `error` fails), `sweet detect-pii`, `sweet gt` for a [Great Tables](https://posit-dev.github.io/great-tables/) HTML table, and others in `sweet --help`.
 
 Steps can summarize and reshape, too: `aggregate`, `pivot` and `unpivot`, `split` and `combine` columns, `bin` numbers into ranges, `slice` and `sample` rows, and `concat` another file's rows below. Like the others, they compile to Polars and to SQL, and agents can use them. These two make a table of revenue with a row for each region and a column for each month:
 
