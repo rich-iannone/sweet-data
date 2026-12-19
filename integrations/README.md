@@ -97,6 +97,10 @@ an agent can propose a cast and then a column that needs it. `wait` returns once
 has decided on them. Each one comes back accepted, rejected, or dropped, with the reason
 for a drop: a change before the proposal (rejecting that cast, say) made it fail.
 
+A step can carry a `note`, one line for the person about why it's there (`propose_step`
+with `"note": "Refunds are negative."`). The viewer shows it with the proposal's diff, and
+it's saved with the step in the pipeline file.
+
 ## Making a sheet
 
 `create_sheet` makes a small table as a new sheet, from rows (`[{"region": "East",
@@ -112,6 +116,20 @@ Agents can open a feed with `open` (`follow: true`, or a `ws://` URL), add check
 `alerts` (`{"sql": "temp_c < 60"}`, or `{"column": "temp_c", "stat": "null_rate",
 "threshold": 0.1}`), and call `watch` in a loop to be woken when one fires. Each call
 returns alerts the agent hasn't seen yet, then waits.
+
+## Demonstrations
+
+`demo` with action `start` (mode `step`, where the person presses space for each action,
+or `continuous`, at a speed of 0.25 to 4) begins a demonstration. While it's on, each step
+the agent proposes shows in the grid as its diff, under a caption with its label, what it
+did ("removes 14 of 2,310 rows"), and its note; space accepts it and lets the agent go on.
+In `auto` mode, each step applied shows the same way. `narrate` puts a line in the agent
+strip, and `end` finishes.
+
+`export` with `what: pipeline` saves the steps, notes and all, as a lesson. `demo` with
+action `play` and a `path` opens one in the viewer, before its first step, for the person
+to step through; without a viewer, it returns the lesson as text, each step's caption run on
+the data. The person can play one too, with `sweet demo lesson.sweet.yaml` (or `--print`).
 
 ## What the person controls
 
@@ -133,7 +151,8 @@ returns alerts the agent hasn't seen yet, then waits.
   ```
 
 - **Stop** (`ctrl+x`): agents drop to read-only and any demo ends.
-- **Take over**: during a demo, any key gives you control. `ctrl+r` resumes the agent.
+- **Take over**: during a demo, any key but space, `+` and `-` (the demo's pace), and `a`
+  and `r` (which decide proposals) gives you control. `ctrl+r` resumes the agent.
 
 Every agent action is recorded in the session's tamper-evident audit log with the agent's
 name.

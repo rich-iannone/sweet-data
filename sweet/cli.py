@@ -285,6 +285,67 @@ def new_cmd(
         click.echo("\nGoodbye!")
 
 
+@main.command(name="demo")
+@click.argument("lesson", type=click.Path(exists=True, dir_okay=False))
+@click.option("--input", "-i", "input_path", help="Play it on this data instead of the lesson's own")
+@click.option("--print", "print_only", is_flag=True, help="Print each step's caption instead of opening the viewer")
+@click.option("--session", "session_name", help="Name for the live session agents attach to")
+@click.option("--no-session", is_flag=True, help="Don't let agents attach to this viewer")
+def demo_cmd(
+    lesson: str,
+    input_path: str | None,
+    print_only: bool,
+    session_name: str | None,
+    no_session: bool,
+):
+    """Play a demonstration: a pipeline file, a step at a time.
+
+    \b
+    The viewer opens the lesson's data before its first step. Space shows the
+    next step's changes in the grid, under a caption saying what it did (and the
+    step's note); backspace takes it back, and Esc leaves the lesson:
+        sweet demo tidy.sweet.yaml
+        sweet demo tidy.sweet.yaml -i signups_2026.csv
+
+    \b
+    Or read it as text, each step's caption run on the data:
+        sweet demo tidy.sweet.yaml --print
+
+    A lesson is any .sweet.yaml pipeline (p saves one in the viewer); a step's
+    note: says why it's there. An agent can make one by demonstrating steps in
+    the viewer and exporting the pipeline.
+    """
+    from .core import lesson as lessons
+    from .core.pipeline import Pipeline
+    from .core.steps import StepError
+
+    try:
+        pipeline = Pipeline.load(lesson)
+    except (OSError, StepError, ValueError) as e:
+        raise click.ClickException(f"Couldn't read the lesson {lesson}: {e}") from e
+    if not pipeline.active_steps:
+        raise click.ClickException(f"The lesson {lesson} has no steps to play")
+    if print_only:
+        try:
+            frame = lessons.load_input(pipeline, lesson, input_path)
+        except StepError as e:
+            raise click.ClickException(str(e)) from e
+        click.echo(lessons.to_text(pipeline, frame, lesson=lesson, input=input_path))
+        return
+
+    from .ui.viewer import run_viewer
+
+    try:
+        run_viewer(
+            [],
+            lesson=(pipeline, lesson, input_path),
+            session=None if no_session else (session_name or ""),
+            mask_pii=os.environ.get("SWEET_MASK_PII", "") not in ("", "0"),
+        )
+    except KeyboardInterrupt:
+        click.echo("\nGoodbye!")
+
+
 # ---------------------------------------------------------------------------
 # Subcommands: Headless operations
 # ---------------------------------------------------------------------------

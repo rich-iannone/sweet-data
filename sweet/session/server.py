@@ -61,6 +61,7 @@ METHODS: dict[str, tuple[str, bool]] = {
     "set_policy": ("set_policy", False),
     "start_demo": ("start_demo", False),
     "end_demo": ("end_demo", False),
+    "play": ("play", True),
     "add_alert": ("add_alert", False),
     "alerts": ("alerts", False),
     "watch": ("watch", False),

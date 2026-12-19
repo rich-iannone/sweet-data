@@ -185,6 +185,81 @@ async def test_demo_step_mode_and_take_over(people):
         await client.close()
 
 
+async def test_demo_shows_each_proposal_with_its_caption(people):
+    """In a demonstration, each proposal shows as its diff under a caption, and space
+    accepts it and lets the agent go on."""
+    app = ViewerApp([str(people)], session="live")
+    async with app.run_test(size=SIZE) as pilot:
+        client = await attach(pilot)
+        await client.call("start_demo", mode="step")
+        task = asyncio.ensure_future(
+            client.call("propose_step", step="filter amount > 0", note="Refunds are negative.")
+        )
+        await settle(pilot, 0.2)
+        await pilot.press("space")  # (It shows once the person's ready)
+        await asyncio.wait_for(task, 2)
+        await settle(pilot)
+        state = app.screen_state()
+        assert state["mode"] == "preview" and state["preview"]["rows"]["removed"] == 2
+        assert state["caption"] == "filter amount > 0: removes 2 of 4 rows\nRefunds are negative."
+        assert "space or a accept" in str(app.query_one("#topbar").render())
+        assert not app._proposal_toasts  # (The caption says what it is)
+
+        task = asyncio.ensure_future(client.call("propose_step", step="sort amount desc"))
+        await settle(pilot, 0.2)
+        await pilot.press("space")  # Accepts the first, and the agent proposes the next
+        await asyncio.wait_for(task, 2)
+        await settle(pilot)
+        state = app.screen_state()
+        assert state["steps"] == ["filter amount > 0"]
+        assert state["caption"] == "sort -amount: reorders the rows"
+        await pilot.press("r")  # (Deciding doesn't take control)
+        await settle(pilot)
+        status = await client.call("status")
+        assert status["control"] == "shared" and app.screen_state()["mode"] == "live"
+        await client.call("end_demo")
+        await client.close()
+
+
+async def test_demo_shows_each_step_applied(people):
+    app = ViewerApp([str(people)], session="live")
+    async with app.run_test(size=SIZE) as pilot:
+        client = await attach(pilot)
+        app.session.set_policy(mode="auto", author="human")
+        await client.call("start_demo", mode="continuous", speed=4.0)
+        await client.call("propose_step", step="filter amount > 0")
+        await settle(pilot)
+        state = app.screen_state()
+        assert state["mode"] == "applied" and state["steps"] == ["filter amount > 0"]
+        assert state["caption"] == "filter amount > 0: removes 2 of 4 rows"
+        assert "APPLIED" in str(app.query_one("#topbar").render())
+        await client.call("propose_step", step="rename name to who")
+        await settle(pilot)
+        assert app.screen_state()["caption"] == "rename name -> who: renames name to who"
+        await client.call("end_demo")  # (The live data is back once it ends)
+        await settle(pilot)
+        state = app.screen_state()
+        assert state["mode"] == "live" and "caption" not in state
+        await client.close()
+
+
+async def test_demo_plays_a_lesson(people, tmp_path):
+    path = tmp_path / "lesson.sweet.yaml"
+    path.write_text(f"source:\n  path: {people}\nsteps:\n  - do: filter amount > 0\n")
+    app = ViewerApp([str(people)], session="live")
+    async with app.run_test(size=SIZE) as pilot:
+        client = await attach(pilot)
+        result = await client.call("play", path=str(path))
+        await settle(pilot)
+        assert result["status"] == "playing" and result["outline"] == "1. filter amount > 0"
+        assert app.screen_state()["lesson"] == {
+            "name": "lesson", "step": 0, "of": 1, "error": None
+        }
+        await pilot.press("space")
+        assert app.screen_state()["caption"] == "1/1  filter amount > 0: removes 2 of 4 rows"
+        await client.close()
+
+
 async def test_open_from_agent(people, tmp_path):
     other = tmp_path / "other.csv"
     pl.DataFrame({"x": [1, 2]}).write_csv(other)

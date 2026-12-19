@@ -67,6 +67,25 @@ def signups(path: Path) -> None:
     pl.DataFrame(rows).write_parquet(path)
 
 
+def signups_lesson(path: Path) -> None:
+    """A lesson on tidying the sign-ups (`signups`, beside it): its steps, with notes."""
+    path.write_text(
+        "name: tidy-signups\n"
+        "source:\n"
+        "  path: signups.parquet\n"
+        "steps:\n"
+        "  - do: dedupe\n"
+        "    note: Two rows were pasted twice.\n"
+        "  - do: fill team down\n"
+        "    note: The spreadsheet names each team on its first row only.\n"
+        '  - do: "cast joined: Date"\n'
+        "    note: The dates came in as text.\n"
+        '  - do: "cast seats: Int64 or null"\n'
+        "    note: One sign-up's seats say n/a, so it has none.\n"
+        "  - do: fill referrer with 'unknown'\n"
+    )
+
+
 def cities(path: Path) -> None:
     """Five cities, two with no country."""
     pl.DataFrame(
@@ -215,6 +234,7 @@ FILES = {
     "orders.parquet": orders,
     "readings.parquet": readings,
     "signups.parquet": signups,
+    "tidy-signups.sweet.yaml": signups_lesson,
     "cities.parquet": cities,
     "invoice.csv": invoice,
     "shop.duckdb": shop_duckdb,

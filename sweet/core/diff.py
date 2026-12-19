@@ -127,6 +127,62 @@ class TableDiff:
             parts.append("rows reordered")
         return " · ".join(parts) if parts else "no changes"
 
+    def effect(self, *, renamed: dict[str, str] | None = None) -> str:
+        """The change in words, as a demonstration captions a step: e.g. "removes 14 of
+        2,310 rows" or "adds the column total and changes 12 cells in amount".
+
+        Args:
+            renamed: Columns the step renamed ({old: new}), said as renames rather than
+                as a column dropped and another added.
+        """
+        renamed = {a: b for a, b in (renamed or {}).items() if a in self.removed_columns}
+        renamed = {a: b for a, b in renamed.items() if b in self.added_columns}
+        if self.key is None:
+            # Rows aren't matched (an aggregate, say): it's a new table, so say what it is
+            names = self.after.collect_schema().names() if self.after is not None else []
+            names = [c for c in names if not is_internal(c)]
+            columns = f"{len(names)} columns" if len(names) > 4 else _listed(names or ["none"])
+            if self.rows_before == self.rows_after:
+                return f"makes a table of {_rows(self.rows_after)} with {columns}"
+            return f"turns {_rows(self.rows_before)} into {self.rows_after:,} with {columns}"
+        parts = []
+        if self.rows_removed:
+            if self.rows_removed == self.rows_before:
+                parts.append(f"removes all {_rows(self.rows_before)}")
+            else:
+                parts.append(f"removes {self.rows_removed:,} of {_rows(self.rows_before)}")
+        if self.rows_added:
+            parts.append(f"adds {_rows(self.rows_added)}")
+        if renamed:
+            parts.append("renames " + _listed([f"{a} to {b}" for a, b in renamed.items()]))
+        added = [c for c in self.added_columns if c not in renamed.values()]
+        if added:
+            parts.append("adds " + _columns(added))
+        removed = [c for c in self.removed_columns if c not in renamed]
+        if removed:
+            parts.append("drops " + _columns(removed))
+        if self.type_changes:
+            if len(self.type_changes) > 3:
+                parts.append(f"retypes {len(self.type_changes)} columns")
+            else:
+                said = [f"{c} {new}" for c, (_, new) in self.type_changes.items()]
+                parts.append("makes " + _listed(said))
+        # (A retyped column's values read differently, 10 as 10.0, say: its type says it)
+        changed = {
+            c: n for c, n in self.changed_by_column.items() if n and c not in self.type_changes
+        }
+        cells = sum(changed.values())
+        if len(changed) == 1:
+            parts.append(f"changes {cells:,} cell{'s' * (cells != 1)} in {next(iter(changed))}")
+        elif changed:
+            parts.append(f"changes {cells:,} cells in {len(changed)} columns")
+        if self.reordered:
+            parts.append("reorders the rows")
+        if not parts:
+            return "changes nothing"
+        # (Commas alone between parts that list things with "and" themselves)
+        return ", ".join(parts) if any(" and " in p for p in parts) else _listed(parts)
+
     def to_dict(self, *, sample: int = 0) -> dict[str, Any]:
         d = {
             "key": self.key,
@@ -203,6 +259,21 @@ class TableDiff:
             for ex in examples:
                 lines.append(f"- `{ex['status']}` {json.dumps(ex, default=str)}")
         return "\n".join(lines)
+
+
+def _rows(n: int) -> str:
+    return f"{n:,} row{'s' * (n != 1)}"
+
+
+def _listed(items: list[str]) -> str:
+    """ "a", "a and b", or "a, b and c"."""
+    return items[0] if len(items) == 1 else f"{', '.join(items[:-1])} and {items[-1]}"
+
+
+def _columns(names: list[str]) -> str:
+    if len(names) > 3:
+        return f"{len(names)} columns"
+    return f"the column{'s' * (len(names) > 1)} {_listed(names)}"
 
 
 #: Values to try casts on, as the first that makes a value of a type
