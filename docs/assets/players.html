@@ -1,0 +1,49 @@
+<script>
+// The guides' recordings: each one played while it's on the screen, and paused when it
+// leaves (but left alone once the reader has paused it). With reduced motion they wait to be
+// played, as the player has them do anyway.
+document.addEventListener("DOMContentLoaded", () => {
+  "use strict";
+  if (!("IntersectionObserver" in window)) return;
+  if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+
+  for (const el of document.querySelectorAll('.gd-termshow[data-autoplay="false"]')) {
+    let playing = false;
+    let seen = false;
+    let ours = false;
+    let held = false;
+
+    // (The player has no API to play it, but Space played or paused it, wherever its focus is)
+    const toggle = () => {
+      ours = true;
+      el.dispatchEvent(new KeyboardEvent("keydown", { key: " ", bubbles: true }));
+      ours = false;
+    };
+    const want = (on) => {
+      if (on !== playing && !held) toggle();
+    };
+
+    el.addEventListener("play", () => {
+      playing = true;
+      if (!ours) held = false;
+    });
+    el.addEventListener("pause", () => {
+      playing = false;
+      if (!ours && seen) held = true;
+    });
+    el.addEventListener("ended", () => {
+      playing = false;
+    });
+    // (Until the player has read its recording, Space does nothing, so it's played once it has)
+    el.addEventListener("ready", () => want(seen));
+
+    new IntersectionObserver(
+      (entries) => {
+        seen = entries[entries.length - 1].isIntersecting;
+        want(seen);
+      },
+      { threshold: 0.5 },
+    ).observe(el);
+  }
+});
+</script>
