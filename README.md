@@ -151,6 +151,13 @@ Configs for Claude Desktop, Cursor, and VS Code are in [integrations/](https://g
 
 Agents get about twenty tools (`status`, `view`, `profile`, `query`, `create_sheet`, `propose_step`, `wait`, `diff`, `highlight`, `screen`, `command`, and more), small enough to leave room in the context for your actual question. An agent writes its steps as the same lines you'd write at `:` (`filter fare >= 0`), so each proposal reads the way it's shown in the steps panel. `create_sheet` makes a small table (from rows, CSV text, or column names and types) as a new sheet in your view, and shows the agent all of it.
 
+An agent can demonstrate, too. While a demo is on, each step it proposes shows as its diff in the grid under a one-line caption saying what it did ("dedupe on email keep last: removes 14 of 2,310 rows"), with the agent's note on why, and `Space` accepts it and lets the agent go on. Saved as a pipeline, a demonstration keeps its notes, and `sweet demo` plays it back at your own pace, with or without an agent:
+
+```bash
+sweet demo tidy.sweet.yaml           # Space shows each step's diff, Backspace goes back, Esc leaves
+sweet demo tidy.sweet.yaml --print   # or read each step's caption, run on the data
+```
+
 With no viewer open, the agent works in a headless session of its own. Nobody is there to accept proposals, so its steps apply directly (each one still undoable, and nothing reaches a file unless it exports), and a `.sweet/policy.yaml` or `sweet mcp --mode` can set another mode. The policy file's masks apply there just as they do in the viewer.
 
 ## Live data
@@ -181,7 +188,7 @@ steps:
   - do: dedupe
 ```
 
-A step with no line of its own (editing a cell, say) is kept as its kind and parameters, like `kind: filter` and `params: {sql: revenue > 0}`, and Sweet reads both.
+A step with no line of its own (editing a cell, say) is kept as its kind and parameters, like `kind: filter` and `params: {sql: revenue > 0}`, and Sweet reads both. A step can also have a `note:`, a line on why it's there, which `sweet demo` shows under the step's caption.
 
 A sheet made in Sweet (with `sweet new`, `Ctrl+N`, a pasted table, or an agent's `create_sheet`) has no file behind it, so its pipeline keeps its rows as the source, as CSV text. Saving it with `p` keeps the whole sheet, and `sweet run` replays it on its own.
 
