@@ -1,0 +1,187 @@
+---
+title: "Checks and comparisons"
+guide-section: "Pipelines and the shell"
+bread-crumbs: false
+tags: [Checks, Shell]
+---
+
+# Checks and comparisons
+
+When data arrives again (next month's export, a pipeline's output, a table someone fixed by
+hand), two questions come up: what changed, and is it still what you expect? `sweet diff`
+answers the first and `sweet validate` the second. Both exit with a code a script can act on, and
+print JSON with `--json`, for a CI job or an agent to read.
+
+## What changed
+
+`sweet diff` compares two tables: two versions of a file, say, or a pipeline's output and the
+output it gave last time. Each can be anything Sweet opens (a file, a glob, or a URL), and the two
+needn't be in the same format. With `-k`, rows are matched by a key column, so Sweet can say
+which rows were added, which were removed, and which changed, and in which columns:
+
+{{< termshow file="assets/termshow/cli-checks.termshow.json" autoplay="false" loop="true" poster="6.8" >}}
+
+```bash
+sweet diff sales.csv sales-v2.csv -k sale_id -n 0
+```
+
+```text
+  −2 rows · 1 col changed (27 cells)
+  rows: 240 → 238
+  added 0 · removed 2 · changed 27 · unchanged 211
+
+  changed cells by column:
+    rep                              27
+```
+
+The first line sums it up. Here, two sales are gone and 27 have a new `rep`; the other 211 are
+as they were. A key of more than one column takes a `-k` for each (`-k region -k month`). The
+key has to be unique in each table, or Sweet says which value repeats. Without a key, `sweet
+diff` compares only the columns and how many rows there are.
+
+New and missing columns are listed too, and so is a column whose type changed:
+
+```bash
+sweet diff sales.csv sales-cols.csv -k sale_id
+```
+
+```text
+  +1 col · −1 col
+  rows: 240 → 240
+  added 0 · removed 0 · changed 0 · unchanged 240
+  + column note
+  − column month
+```
+
+A column with a new type shows as `~ column revenue: Int64 → Float64`.
+
+| Option | Does |
+|--------|------|
+| `-k sale_id` | Match rows on this column (one `-k` for each column of the key) |
+| `-n 3` | Show 3 of the changed rows, as examples (5, to begin with; `-n 0` for none) |
+| `--format markdown` | Write the result as Markdown, for a pull request or an issue |
+| `--format json`, `--json` | Write the result as JSON |
+
+`sweet diff` exits with 1 if anything changed, and 0 if nothing did, so a CI job can fail when a
+pipeline's output changes:
+
+```bash
+sweet run tidy.sweet.yaml -o out.parquet
+sweet diff expected.parquet out.parquet -k order_id
+```
+
+With `--format markdown`, the result is ready to post on the pull request:
+
+```bash
+sweet diff sales.csv sales-v2.csv -k sale_id -n 0 --format markdown
+```
+
+```markdown
+**Diff:** −2 rows · 1 col changed (27 cells)
+
+| | before | after |
+|---|---:|---:|
+| rows | 240 | 238 |
+
+| column | changed cells |
+|---|---:|
+| rep | 27 |
+```
+
+An agent compares two sheets the same way, with the [`diff` tool](../reference/mcp/diff.qmd).
+
+## Is it what you expect
+
+`sweet validate` checks a table against rules, kept in a YAML file beside the data. Each rule has
+a name, the column it's about, and a check:
+
+```yaml
+rules:
+  - name: signup ids are unique
+    column: signup_id
+    check: unique
+  - name: every sign-up has an email
+    column: email
+    check: not_null
+  - name: seats are whole numbers
+    column: seats
+    check: regex('^[0-9]+$')
+    severity: warning
+```
+
+{{< termshow file="assets/termshow/cli-checks.termshow.json" autoplay="false" loop="true" poster="17.5" >}}
+
+```bash
+sweet validate signups.parquet -r checks.yaml
+```
+
+```text
+  Checked 3 rules: 1 passed, 1 error(s), 1 warning(s)
+  ✗ [error] signup ids are unique: Column 'signup_id' has 2 duplicate value(s)
+    Samples: [112, 120]
+  ⚠ [warning] seats are whole numbers: Column 'seats' has 1 value(s) not matching pattern
+    Samples: ['n/a']
+```
+
+Each rule that fails says why, with a few of the values that failed it. The file can also be just
+the list of rules, without `rules:`.
+
+### Checks
+
+| Check | Passes when |
+|-------|-------------|
+| `not_null` (or `required`) | The column has no nulls |
+| `max_null_pct(5)` | No more than 5% of the column is null |
+| `unique` | No value is on more than one row |
+| `in('Atlas', 'Beacon')` | Every value is one of these |
+| `regex('^[A-Z]{3}$')` | Every value has a match for the pattern (so `^` and `$` make it the whole value) |
+| `> 0`, `>= 1`, `< 100`, `<= 100`, `= 'EUR'`, `!= 0` | Every value compares so |
+| `between(1, 50)` | Every value is from 1 to 50, including both |
+| `min_length(3)`, `max_length(80)` | Every text value has at least 3 characters, or at most 80 |
+| `type(integer)` | The column has this type: `integer`, `float`, `numeric`, `string`, `boolean`, `date`, or `datetime` |
+
+Every check but `not_null` and `max_null_pct` leaves nulls out, so a column with nulls can still
+be `unique`, or pass `> 0`. A rule about a column the table doesn't have fails, saying so.
+
+### Severity
+
+A rule's `severity` is `error` (the usual), `warning`, or `info`. `sweet validate` exits with 1
+if a rule with `error` fails, and 0 if only warnings and info do, so a warning is reported without
+failing the job. `message:` gives the rule a message of your own, in place of Sweet's:
+
+```yaml
+- name: teams are known
+  column: team
+  check: in('Atlas', 'Beacon', 'Cobalt', 'Delta')
+  severity: info
+  message: A team we don't know yet
+```
+
+## More checks
+
+These look for what you might not have thought to write a rule for:
+
+| Command | Does |
+|---------|------|
+| `sweet detect-types` | Finds text columns that hold numbers, dates, or emails, and says how to cast them |
+| `sweet suggest-casts` | The casts alone, each with its Polars expression |
+| `sweet detect-pii` | Finds columns that look like personal data: emails, phone and card numbers, addresses, and the like |
+| `sweet detect-outliers` | Finds numbers far from the rest of their column (`--method zscore` to measure it another way) |
+| `sweet infer-contract` | Writes what the table is now (each column's type, nulls, range, and values) as JSON |
+| `sweet conventions check` | Checks a table against your team's conventions, in `.sweet/conventions.yaml` (`sweet conventions init` writes a starter) |
+
+```text
+$ sweet detect-types signups.parquet
+  Type Detection: signups
+    email                String     → detected: email (confidence: 100%) ⚠ PII
+    joined               String     → detected: iso_date (confidence: 100%)
+                           Suggestion: Cast to pl.Date (format: '%Y-%m-%d')
+    seats                String     → detected: integer (confidence: 97%)
+                           Suggestion: Cast to pl.Int64
+```
+
+In the viewer, `C` changes a column's type, with a preview (see
+[Editing in steps](20-editing-in-steps.qmd)), and `--mask-pii` keeps what looks like personal data
+from agents (see [Privacy and masks](42-privacy-and-masks.qmd)). The
+[CLI reference](../reference/cli/index.qmd) has the rest of these commands, under "Checks and
+comparisons".
