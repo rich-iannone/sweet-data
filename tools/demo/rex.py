@@ -15,7 +15,7 @@ Scene keys, besides `id`, `title`, `note`, and `compare`:
     server_env: {name: value}   changes to the agent's server's environment (null: unset)
     steps[]:
       send: keys                first, the person types these in the rightmost pane (the
-                                viewer, say): characters, or names like enter and escape,
+                                viewer, say): characters, or names like enter, escape, and down,
                                 space-separated
       turn: n                   wait until the chat's turn n is over
       until: regex              and until this is on screen (giving up after `timeout`)
@@ -58,7 +58,11 @@ DIVIDER = ["│", "#454545", BG, "", 1]
 #: How often the screen is captured, and how long a step waits for its text by default
 TICK, TIMEOUT = 0.12, 30.0
 #: What `send` types for named keys
-SENT = {"enter": "\r", "escape": "\x1b", "space": " ", "tab": "\t", "backspace": "\x7f"}
+SENT = {
+    "enter": "\r", "escape": "\x1b", "space": " ", "tab": "\t", "backspace": "\x7f",
+    "up": "\x1b[A", "down": "\x1b[B", "right": "\x1b[C", "left": "\x1b[D",
+    "home": "\x1b[H", "end": "\x1b[F",
+}  # fmt: skip
 
 
 def _rex(*args: str) -> str:
