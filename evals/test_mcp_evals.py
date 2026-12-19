@@ -1,12 +1,12 @@
 """MCP surface eval tests — Real LLM agents driving Sweet via MCP tools.
 
 Supports a model matrix architecture:
-- User model (claude-sonnet-4-6): evaluates and steers the assistant
+- User model (claude-sonnet-5): evaluates and steers the assistant
 - Assistant model (varies): the model being evaluated
 
 Run with:
   pytest evals/test_mcp_evals.py -v                    # Default model
-  pytest evals/test_mcp_evals.py --models=claude-sonnet-4-20250514,claude-opus-4-20250514
+  pytest evals/test_mcp_evals.py --models=claude-sonnet-5,claude-haiku-4-5
   pytest evals/test_mcp_evals.py --no-steering         # Disable user-model steering
 """
 
@@ -16,7 +16,13 @@ from pathlib import Path
 
 import pytest
 
-from evals.conftest import ASSISTANT_MODELS, SCENARIOS_DIR, USER_MODEL, requires_anthropic
+from evals.conftest import (
+    ASSISTANT_MODELS,
+    SCENARIOS_DIR,
+    USER_MODEL,
+    reasoning,
+    requires_anthropic,
+)
 from evals.framework import EvalResult, Scenario, print_summary, save_results
 from evals.surfaces.mcp_client import MCPAgentClient
 
@@ -31,7 +37,7 @@ def _load_scenarios(category: str | None = None) -> list[Scenario]:
     for yaml_file in SCENARIOS_DIR.glob("*.yaml"):
         loaded = Scenario.from_yaml(yaml_file)
         for s in loaded:
-            if s.surface != "mcp":
+            if s.surface not in ("mcp", "both"):
                 continue  # Session-surface scenarios run in test_session_evals.py
             if category is None or s.category == category:
                 scenarios.append(s)
@@ -81,6 +87,7 @@ def test_mcp_scenario(scenario: Scenario, datasets_dir: Path, results_dir: Path,
             user_model=USER_MODEL,
             max_turns=scenario.max_turns,
             max_steering_turns=0 if no_steering else 3,
+            reasoning=reasoning(request.config),
         )
 
         result = client.run_scenario(scenario, datasets_dir)
@@ -118,6 +125,7 @@ def _run_category_test(
             user_model=USER_MODEL,
             max_turns=scenario.max_turns,
             max_steering_turns=0 if no_steering else 3,
+            reasoning=reasoning(request.config),
         )
         result = client.run_scenario(scenario, datasets_dir)
         save_results([result], results_dir)
@@ -221,6 +229,7 @@ def test_full_eval_suite(datasets_dir: Path, results_dir: Path, request):
                 user_model=USER_MODEL,
                 max_turns=scenario.max_turns,
                 max_steering_turns=0 if no_steering else 3,
+                reasoning=reasoning(request.config),
             )
             result = client.run_scenario(scenario, datasets_dir)
             results.append(result)
