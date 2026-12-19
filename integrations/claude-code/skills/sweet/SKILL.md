@@ -81,6 +81,23 @@ highlight, and every change you propose, as a diff they accept or reject.
   `demo` with action `play` and its `path` opens it in the viewer for the person to step
   through at their own pace (or returns it as text, with no viewer).
 
+## Show the work in the chat
+
+When a table says it better than a sentence (the rows you found, what a step left), show it
+in the chat as well. Sweet's command line prints tables as text, sized for a chat:
+
+- `sweet peek <data>` prints each column's type, share of nulls, and a sparkline (over all
+  the rows), then the first rows. `-n` sets the rows, `-c` the columns, and `--table` a
+  database's table; it stays under `--budget` tokens (2,000 by default) by showing fewer
+  rows, then fewer columns. Quote the part that matters in your reply, in a code block.
+- `sweet do <data> "<step>" ...` runs steps written as lines on a file, without changing
+  it, and prints the result's first rows the same way (`-o` writes the result).
+- Every command takes `--json`, and exits 0 when it did its job, 1 when it ran and found
+  something (a rule that failed in `sweet validate`, changes in `sweet diff`), and 2 when
+  it couldn't run, with the error on one line.
+- The command line reads files directly, without the viewer's masks. When columns are
+  masked, or the person asked you to protect personal data, show data with the tools only.
+
 ## Respect masks and control
 
 - Masked columns show as `•••`, hashes (`h:...`), or partial values. You can filter, count,
