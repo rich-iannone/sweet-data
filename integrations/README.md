@@ -131,6 +131,25 @@ action `play` and a `path` opens one in the viewer, before its first step, for t
 to step through; without a viewer, it returns the lesson as text, each step's caption run on
 the data. The person can play one too, with `sweet demo lesson.sweet.yaml` (or `--print`).
 
+## In the chat
+
+An agent with a shell can show its work in the chat with Sweet's command line, which prints
+tables as text. `sweet peek` prints each column's type, share of nulls, and a sparkline, and
+the first rows, under a budget of tokens (`--budget`, 2,000 by default), showing fewer rows,
+then fewer columns, to fit. `sweet do` runs steps written as lines and prints the result
+the same way.
+
+```bash
+sweet peek orders.csv -n 5
+sweet do orders.csv "filter amount < 0" --json
+```
+
+Every command takes `--json`, and every command exits 0 when it did its job, 1 when it ran
+and found something (a rule that failed in `sweet validate`, changes in `sweet diff`, a step
+that failed), and 2 when it couldn't run (with the error on one line, or its traceback with
+`SWEET_DEBUG=1`). The command line reads files directly, so the viewer's masks don't apply
+to it: the `sweet` skill tells the agent to use only the MCP tools when columns are masked.
+
 ## What the person controls
 
 - **Agent mode** (`M` in the viewer): read-only → propose → auto. The viewer's default is
