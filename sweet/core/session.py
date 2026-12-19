@@ -30,6 +30,7 @@ from typing import Any
 import polars as pl
 
 from .diff import CHANGED_PREFIX, OLD_PREFIX, TableDiff, diff_frames, old_column
+from .lesson import effect
 from .policy import MODES, Policy, PolicyError, detect_pii, is_agent
 from .steps import Step, StepError, frame_schema, parse_dtype, sql_expr
 from .text_form import parse_step, split_steps, step_line
@@ -725,7 +726,8 @@ class Session:
         """
         name = self._sheet_name(sheet)
         line = isinstance(step, str)
-        return self._preview(self._read_step(step, name, author), name, stacked, author, line)
+        step = self._read_step(step, name, author)
+        return self._preview(step, name, stacked, author, line)[1]
 
     def _read_step(self, step: Step | dict[str, Any] | str, sheet: str, author: str) -> Step:
         """A step given as a `Step`, its dict form, or its line. A line is read with the
@@ -745,7 +747,8 @@ class Session:
 
     def _preview(
         self, step: Step, name: str, stacked: bool | None, author: str, line: bool
-    ) -> dict[str, Any]:
+    ) -> tuple[TableDiff, dict[str, Any]]:
+        """What `step` would change: the diff, and its summary as `author` may see it."""
         if stacked is None:
             stacked = is_agent(author) and self.policy.mode == "propose"
         policy = None
@@ -769,7 +772,9 @@ class Session:
         if policy is not None:
             after = result.after.collect_schema().names() if result.after is not None else before
             policy.propagate(step, before, after, self.pii(name))
-        return self._diff_summary(result, name, author, policy=policy)
+        summary = self._diff_summary(result, name, author, policy=policy)
+        summary["effect"] = effect(step, result)
+        return result, summary
 
     def _check_unmasking(self, step: Step, policy: Policy, sheet: str) -> None:
         """Refuse an agent's step that would show masked values outside their columns: a
@@ -810,15 +815,22 @@ class Session:
         step: Step | dict[str, Any] | str,
         *,
         sheet: str | None = None,
+        note: str | None = None,
         author: str = "human",
     ) -> dict[str, Any]:
         """Add a step (a `Step`, its dict form, or its line). Agents in 'propose' mode
-        create a proposal; in 'auto' mode it applies."""
+        create a proposal; in 'auto' mode it applies.
+
+        Args:
+            note: A line for the person about the step, kept with it (see `Step.note`).
+        """
         name = self._sheet_name(sheet)
         self._require(author, "propose")
         line = isinstance(step, str)
         step = self._read_step(step, name, author)
-        preview = self._preview(step, name, None, author, line)
+        if note is not None:
+            step.note = " ".join(str(note).split())
+        diff, preview = self._preview(step, name, None, author, line)
         if is_agent(author) and self.policy.mode == "propose":
             under = len(self.workspace.pending(name))
             proposal = self.workspace.propose(step, author=author, sheet_name=name)
@@ -838,6 +850,8 @@ class Session:
                 )
             return result
         self._apply(step, name, author, line=line)
+        if is_agent(author) and self.demo is not None and hasattr(self.ui, "show_step"):
+            self.ui.show_step(name, step, diff)  # (A demonstration shows each change)
         return {"status": "applied", "step": step.id, "label": step.label, "preview": preview}
 
     def _apply(self, step: Step, sheet: str, author: str, *, line: bool = False) -> None:
@@ -1101,6 +1115,49 @@ class Session:
         self.narration = ""
         self.emit("demo", demo=None)
         return self.status()
+
+    def play(self, path: str, *, input: str | None = None, author: str = "human") -> dict[str, Any]:
+        """Play a demonstration: a pipeline file whose steps have notes (see
+        `sweet.core.lesson`). The viewer opens its data before the first step, and the
+        person steps through it; without one, the result is the lesson as text.
+
+        Args:
+            input: Data to play it on, instead of the pipeline's source.
+        """
+        from . import lesson
+        from .pipeline import Pipeline
+
+        try:
+            pipeline = Pipeline.load(path)
+        except FileNotFoundError as e:
+            raise SessionError(f"No lesson at {path}") from e
+        except (OSError, StepError, ValueError) as e:
+            raise SessionError(f"Couldn't read the lesson {path}: {e}") from e
+        steps = len(pipeline.active_steps)
+        if not steps:
+            raise SessionError(f"The lesson {path} has no steps to play")
+        result: dict[str, Any] = {"lesson": lesson.title(pipeline, path), "steps": steps}
+        if self.ui is not None and hasattr(self.ui, "play_lesson"):
+            error = self.ui.play_lesson(pipeline, path=path, input=input)
+            if error:
+                raise SessionError(error)
+            self.workspace.audit.append("play", author=author, payload={"path": str(path)})
+            self.emit("play", path=str(path), author=author)
+            result["status"] = "playing"
+            result["outline"] = lesson.outline(pipeline)
+            result["note"] = (
+                "The person steps through it in the viewer: space shows the next step's "
+                "diff with its caption, backspace goes back, and Esc leaves the lesson."
+            )
+            return result
+        try:
+            frame = lesson.load_input(pipeline, path, input)
+        except StepError as e:
+            raise SessionError(str(e)) from e
+        result["status"] = "read"
+        result["text"] = lesson.to_text(pipeline, frame, lesson=path, input=input)
+        result["note"] = "No viewer is attached, so this is the lesson as text."
+        return result
 
     def set_speed(self, speed: float) -> None:
         if self.demo is not None:
