@@ -1,0 +1,352 @@
+title: "The docs site's agent scenes"
+summary: >
+  The agent scenes on the docs site (`python -m tools.docs agents` copies their bundles into
+  `docs/assets/termshow/`). Each one is recorded live, in real time, in a scratch Rex
+  session, with a scripted agent on the left talking to `sweet mcp` over stdio, as Claude
+  Code does, and the viewer it opens on the right.
+data: docs_data.py
+
+scenes:
+  - id: review
+    title: An agent finds the refunds in the fares, highlights them, and proposes a step
+    note: >
+      The agent opens the fares beside itself, looks for fares below zero, highlights the six
+      it finds, and proposes a step that keeps the rest. The person previews the proposal in
+      the steps panel and accepts it.
+    rex: true
+    files: [fares.parquet]
+    panes: [[58, 30], [92, 30]]
+    chat:
+      - say: Anything odd in fares.parquet? Open it beside you and have a look.
+      - call: launch_session
+        args: {targets: [fares.parquet]}
+        lines: 2
+        pause: 3
+      - call: view
+        args: {where: fare < 0, columns: [trip_id, borough, fare, tip]}
+        lines: 9
+        pause: 2
+      - call: highlight
+        args: {row: 2, column: fare, color: red, note: &refund "A refund, recorded as a fare"}
+        lines: 1
+        pause: 0.3
+      - call: highlight
+        args: {row: 5, column: fare, color: red, note: *refund}
+        lines: 1
+        pause: 0.3
+      - call: highlight
+        args: {row: 8, column: fare, color: red, note: *refund}
+        lines: 1
+        pause: 0.3
+      - call: highlight
+        args: {row: 12, column: fare, color: red, note: *refund}
+        lines: 1
+        pause: 0.3
+      - call: highlight
+        args: {row: 15, column: fare, color: red, note: *refund}
+        lines: 1
+        pause: 0.3
+      - call: highlight
+        args: {row: 17, column: fare, color: red, note: *refund}
+        lines: 1
+        pause: 1.5
+      - call: propose_step
+        args:
+          step: filter fare >= 0
+          note: Six refunds were recorded as negative fares, with no tips.
+        lines: 3
+        pause: 1
+      - reply: >-
+          Six fares are below zero, all with no tip: refunds, recorded as fares. I've marked
+          them in red and proposed a step that keeps the rest. Press a to accept it, or t to
+          see it first.
+        pause: 0.5
+      - call: wait
+        args: {timeout: 120}
+        lines: 2
+        pause: 1
+      - reply: Done. The six refunds are out, and 4,994 trips are left.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1.5
+        caption: The agent opens the fares beside itself
+        still: false
+      - turn: 3
+        settle: 1
+        caption: It looks for fares below zero, and finds six
+        highlight:
+          - match: "view\\([^│]*[^│ ]"
+      - turn: 9
+        settle: 1.2
+        caption: It marks them in your view, with a note
+      - turn: 11
+        until: "● wait\\("
+        settle: 1.5
+        caption: It proposes a step that drops them, with why, and waits for you
+        highlight:
+          - match: "agent:claude proposes"
+      - send: t
+        settle: 1
+        still: false
+      - send: enter
+        settle: 1.8
+        caption: In the steps panel, the proposal previews as its diff
+      - send: a
+        turn: 12
+        settle: 1.5
+        caption: a accepts it, and the agent hears that you did
+      - turn: 13
+        settle: 2
+        hold: 3
+        still: false
+
+  - id: demonstrate
+    title: An agent makes a small table and demonstrates five steps, the person pressing space
+    note: >
+      The agent opens an empty viewer beside itself, makes a table of seven orders, and
+      starts a demonstration in step mode. It proposes five steps, each with a note, and the
+      person presses `Space` to see each one and to accept it. Then the agent saves the steps
+      as a lesson.
+    rex: true
+    panes: [[60, 32], [96, 32]]
+    chat:
+      - say: >-
+          Show me how you'd clean up an orders table and total it by region: make a small
+          one beside you, and demonstrate each step.
+      - call: launch_session
+        args: {targets: []}
+        lines: 2
+        pause: 2.5
+      - call: create_sheet
+        args:
+          name: orders
+          rows:
+            - {order: 1, customer: Ann, region: "N", amount: 12.5, qty: 2}
+            - {order: 2, customer: Bo, region: South, amount: 8.0, qty: 1}
+            - {order: 2, customer: Bo, region: South, amount: 8.0, qty: 1}
+            - {order: 3, customer: Cy, region: East, amount: -4.0, qty: 1}
+            - {order: 4, customer: Di, region: "N", amount: 20.0, qty: 3}
+            - {order: 5, customer: Ed, region: South, amount: 15.0, qty: 2}
+            - {order: 6, customer: Fay, region: East, amount: 9.5, qty: 4}
+        lines: 1
+        pause: 2
+      - call: demo
+        args: {action: start, mode: step}
+        lines: 1
+        pause: 0.5
+      - call: propose_step
+        args: {step: dedupe, note: "Bo's order was entered twice."}
+        lines: 3
+        pause: 0.5
+      - call: propose_step
+        args: {step: "filter amount > 0", note: "Cy's order is a refund, kept apart."}
+        lines: 3
+        pause: 0.5
+      - call: propose_step
+        args:
+          step: "replace 'N' with 'North' in region"
+          note: "Two orders say N for North."
+        lines: 3
+        pause: 0.5
+      - call: propose_step
+        args: {step: "mutate total = amount * qty", note: "Each order's total."}
+        lines: 3
+        pause: 0.5
+      - call: propose_step
+        args:
+          step: "aggregate by region: revenue = sum(total)"
+          note: "One row per region, for the summary."
+        lines: 3
+        pause: 0.5
+      - call: wait
+        args: {timeout: 120}
+        lines: 2
+        pause: 1
+      - call: export
+        args: {what: pipeline, path: clean-orders.sweet.yaml}
+        lines: 2
+        pause: 1
+      - call: demo
+        args: {action: end}
+        lines: 1
+        pause: 0.5
+      - reply: >-
+          That's the five steps: three rows, one per region. I've saved them with their notes
+          as clean-orders.sweet.yaml, so sweet demo clean-orders.sweet.yaml plays them back at
+          your pace.
+        pause: 4
+    steps:
+      - turn: 3
+        settle: 1.5
+        caption: The agent opens an empty viewer and makes a table of orders
+        still: false
+      - turn: 4
+        settle: 1.6
+        caption: It starts a demonstration, where each step waits for your space
+        still: false
+      - send: space
+        turn: 5
+        settle: 1.5
+        caption: Each step shows as its diff, with what it did and why
+        highlight:
+          - match: "dedupe: removes 1 of 7 rows"
+          - match: "Bo's order was entered twice\\."
+      - send: space
+        turn: 6
+        settle: 1.5
+        caption: Space accepts it, and the agent goes on
+        highlight:
+          - match: "filter amount > 0: removes 1 of 6 rows"
+      - send: space
+        turn: 7
+        settle: 1.5
+        caption: Changed cells are marked, and counted
+        highlight:
+          - match: "replace 'N' with 'North' in region: changes 2 cells in region"
+      - send: space
+        turn: 8
+        settle: 1.5
+        caption: A new column is marked as added
+        highlight:
+          - match: "mutate total = amount \\* qty: adds the column total"
+      - send: space
+        turn: 9
+        settle: 1.5
+        caption: A summary says what it turns the rows into
+        highlight:
+          - match: "turns 5 rows into 3 with region and revenue"
+      - send: space
+        turn: 11
+        settle: 0.6
+        caption: The steps, with their notes, save as a lesson
+        highlight:
+          - match: "\\{\"path\":\"clean-orders\\.sweet\\.yaml\",\"steps\":5\\}"
+      - turn: 13
+        settle: 2
+        hold: 3
+        still: false
+
+  - id: privacy
+    title: Personal data masked from the agent, and a mask it can't loosen
+    note: >
+      The person asks the agent to keep personal data from itself. Sweet masks the columns it
+      detects (a lock marks them in the viewer), so the agent reads dots where the values
+      are. When the agent is asked to show part of the SSNs, Sweet refuses: only the person
+      can loosen a mask.
+    rex: true
+    files: [contacts.csv]
+    panes: [[58, 30], [92, 30]]
+    chat:
+      - say: >-
+          Open contacts.csv beside you, but keep the personal data in it from yourself. What's
+          in it?
+      - call: launch_session
+        args: {targets: [contacts.csv]}
+        lines: 2
+        pause: 2.5
+      - call: set_policy
+        args: {mask_pii: true}
+        lines: 2
+        pause: 1.5
+      - call: view
+        args: {limit: 4, columns: [id, full_name, ssn, notes]}
+        lines: 7
+        pause: 2
+      - reply: >-
+          Ten contacts. Their names, emails, phones, SSNs, addresses, IPs, and card numbers
+          are masked to me, so I see dots there; the notes are things like "VIP customer".
+        pause: 1
+      - say: Then show me the last four digits of each SSN.
+      - call: set_policy
+        args: {mask: ssn, method: partial}
+        lines: 2
+        pause: 2
+      - reply: >-
+          I can't: a partial mask would show more of ssn than its mask does now, and only you
+          can loosen a mask, in Sweet's viewer or its policy file.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1.5
+        caption: The agent opens the contacts beside itself
+        still: false
+      - turn: 3
+        settle: 1.5
+        caption: Sweet masks the personal data from it, and a lock marks those columns
+        highlight:
+          - match: "🔒"
+      - turn: 5
+        settle: 1.5
+        caption: The agent reads dots where the values are
+        highlight:
+          - match: "view\\([^│]*[^│ ]"
+      - turn: 7
+        settle: 1.5
+        caption: A mask only you can loosen
+        highlight:
+          - match: "Agents can't weaken the mask on 'ssn'"
+      - turn: 8
+        settle: 1.5
+        hold: 3
+        still: false
+
+  - id: headless
+    title: With no viewer open, an agent tidies a table and saves the pipeline
+    note: >
+      No viewer is open, so the agent works in a headless session of its own, where steps
+      apply at once and nothing reaches a file until it exports. It tidies the sign-ups,
+      saves the steps as a pipeline, and runs it from the shell.
+    rex: true
+    files: [signups.parquet]
+    panes: [[100, 34]]
+    chat:
+      - say: >-
+          signups.parquet came out of a spreadsheet. Fill in the team names, drop the rows
+          pasted twice, and make seats a number. Save the cleanup as a pipeline.
+      - call: open
+        args: {target: signups.parquet}
+        lines: 3
+        pause: 1.5
+      - call: propose_step
+        args: {step: fill team down, note: Each team is named on its first row only.}
+        lines: 2
+        pause: 1
+      - call: propose_step
+        args: {step: dedupe, note: Two rows were pasted twice.}
+        lines: 2
+        pause: 1
+      - call: propose_step
+        args: {step: "cast seats: Int64 or null", note: "One sign-up's seats say n/a."}
+        lines: 2
+        pause: 1
+      - call: export
+        args: {path: tidy-signups.sweet.yaml, what: pipeline}
+        lines: 1
+        pause: 1
+      - bash: sweet run tidy-signups.sweet.yaml --show 4
+        lines: 12
+        pause: 1.5
+      - reply: >-
+          Done: the teams are filled in, the two pasted rows are gone, and seats is a whole
+          number (the one n/a is empty). tidy-signups.sweet.yaml has the three steps, with
+          their notes, to run on next month's file.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1
+        caption: With no viewer, the agent gets a session of its own
+      - turn: 5
+        settle: 1
+        caption: Its steps apply at once, each one undoable
+        highlight:
+          - match: "Applied \\(step \\w+\\)\\."
+      - turn: 7
+        settle: 1.5
+        caption: It saves them as a pipeline, which runs from the shell
+        highlight:
+          - match: "sweet run[^│]*[^│ ]"
+      - turn: 8
+        settle: 2
+        hold: 3
+        still: false
