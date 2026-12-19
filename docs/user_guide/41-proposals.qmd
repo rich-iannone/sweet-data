@@ -1,0 +1,151 @@
+---
+title: "Proposals"
+guide-section: "Agents"
+bread-crumbs: false
+tags: [Agents, Steps]
+---
+
+# Proposals
+
+In propose mode, the mode an agent has in the viewer to begin with, every change it wants to make
+comes to you as a proposal: a step that isn't applied yet, which you accept or reject. You see
+what it would change before it does, and the agent waits to hear what you decided. Several can
+wait at once, each on top of the one before.
+
+{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="19.6" >}}
+
+## When one comes
+
+Each proposal is listed in a toast as it comes, with the keys that decide it. Say the agent
+proposes two steps for a table of fares, the first to read its text fares (like `$12.50`) as
+numbers, and the second to leave out the negative ones:
+
+```text
+agent:claude proposes 2 steps
+1. cast fare: Float64 numbers in text
+2. filter fare >= 0
+a accepts 1 · r rejects it · t review
+```
+
+| Key | Does |
+|-----|------|
+| `a` | Accept the oldest proposal waiting on this sheet |
+| `r` | Reject it |
+| `t` | Open the steps panel on the first proposal, to preview each one before you decide |
+
+Each agent has a toast of its own, which lists the first three of its proposals and says how
+many more there are. It's brought up to date as more come, and goes once you've decided on them
+all. With more than one sheet open, each proposal says which sheet it's on, and `a` and `r` decide
+the ones on the sheet you're looking at.
+
+## Previewing them
+
+In the steps panel, proposals come after the steps, each marked `◐` with the agent's name, and
+with the keys for it:
+
+```text
+Steps (0) · 2 proposed · polars
+⏎ view · space toggle · x remove · K/J move · e edit · b branch · L SQL
+
+◆ source fares.csv
+◐ 1. cast fare: Float64 numbers in text  agent:claude
+   ⏎ preview · a accept · r reject
+◐ 2. filter fare >= 0  agent:claude
+   ⏎ preview · r reject · a after 1
+```
+
+`Enter` previews the proposal under the cursor, as a diff, just as a change of your own is
+previewed (see [Editing in steps](20-editing-in-steps.qmd)): the cells it changes are
+highlighted, the rows it adds are green, and the ones it removes are struck through, in red. `N`
+goes to the next row it changes. The header says which proposal it is, whose, and what it
+changes, in all:
+
+```text
+ PREVIEW  a accept · r reject   1 of 2: cast fare: Float64 numbers in text (agent:claude)  1 type change · 1 col changed (8 cells)
+```
+
+Below the grid, the caption says what the step does, and, in italics, the agent's note on why:
+
+```text
+cast fare: Float64 numbers in text: makes fare Float64
+The fares came in as text.
+```
+
+`a` accepts it, and the next proposal's preview comes up, so you can go through them all with
+`a`. `r` rejects it, and `Esc` goes back to the data, leaving it to wait. In the steps panel, `a`
+and `r` decide the highlighted proposal without a preview.
+
+## One on top of another
+
+Each proposal is checked, and previewed, on top of the ones before it. The filter above works only
+once the fares are numbers, so the agent can propose it right after the cast, before you've
+accepted either. For the same reason, they apply in order: accepting the second before the first
+says
+
+```text
+Proposals apply in order: accept or reject 'cast fare: Float64 numbers in text' first
+```
+
+which is what `a after 1` means in the steps panel. You can reject any of them, though, and then
+the ones after it are checked again, without it. A proposal that no longer applies is dropped,
+and the viewer says why:
+
+```text
+agent:claude's proposal filter fare >= 0 no longer applies, so it's gone: cannot compare string with numeric type (i32)
+```
+
+You needn't stop working while proposals wait. Your own steps go in before them, and after each
+change you make (a step, an undo, a redo), they're checked again in the same way.
+
+## What the agent hears
+
+When the agent proposes a step, it gets back what the step would change (here, the filter
+"removes 2 of 8 rows"), as you'll see it in the preview. A step that would fail on the data isn't
+proposed at all: the agent gets the error instead, and can try again.
+
+Then it waits for you. Its `wait` tool returns each decision, and, for a proposal that was
+dropped, the reason:
+
+```json
+{
+  "decided": [
+    {"id": "0b85db9e", "label": "cast fare: Float64 numbers in text", "sheet": "fares", "status": "rejected"},
+    {"id": "75130f34", "label": "filter fare >= 0", "sheet": "fares", "status": "dropped",
+     "reason": "cannot compare string with numeric type (i32)"}
+  ],
+  "pending": []
+}
+```
+
+So when you reject a step, the agent knows, and can propose another. It can't accept its own
+proposals: only you can. See the [`propose_step`](../reference/mcp/propose_step.qmd) and
+[`wait`](../reference/mcp/wait.qmd) tools.
+
+## Once they're accepted
+
+An accepted proposal is a step like any of yours. It's in the steps panel with the agent's name
+beside it, `u` undoes it, and you can turn it off, move it, or edit it (see
+[The steps panel](22-steps-panel.qmd)). A pipeline saved from the sheet keeps each step's note, and
+who made it:
+
+```yaml
+steps:
+  - do: "cast fare: Float64 numbers in text"
+    id: "01873512"
+    note: The fares came in as text.
+    author: agent:claude
+  - do: filter fare >= 0
+    id: 7fa0be77
+    note: Negative fares are refunds.
+    author: agent:claude
+```
+
+## Without proposals
+
+In auto mode, the agent's steps apply as it makes them, with no proposal, and in read-only mode it
+can't make any. `M` changes the mode, and `Ctrl+X` stops every agent (see
+[Agents in your view](40-agents-in-your-view.qmd)). Proposals already waiting when the mode changes
+stay, for you to decide.
+
+In a demonstration, each proposal is previewed as it comes, and `Space` accepts it: see
+[Demonstrations](43-demonstrations.qmd).
