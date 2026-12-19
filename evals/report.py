@@ -64,6 +64,7 @@ def generate_qmd_report(
     total_time = sum(r.total_duration_s for r in results)
     total_tool_calls = sum(len(r.tool_calls) for r in results)
     total_steerings = sum(r.steering_count for r in results)
+    total_tokens = sum(_tokens(r) or 0 for r in results)
 
     # Detect model matrix
     models_used = sorted(set(r.assistant_model or r.model for r in results))
@@ -78,6 +79,7 @@ def generate_qmd_report(
         f"Mean score: **{mean_score:.3f}** | "
         f"Total time: {total_time:.1f}s | "
         f"Total tool calls: {total_tool_calls}"
+        + (f" | Total tokens: {total_tokens:,}" if total_tokens else "")
     )
     if total_steerings > 0:
         lines.append(
@@ -215,13 +217,14 @@ def generate_qmd_report(
                     if r.scenario_name == sname
                     and (r.assistant_model or r.model) == model
                 ]
-                if matching:
-                    r = matching[0]
+                for r in matching:  # (One per surface)
                     a_pass = sum(1 for p, _ in r.assertion_results if p)
                     a_total = len(r.assertion_results)
                     detail_rows.append({
                         "scenario": r.scenario_name,
                         "model": model.split("-")[-1] if is_matrix else model,
+                        "surface": r.surface,
+                        "tokens": _tokens(r),
                         "status": "PASS" if r.passed else "FAIL",
                         "score": round(r.score, 3),
                         "assertions": f"{a_pass}/{a_total}",
@@ -240,6 +243,8 @@ def generate_qmd_report(
         lines.append('        scenario="Scenario",')
         if is_matrix:
             lines.append('        model="Model",')
+        lines.append('        surface="Surface",')
+        lines.append('        tokens="Tokens",')
         lines.append('        status="Pass",')
         lines.append('        score="Score",')
         lines.append('        assertions="Assertions",')
@@ -249,6 +254,7 @@ def generate_qmd_report(
         lines.append("    )")
         lines.append('    .fmt_number("score", decimals=3)')
         lines.append('    .fmt_number("time_s", decimals=1)')
+        lines.append('    .fmt_integer("tokens")')
         if not is_matrix:
             lines.append('    .cols_hide("model")')
         lines.append(")")
@@ -290,7 +296,9 @@ def generate_qmd_report(
                     f"**User**: `{r.user_model or 'N/A'}` | "
                     f"**Score**: {r.score:.3f} | "
                     f"**Turns**: {r.total_turns} | "
-                    f"**Duration**: {r.total_duration_s:.1f}s"
+                    f"**Duration**: {r.total_duration_s:.1f}s | "
+                    f"**Surface**: {r.surface}"
+                    + (f" | **Tokens**: {_tokens(r):,}" if _tokens(r) is not None else "")
                 )
                 if r.steering_count > 0:
                     lines.append(
@@ -456,6 +464,7 @@ def generate_qmd_from_json(json_path: Path, output_path: Path | None = None) -> 
             assistant_model=item.get("assistant_model", ""),
             conversation=conversation,
             steering_count=item.get("steering_count", 0),
+            metrics=item.get("metrics", {}),
         )
         results.append(result)
 
@@ -465,6 +474,11 @@ def generate_qmd_from_json(json_path: Path, output_path: Path | None = None) -> 
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
+
+
+def _tokens(result: EvalResult) -> int | None:
+    """The assistant's tokens in a run (None for runs from before they were counted)."""
+    return (result.metrics.get("tokens") or {}).get("total")
 
 
 def _blockquote(text: str) -> str:
