@@ -200,7 +200,7 @@ class Workspace:
 
     @property
     def schema(self) -> dict[str, str]:
-        """Schema of the active sheet as {column: dtype}."""
+        """Schema of the active sheet as `{column: dtype}`."""
         sheet = self.current_sheet
         return sheet.get_schema() if sheet else {}
 
