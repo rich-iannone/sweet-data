@@ -1,0 +1,117 @@
+---
+title: "Opening data"
+guide-section: "Looking at data"
+bread-crumbs: false
+tags: [Viewer, Data]
+---
+
+# Opening data
+
+Everything opens the same way: give `sweet` what you want to look at.
+
+```bash
+sweet sales.csv
+sweet 'logs/2026-*.parquet'                  # a glob: every file it matches, as one table
+sweet exports/                               # a folder (hive-partitioned Parquet, say)
+sweet s3://bucket/events/*.parquet           # or gs://, or az://
+sweet hf://datasets/org/name                 # a Hugging Face dataset
+sweet https://example.com/data.csv           # a URL
+sweet shop.duckdb                            # a database: a sheet for each table and view
+cat data.csv | sweet                         # stdin
+```
+
+## Formats
+
+Sweet reads these, and knows which is which by the file's extension:
+
+| Format | Extensions |
+|--------|------------|
+| Parquet | `.parquet`, `.pq` |
+| CSV and TSV | `.csv`, `.tsv` (and files with no extension Sweet knows, like `.txt`) |
+| JSON | `.json` (an array of records) |
+| NDJSON | `.ndjson`, `.jsonl` (a record per line) |
+| Arrow (Feather) | `.arrow`, `.feather`, `.ipc` |
+| Avro | `.avro` |
+| Excel | `.xlsx`, `.xls` |
+| DuckDB and SQLite | `.duckdb`, `.ddb`, `.sqlite`, `.sqlite3`, and `.db` |
+
+A CSV file's column types are worked out from its first 10,000 rows, and a file with ragged
+lines (some rows with more fields than others) still opens. Piped into `sweet`, data is read as
+JSON if it starts with `[`, NDJSON if it starts with `{`, and CSV otherwise.
+
+## Several at once
+
+Give `sweet` several targets and each opens as a sheet of its own. `]` goes to the next sheet
+and `[` to the one before.
+
+```bash
+sweet cities.parquet stores.csv sales.csv
+```
+
+{{< termshow file="assets/termshow/sheets.termshow.json" autoplay="false" loop="true" poster="5.9" >}}
+
+Once you're in, `Ctrl+O` opens another file as a new sheet, and **Open database…** in the
+palette (`Ctrl+P`) connects to a database. Each sheet has its own steps, and its own pipeline
+when you save one.
+
+## Globs and folders
+
+A glob (quoted, so your shell passes it to Sweet as it is) opens every file it matches as one table,
+the rows of each file after the last (so the files need the same columns; for files with different
+ones, open them as sheets and `concat` them, as in [Summarizing and reshaping](26-reshaping.qmd)). A
+folder opens the same way: Sweet looks for the format most of its files are in and reads all of
+those, in every folder below it. Parquet folders written with partitions in their paths
+(`year=2026/month=03/...`) get a column for each partition.
+
+```bash
+sweet 'logs/2026-*.csv'
+sweet warehouse/events/
+```
+
+## Remote data
+
+Data in S3 (`s3://`), Google Cloud Storage (`gs://`), Azure (`az://` or `abfss://`), Hugging
+Face (`hf://`), or on the web (`https://`) opens where it is, with no download first. Columnar
+formats (Parquet, Arrow, NDJSON, and CSV) are scanned lazily, so Sweet fetches only the part of
+each file it needs to show you. The credentials come from your environment, as Polars finds
+them.
+
+A bare Hugging Face dataset opens all of its Parquet files:
+
+```bash
+sweet hf://datasets/org/name
+```
+
+## Odd names
+
+A file named like one of Sweet's commands (a log file called `log`, say) would run that command,
+so open it with `-f` (or `--file`):
+
+```bash
+sweet -f log
+```
+
+## Tables from somewhere else
+
+Not everything you'll want to look at is a file. A table copied from a spreadsheet or a web page
+pastes into Sweet with `Ctrl+V`, as a new sheet if you like (see
+[Cells and the clipboard](23-cells-and-clipboard.qmd)). `sweet new` makes a sheet from column names
+and rows you type (see [New sheets](25-new-sheets.qmd)), and `sweet load` reads a table from a web
+page:
+
+```bash
+sweet load "https://en.wikipedia.org/wiki/List_of_countries" --selector 0
+```
+
+## Opening options
+
+| Option | Does |
+|--------|------|
+| `--lazy` / `--eager` | Scan lazily, or read everything into memory, whatever the size (see [Big data](14-big-data.qmd)) |
+| `-F`, `--follow` | Follow a growing file or stdin as rows arrive (see [Live data](50-live-data.qmd)) |
+| `--db` | A database to open, as a file or a connection string (see [Databases](11-databases.qmd)) |
+| `--session` | A name for the session agents attach to (see [Agents in your view](40-agents-in-your-view.qmd)) |
+| `--no-session` | Don't let agents attach to this viewer |
+| `--mask-pii` | Mask anything that looks like personal data from agents (see [Privacy and masks](42-privacy-and-masks.qmd)) |
+
+The [`sweet` reference](../reference/cli/sweet.qmd) has all of them.
