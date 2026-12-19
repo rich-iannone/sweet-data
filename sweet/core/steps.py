@@ -63,6 +63,8 @@ class Step:
         enabled: Disabled steps are kept in the pipeline but skipped.
         description: Optional human-readable label. Defaults to the step
             type's own description of `params`.
+        note: Optional line for the person about why the step is there. A
+            demonstration shows it under the step's caption.
     """
 
     kind: str
@@ -71,6 +73,10 @@ class Step:
     author: str = "human"
     enabled: bool = True
     description: str = ""
+    note: str = ""
+
+    def __post_init__(self) -> None:
+        self.note = " ".join(str(self.note or "").split())
 
     @property
     def type(self) -> StepType:
@@ -146,6 +152,8 @@ class Step:
         d: dict[str, Any] = {"id": self.id, "kind": self.kind, "params": self.params}
         if self.description:
             d["description"] = self.description
+        if self.note.strip():
+            d["note"] = " ".join(self.note.split())
         if self.author != "human":
             d["author"] = self.author
         if not self.enabled:
@@ -177,6 +185,7 @@ class Step:
             "author": d.get("author", "human"),
             "enabled": d.get("enabled", True),
             "description": d.get("description", ""),
+            "note": d.get("note") or "",
         }
         if d.get("id"):
             kwargs["id"] = str(d["id"])
