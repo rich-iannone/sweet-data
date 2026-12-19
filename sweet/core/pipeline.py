@@ -230,7 +230,8 @@ class Pipeline:
                 entry["meta"]["sweet_table"] = self.source["table"]
         if self.schema:
             entry["columns"] = [{"name": c, "data_type": t} for c, t in self.schema.items()]
-        return format_yaml({"version": 2, "sources": [{"name": source_name, "tables": [entry]}]})
+        sources = {"version": 2, "sources": [{"name": source_name, "tables": [entry]}]}
+        return format_yaml(sources).rstrip("\n") + "\n"
 
     def to_marimo(self) -> str:
         """Render the pipeline as a marimo notebook: one cell per step.
@@ -343,7 +344,8 @@ class Pipeline:
     def to_yaml(self) -> str:
         from yaml12 import format_yaml
 
-        return format_yaml(self.to_dict())
+        # (yaml12 leaves off the last line's newline, which a text file ends with)
+        return format_yaml(self.to_dict()).rstrip("\n") + "\n"
 
     @classmethod
     def from_yaml(cls, text: str) -> Pipeline:
