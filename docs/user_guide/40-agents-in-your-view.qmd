@@ -1,0 +1,130 @@
+---
+title: "Agents in your view"
+guide-section: "Agents"
+bread-crumbs: false
+tags: [Agents, Viewer]
+---
+
+# Agents in your view
+
+An agent (Claude Code, Cursor, or any MCP client) can work in Sweet with you, in the viewer you
+have open. It reads the sheets you're looking at, points at rows and columns in your view, and
+its changes come to you as proposals: nothing changes until you accept one. You see its work as
+it happens, and you can stop it with a key.
+
+{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="14.6" >}}
+
+## Setting up
+
+Agents connect through `sweet mcp`, Sweet's MCP server, which comes with the `mcp` extra. For
+Claude Code, add Sweet's plugin, which brings the server and a skill that teaches the agent how
+to work in Sweet: look first, propose a step at a time, and check each one's effect.
+
+```bash
+pip install 'sweet-data[mcp]'
+claude plugin marketplace add rich-iannone/sweet-data
+claude plugin install sweet@sweet-data
+```
+
+Or add just the server to a project, in its `.mcp.json`:
+
+```json
+{
+  "mcpServers": {
+    "sweet": { "type": "stdio", "command": "sweet", "args": ["mcp", "--client", "claude"] }
+  }
+}
+```
+
+Claude Desktop, Cursor, and VS Code take the same command, `sweet mcp`, in their own config
+files: see [integrations/](https://github.com/rich-iannone/sweet-data/blob/main/integrations/README.md)
+for each. `--client` gives the name the agent goes by in Sweet (`agent:claude`, here). The
+skill is on this site, too: see [Skills](../skills.qmd).
+
+## Side by side
+
+Open your data in one pane and your agent in another:
+
+```bash
+sweet fares.parquet   # pane 1: you
+claude                # pane 2: your agent
+```
+
+`sweet mcp` attaches to the viewer started most recently. Started before any viewer is open, it
+attaches to the first one you open, unless the agent has opened data of its own by then.
+
+Or ask the agent to open the data: in Rex, tmux, Zellij, WezTerm, kitty, or iTerm2, it opens
+the viewer in a pane beside itself and attaches to it, leaving you typing in the chat (as in the
+recording above). kitty needs `allow_remote_control yes` in its `kitty.conf`, and iTerm2 asks you
+once, through macOS, to let the agent's terminal control it. In any other terminal, the agent
+asks you to run `sweet` with the data, then attaches.
+
+### Which viewer
+
+Each viewer is a session, named for what it opened (`fares`, for `fares.parquet`), or for what
+you call it with `--session`. `sweet sessions` lists the ones running, and `sweet mcp --attach
+fares` attaches to one by name. `--no-session` opens a viewer no agent can attach to.
+
+```bash
+sweet sales.csv --session q4
+sweet mcp --attach q4
+```
+
+## What you see
+
+Once an agent is attached, a strip at the foot of the viewer names it and its mode:
+
+```text
+● agent:claude (propose)  ·  ctrl+x stop agents · M mode
+```
+
+- **What it points at.** An agent highlights a row, a column, or a cell to show you something,
+  often with a note. The cursor goes to it (unless the sheet is sorted), and the note shows in
+  the status line while the cursor is there. `H` clears the highlights.
+- **What it proposes.** Each step it proposes is listed in a toast as it comes, with the keys
+  that decide it: `a` accepts, `r` rejects, and `t` opens the steps panel to preview each one
+  first. See [Proposals](41-proposals.qmd).
+- **What it says.** An agent can put a line in the strip, to say what it's doing. In a
+  demonstration, it does so as each step shows its change. See
+  [Demonstrations](43-demonstrations.qmd).
+
+The agent sees what you're looking at, too. It can ask which rows and columns you've selected,
+so you can select some and ask "what's going on here?", and what's on your screen: the sheet,
+the rows in view, the sort, and the panels that are open. It can run viewer commands for you
+(sort a column, open the inspector), but not the ones that are yours: accepting a proposal,
+changing its mode, masking a column, saving, or the clipboard.
+
+## The agent's mode
+
+What an agent may do depends on its mode, which you set. `M` cycles through them:
+
+| Mode | The agent can |
+|------|---------------|
+| read-only | Look at the data, open more, point at it, and make new sheets, but change nothing |
+| propose | Propose steps, each of which you accept or reject (the viewer's mode, to begin with) |
+| auto | Make steps itself, and undo, redo, and change them, as you would |
+
+In auto mode, each of the agent's steps still shows in the steps panel, with the agent's name
+beside it, and `u` undoes it. An agent can lower its own mode but never raise it.
+
+`Ctrl+X` stops every agent at once: they drop to read-only, any demonstration ends, and their
+highlights are cleared.
+
+## What it reads
+
+Everything an agent reads goes through Sweet: rows, statistics, query results, and the screen.
+So columns you mask from agents stay masked whatever it asks for, while you still see the data.
+See [Privacy and masks](42-privacy-and-masks.qmd).
+
+An agent with a shell can also show its work in the chat with Sweet's command line: `sweet peek`
+prints a table to fit a budget of tokens, and `sweet do` runs steps and prints the result (see
+[In the shell](32-in-the-shell.qmd)). The command line reads files directly, so masks don't apply
+to it, and the skill tells the agent to use only the MCP tools while columns are masked.
+
+## With no viewer
+
+With no viewer open, the agent works in a session of its own, where its steps apply as it makes
+them. See [Headless sessions](44-headless-sessions.qmd).
+
+The [MCP reference](../reference/mcp/index.qmd) has every tool an agent gets, and the
+[`sweet mcp` reference](../reference/cli/mcp.qmd) every option.
