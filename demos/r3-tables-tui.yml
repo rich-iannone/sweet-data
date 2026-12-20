@@ -1,0 +1,155 @@
+title: "R3, PR 2: tables in the viewer"
+summary: >
+  Table steps make the data a presentation table (R3, PR 1), and now the viewer shows it as
+  you make it. `T` on a column lists the table steps for it, along the bottom of the screen,
+  and a key writes the step's line on the command line, with the column in it and the cursor
+  where the rest goes. The table panel, beside the grid, draws the table in text, and follows
+  it: each table step added, turned off, or removed (and each step that changes the data)
+  draws it again. ⏎ on a table step in the steps panel shows the table as of it there, and a
+  table step an agent proposes previews there too, where `a` accepts it. Agents get a `table`
+  tool, which returns the same table in text (masked, with masks on), cheap enough to call
+  after each step. Before, `T` did nothing, adding table steps said so in a toast, and the
+  table showed only in a window over the grid, from the steps panel.
+base: main
+data: data.py
+
+scenes:
+  - id: menu
+    title: "`T` on a column: a table step for it"
+    note: >
+      240 sales lines, totaled by region and sorted. On the revenue column, `T` lists the
+      table steps, `f` writes a format for revenue on the command line, and ⏎ adds it.
+    size: [120, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue
+        still: false
+      - press: enter
+        still: false
+      - press: right
+        still: false
+      - press: T
+        caption: >
+          `T` on the revenue column lists the table steps for it along the bottom of the
+          screen, each with its key. Before, `T` did nothing
+        highlight:
+          - match: "Table step for revenue"
+          - match: "f  format"
+      - press: f
+        compare: false
+        caption: >
+          `f` writes `format revenue` on the command line, with the cursor where the format
+          goes, and the line under it says how a format is written
+        highlight:
+          - match: ": format revenue"
+          - match: "format cols number[^│]*[^│ ]"
+      - type: currency USD decimals 0
+        still: false
+      - press: enter
+        compare: false
+        caption: >
+          ⏎ adds it, and the table panel opens beside the grid on the table, drawn in text:
+          the revenue as dollars. The grid doesn't change: table steps leave the data as it is
+        highlight:
+          - match: "Table · 1 table step"
+          - match: "\\$33,960"
+
+  - id: panel
+    title: The table panel follows the table
+    note: >
+      The same totals, with a title, the columns' labels, and the revenue as dollars, written
+      on the command line. The table panel shows the table as the table steps change, and ⏎
+      on one in the steps panel shows it as of there.
+    size: [132, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue |
+          title 'Revenue by region' | label revenue 'Revenue', sales 'Sales' | format
+          revenue currency USD decimals 0
+        still: false
+      - press: enter
+        caption: >
+          ⏎ adds the three table steps, and the table panel opens on the table they make.
+          Before, a toast said they were added, and the table showed only from the steps
+          panel, in a window over the grid
+        highlight:
+          - match: "Added 3 table steps[^│]*[^│ ]|Table · 3 table steps"
+          - match: "Revenue by region"
+          - match: "\\$33,960"
+      - press: t
+        still: false
+      - press: down down down space
+        compare: false
+        caption: >
+          With the steps panel open beside it, `Space` turns T3 off, and the table panel draws
+          the table again without it: the revenue isn't in dollars
+        highlight:
+          - match: "○ T3\\. format[^│]*[^│ ]"
+          - match: "Revenue by region"
+          - match: "33960(?= *│ *60 *│\\W*$)"  # (The table's, not the grid's)
+      - press: space up enter
+        compare: false
+        hold: 3
+        caption: >
+          With T3 back on, ⏎ on T2 shows the table as of T2, and `Esc` goes back to it with
+          all three
+        highlight:
+          - match: "Table as of T2 \\(of 3 table steps\\)"
+      - press: escape t
+        still: false
+      - resize: [76, 30]
+        compare: false
+        caption: >
+          In a window too narrow for it beside the grid, the table panel opens over the grid,
+          and `Esc` closes it
+        highlight:
+          - match: "Table · 3 table steps"
+
+  - id: agent
+    title: An agent's table step, previewed in the table panel
+    note: >
+      The same totals, with a title and the revenue as dollars. An agent proposes shading the
+      revenue in blues. ⏎ on the proposal previews it in the table panel, and `a` accepts it.
+    size: [132, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue |
+          title 'Revenue by region' | format revenue currency USD decimals 0
+        still: false
+      - press: enter
+        still: false
+      - agent:
+          - propose_step: {step: "color revenue palette 'Blues'"}
+        still: false
+      - press: t
+        still: false
+      - press: enter
+        hold: 3.5
+        caption: >
+          ⏎ on the agent's table step previews it in the table panel, beside the steps: the
+          table with each revenue shaded from light to dark blue. Before, it showed in a window
+          over the grid
+        highlight:
+          - match: "Proposed: color revenue[^│]*[^│ ]|Preview[^│]*color revenue[^│]*[^│ ]"
+          - match: "a accept[^│]*[^│ ]"
+          - match: "\\$33,960"
+      - press: a
+        compare: false
+        hold: 3
+        caption: >
+          `a` accepts it: it's T3, by agent:claude, and the table panel shows the table with it
+        highlight:
+          - match: "● T3\\. color revenue[^│]*[^│ ]"
+          - match: "Table · 3 table steps"
