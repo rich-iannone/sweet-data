@@ -18,7 +18,6 @@ from pathlib import Path
 from typing import Any
 
 import polars as pl
-from rich.markup import escape
 from textual import events, work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.containers import Horizontal
@@ -67,13 +66,15 @@ from .data_view import DataView, format_value, short_type
 from .find import FindBar
 from .footer import Footer
 from .forms import CastForm, DedupeForm, FillForm, suggest_cast, suggest_type
+from .markup import escape
 from .panels import (
     ConfirmScreen,
     Inspector,
+    KeyMenu,
     OverviewScreen,
     PromptScreen,
     QuitScreen,
-    TableScreen,
+    TablePanel,
 )
 from .paste import PasteScreen, cell_columns, row_columns
 from .steps_panel import ComposerScreen, StepsPanel
@@ -136,7 +137,7 @@ class ViewerApp(App):
     HUMAN_ONLY = frozenset(
         {"preview.accept", "preview.reject", "agent.mode", "agent.stop", "policy.mask_column",
          "policy.mask_pii", "demo.resume", "app.quit", "file.open", "file.database",
-         "file.query", "file.save", "edit.copy", "edit.paste"}
+         "file.query", "file.save", "edit.copy", "edit.paste", "table.column"}
     )  # fmt: skip
     #: Commands that change data (agents need 'auto' mode)
     DATA_COMMANDS = frozenset(
@@ -207,15 +208,20 @@ class ViewerApp(App):
         self._tab_sheets: dict[str, str] = {}  # tab id -> sheet name
         # A pending change shown as a diff preview: (kind, payload, title), where
         # kind is "add" (a Step), "replace" ((step id, Step)), or "proposal" (id); or
-        # "shown" (a Step), a step already applied, shown as its diff in a demonstration
+        # "shown" (a Step), a step already applied, shown as its diff in a demonstration;
+        # or "table" (id), a table step proposed, shown as the table in the table panel
         self._pending: tuple[str, Any, str] | None = None
+        # The table step the table panel shows the table as of (None: all of them), and a
+        # count of the tables built (to drop one built for what's no longer shown)
+        self._table_at: str | None = None
+        self._table_generation = 0
         self._lesson: _Lesson | None = None  # The lesson being played (`play_lesson`)
         self._preview_sort: list[tuple[str, bool]] = []  # The view's sort before a preview
         # Each agent's toast about its proposals waiting: author -> (message, notification)
         self._proposal_toasts: dict[str, tuple[str, Notification]] = {}
         # Each alert rule's toast: (sheet, rule) -> (its alerts, their rows, notification)
         self._alert_toasts: dict[tuple[str, str], tuple[int, int, Notification]] = {}
-        self._last_panel: Widget | None = None  # The side panel opened most recently
+        self._opened: list[Widget] = []  # The side panels, in the order they were opened
         # Moving columns with < and >: (the move step's id, the column order before it)
         self._move_run: tuple[str, list[str]] | None = None
         # The find bar's search: the columns it searches (None for all), where the
@@ -253,6 +259,7 @@ class ViewerApp(App):
                 "[dim]Ctrl+P › Open database… connects to Postgres or MySQL[/dim]",
                 id="empty",
             )
+            yield TablePanel(id="table", classes="hidden")
             yield Inspector(id="inspector", classes="hidden")
         yield FindBar(id="find", classes="hidden")
         yield CommandLine(id="line", classes="hidden")
@@ -271,6 +278,10 @@ class ViewerApp(App):
     @property
     def steps_panel(self) -> StepsPanel:
         return self.query_one("#steps", StepsPanel)
+
+    @property
+    def table_panel(self) -> TablePanel:
+        return self.query_one("#table", TablePanel)
 
     @property
     def find_bar(self) -> FindBar:
@@ -345,18 +356,21 @@ class ViewerApp(App):
         """Size the open side panels for a window `width` columns wide.
 
         Beside the grid, panels share what's left after `GRID_MIN_WIDTH` columns, each
-        between its smallest and preferred width. If two don't fit, only the one opened
-        last stays open; if one doesn't, it covers the grid as a drawer.
+        between its smallest and preferred width. If they don't all fit, the ones opened
+        first close until they do; if one alone doesn't, it covers the grid as a drawer.
         """
         width = width or self.size.width
-        panels = [p for p in (self.steps_panel, self.inspector) if not p.has_class("hidden")]
+        panels = [
+            p
+            for p in (self.steps_panel, self.table_panel, self.inspector)
+            if not p.has_class("hidden")
+        ]
         room = width - self.GRID_MIN_WIDTH
-        if len(panels) > 1 and room < sum(p.MIN_WIDTH for p in panels):
-            keep = self._last_panel if self._last_panel in panels else panels[-1]
-            for panel in panels:
-                if panel is not keep:
-                    self._close_panel(panel)
-            panels = [keep]
+        opened = {panel: n for n, panel in enumerate(self._opened)}
+        while len(panels) > 1 and room < sum(p.MIN_WIDTH for p in panels):
+            first = min(panels, key=lambda p: opened.get(p, -1))
+            self._close_panel(first)
+            panels.remove(first)
         # Each panel gets its smallest width, then shares what's spare up to its preferred
         spare = room - sum(p.MIN_WIDTH for p in panels)
         for i, panel in enumerate(panels):
@@ -374,7 +388,7 @@ class ViewerApp(App):
         opening = panel.has_class("hidden")
         if opening:
             panel.remove_class("hidden")
-            self._last_panel = panel
+            self._opened = [p for p in self._opened if p is not panel] + [panel]
         else:
             self._close_panel(panel)
         self._layout_panels()
@@ -384,10 +398,14 @@ class ViewerApp(App):
         panel.add_class("hidden")
         if self.focused is not None and panel in self.focused.ancestors_with_self:
             self.grid.focus()
+        if panel is self.table_panel:
+            self._table_at = None  # (It opens again on the table with every table step)
+            if self._pending is not None and self._pending[0] == "table":
+                self._end_preview()  # (The proposal waits on, in the steps panel)
 
     def _close_drawer(self) -> bool:
         """Close a side panel that covers the grid; True if there was one."""
-        for panel in (self.steps_panel, self.inspector):
+        for panel in (self.steps_panel, self.table_panel, self.inspector):
             if panel.has_class("-drawer") and not panel.has_class("hidden"):
                 self._close_panel(panel)
                 return True
@@ -517,8 +535,9 @@ class ViewerApp(App):
         if name != self.sheet:
             self._close_find()
             self._close_line()
-            if self._pending is not None and self._pending[0] == "shown":
-                self._end_preview()  # (A step shown is only a way of looking at its sheet)
+            if self._pending is not None and self._pending[0] in ("shown", "table"):
+                self._end_preview()  # (Each is only a way of looking at its sheet)
+            self._table_at = None
         self.sheet = name
         self.workspace._workbook.set_current_sheet(name)
         self.grid.set_view(self.views[name])
@@ -621,13 +640,14 @@ class ViewerApp(App):
                 f"[b]{escape(self._pending[2])}[/b]  {view.diff.summary()}"
             )
             return
-        if self._pending is not None and view.diff is not None:
+        tabled = self._pending is not None and self._pending[0] == "table"
+        if self._pending is not None and (view.diff is not None or tabled):
             keys = "[b]a[/b] accept · [b]r[/b] reject"
-            if self._pending[0] == "proposal" and self.session.demo is not None:
+            if self._pending[0] in ("proposal", "table") and self.session.demo is not None:
                 keys = "[b]space[/b] or [b]a[/b] accept · [b]r[/b] reject"
+            what = "a table step: the table panel shows it" if tabled else view.diff.summary()
             topbar.update(
-                f"[b reverse] PREVIEW [/] {keys}   "
-                f"[b]{escape(self._pending[2])}[/b]  {view.diff.summary()}"
+                f"[b reverse] PREVIEW [/] {keys}   [b]{escape(self._pending[2])}[/b]  {what}"
             )
             return
         if view.at_step is not None:
@@ -675,17 +695,19 @@ class ViewerApp(App):
             step, diff = lesson.shown[-1]
             return f"{done}/{total}", step.label, lessons.effect(step, diff), step.note
         pending = self._pending
-        if pending is None or view.diff is None:
+        if pending is None or (view.diff is None and pending[0] != "table"):
             return None
         if pending[0] == "shown":
             step = pending[1]
-        elif pending[0] == "proposal":
+        elif pending[0] in ("proposal", "table"):
             proposal = next((p for p in self.workspace.proposals if p.id == pending[1]), None)
             step = proposal.step if proposal is not None else None
             if step is None or (self.session.demo is None and not step.note):
                 return None
         else:
             return None
+        if isinstance(step, TableStep):
+            return "", step.label, "changes the table, not the data", step.note
         return "", step.label, lessons.effect(step, view.diff), step.note
 
     def _update_caption(self) -> None:
@@ -1369,13 +1391,8 @@ class ViewerApp(App):
         self.grid.focus()
         self.view.invalidate()
         self._data_changed()
-        added = len(self.workspace.table_steps(self.view.sheet)) - before
-        if added > 0:  # (Which change the table, not the data in view)
-            self.notify(
-                f"Added {_plural(added, 'table step')}: [b]t[/b] lists them, and ⏎ on one "
-                "shows the table",
-                timeout=5,
-            )
+        if len(self.workspace.table_steps(self.view.sheet)) > before:
+            self._open_table_panel()  # (Table steps change the table, not the data in view)
 
     def on_command_line_closed(self, event: CommandLine.Closed) -> None:
         self._close_line()
@@ -1849,6 +1866,9 @@ class ViewerApp(App):
     # -- steps, previews, and time travel ----------------------------------------------
 
     def _update_steps_panel(self) -> None:
+        """Show the sheet's steps in the steps panel, and its table in the table panel
+        (each if it's open)."""
+        self._update_table_panel()
         panel = self.steps_panel
         view = self.view
         if panel.has_class("hidden") or view is None:
@@ -2001,13 +2021,70 @@ class ViewerApp(App):
             return
         self._start_preview(("proposal", proposal_id, title), diff)
 
+    # -- the table panel --------------------------------------------------------------
+
     #: Rows of the data a table is drawn from in the viewer
     TABLE_ROWS = 20
 
-    def _table_text(self, table: Any) -> str:
-        from ...core.table_steps import table_text
+    #: The table steps T offers for the column under the cursor (or the selected
+    #: columns): (key, what, the line it writes), with {col} for the column, {cols} for the
+    #: columns, and | where the cursor goes, for the rest of the line
+    TABLE_MENU = (
+        ("l", "label", "label {col} '|'"),
+        ("f", "format", "format {cols} |"),
+        ("a", "align", "align {cols} |"),
+        ("s", "style", "style {cols} |"),
+        ("c", "color", "color {cols} |"),
+        ("m", "missing", "missing {cols} as '|'"),
+        ("w", "width", "width {col} |"),
+        ("h", "hide", "hide {cols}|"),
+        ("p", "place", "place {cols} |"),
+        ("o", "spanner over", "spanner '|' over {cols}"),
+        ("n", "footnote", "footnote '|' on {cols}"),
+        ("r", "stub (row names)", "stub {col}|"),
+        ("g", "group by", "group by {col}|"),
+        ("t", "title", "title '|'"),
+        ("T", "show or hide the table", ""),
+    )
 
-        return table_text(table, width=max(self.size.width - 8, 40), color=True)
+    def action_table_menu(self) -> None:
+        """Choose a table step for the column under the cursor (or the selected columns):
+        the command line opens with it written, but for what's the person's to say."""
+        from ...core.text_form import _quoted_name
+
+        column = self.grid.current_column
+        if self.view is None or column is None:
+            return
+        columns = self._selected_columns()
+        named = ", ".join(columns) if len(columns) < 4 else f"{columns[0]}, ... {columns[-1]}"
+        keys = [(key, what) for key, what, _ in self.TABLE_MENU]
+
+        def done(key: str | None) -> None:
+            line = next((line for k, _, line in self.TABLE_MENU if k == key), None)
+            if key == "T":
+                self.action_toggle_table()
+            elif line:
+                names = {
+                    "col": _quoted_name(column),
+                    "cols": ", ".join(_quoted_name(c) for c in columns),
+                }
+                before, after = (part.format(**names) for part in line.split("|"))
+                self._close_find()
+                self.command_line.open(self.grid.columns, before + after, len(before))
+
+        self.push_screen(KeyMenu(f"Table step for {named}", keys), done)
+
+    def action_toggle_table(self) -> None:
+        if self._toggle_panel(self.table_panel):
+            self._update_table_panel()
+
+    def _open_table_panel(self, at: str | None = None) -> None:
+        """Open the table panel (if it isn't), on the table as of table step `at` (None:
+        with all of them, or with the table step previewed)."""
+        self._table_at = at
+        if self.table_panel.has_class("hidden"):
+            self._toggle_panel(self.table_panel)
+        self._update_table_panel()
 
     def _table_rows(self, sheet: str, table: Any) -> str:
         """Which of the sheet's rows `table` (drawn in the viewer) shows."""
@@ -2018,48 +2095,98 @@ class ViewerApp(App):
             return f"every row ({drawn:,})"
         return f"the first {drawn} of {rows:,} rows" if rows else f"the first {drawn} rows"
 
-    def _preview_table_proposal(self, proposal_id: str, title: str) -> None:
-        """Show the table a table step proposed would make: a accepts it, r rejects it."""
-        proposal = next(p for p in self.workspace.proposals if p.id == proposal_id)
-        try:
-            table = self.workspace.preview_table_proposal(proposal_id, rows=self.TABLE_ROWS)
-            text = self._table_text(table)
-        except (StepError, ValueError) as e:
-            self.notify(str(e), severity="error", timeout=8)
+    def _update_table_panel(self) -> None:
+        """Build the table the table panel shows (if it's open): with the sheet's table
+        steps, as of one of them, or with the table step previewed."""
+        panel, view, ws = self.table_panel, self.view, self.workspace
+        if panel.has_class("hidden") or view is None:
             return
-        keys = f"a accept · r reject · Esc close · {self._table_rows(proposal.sheet, table)}"
+        pending = self._pending if self._pending and self._pending[0] == "table" else None
+        if pending is not None and all(p.id != pending[1] for p in ws.pending(view.sheet)):
+            self._pending = pending = None  # (Decided, or gone, since)
+            self._update_topbar()
+        steps = ws.table_steps(view.sheet)
+        at = next((n for n, s in enumerate(steps, 1) if s.id == self._table_at), None)
+        if at is None or at == len(steps):
+            self._table_at = None
+        frame, step = ws._sheet(view.sheet).frame, None
+        if pending is not None:
+            proposal = next(p for p in ws.proposals if p.id == pending[1])
+            frame = ws.stacked_frame(view.sheet, until=proposal.id)
+            steps, step = ws.stacked_table(view.sheet, until=proposal.id), proposal.step
+            title = f"Proposed: {pending[2]}"
+            hints = ["a accept", "r reject", "Esc back"]
+        elif self._table_at is not None:
+            title = f"Table as of T{at} (of {len(steps)} table steps)"
+            hints, steps = ["Esc: with all of them"], steps[:at]
+        else:
+            title = f"Table · {_plural(len(steps), 'table step')}" if steps else "Table"
+            hints = ["T on a column adds a table step", *(["t lists them"] if steps else [])]
+        self._table_generation += 1
+        self._build_table(self._table_generation, view.sheet, frame, steps, step, title, hints)
 
-        def done(accept: bool | None) -> None:
-            if accept is None:
-                return
-            self._decide(accept, proposal_id)
-            if all(p.id != proposal_id for p in self.workspace.pending(proposal.sheet)):
-                self._preview_next()
+    @work(thread=True, exclusive=True, group="table", exit_on_error=False)
+    def _build_table(
+        self,
+        generation: int,
+        sheet: str,
+        frame: Any,
+        steps: list[TableStep],
+        step: TableStep | None,
+        title: str,
+        hints: list[str],
+    ) -> None:
+        """Make the table of the first `TABLE_ROWS` of `frame`, with `steps` (and `step`
+        after them, checked as a proposal is), for the table panel."""
+        from ...core.table_steps import build_table, check_step
 
-        self.push_screen(TableScreen(f"Proposed: {title}", text, keys, decide=True), done)
+        table, error = None, ""
+        try:
+            head = frame.head(self.TABLE_ROWS)
+            head = head.collect() if isinstance(head, pl.LazyFrame) else head
+            if step is not None:
+                check_step(head, steps, step)
+            table = build_table(head, [*steps, step] if step is not None else steps)
+        except Exception as e:  # (A step's error, or the data's)
+            error = str(e)
+        self.call_from_thread(self._table_built, generation, sheet, table, title, hints, error)
+
+    def _table_built(
+        self,
+        generation: int,
+        sheet: str,
+        table: Any,
+        title: str,
+        hints: list[str],
+        error: str,
+    ) -> None:
+        if generation != self._table_generation or self.view is None or self.view.sheet != sheet:
+            return  # (A table built for what's no longer shown)
+        if table is not None:
+            hints = [*hints, self._table_rows(sheet, table)]
+        self.table_panel.show(title, hints, table, error)
+        self._layout_panels()  # (It takes the table's width, if there's room)
+
+    def _preview_table_proposal(self, proposal_id: str, title: str) -> None:
+        """Show the table a table step proposed would make, in the table panel: a accepts
+        it, r rejects it, and Esc goes back to the table without it."""
+        if self._pending is not None and self._pending[0] in ("add", "replace"):
+            self.notify("Accept (a) or reject (r) the preview first", severity="warning")
+            return
+        if self._pending is not None and self._pending[0] != "table":
+            self._end_preview()  # (A data step proposed, or one shown)
+        self._pending = ("table", proposal_id, title)
+        self._update_topbar()
+        self._update_proposal_toasts()
+        self._open_table_panel()
 
     def _show_table(self, step_id: str) -> None:
-        """Show the sheet's table as of table step `step_id` (the steps up to it)."""
-        from ...core.table_steps import build_table
-
-        view = self.view
-        steps = self.workspace.table_steps(view.sheet)
-        at = next((n for n, s in enumerate(steps, 1) if s.id == step_id), None)
-        if at is None:
-            return
-        try:
-            frame = self.workspace._sheet(view.sheet).frame.head(self.TABLE_ROWS)
-            frame = frame.collect() if isinstance(frame, pl.LazyFrame) else frame
-            table = build_table(frame, steps[:at])
-            text = self._table_text(table)
-        except (StepError, ValueError) as e:
-            self.notify(str(e), severity="error", timeout=8)
-            return
-        title = f"The table ({_plural(len(steps), 'table step')})"
-        if at < len(steps):
-            title = f"The table as of T{at} (of {len(steps)} table steps)"
-        keys = f"Esc close · {self._table_rows(view.sheet, table)}"
-        self.push_screen(TableScreen(title, text, keys))
+        """Show the sheet's table as of table step `step_id` (the steps up to it), in the
+        table panel."""
+        if self._pending is not None and self._pending[0] == "table":
+            self._pending = None  # (The proposal waits on)
+            self._update_topbar()
+        self._open_table_panel(step_id)
 
     def _edit_table_step(self, step_id: str) -> None:
         """Edit a table step as its line (as on the command line)."""
@@ -2094,14 +2221,18 @@ class ViewerApp(App):
 
     def _start_preview(self, pending: tuple[str, Any, str], diff) -> None:
         view = self.view
-        if self._pending is None:
+        if self._pending is None or self._pending[0] == "table":
             self._preview_sort = list(view.sort)  # (A preview in place of another keeps it)
         self._pending = pending
         view.set_mode(diff=diff)
         self._data_changed(reset_cursor=True)
 
     def _end_preview(self) -> None:
-        self._pending = None
+        pending, self._pending = self._pending, None
+        if pending is not None and pending[0] == "table":  # (The grid shows the data still)
+            self._update_topbar()
+            self._update_steps_panel()
+            return
         view = self.view
         if view is not None:
             view.set_mode()
@@ -2132,13 +2263,13 @@ class ViewerApp(App):
             elif kind == "replace":
                 step_id, step = payload
                 self.workspace.replace_step(step_id, step, sheet_name=sheet)
-            elif kind == "proposal":
+            elif kind in ("proposal", "table"):
                 self.workspace.accept(payload)
         except (StepError, ValueError) as e:
             self.notify(str(e), severity="error", timeout=8)
             return
         self._end_preview()
-        if kind == "proposal":
+        if kind in ("proposal", "table"):
             self._preview_next()
 
     def _decide(self, accept: bool, proposal_id: str | None = None) -> None:
@@ -2214,7 +2345,7 @@ class ViewerApp(App):
         if self._pending is None:
             self._decide(False)
             return
-        proposal = self._pending[0] == "proposal"
+        proposal = self._pending[0] in ("proposal", "table")
         if proposal:
             self.workspace.reject(self._pending[1])
         self._end_preview()
@@ -2223,7 +2354,7 @@ class ViewerApp(App):
 
     def action_escape(self) -> None:
         """Close a drawer, or else leave a preview (rejecting a change of the person's; a
-        proposal stays pending) or time travel.
+        proposal stays pending) or time travel, in the grid or in the table panel.
 
         Either way, the grid gets focus.
         """
@@ -2233,13 +2364,16 @@ class ViewerApp(App):
             pass  # One thing per press: the next Esc leaves the preview or time travel
         elif self._lesson_here():
             self._leave_lesson()
-        elif self._pending is not None and self._pending[0] in ("proposal", "shown"):
+        elif self._pending is not None and self._pending[0] in ("proposal", "shown", "table"):
             self._end_preview()
         elif self._pending is not None:
             self.action_reject()
         elif self.view is not None and self.view.at_step is not None:
             self.view.set_mode()
             self._data_changed()
+        elif self._table_at is not None and not self.table_panel.has_class("hidden"):
+            self._table_at = None
+            self._update_table_panel()
         self.grid.focus()
 
     # -- demonstrations -----------------------------------------------------------------
@@ -2561,7 +2695,11 @@ class ViewerApp(App):
                     severity="warning",
                     timeout=10,
                 )
-                if pending and pending[0] == "proposal" and pending[1] == data.get("proposal"):
+                if (
+                    pending
+                    and pending[0] in ("proposal", "table")
+                    and pending[1] == data.get("proposal")
+                ):
                     self._end_preview()
             self._update_proposal_toasts()
             self._update_steps_panel()
@@ -2621,7 +2759,8 @@ class ViewerApp(App):
         """One toast per agent with proposals waiting, listing them with the keys that
         decide them: replaced as the agent proposes more, and gone once they're decided."""
         waiting: dict[str, list[Any]] = {}
-        previewed = self._pending[1] if self._pending and self._pending[0] == "proposal" else None
+        pending = self._pending
+        previewed = pending[1] if pending and pending[0] in ("proposal", "table") else None
         for proposal in self.workspace.proposals:
             if self.session.demo is not None and proposal.id == previewed:
                 continue  # (A demonstration's caption says what it is, and space takes it)
@@ -2730,7 +2869,7 @@ class ViewerApp(App):
             return
         stepping = session.demo["mode"] == "step" and session.control != "human"
         pending = self._pending
-        proposal = pending is not None and pending[0] == "proposal"
+        proposal = pending is not None and pending[0] in ("proposal", "table")
         # (a accepts as space does; r rejects a proposal, and lets the agent go on too)
         if (event.key in ("space", "a") and (stepping or proposal)) or (
             event.key == "r" and proposal
@@ -2817,6 +2956,7 @@ class ViewerApp(App):
                 "sheets": list(self.views),
                 "inspector_open": not self.inspector.has_class("hidden"),
                 "steps_panel_open": not self.steps_panel.has_class("hidden"),
+                "table_panel_open": not self.table_panel.has_class("hidden"),
                 "mode": self._mode(),
                 "preview": self.view.diff.to_dict()
                 if self.view is not None and self.view.diff
@@ -2837,6 +2977,17 @@ class ViewerApp(App):
             }
         if not self.command_line.has_class("hidden"):
             state["command_line"] = self.command_line.input.value
+        if not self.table_panel.has_class("hidden") and self.sheet:
+            # (What the panel shows, not the table: an agent's `table` masks its values)
+            pending = self._pending
+            ids = [s.id for s in self.workspace.table_steps(self.sheet)]
+            state["table_panel"] = (
+                f"proposal {pending[1]}"
+                if pending is not None and pending[0] == "table"
+                else f"as of T{ids.index(self._table_at) + 1}"
+                if self._table_at in ids
+                else "every table step"
+            )
         lesson = self._lesson if self._lesson_here() else None
         if lesson is not None:
             state["lesson"] = {
