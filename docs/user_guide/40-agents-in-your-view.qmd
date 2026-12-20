@@ -92,7 +92,10 @@ The agent sees what you're looking at, too. It can ask which rows and columns yo
 so you can select some and ask "what's going on here?", and what's on your screen: the sheet,
 the rows in view, the sort, and the panels that are open. It can run viewer commands for you
 (sort a column, open the inspector), but not the ones that are yours: accepting a proposal,
-changing its mode, masking a column, saving, or the clipboard.
+changing its mode, masking a column, saving, the clipboard, or the browser.
+
+[The HTML view](15-html-view.qmd) (`B`) shows all of this in your browser, too: the agent's
+highlights and their notes, what it says, and each proposal with a diff of the rows it changes.
 
 ## The agent's mode
 
