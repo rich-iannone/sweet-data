@@ -1191,18 +1191,29 @@ class Session:
         return {"status": "redone"}
 
     def export(
-        self, path: str, *, what: str = "data", sheet: str | None = None, author: str = "human"
+        self,
+        path: str,
+        *,
+        what: str | None = None,
+        sheet: str | None = None,
+        author: str = "human",
     ) -> dict[str, Any]:
         """Write data, the table (made by the sheet's table steps, saved as the path's suffix
-        says: .html, .docx, .typ, ...), or the pipeline (as .sweet.yaml, polars, python
+        says: .html, .png, .pdf, .docx, ...), or the pipeline (as .sweet.yaml, polars, python
         (which makes the table too), r (the data with DuckDB and the table with gt), sql,
-        dbt, or marimo).
+        dbt, or marimo). Without `what`, it's the table for a table's file (an .xlsx only
+        with table steps), as `sweet do -o` and the viewer's `w` say, else the data.
 
         Agents can't export data or the table while masks are active (the file would hold
         raw values), nor the pipeline of a sheet made in Sweet, which holds its data (except
         as dbt).
         """
         name = self._sheet_name(sheet)
+        if what is None:
+            from .table_steps import is_table_path
+
+            table = is_table_path(path, bool(self.workspace.table_steps(name)))
+            what = "table" if table else "data"
         if what in ("data", "table"):
             if is_agent(author) and self.masked_columns(name):
                 raise PolicyError(
