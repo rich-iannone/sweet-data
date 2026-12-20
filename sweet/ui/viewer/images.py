@@ -64,8 +64,8 @@ def _unasked() -> None:
     from textual_image import _terminal
 
     if not hasattr(_terminal.probe_terminal, "_result"):
-        size = _terminal.CellSize(*CELL)
-        setattr(_terminal.probe_terminal, "_result", _terminal.TerminalCapabilities(size, False, False))
+        found = _terminal.TerminalCapabilities(_terminal.CellSize(*CELL), False, False)
+        setattr(_terminal.probe_terminal, "_result", found)
 
 
 def cell_size() -> tuple[int, int]:
