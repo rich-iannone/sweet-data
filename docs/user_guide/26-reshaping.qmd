@@ -79,7 +79,9 @@ ts                    requests   slowest
 ```
 
 Each window is named by its start, and the rows are in order of it. A time read from a CSV file
-is text, so give it a type first: `cast ts: Datetime | window_agg every 1h of ts: …`.
+is text, which `window_agg` reads as a datetime (as `2026-12-16 09:14:00`). Times with a time
+zone (`2026-12-16T09:14:00Z`) need theirs said first: `cast ts: Datetime('us', 'UTC') |
+window_agg every 1h of ts: …`.
 
 ## A column per value, and back
 
@@ -180,6 +182,9 @@ one of them has is null in the other's rows.
 | `sample 1000` | 1,000 rows, picked at random, in their order |
 | `sample 5% seed 7` | A twentieth of the rows (to the nearest row) |
 | `dedupe on email keep last` | The last row for each email |
+
+`from` says how many rows go before the slice, as SQL's `OFFSET` does, so `slice 2 from 10` keeps
+rows 11 and 12, as the grid numbers them (and as `Ctrl+G` goes to them).
 
 A sample is the same rows every time for the same seed (0, unless you say), in Sweet and in the SQL
 it compiles to, so a pipeline with one gives the same result each time it runs. See
