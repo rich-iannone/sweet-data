@@ -3,13 +3,14 @@
 A capture is plain data (it crosses a process boundary for "before" captures):
 
     {"id", "size", "fg", "bg", "shots": [{"time", "size", "lines", "images"?}], "steps": [...],
-     "duration", "images"?}
+     "duration", "images"?, "browsers"?}
 
 Each shot's `lines` are rows in Termshow's version 2 form, `[bg_spans, text_spans]`, with
 `bg_spans` as `[col, len, color]` and `text_spans` as `[col, text, color, classes?]`. Its
 `images` are the PNGs on screen (the table panel's table), each `{"image", "region",
 "shown"}`: an index into the capture's `images` (base64 PNGs), where it is, and the
-regions of it that aren't covered (by a toast, say).
+regions of it that aren't covered (by a toast, say). A step with a `browser` still has its
+index in the capture's `browsers` (base64 PNGs of the HTML view's page, from headless Chrome).
 """
 
 from __future__ import annotations
@@ -17,7 +18,9 @@ from __future__ import annotations
 import asyncio
 import base64
 import inspect
+import json
 import os
+import tempfile
 import re
 import sys
 import time
@@ -37,6 +40,9 @@ HOLD = 2.5
 
 #: Who an `agent` step's session calls come from
 AGENT = "agent:claude"
+
+#: The size of a `browser` step's window on the HTML view's page, in CSS pixels
+BROWSER_SIZE = (1100, 700)
 
 #: Characters in the player's embedded font (`unicode-range` in termshow.css). Others are
 #: drawn from a fallback font, so each gets a span of its own and can't shift its neighbors.
@@ -386,6 +392,46 @@ def _keys(value: Any) -> list[str]:
     return value.split() if isinstance(value, str) else list(value)
 
 
+#: Until the HTML view's page has its parts. With a click, the page's first parts are
+#: clicked on, and it waits for the parts after (the click moves the viewer's cursor, and
+#: the viewer sends the page where it went)
+PAGE_READY = "document.documentElement.dataset.ready === '1'"
+PAGE_CLICKED = """(() => {
+  const root = document.documentElement;
+  if (root.dataset.ready !== '1') return false;
+  if (window.sweetClicked) return true;
+  const target = document.querySelector(%s);
+  if (!target) return false;
+  window.sweetClicked = true;
+  root.dataset.ready = '0';
+  target.click();
+  return false;
+})()"""
+
+
+def browser_shot(url: str, spec: dict[str, Any]) -> bytes:
+    """The HTML view's page at `url`, in headless Chrome (nokap), as a PNG at twice its size.
+    `spec` may have `click` (a CSS selector on the page, clicked once it has its parts),
+    `size` ([width, height]), `scheme` ("light" or "dark"), and `delay` (seconds)."""
+    import nokap
+
+    width, height = spec.get("size", BROWSER_SIZE)
+    click = spec.get("click")
+    with tempfile.TemporaryDirectory(prefix="sweet-demo-page-") as tmp:
+        file = Path(tmp) / "page.png"
+        nokap.webshot(
+            url,
+            file,
+            vwidth=width,
+            vheight=height,
+            zoom=2,
+            wait_js=PAGE_CLICKED % json.dumps(click) if click else PAGE_READY,
+            delay=spec.get("delay", 0.8 if click else 0.3),
+            color_scheme=spec.get("scheme", "light"),
+        )
+        return file.read_bytes()
+
+
 async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
     from sweet.ui.viewer import ViewerApp
 
@@ -394,7 +440,10 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
     app.system_clipboard = False  # Recording never reads or writes the real clipboard
     if scene.get("images"):
         app.images = scene["images"]  # (As the terminal said; an older viewer ignores it)
+    # Nor opens a browser: `B` starts the HTML view, and a `browser` step shoots its page
+    app.open_browser = lambda url: True
     pngs: dict[str, int] = {}
+    browsers: list[str] = []
     shots: list[dict[str, Any]] = []
     steps: list[dict[str, Any]] = []
     t = 0.0
@@ -483,6 +532,21 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                 if step.get("wait"):
                     await settle(pilot, step["wait"])
                     cells = shot()
+                browser = None
+                if step.get("browser"):
+                    # The HTML view's page, beside the terminal in the step's still
+                    if getattr(app, "html_view", None) is None:
+                        raise ValueError("A browser step needs the HTML view: press B first")
+                    spec = step["browser"] if isinstance(step["browser"], dict) else {}
+                    png = await asyncio.to_thread(browser_shot, app.html_view.url, spec)
+                    browser = {
+                        "image": len(browsers),
+                        "width": spec.get("size", BROWSER_SIZE)[0],
+                        "clicked": spec.get("click"),
+                    }
+                    browsers.append(base64.b64encode(png).decode("ascii"))
+                    await settle(pilot)
+                    cells = shot()
                 caption = step.get("caption")
                 hold = step.get("hold", HOLD if caption else 1.0)
                 steps.append(
@@ -498,6 +562,7 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                         "compare": step.get("compare", True),
                         "took": None if took is None else round(took, 3),
                         "highlights": resolve_highlights(app, cells, step.get("highlight")),
+                        "browser": browser,
                     }
                 )
                 t += hold
@@ -512,4 +577,5 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
         "shots": shots,
         "steps": steps,
         **({"images": list(pngs)} if pngs else {}),
+        **({"browsers": browsers} if browsers else {}),
     }

@@ -1,0 +1,565 @@
+"""The HTML view's server: a small HTTP server in the viewer's process.
+
+It serves the page (`page.py`) and a stream of server-sent events that sends the page its
+parts (`parts.py`) as they change, and takes the page's clicks, which move the viewer's
+cursor (`Session.goto`). It's the standard library's asyncio, on the viewer's event loop:
+
+- `GET /?token=...`: the page.
+- `GET /sweet.js`: its script.
+- `GET /events?token=...`: the stream. A newer page's stream ends an older one's (the older
+  page is told it stopped following).
+- `POST /goto`: `{"sheet", "row", "column"}`, with the token in `X-Sweet-Token`.
+
+It listens on 127.0.0.1 only, on a free port (or `SWEET_HTML_PORT`). Requests need the
+token (the page's link carries it), a `Host` that's this machine (`127.0.0.1` or
+`localhost`, at any port, so that a forwarded port works), and, from a page, its own
+`Origin`. Nothing the page sends changes data: it can only move the cursor.
+
+The parts follow the viewer: the session's events wake the server, which also looks every
+`TICK` seconds (scrolling and sorting send no event), and sends what changed.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import contextlib
+import hmac
+import json
+import os
+import secrets
+import tempfile
+import time
+from dataclasses import dataclass, field
+from http import HTTPStatus
+from pathlib import Path
+from typing import Any
+from urllib.parse import parse_qs, urlsplit
+
+import polars as pl
+
+from ...core.policy import PolicyError
+from ...core.session import Session, SessionError
+from ...core.table_steps import TableStep, build_table
+from . import page as pages
+from . import parts
+
+HOST = "127.0.0.1"
+#: The port to listen on, if it's set (else a free one)
+PORT_ENV = "SWEET_HTML_PORT"
+#: Seconds between looks at the viewer, while a page follows it
+TICK = 0.2
+#: Seconds between keep-alive comments on an idle stream
+KEEPALIVE = 15.0
+#: Rows the grid shows (from the first on the viewer's screen), at least
+ROWS = 50
+#: Columns the grid shows, at most (around the cursor's)
+COLUMNS = 60
+#: Data proposals shown with their diffs, and rows of each diff shown
+DIFFS = 5
+DIFF_ROWS = 5
+#: Rows the table's made from (as the table panel's)
+TABLE_ROWS = 20
+#: Bytes in a request's headers, and in its body, at most
+HEAD_LIMIT = 16384
+BODY_LIMIT = 4096
+#: Seconds a request has to arrive
+READ_TIMEOUT = 10.0
+#: Headers a request may have once
+SINGLE = ("host", "origin", "content-length", "content-type", "x-sweet-token")
+#: Headers on every response
+SECURITY = {
+    "Content-Security-Policy": (
+        "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src data:; "
+        "connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+    ),
+    "X-Content-Type-Options": "nosniff",
+    "X-Frame-Options": "DENY",
+    "Referrer-Policy": "same-origin",
+    "Cross-Origin-Opener-Policy": "same-origin",
+    "Cross-Origin-Resource-Policy": "same-origin",
+    "Cache-Control": "no-store",
+}
+STALE = "This link isn't the viewer's (or the viewer has restarted): press B in it for a new one."
+
+
+class _Refused(Exception):
+    def __init__(self, status: int, message: str) -> None:
+        super().__init__(message)
+        self.status = status
+
+
+@dataclass
+class _Request:
+    method: str
+    path: str
+    query: dict[str, list[str]]
+    headers: dict[str, str]
+    body: bytes
+
+
+@dataclass(eq=False)
+class _Client:
+    """A page following the viewer: its stream, and what it's been sent."""
+
+    writer: asyncio.StreamWriter
+    sent: dict[str, Any] = field(default_factory=dict)
+    last: float = field(default_factory=time.monotonic)
+
+
+def port_from_env() -> int:
+    """`SWEET_HTML_PORT`, or 0 (a free port)."""
+    text = os.environ.get(PORT_ENV, "").strip()
+    if not text:
+        return 0
+    if not text.isdigit() or not 0 <= int(text) <= 65535:
+        raise ValueError(f"{PORT_ENV} must be a port number (0 to 65535), not '{text}'")
+    return int(text)
+
+
+def _response(
+    status: int,
+    body: bytes | str = b"",
+    content_type: str = "text/plain; charset=utf-8",
+    headers: dict[str, str] | None = None,
+) -> bytes:
+    data = body.encode() if isinstance(body, str) else body
+    lines = [f"HTTP/1.1 {status} {HTTPStatus(status).phrase}"]
+    if status != 204:  # (No content, and so no word of it)
+        lines += [f"Content-Type: {content_type}", f"Content-Length: {len(data)}"]
+    lines += [
+        "Connection: close",
+        *(f"{k}: {v}" for k, v in {**SECURITY, **(headers or {})}.items()),
+    ]
+    return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + data
+
+
+def _event(name: str, data: Any) -> bytes:
+    return f"event: {name}\ndata: {json.dumps(data, ensure_ascii=False)}\n\n".encode()
+
+
+async def _read(reader: asyncio.StreamReader) -> _Request:
+    """A request: its line, its headers, and its body (refusing what's malformed)."""
+    try:
+        head = await reader.readuntil(b"\r\n\r\n")
+    except asyncio.LimitOverrunError as e:
+        raise _Refused(431, "The request's headers are too long") from e
+    lines = head.decode("latin-1").split("\r\n")
+    try:
+        method, target, version = lines[0].split(" ")
+    except ValueError as e:
+        raise _Refused(400, "That isn't an HTTP request") from e
+    if not version.startswith("HTTP/1."):
+        raise _Refused(400, "That isn't an HTTP/1 request")
+    headers: dict[str, str] = {}
+    for line in lines[1:]:
+        if not line:
+            continue
+        name, colon, value = line.partition(":")
+        name = name.strip().lower()
+        if not colon or not name:
+            raise _Refused(400, "A header is malformed")
+        if name in headers and name in SINGLE:
+            raise _Refused(400, f"The request has {name} twice")
+        headers[name] = value.strip()
+    if "transfer-encoding" in headers:
+        raise _Refused(400, "Send the body with a Content-Length")
+    length = headers.get("content-length", "0")
+    if not length.isdigit():
+        raise _Refused(400, "Content-Length isn't a number")
+    if int(length) > BODY_LIMIT:
+        raise _Refused(413, "The request's body is too long")
+    body = await reader.readexactly(int(length)) if int(length) else b""
+    url = urlsplit(target)
+    return _Request(method, url.path, parse_qs(url.query), headers, body)
+
+
+class HtmlView:
+    """The HTML view of a session: its server, and the pages following the viewer.
+
+    Args:
+        session: The viewer's session.
+        port: The port to listen on (default `SWEET_HTML_PORT`, or else a free one).
+    """
+
+    def __init__(self, session: Session, *, port: int | None = None) -> None:
+        self.session = session
+        self.token = secrets.token_urlsafe(24)
+        self.port = port_from_env() if port is None else port
+        self._server: asyncio.Server | None = None
+        self._loop: asyncio.AbstractEventLoop | None = None
+        self._wake = asyncio.Event()
+        self._task: asyncio.Task | None = None
+        self._unsubscribe: Any = None
+        self._clients: list[_Client] = []
+        self._launcher: Path | None = None
+        # What the pages are sent, and what it was made from
+        self._parts: dict[str, str] = {}
+        self._extra: dict[str, Any] = {}
+        self._signature: str | None = None
+        self._keys: dict[str, str] = {}
+
+    @property
+    def url(self) -> str:
+        """The page's link (with the token)."""
+        return f"http://{HOST}:{self.port}/?token={self.token}"
+
+    @property
+    def running(self) -> bool:
+        return self._server is not None
+
+    @property
+    def following(self) -> int:
+        """Pages following the viewer (one, or none)."""
+        return len(self._clients)
+
+    def launcher(self) -> str:
+        """A file's URL that sends the browser to the page: the viewer opens this, so the
+        token isn't in the browser's command line (where other users can read it)."""
+        if self._launcher is None:
+            fd, name = tempfile.mkstemp(prefix="sweet-", suffix=".html")
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                f.write(pages.launcher(self.url))
+            self._launcher = Path(name)
+        return self._launcher.as_uri()
+
+    async def start(self) -> None:
+        """Listen (on `port`, or a free port, which `port` is then)."""
+        self._loop = asyncio.get_running_loop()
+        self._server = await asyncio.start_server(self._handle, HOST, self.port, limit=HEAD_LIMIT)
+        self.port = self._server.sockets[0].getsockname()[1]
+        self._unsubscribe = self.session.subscribe(self._on_event)
+
+    async def stop(self) -> None:
+        """Tell the pages the viewer has closed, and stop listening."""
+        if self._unsubscribe is not None:
+            self._unsubscribe()
+            self._unsubscribe = None
+        clients, self._clients = self._clients, []
+        for client in clients:
+            with contextlib.suppress(Exception):
+                client.writer.write(_event("closed", {}))
+                await asyncio.wait_for(client.writer.drain(), 1)
+            client.writer.close()
+        if self._task is not None:
+            self._task.cancel()
+            with contextlib.suppress(asyncio.CancelledError, Exception):
+                await self._task
+            self._task = None
+        server, self._server = self._server, None
+        if server is not None:
+            server.close()
+            close_clients = getattr(server, "close_clients", None)  # (Python 3.13)
+            if close_clients is not None:
+                close_clients()
+            with contextlib.suppress(asyncio.TimeoutError, Exception):
+                await asyncio.wait_for(server.wait_closed(), 1)
+        if self._launcher is not None:
+            self._launcher.unlink(missing_ok=True)
+            self._launcher = None
+
+    def _on_event(self, event: str, data: dict[str, Any]) -> None:
+        """Any change in the session: look now, not at the next tick. (From any thread.)"""
+        if self._loop is None or not self._clients:
+            return
+        with contextlib.suppress(RuntimeError):  # (The loop has closed)
+            self._loop.call_soon_threadsafe(self._wake.set)
+
+    # -- requests -----------------------------------------------------------------------
+
+    async def _handle(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        try:
+            try:
+                request = await asyncio.wait_for(_read(reader), READ_TIMEOUT)
+                self._check(request)
+            except _Refused as e:
+                writer.write(_response(e.status, str(e)))
+                await writer.drain()
+                return
+            except (asyncio.TimeoutError, asyncio.IncompleteReadError, ConnectionError):
+                return
+            if request.path == "/events" and request.method == "GET":
+                if self._token((request.query.get("token") or [None])[0]):
+                    await self._stream(reader, writer)
+                    return
+                writer.write(_response(403, STALE))
+                await writer.drain()
+            else:
+                writer.write(self._answer(request))
+                await writer.drain()
+        except ConnectionError:  # (The page went first)
+            pass
+        finally:
+            writer.close()
+            with contextlib.suppress(Exception):
+                await asyncio.wait_for(writer.wait_closed(), 1)
+
+    def _check(self, request: _Request) -> None:
+        """Refuse a request for another host (a web page's, through DNS rebinding), and a
+        post from another page."""
+        host = request.headers.get("host", "")
+        try:
+            hostname = urlsplit(f"//{host}").hostname
+        except ValueError:
+            hostname = None
+        if hostname not in (HOST, "localhost"):
+            raise _Refused(403, "The HTML view answers requests for this machine only")
+        origin = request.headers.get("origin")
+        if origin is not None and origin != f"http://{host}":
+            raise _Refused(403, "The HTML view answers its own page only")
+        if request.method == "POST" and origin is None:
+            raise _Refused(403, "The HTML view answers its own page only")
+
+    def _token(self, given: str | None) -> bool:
+        return given is not None and hmac.compare_digest(given.encode(), self.token.encode())
+
+    def _answer(self, request: _Request) -> bytes:
+        token = (request.query.get("token") or [None])[0]
+        if request.path == "/":
+            if request.method != "GET":
+                return _response(405, "Use GET", headers={"Allow": "GET"})
+            if not self._token(token):
+                return _response(403, pages.refused(STALE), "text/html; charset=utf-8")
+            return _response(200, pages.page(self.token), "text/html; charset=utf-8")
+        if request.path == "/sweet.js":
+            if request.method != "GET":
+                return _response(405, "Use GET", headers={"Allow": "GET"})
+            return _response(200, pages.JS, "text/javascript; charset=utf-8")
+        if request.path == "/goto":
+            if request.method != "POST":
+                return _response(405, "Use POST", headers={"Allow": "POST"})
+            return self._goto(request)
+        return _response(404, "There's nothing here")
+
+    def _goto(self, request: _Request) -> bytes:
+        """Move the viewer's cursor where the page was clicked."""
+        if not self._token(request.headers.get("x-sweet-token")):
+            return _response(403, STALE)
+        kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if kind != "application/json":
+            return _response(415, "Send JSON")
+        try:
+            where = json.loads(request.body)
+        except (ValueError, UnicodeDecodeError):
+            return _response(400, "That isn't JSON")
+        if not isinstance(where, dict):
+            return _response(400, "Send an object: sheet, row, and column")
+        sheet, row, column = where.get("sheet"), where.get("row"), where.get("column")
+        if not isinstance(sheet, str) or sheet == "":
+            return _response(400, "Give the sheet")
+        if row is not None and (isinstance(row, bool) or not isinstance(row, int) or row < 0):
+            return _response(400, "row must be a row's position (0 or more)")
+        if column is not None and not isinstance(column, str):
+            return _response(400, "column must be a column's name")
+        try:
+            self.session.goto(sheet, row=row, column=column)
+        except PolicyError as e:
+            return _response(403, str(e))
+        except SessionError as e:
+            return _response(400, str(e))
+        except Exception as e:  # (The viewer's own trouble)
+            return _response(500, f"The viewer couldn't move there: {e}")
+        return _response(204)
+
+    async def _stream(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        """Send the page its parts as they change, until it goes (or a newer page comes)."""
+        headers = {**SECURITY, "Content-Type": "text/event-stream; charset=utf-8"}
+        head = ["HTTP/1.1 200 OK", *(f"{k}: {v}" for k, v in headers.items())]
+        writer.write(("\r\n".join(head) + "\r\n\r\n").encode("latin-1") + b"retry: 2000\n\n")
+        await writer.drain()
+        older, self._clients = self._clients, []
+        for client in older:  # (One page follows the viewer: the newest)
+            with contextlib.suppress(Exception):
+                client.writer.write(_event("moved", {}))
+                await asyncio.wait_for(client.writer.drain(), 1)
+            client.writer.close()
+        client = _Client(writer)
+        self._clients.append(client)
+        if self._task is None or self._task.done():
+            self._task = asyncio.create_task(self._follow())
+        self._wake.set()
+        try:
+            await reader.read()  # (Until the page goes)
+        finally:
+            if client in self._clients:
+                self._clients.remove(client)
+
+    # -- following the viewer -----------------------------------------------------------
+
+    async def _follow(self) -> None:
+        while self._clients:
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(self._wake.wait(), TICK)
+            self._wake.clear()
+            try:
+                await self._render()
+            except Exception as e:  # (The page shows why, till something changes)
+                self._parts["grid"] = parts.problem(f"The HTML view can't show this: {e}")
+            await self._send()
+
+    async def _send(self) -> None:
+        now = time.monotonic()
+        for client in list(self._clients):
+            changed = {k: v for k, v in self._parts.items() if client.sent.get(k) != v}
+            extra = {k: v for k, v in self._extra.items() if client.sent.get(k) != v}
+            try:
+                if changed or extra:
+                    update = {"parts": changed, **self._extra}
+                    client.writer.write(_event("update", update))
+                    client.sent.update(changed)
+                    client.sent.update(self._extra)
+                elif now - client.last > KEEPALIVE:
+                    client.writer.write(b": ping\n\n")
+                else:
+                    continue
+                client.last = now
+                await asyncio.wait_for(client.writer.drain(), 5)
+            except Exception:  # (The page has gone, or stopped reading)
+                if client in self._clients:
+                    self._clients.remove(client)
+                client.writer.close()
+
+    async def _render(self) -> None:
+        """Make the parts again, those whose sources changed since they were made."""
+        session = self.session
+        state = session.screen()
+        sheet = state.get("sheet")
+        ws = session.workspace
+        if not sheet or sheet not in ws._workbook.sheets:
+            signature = json.dumps(state, default=str, sort_keys=True)
+            if signature != self._signature:
+                self._signature, self._keys = signature, {}
+                self._parts = {"bar": parts.bar(state), "grid": parts.nothing(), "steps": "",
+                               "table": ""}  # fmt: skip
+                self._extra = {"title": "sweet", "cursor": None}
+            return
+        view = session.view_for(sheet)
+        steps, table, pending = ws.steps(sheet), ws.table_steps(sheet), ws.pending(sheet)
+        basis = json.dumps(
+            [
+                [s.to_dict() for s in steps],
+                [s.to_dict() for s in table],
+                [[p.id, p.author, p.step.to_dict()] for p in pending],
+            ],
+            default=str,
+            sort_keys=True,
+        )
+        columns = state.get("columns") or []
+        stats = sum(view.cached_stats(c) is not None for c in columns)
+        signature = json.dumps(
+            [state, view.version, stats, basis], default=str, sort_keys=True
+        )
+        if signature == self._signature:
+            return
+        self._signature = signature  # (Set first: what fails waits for the next change)
+        at_step = view.at_step if state.get("mode") == "history" else None
+        made = {"bar": parts.bar(state, at_step=at_step)}
+        made["grid"] = await asyncio.to_thread(self._grid, state, view)
+        key = json.dumps([sheet, basis, at_step, state.get("proposal")], default=str)
+        if self._keys.get("steps") != key:
+            made["steps"] = await asyncio.to_thread(
+                self._steps, steps, table, pending, at_step, state.get("proposal")
+            )
+            self._keys["steps"] = key
+        key = json.dumps([sheet, basis, state.get("table_panel")], default=str)
+        if self._keys.get("table") != key:
+            made["table"] = await asyncio.to_thread(
+                self._table, sheet, state.get("table_panel") or "", table, pending
+            )
+            self._keys["table"] = key
+        self._parts.update(made)
+        cursor = state.get("cursor") or {}
+        self._extra = {
+            "title": f"{sheet} · sweet",
+            "cursor": [sheet, cursor.get("row"), cursor.get("column")],
+        }
+
+    def _grid(self, state: dict[str, Any], view: Any) -> str:
+        """The grid part (in a thread: it reads rows, which may not be loaded yet)."""
+        sheet, columns = state["sheet"], state.get("columns") or []
+        if not columns:
+            return parts.nothing("This sheet has no columns yet.")
+        first, last = state.get("visible_rows") or [0, 0]
+        rows = view.fetch(first, max(last - first, ROWS))
+        cursor = state.get("cursor") or {}
+        selection = None
+        chosen = state.get("selection") or {}
+        if chosen and (chosen["rows"][1] - chosen["rows"][0] > 1 or len(chosen["columns"]) > 1):
+            selection = (chosen["rows"][0], chosen["rows"][1] - 1, list(chosen["columns"]))
+        badges: dict[str, str] = {}
+        if not view.read_only:
+            pii, masked = self.session.pii(sheet), self.session.masked_columns(sheet)
+            badges = {c: "PII?" for c in columns if c in pii}
+            badges |= {c: "🔒" for c in columns if c in masked}
+        diff = view.diff if view.diff_rows else None
+        return parts.grid(
+            parts.GridData(
+                sheet=sheet,
+                columns=columns,
+                schema=dict(view.schema),
+                rows=rows,
+                first=first,
+                total=state.get("total_rows", 0),
+                known=bool(state.get("row_count_known")),
+                onscreen=(first, last),
+                cursor=(cursor.get("row", 0), cursor.get("column")),
+                selection=selection,
+                sort=[(s["column"], s["descending"]) for s in state.get("sort") or []],
+                highlights=[h for h in state.get("highlights") or [] if h.get("sheet") == sheet],
+                badges=badges,
+                stats={c: view.cached_stats(c) for c in columns},
+                added=list(diff.added_columns) if diff is not None else [],
+                removed=list(diff.removed_columns) if diff is not None else [],
+                shown=parts.column_window(columns, cursor.get("column"), COLUMNS),
+            )
+        )
+
+    def _steps(
+        self,
+        steps: list[Any],
+        table: list[TableStep],
+        pending: list[Any],
+        at_step: int | None,
+        previewing: str | None,
+    ) -> str:
+        """The steps part, with the first `DIFFS` data proposals' diffs (in a thread)."""
+        ws, shown, diffs = self.session.workspace, [], 0
+        for proposal in pending:
+            tabled = isinstance(proposal.step, TableStep)
+            item = parts.Shown(proposal.id, proposal.step.label, proposal.author, tabled)
+            item.note = str(getattr(proposal.step, "note", "") or "")
+            if not tabled and diffs < DIFFS:
+                diffs += 1
+                try:
+                    item.diff = ws.preview_proposal(proposal.id)
+                    item.sample = parts.sample_rows(item.diff, DIFF_ROWS)
+                except Exception as e:  # (It doesn't apply: a column it needs has gone, say)
+                    item.error = f"It can't be applied: {e}"
+            shown.append(item)
+        return parts.steps(steps, table, shown, at_step=at_step, previewing=previewing)
+
+    def _table(self, sheet: str, panel: str, table: list[TableStep], pending: list[Any]) -> str:
+        """The table part, as the table panel shows the table (in a thread)."""
+        ws = self.session.workspace
+        if not table and not panel:
+            return ""
+        note = f"Made from the first {TABLE_ROWS} rows, as the table panel's table is"
+        title = f"Table · {len(table)} table step{'s' * (len(table) != 1)}" if table else "Table"
+        try:
+            if panel.startswith("proposal "):
+                at = panel.removeprefix("proposal ")
+                proposal = next(p for p in pending if p.id == at)
+                stack = [p.id for p in pending]
+                where = f"{stack.index(at) + 1} of {len(stack)}: " if len(stack) > 1 else ""
+                title = f"Proposed: {where}{proposal.step.label} ({proposal.author})"
+                made = ws.preview_table_proposal(at, rows=TABLE_ROWS)
+            elif panel.startswith("as of T"):
+                n = int(panel.removeprefix("as of T"))
+                title = f"Table as of T{n} (of {len(table)} table steps)"
+                head = ws._sheet(sheet).frame.head(TABLE_ROWS)
+                head = head.collect() if isinstance(head, pl.LazyFrame) else head
+                made = build_table(head, table[:n])
+            else:
+                made = ws.build_table(sheet, rows=TABLE_ROWS)
+            return parts.table(title, parts.gt_html(made), note=note)
+        except Exception as e:  # (A step's error, or the data's)
+            return parts.table(title, error=f"The table can't be made: {e}")

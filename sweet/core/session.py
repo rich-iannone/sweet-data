@@ -30,7 +30,7 @@ from typing import Any
 
 import polars as pl
 
-from .diff import CHANGED_PREFIX, OLD_PREFIX, TableDiff, diff_frames, old_column
+from .diff import CHANGED_PREFIX, OLD_PREFIX, TableDiff, diff_frames, is_internal, old_column
 from .lesson import effect
 from .policy import (
     MODES,
@@ -1357,6 +1357,29 @@ class Session:
         self.narration = text
         self.emit("narrate", text=text, author=author)
         return {"ok": True}
+
+    def goto(
+        self,
+        sheet: str | None = None,
+        *,
+        row: int | None = None,
+        column: str | None = None,
+        author: str = "human",
+    ) -> dict[str, Any]:
+        """Move the viewer's cursor: show `sheet`, and go to row `row` (a position in the
+        view, as shown) and column `column`. (The HTML view's clicks come here.)"""
+        if is_agent(author):
+            raise PolicyError("Only the person moves the cursor: point at a cell with highlight")
+        if self.ui is None or not hasattr(self.ui, "goto"):
+            raise SessionError("No viewer is attached")
+        name = self._sheet_name(sheet)
+        columns = self.view_for(name).columns
+        if column is not None and (is_internal(column) or column not in columns):
+            raise SessionError(f"Unknown column '{column}'")
+        if row is not None and row < 0:
+            raise SessionError("row must be 0 or more")
+        self.ui.goto(name, row=row, column=column)
+        return {"ok": True, "sheet": name, "row": row, "column": column}
 
     # -- interface control and demonstrations ---------------------------------------------
 

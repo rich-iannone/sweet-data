@@ -1,0 +1,81 @@
+---
+title: "The HTML view"
+guide-section: "Looking at data"
+bread-crumbs: false
+tags: [Viewer, Browser]
+---
+
+# The HTML view
+
+`B` opens the sheet in your browser, as a page that follows the viewer. Move the cursor, sort,
+switch sheets, or apply a step, and the page changes with it. Click a cell there, and the
+viewer's cursor goes to it. It's a second screen on the same session: a wider grid, the steps
+and the proposals beside it, and the table your table steps make, as it will be published.
+
+## What it shows
+
+The page has three parts:
+
+- **The grid.** The rows on the viewer's screen and the ones after them (50 rows at least), with
+  the cursor, the selection, and the highlights agents have left (hover over one for its
+  note). Each header has the column's type, its share of nulls, and a sparkline of its
+  values. A bar beside a row's number marks the rows on the viewer's screen. A sheet of more
+  than 60 columns shows the 60 around the cursor's.
+- **The steps.** The sheet's steps, its table steps, and the proposals waiting for you. Each
+  data proposal comes with what it would do and a few of the rows it changes, as a diff. The
+  one in the viewer's preview is marked.
+- **The table.** The table your table steps make, from the first 20 rows, as Great Tables
+  makes it for publishing. It's the table panel's table (see [Tables](27-tables.qmd)): as of
+  a table step when the panel shows one, or with a proposed table step when you're previewing
+  it.
+
+The bar at the top names the sheets (click one to go to it), says where the cursor is and how
+the sheet is sorted, and says when the viewer is previewing a step, showing an earlier one, or
+running a lesson. An agent's narration shows there too.
+
+A preview shows on the page as it does in the viewer: rows a step would remove are struck
+through, added ones are green, and a changed cell shows its old value beside its new one.
+
+## Following and clicking
+
+The page follows the viewer, not the other way round. Clicking a cell moves the viewer's cursor
+to it, clicking a header moves it to that column, and clicking a row's number moves it to that
+row. The page changes nothing else: edits, steps, and answers to proposals stay in the viewer.
+
+One page follows the viewer at a time. Press `B` again (or open the link in another tab) and the
+newer page takes over: the older one says it stopped following, with a button to follow there
+again. When the viewer closes, the page says so.
+
+## Over SSH
+
+Over SSH, the browser is on your machine and the viewer is on the other one, so `B` doesn't
+open a browser. It says the page's link instead, and how to forward its port. With
+`ssh -L`, forward the port when you connect:
+
+```bash
+ssh -L 8765:127.0.0.1:8765 server
+SWEET_HTML_PORT=8765 sweet data.csv
+```
+
+and open the link on your own machine. `SWEET_HTML_PORT` picks the port, so it's the one you
+forwarded; without it, Sweet picks a free one. If you reach the server through Rex,
+`rex forward open` with the link forwards a port to it and opens the page, in one go (the
+page works at any port on your machine).
+
+Linux without a display (no `DISPLAY` or `WAYLAND_DISPLAY`) is the same: `B` says the link.
+
+## Safe by default
+
+The page is only for you:
+
+- The server listens on `127.0.0.1`, so only your machine can reach it, and it runs only while
+  the viewer does.
+- The link has a token in it, new each time the viewer starts. Without it, the server answers
+  nothing but a page saying so. The viewer opens the link through a file of its own, so the
+  token isn't on the browser's command line.
+- Requests must be for this machine (`127.0.0.1` or `localhost`), and clicks must come from the
+  page itself, so another page in your browser can't use the server.
+- The page runs its own script and nothing else. A value that looks like HTML (or a script)
+  shows as text.
+- Agents can't open the page, and can't move your cursor: they point at a cell with a
+  highlight instead (see [Agents in your view](40-agents-in-your-view.qmd)).

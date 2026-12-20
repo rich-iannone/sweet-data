@@ -1,5 +1,7 @@
 """Shared test setup."""
 
+import webbrowser
+
 import pytest
 
 from sweet.core import clipboard
@@ -25,3 +27,9 @@ def no_terminal(monkeypatch):
     """Keep tests from opening panes in the terminal they run in."""
     for name in TERMINAL_ENV:
         monkeypatch.delenv(name, raising=False)
+
+
+@pytest.fixture(autouse=True)
+def no_browser(monkeypatch):
+    """Keep tests from opening the person's browser (the HTML view's `B`)."""
+    monkeypatch.setattr(webbrowser, "open", lambda *args, **kwargs: False)
