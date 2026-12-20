@@ -156,7 +156,7 @@ def test_a_session_run_is_scored_and_measured():
     }
     assert metrics["steering_tokens"]["total"] == 170
     assert metrics["cost"] is None
-    assert metrics["tool_count"] == len(SESSION_EVAL_TOOLS) == 17
+    assert metrics["tool_count"] == len(SESSION_EVAL_TOOLS) == 18
     assert metrics["tool_calls"] == 2
     assert metrics["tool_result_chars"] == sum(map(len, chat.results))
     assert metrics["tool_budget_used_up"] is False
