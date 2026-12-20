@@ -80,9 +80,13 @@ highlight, and every change you propose, as a diff they accept or reject.
   steps make it now (the person's too), on the first 20 rows: it's cheap, so check it after
   each step. With masks on, it's masked, and it says which table steps it left out because
   they don't fit the masked values.
-- `export` with `what: table` saves the table (as `.docx`, `.html`, `.rtf`, `.typ`, and so
-  on, from the path's suffix; not while columns are masked), and `what: python` or `r` a
-  script that makes it.
+- To see the table as it's published (its fonts, colors, and layout), call `table` with
+  `image: true`: it returns a PNG of it, drawn in Chrome, in place of the text. That takes
+  a moment (a third of a second, or seconds for the first), so do it once the table steps
+  are in, not after each one. Without Chrome, it says to run `sweet install-chrome`.
+- `export` saves the table (as `.pdf`, `.png`, `.docx`, `.html`, `.rtf`, `.typ`, and so on,
+  from the path's suffix; not while columns are masked): a table's file is the table, or
+  say `what: table`. `what: python` or `r` saves a script that makes it.
 
 ## Point and explain
 
