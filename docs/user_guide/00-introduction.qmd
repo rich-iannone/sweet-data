@@ -44,8 +44,8 @@ The guide follows the order you'd meet things in:
   [quick start](02-quick-start.qmd) that takes you from opening a file to saving a pipeline.
 - **Looking at data**: [opening files](10-opening-data.qmd) and
   [databases](11-databases.qmd), [moving around](12-moving-around.qmd), the
-  [inspector and overview](13-inspector-and-overview.qmd), and how Sweet handles
-  [big data](14-big-data.qmd).
+  [inspector and overview](13-inspector-and-overview.qmd), how Sweet handles
+  [big data](14-big-data.qmd), and [the HTML view](15-html-view.qmd), in your browser.
 - **Editing**: [editing in steps](20-editing-in-steps.qmd),
   [writing steps as lines](21-steps-as-lines.qmd), [the steps panel](22-steps-panel.qmd),
   [cells and the clipboard](23-cells-and-clipboard.qmd),
