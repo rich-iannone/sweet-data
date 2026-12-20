@@ -52,7 +52,8 @@ from ...core.steps import (
     typed_value,
     value_filter_step,
 )
-from ...core.table_steps import TableStep, any_step, is_table_path, save_table, table_warning
+from ...core.renderers import renderer_for, save_table
+from ...core.table_steps import TableStep, any_step, is_table_path, table_warning
 from ...core.view import ROW_ID, TableView
 from ...core.workspace import Workspace
 from ...core.policy import Policy
@@ -175,9 +176,13 @@ class ViewerApp(App):
         stdin_fd: int | None = None,
         new_sheet: tuple[str, pl.DataFrame | None] | None = None,
         lesson: tuple[Pipeline, str | None, str | None] | None = None,
+        images: str | None = None,
     ) -> None:
         super().__init__()
         self.targets = list(targets or [])
+        # How the terminal shows images ("sixel", "tgp", or "halfcell", as
+        # `images.probe` found before the viewer started), or None: the table is in text
+        self.images = images
         # A sheet to make on starting (`sweet new`): its name, and its data (None: the
         # columns of an empty one)
         self.new_sheet = new_sheet
@@ -215,6 +220,10 @@ class ViewerApp(App):
         # count of the tables built (to drop one built for what's no longer shown)
         self._table_at: str | None = None
         self._table_generation = 0
+        # The table panel shows the table as an image (where the terminal shows them) but
+        # for `T i`, or a problem making one (there's no Chrome, say), which `T i` tries again
+        self._table_as_image = True
+        self._image_problem: str | None = None
         self._lesson: _Lesson | None = None  # The lesson being played (`play_lesson`)
         self._preview_sort: list[tuple[str, bool]] = []  # The view's sort before a preview
         # Each agent's toast about its proposals waiting: author -> (message, notification)
@@ -1728,7 +1737,7 @@ class ViewerApp(App):
         default = f"{view.sheet}_sweet{suffix or '.parquet'}"
         prompt = "Save data as"
         if self.workspace.table_steps(view.sheet):
-            prompt += " (or the table, as .html, .docx, .typ, ...)"
+            prompt += " (or the table, as .html, .png, .pdf, .docx, ...)"
         self.push_screen(PromptScreen(prompt, default), self._save_data_to)
 
     def _save_data_to(self, path: str | None) -> None:
@@ -1762,10 +1771,28 @@ class ViewerApp(App):
         sheet = self.view.sheet
         try:
             table = self.workspace.build_table(sheet)
+            if renderer_for(path).browser:  # (A PNG or PDF, drawn in Chrome: in a thread)
+                self.notify(f"Saving the table as {path}…")
+                self._save_table_drawn(table, path)
+                return
             save_table(table, path)
         except Exception as e:
             self.notify(f"Couldn't save the table: {e}", severity="error", timeout=8)
             return
+        self._table_saved(table, path)
+
+    @work(thread=True, group="save-table", exit_on_error=False)
+    def _save_table_drawn(self, table: Any, path: str) -> None:
+        try:
+            save_table(table, path)
+        except Exception as e:
+            self.call_from_thread(
+                self.notify, f"Couldn't save the table: {e}", severity="error", timeout=8
+            )
+            return
+        self.call_from_thread(self._table_saved, table, path)
+
+    def _table_saved(self, table: Any, path: str) -> None:
         # (Not saved as such: a table's file keeps no steps)
         warning = table_warning(table._tbl_data.shape[0])
         if warning:
@@ -2044,6 +2071,7 @@ class ViewerApp(App):
         ("r", "stub (row names)", "stub {col}|"),
         ("g", "group by", "group by {col}|"),
         ("t", "title", "title '|'"),
+        ("i", "image or text", ""),
         ("T", "show or hide the table", ""),
     )
 
@@ -2057,12 +2085,15 @@ class ViewerApp(App):
             return
         columns = self._selected_columns()
         named = ", ".join(columns) if len(columns) < 4 else f"{columns[0]}, ... {columns[-1]}"
-        keys = [(key, what) for key, what, _ in self.TABLE_MENU]
+        # (i only where the terminal shows images)
+        keys = [(key, what) for key, what, _ in self.TABLE_MENU if key != "i" or self.images]
 
         def done(key: str | None) -> None:
             line = next((line for k, _, line in self.TABLE_MENU if k == key), None)
             if key == "T":
                 self.action_toggle_table()
+            elif key == "i":
+                self.action_table_image()
             elif line:
                 names = {
                     "col": _quoted_name(column),
@@ -2076,6 +2107,28 @@ class ViewerApp(App):
 
     def action_toggle_table(self) -> None:
         if self._toggle_panel(self.table_panel):
+            self._update_table_panel()
+
+    def _table_image(self) -> bool:
+        """Whether the table panel shows the table as an image (else it's in text)."""
+        return bool(self.images) and self._table_as_image and self._image_problem is None
+
+    def action_table_image(self) -> None:
+        """Show the table as an image (a PNG of it, as it's published) or in text, in the
+        table panel, opening it if it isn't."""
+        if not self.images:
+            self.notify(
+                "This terminal doesn't show images, so the table is in text "
+                "(SWEET_IMAGES=sixel or tgp says it does)",
+                severity="warning",
+            )
+            return
+        image = not self._table_image()
+        self._table_as_image, self._image_problem = image, None
+        self.notify(f"The table panel shows the table {'as an image' if image else 'in text'}")
+        if self.table_panel.has_class("hidden"):
+            self._open_table_panel(self._table_at)
+        else:
             self._update_table_panel()
 
     def _open_table_panel(self, at: str | None = None) -> None:
@@ -2123,7 +2176,10 @@ class ViewerApp(App):
             title = f"Table · {_plural(len(steps), 'table step')}" if steps else "Table"
             hints = ["T on a column adds a table step", *(["t lists them"] if steps else [])]
         self._table_generation += 1
-        self._build_table(self._table_generation, view.sheet, frame, steps, step, title, hints)
+        image = self._table_image()
+        self._build_table(
+            self._table_generation, view.sheet, frame, steps, step, title, hints, image
+        )
 
     @work(thread=True, exclusive=True, group="table", exit_on_error=False)
     def _build_table(
@@ -2135,9 +2191,13 @@ class ViewerApp(App):
         step: TableStep | None,
         title: str,
         hints: list[str],
+        image: bool = False,
     ) -> None:
         """Make the table of the first `TABLE_ROWS` of `frame`, with `steps` (and `step`
-        after them, checked as a proposal is), for the table panel."""
+        after them, checked as a proposal is), for the table panel: as an image, with
+        `image`, drawn in Chrome here, so the viewer doesn't wait. (Until the first is, the
+        panel shows the table in text.)"""
+        from ...core.renderers import render
         from ...core.table_steps import build_table, check_step
 
         table, error = None, ""
@@ -2149,7 +2209,17 @@ class ViewerApp(App):
             table = build_table(head, [*steps, step] if step is not None else steps)
         except Exception as e:  # (A step's error, or the data's)
             error = str(e)
-        self.call_from_thread(self._table_built, generation, sheet, table, title, hints, error)
+        built = (generation, sheet, table, title, hints, error)
+        if table is None or not image or not self.table_panel.shows_image:
+            self.call_from_thread(self._table_built, *built)
+        if table is None or not image:
+            return
+        png, problem = None, None
+        try:
+            png = render(table, "png")
+        except Exception as e:  # (There's no Chrome, say, or it didn't start)
+            problem = str(e) or type(e).__name__
+        self.call_from_thread(self._table_built, *built, png, problem)
 
     def _table_built(
         self,
@@ -2159,12 +2229,17 @@ class ViewerApp(App):
         title: str,
         hints: list[str],
         error: str,
+        png: bytes | None = None,
+        problem: str | None = None,
     ) -> None:
+        if problem and self._image_problem is None:
+            self._image_problem = problem  # (Text from now on, till `T i` tries again)
+            self.notify(f"The table is in text: {problem}", severity="warning", timeout=10)
         if generation != self._table_generation or self.view is None or self.view.sheet != sheet:
             return  # (A table built for what's no longer shown)
         if table is not None:
             hints = [*hints, self._table_rows(sheet, table)]
-        self.table_panel.show(title, hints, table, error)
+        self.table_panel.show(title, hints, table, error, png)
         self._layout_panels()  # (It takes the table's width, if there's room)
 
     def _preview_table_proposal(self, proposal_id: str, title: str) -> None:
@@ -2988,6 +3063,7 @@ class ViewerApp(App):
                 if self._table_at in ids
                 else "every table step"
             )
+            state["table_panel_shows"] = "image" if self.table_panel.shows_image else "text"
         lesson = self._lesson if self._lesson_here() else None
         if lesson is not None:
             state["lesson"] = {
@@ -3143,6 +3219,8 @@ def run_viewer(
         BadPolicy: When `.sweet/policy.yaml` can't be read.
         NoTerminal: With no terminal (stdin and stderr) to run in.
     """
+    from .images import probe
+
     policy = read_policy()
     if not _has_terminal():
         first = targets[0] if targets else ""
@@ -3151,6 +3229,7 @@ def run_viewer(
         raise NoTerminal(
             "The viewer needs a terminal: for a look at data as text, use sweet peek"
         )
+    images = probe()  # (Before the viewer starts: then Textual reads what the terminal says)
     ViewerApp(
         targets,
         stdin_data=stdin_data,
@@ -3162,6 +3241,7 @@ def run_viewer(
         stdin_fd=stdin_fd,
         new_sheet=new_sheet,
         lesson=lesson,
+        images=images,
     ).run()
 
 
