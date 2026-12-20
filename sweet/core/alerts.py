@@ -4,7 +4,8 @@
   AND 60``). Violations are reported with a count and sample rows.
 - `DriftRule`: a column statistic over the most recent rows (null rate or mean)
   compared with a baseline (the first full window). It fires when the change passes
-  the threshold, e.g. "null rate on temp_c jumped from 0% to 18% in the last 1,000 rows".
+  the threshold, e.g. "null rate on temp_c rose from 0% to 18% over the last 1,000 rows", or
+  "mean of temp_c fell from 20 to 10 (-50%) over the last 1,000 rows".
 
 An `AlertMonitor` evaluates rules as batches arrive and calls back with `Alert`s.
 Drift rules fire once per excursion and re-arm when the statistic returns to normal.
@@ -171,10 +172,12 @@ class AlertMonitor:
                 f"{baseline:.0%} to {current:.0%} over the last {rule.window:,} rows"
             )
         else:
-            change = abs(current - baseline) / abs(baseline) if baseline else abs(current)
+            rise = (current - baseline) / abs(baseline) if baseline else None
+            change = abs(rise) if rise is not None else abs(current)
+            by = f" ({rise:+.0%})" if rise is not None else ""  # (Not from a mean of 0)
             message = (
-                f"mean of {rule.column} moved from {baseline:.4g} to {current:.4g} "
-                f"({change:+.0%}) over the last {rule.window:,} rows"
+                f"mean of {rule.column} {'rose' if current > baseline else 'fell'} from "
+                f"{baseline:.4g} to {current:.4g}{by} over the last {rule.window:,} rows"
             )
         if change >= rule.threshold:
             if rule.name in self._firing:
