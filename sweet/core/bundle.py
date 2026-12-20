@@ -5,6 +5,7 @@ A .sweet bundle is a ZIP archive containing:
 - data/<name>.parquet  — Parquet-serialized data for each sheet
 - transforms.json  — transform history per sheet (reproducible steps)
 - journal.json  — operation journal (without DataFrame snapshots)
+- tables.json  — table steps per sheet (how each sheet's table looks)
 """
 
 from __future__ import annotations
@@ -93,6 +94,12 @@ def save_bundle(
             )
         transforms[name] = steps
 
+    tables = {
+        name: [step.to_dict() for step in workspace._workbook.sheets[name].table_steps]
+        for name in workspace.sheet_names
+        if workspace._workbook.sheets[name].table_steps
+    }
+
     # Build journal (without snapshots)
     journal_data: list[dict[str, Any]] = []
     if include_journal:
@@ -115,6 +122,8 @@ def save_bundle(
         zf.writestr("manifest.json", json.dumps(manifest, indent=2))
         zf.writestr("transforms.json", json.dumps(transforms, indent=2))
         zf.writestr("journal.json", json.dumps(journal_data, indent=2))
+        if tables:
+            zf.writestr("tables.json", json.dumps(tables, indent=2, ensure_ascii=False))
 
         for name in workspace.sheet_names:
             sheet = workspace._workbook.sheets[name]
@@ -134,12 +143,13 @@ def load_bundle(path: str | Path) -> dict[str, Any]:
     - "sheets": dict of {name: pl.DataFrame}
     - "transforms": dict of {name: list of transform step dicts}
     - "journal": list of operation dicts
+    - "tables": dict of {name: list of table step dicts}
 
     Args:
         path: Path to the .sweet bundle file.
 
     Returns:
-        Dict with manifest, sheets, transforms, and journal.
+        Dict with manifest, sheets, transforms, journal, and tables.
 
     Raises:
         ValueError: If the file is not a valid .sweet bundle.
@@ -162,6 +172,10 @@ def load_bundle(path: str | Path) -> dict[str, Any]:
             if "journal.json" in zf.namelist():
                 journal = json.loads(zf.read("journal.json"))
 
+            tables: dict[str, list[dict[str, Any]]] = {}
+            if "tables.json" in zf.namelist():
+                tables = json.loads(zf.read("tables.json"))
+
             # Read data files
             sheets: dict[str, pl.DataFrame] = {}
             for entry in zf.namelist():
@@ -178,6 +192,7 @@ def load_bundle(path: str | Path) -> dict[str, Any]:
         "sheets": sheets,
         "transforms": transforms,
         "journal": journal,
+        "tables": tables,
     }
 
 
