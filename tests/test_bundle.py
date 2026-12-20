@@ -377,3 +377,67 @@ def test_save_while_destination_is_open_on_windows(workspace, tmp_path):
     assert path.read_bytes() == previous
     assert inspect_bundle(path)["manifest"]["description"] == "first"
     assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("read", [load_bundle, inspect_bundle])
+@pytest.mark.parametrize("name", ["manifest.json", "transforms.json", "journal.json", "tables.json"])
+def test_rejects_duplicate_metadata(workspace, tmp_path, read, name):
+    path = workspace.save(tmp_path / "ambiguous")
+    with zipfile.ZipFile(path, "a") as archive:
+        if name == "tables.json":
+            archive.writestr(name, "{}")
+        with pytest.warns(UserWarning, match="Duplicate name"):
+            archive.writestr(name, archive.read(name))
+    with pytest.raises(ValueError, match=r"Invalid \.sweet bundle: duplicate metadata"):
+        read(path)
+
+
+def test_inspection_rejects_missing_required_metadata(workspace, tmp_path):
+    path = workspace.save(tmp_path / "original")
+    incomplete = tmp_path / "incomplete.sweet"
+    with zipfile.ZipFile(path) as src, zipfile.ZipFile(incomplete, "w") as dst:
+        for name in src.namelist():
+            if name != "transforms.json":
+                dst.writestr(name, src.read(name))
+    with pytest.raises(ValueError, match="transforms.json"):
+        inspect_bundle(incomplete)
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX mode and symlink semantics")
+def test_atomic_save_preserves_an_existing_symlink_and_target_mode(workspace, tmp_path):
+    target = workspace.save(tmp_path / "target", description="before")
+    target.chmod(0o640)
+    link = tmp_path / "alias.sweet"
+    link.symlink_to(target.name)
+    assert workspace.save(link, description="updated") == link
+    assert link.is_symlink()
+    assert target.stat().st_mode & 0o777 == 0o640
+    assert load_bundle(target)["manifest"]["description"] == "updated"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX special files")
+def test_atomic_save_does_not_replace_special_files(workspace, tmp_path):
+    import stat
+
+    path = tmp_path / "pipe.sweet"
+    os.mkfifo(path)
+    with pytest.raises(OSError, match="not a regular file"):
+        workspace.save(path)
+    assert stat.S_ISFIFO(path.stat().st_mode)
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX file replacement semantics")
+def test_atomic_save_respects_read_only_destination(workspace, tmp_path):
+    path = workspace.save(tmp_path / "read-only", description="before")
+    original = path.read_bytes()
+    path.chmod(0o400)
+    try:
+        if os.access(path, os.W_OK):
+            pytest.skip("current user is exempt from write permission checks")
+        with pytest.raises(PermissionError):
+            workspace.save(path, description="cannot write")
+        assert path.read_bytes() == original
+        assert list(tmp_path.iterdir()) == [path]
+    finally:
+        path.chmod(0o600)

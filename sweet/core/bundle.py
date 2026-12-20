@@ -14,6 +14,7 @@ import json
 import os
 import stat
 import zipfile
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
@@ -26,6 +27,8 @@ import polars as pl
 
 BUNDLE_VERSION = 1
 BUNDLE_EXTENSION = ".sweet"
+_REQUIRED_METADATA = {"manifest.json", "transforms.json"}
+_OPTIONAL_METADATA = {"journal.json", "tables.json"}
 
 
 @contextmanager
@@ -34,9 +37,16 @@ def _new_archive(path: Path) -> Iterator[zipfile.ZipFile]:
     # Follow existing symlinks as writing to the destination directly would.
     target = path.resolve() if path.is_symlink() else path
     try:
-        previous_mode = stat.S_IMODE(target.stat().st_mode)
+        mode = target.stat().st_mode
     except FileNotFoundError:
         previous_mode = None
+    else:
+        if not stat.S_ISREG(mode):
+            raise OSError(f"Bundle destination is not a regular file: {path}")
+        # Directory write permission alone can allow replacing a read-only file
+        # on POSIX. Preserve the write check without truncating the old archive.
+        os.close(os.open(target, os.O_WRONLY))
+        previous_mode = stat.S_IMODE(mode)
     # The same directory keeps replacement on one filesystem. Close both the
     # archive (so its directory is written) and the file before replacing on Windows.
     tmp = NamedTemporaryFile(dir=target.parent, suffix=".tmp", delete=False)
@@ -53,6 +63,13 @@ def _new_archive(path: Path) -> Iterator[zipfile.ZipFile]:
 
 def _sheet_inventory(archive: zipfile.ZipFile) -> tuple[dict[str, Any], dict[str, zipfile.ZipInfo]]:
     """Match the declared sheets to ZIP entries without reading any Parquet data."""
+    counts = Counter(archive.namelist())
+    for name in sorted(_REQUIRED_METADATA - counts.keys()):
+        raise ValueError(f"Invalid .sweet bundle: missing {name}")
+    for name in sorted(_REQUIRED_METADATA | _OPTIONAL_METADATA):
+        if counts[name] > 1:
+            raise ValueError(f"Invalid .sweet bundle: duplicate metadata entry {name}")
+
     manifest = json.loads(archive.read("manifest.json"))
     if not isinstance(manifest, dict) or not isinstance(manifest.get("sheets"), list):
         raise ValueError("Invalid .sweet bundle: expected a list of sheets in manifest.json")
