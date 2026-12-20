@@ -69,6 +69,21 @@ highlight, and every change you propose, as a diff they accept or reject.
   decided. A proposal is dropped if a change before it (say, rejecting that cast) makes it
   fail; `wait` says why. Don't build on what they rejected.
 
+## Make a table
+
+- When the person wants a table for a report (a title, column labels, money and
+  percentages, colors), use table steps. They're lines too, through `propose_step`:
+  `"title 'Revenue by region'"`, `"label revenue 'Revenue'"`,
+  `"format revenue currency USD"`. They change how the table looks, not the data, and
+  apply after the steps. `propose_step`'s description has their forms.
+- A table step's preview is the table, drawn in text. `table` draws the table as its table
+  steps make it now (the person's too), on the first 20 rows: it's cheap, so check it after
+  each step. With masks on, it's masked, and it says which table steps it left out because
+  they don't fit the masked values.
+- `export` with `what: table` saves the table (as `.docx`, `.html`, `.rtf`, `.typ`, and so
+  on, from the path's suffix; not while columns are masked), and `what: python` or `r` a
+  script that makes it.
+
 ## Point and explain
 
 - `highlight` a row (use the `#` row id from `view`), a column, or a cell with a short
