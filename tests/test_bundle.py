@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import zipfile
 from pathlib import Path
 
@@ -277,3 +278,102 @@ class TestWorkspaceBundle:
 
         restored = Workspace.open(tmp_path / "integrity.sweet")
         assert restored.df.equals(df)
+
+
+@pytest.mark.parametrize("existing", [False, True])
+def test_interrupted_bundle_write_leaves_destination_untouched(
+    multi_sheet_workspace, tmp_path, monkeypatch, existing
+):
+    path = tmp_path / "analysis.sweet"
+    if existing:
+        save_bundle(multi_sheet_workspace, path, description="last good save")
+        previous = path.read_bytes()
+
+    write_parquet = pl.DataFrame.write_parquet
+
+    def fail_on_products(frame, *args, **kwargs):
+        if "product" in frame.columns:
+            raise OSError("simulated write failure on the second sheet")
+        return write_parquet(frame, *args, **kwargs)
+
+    monkeypatch.setattr(pl.DataFrame, "write_parquet", fail_on_products)
+    with pytest.raises(OSError, match="second sheet"):
+        save_bundle(multi_sheet_workspace, path, description="incomplete")
+    if existing:
+        assert path.read_bytes() == previous
+        assert load_bundle(path)["sheets"]["products"].equals(SECOND_DF)
+    assert list(tmp_path.iterdir()) == ([path] if existing else [])
+
+
+def test_successful_replacement(workspace, tmp_path):
+    path = workspace.save(tmp_path / "analysis", description="first")
+    workspace.load_df(SECOND_DF, name="products")
+    assert workspace.save(path, description="second") == path
+    bundle = load_bundle(path)
+    assert bundle["manifest"]["description"] == "second"
+    assert bundle["sheets"]["products"].equals(SECOND_DF)
+    assert list(tmp_path.iterdir()) == [path]
+
+
+@pytest.mark.parametrize("read", [load_bundle, inspect_bundle])
+@pytest.mark.parametrize("problem", ["missing", "extra", "duplicate member", "duplicate sheet"])
+def test_bundle_rejects_inconsistent_sheet_inventory(workspace, tmp_path, read, problem):
+    # Use a valid ZIP with an inconsistent inventory, not a damaged ZIP header.
+    original = workspace.save(tmp_path / "original")
+    path = tmp_path / "incomplete.sweet"
+    with zipfile.ZipFile(original) as src, zipfile.ZipFile(path, "w") as dst:
+        for name in src.namelist():
+            data = src.read(name)
+            if problem == "missing" and name == "data/data.parquet":
+                continue
+            if problem == "duplicate sheet" and name == "manifest.json":
+                manifest = json.loads(data)
+                manifest["sheets"].append(manifest["sheets"][0])
+                data = json.dumps(manifest).encode()
+            dst.writestr(name, data)
+        if problem == "extra":
+            dst.writestr("data/other.parquet", src.read("data/data.parquet"))
+        if problem == "duplicate member":
+            with pytest.warns(UserWarning, match="Duplicate name"):
+                dst.writestr("data/data.parquet", src.read("data/data.parquet"))
+
+    with pytest.raises(ValueError, match="Invalid .sweet bundle"):
+        read(path)
+
+
+def test_inspect_valid_legacy_bundle_without_reading_sheet_data(tmp_path, monkeypatch):
+    from io import BytesIO
+
+    # Build a v1 archive without the current writer or the optional journal/tables.
+    path = tmp_path / "old.sweet"
+    name = "prices/2026"
+    buf = BytesIO()
+    SECOND_DF.write_parquet(buf)
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("data/" + name + ".parquet", buf.getvalue())
+        archive.writestr("manifest.json", json.dumps({
+            "bundle_version": 1, "sheets": [{"name": name}], "current_sheet": name,
+        }))
+        archive.writestr("transforms.json", "{}")
+    assert load_bundle(path)["sheets"][name].equals(SECOND_DF)
+
+    original_read = zipfile.ZipFile.read
+
+    def metadata_only(archive, member, *args, **kwargs):
+        assert member == "manifest.json"
+        return original_read(archive, member, *args, **kwargs)
+
+    monkeypatch.setattr(zipfile.ZipFile, "read", metadata_only)
+    assert inspect_bundle(path)["data_sizes"] == {name: buf.tell()}
+
+
+@pytest.mark.skipif(os.name != "nt", reason="Windows prohibits replacing an open file")
+def test_save_while_destination_is_open_on_windows(workspace, tmp_path):
+    path = workspace.save(tmp_path / "in-use", description="first")
+    with path.open("rb") as reader:
+        previous = reader.read()
+        with pytest.raises(PermissionError):
+            workspace.save(path, description="attempted replacement")
+    assert path.read_bytes() == previous
+    assert inspect_bundle(path)["manifest"]["description"] == "first"
+    assert list(tmp_path.iterdir()) == [path]

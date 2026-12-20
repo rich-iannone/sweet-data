@@ -2345,7 +2345,8 @@ class Workspace:
         """Save the workspace as a .sweet bundle file.
 
         Creates a portable archive containing all sheets, transforms,
-        and operation history that can be shared and restored.
+        and operation history that can be shared and restored. A failed save
+        leaves an existing bundle unchanged.
 
         Args:
             path: Output file path (.sweet extension added if missing).
