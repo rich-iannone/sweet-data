@@ -139,6 +139,29 @@ class TestKeyedDiff:
         after = pl.DataFrame({"k": [1], "d": [dt.date(2024, 1, 2)]})
         assert diff_frames(before, after, key="k").changed_by_column == {"d": 1}
 
+    def test_a_retyped_column_is_compared_by_value(self):
+        """100 and 100.0 are the same number, and 10.5 isn't 10 (Float64 → Int64 would
+        have read 10.5 as 10, if numbers weren't read both ways)."""
+        before = pl.DataFrame({"k": [1, 2, 3], "v": [100, 10, 7]})
+        after = pl.DataFrame({"k": [1, 2, 3], "v": [100.0, 10.5, None]})
+        d = diff_frames(before, after, key="k")
+        assert d.changed_by_column == {"v": 2}
+        assert diff_frames(after, before, key="k").changed_by_column == {"v": 2}
+        assert diff_frames(before, before.with_columns(pl.col("v").cast(pl.Float64)), key="k").rows_changed == 0
+        parsed = pl.DataFrame({"k": [1, 2], "d": ["2024-01-01", "2024-01-02"]})
+        dates = pl.DataFrame({"k": [1, 2], "d": [dt.date(2024, 1, 1), dt.date(2024, 1, 3)]})
+        assert diff_frames(parsed, dates, key="k").changed_by_column == {"d": 1}
+        unparsed = parsed.with_columns(pl.lit("n/a").alias("d"))
+        assert diff_frames(unparsed, dates, key="k").changed_by_column == {"d": 2}
+
+    def test_a_retyped_key_still_matches(self):
+        before = pl.DataFrame({"id": [1, 2, 3], "v": [1, 2, 3]})
+        after = pl.DataFrame({"id": ["1", "2", "4"], "v": [1, 5, 4]})
+        d = diff_frames(before, after, key="id")
+        assert (d.rows_changed, d.rows_removed, d.rows_added) == (1, 1, 1)
+        with pytest.raises(ValueError, match="^Key id is Int64 in the first table and Struct"):
+            diff_frames(before, pl.DataFrame({"id": [{"a": 1}], "v": [1]}), key="id")
+
 
 class TestReports:
     def test_samples_and_json(self):
