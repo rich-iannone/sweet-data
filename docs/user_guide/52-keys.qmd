@@ -88,6 +88,7 @@ selected columns), with the cursor where the rest goes. See [Tables](27-tables.q
 | `m` | What missing values show as | `g` | Group the rows by the column |
 | `w` | The column's width | `t` | The table's title |
 | `T` | Show or hide the table panel | `Esc` | Close the list |
+| `i` | The table as an image or in text (where the terminal shows images) | | |
 :::
 
 ## Previews and history
