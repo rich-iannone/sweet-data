@@ -17,6 +17,7 @@ from sweet.core.steps import (
     StepError,
     StepType,
     eval_polars_expr,
+    float_literals,
     parse_dtype,
     step_type,
     typed_value,
@@ -405,10 +406,71 @@ def test_ordered_sql_matches_apply(step, dupes):
     assert_frame_equal(actual, step.apply(dupes), check_dtypes=False)
 
 
-def test_dedupe_of_whole_rows_needs_the_columns_for_sql():
-    with pytest.raises(NotExportable, match="can't be exported to SQL"):
-        Step("dedupe", {}).to_sql('"input"', None)
+@pytest.mark.parametrize("keep", ["first", "last"])
+def test_dedupe_of_whole_rows_needs_no_columns_for_sql(dupes, keep):
+    """It used to need them, so a pipeline without a `schema:` couldn't be exported."""
+    rows = dupes.select("a", "b")  # (Three rows twice, one with nulls, and one once)
+    conn = duckdb.connect()
+    conn.register("input", rows.to_arrow())
+    step = Step("dedupe", {"keep": keep})
+    actual = pl.from_arrow(conn.sql(step.to_sql('"input"', None)).to_arrow_table())
+    assert actual.height == 4
+    assert_frame_equal(actual, step.apply(rows), check_dtypes=False)
     assert 'PARTITION BY "a"' in Step("dedupe", {"columns": ["a"]}).to_sql('"input"', None)
+
+
+def test_an_expression_that_isnt_one_isnt_exported():
+    """`a, r = b` used to be written in, and made `SELECT *, a, r = b AS "tax"`."""
+    step = Step("mutate", {"column": "tax", "sql": "revenue * 0.1, r = round(revenue, 1)"})
+    with pytest.raises(NotExportable, match=r"can't be exported to SQL: invalid expression"):
+        step.to_sql('"input"', None)
+    with pytest.raises(NotExportable, match="can't be exported to SQL"):
+        Step("filter", {"sql": "a > 1, b > 2"}).to_sql('"input"', None)
+
+
+def test_a_decimal_literal_is_a_float():
+    """`revenue * 0.1` used to make a decimal column (and a different one in DuckDB)."""
+    frame = pl.DataFrame({"revenue": [10.0, 25.5], "units": [3, 4]})
+    steps = [
+        Step("mutate", {"column": "tax", "sql": "revenue * 0.1"}),
+        Step("mutate", {"column": "half", "sql": "units * .5 + 2."}),
+        Step("aggregate", {"aggs": {"tax": "sum(revenue * 0.1)"}}),
+    ]
+    for step in steps:
+        expected = step.apply(frame)
+        assert expected.schema[expected.columns[-1]] == pl.Float64
+        assert_frame_equal(run_code(step.to_polars(), frame), expected)
+        conn = duckdb.connect()
+        conn.register("input", frame.to_arrow())
+        actual = pl.from_arrow(conn.sql(step.to_sql('"input"', frame.columns)).to_arrow_table())
+        assert_frame_equal(actual, expected)
+    filtered = Step("filter", {"sql": "revenue > 10.5"}).apply(frame)
+    assert filtered["revenue"].to_list() == [25.5]
+
+
+def test_window_agg_reads_times_in_text():
+    """As a CSV's are read: it used to fail with `unsupported data type: str for temporal/index
+    column`."""
+    times = ["2026-01-01 00:10:00", "2026-01-01 00:50:00", "2026-01-01 01:05:00"]
+    frame = pl.DataFrame({"ts": times, "temp": [1.0, 2.0, 4.0]})
+    aggs = {"n": "count()", "avg": "avg(temp)"}
+    step = Step("window_agg", {"time": "ts", "every": "1h", "aggs": aggs})
+    out = step.apply(frame)
+    assert out["ts"].dtype == pl.Datetime("us") and out["n"].to_list() == [2, 1]
+    typed = frame.with_columns(pl.col("ts").str.to_datetime())
+    for data in (frame, typed, frame.lazy()):
+        assert_frame_equal(step.apply(data).lazy().collect(), out)
+        assert_frame_equal(run_code(step.to_polars(), data).lazy().collect(), out)
+        assert_frame_equal(run_statements(step.to_polars_statements(), data).lazy().collect(), out)
+    with pytest.raises(StepError, match="failed"):
+        step.apply(pl.DataFrame({"ts": ["soon"], "temp": [1.0]}))
+
+
+def test_decimal_literals_leave_text_and_names_alone():
+    assert float_literals("""a = '0.1' or "b.5" > 1.5 or c1.5 = 1.5e3""") == (
+        """a = '0.1' or "b.5" > 1.5e0 or c1.5 = 1.5e3"""
+    )
+    assert float_literals("x in (1, 2.25, 'it''s 3.5')") == "x in (1, 2.25e0, 'it''s 3.5')"
 
 
 def test_each_steps_input_columns():
@@ -564,13 +626,36 @@ def test_replace_sql_matches_apply(step, words):
 @pytest.mark.parametrize(
     "step",
     [
+        Step("replace", {"columns": ["city"], "find": "NYC", "replace": None, "match": "cell"}),
+        Step("replace", {"columns": ["age"], "find": "25", "replace": "26", "match": "cell"}),
+        Step("replace", {"columns": ["on"], "find": "2026-01-02", "replace": None, "match": "cell"}),
+    ],
+    ids=lambda s: s.label,
+)
+def test_replace_cells_sql_without_the_types(step, words):
+    """DuckDB reads the text as the column's type, as Sweet does. (Without `dtypes`, as in a
+    pipeline written by hand, it used to have no SQL.)"""
+    conn = duckdb.connect()
+    conn.register("input", words.to_arrow())
+    sql = step.to_sql('"input"', words.columns)
+    actual = pl.from_arrow(conn.sql(f"SELECT * FROM ({sql}) ORDER BY id").to_arrow_table())
+    assert_frame_equal(actual, step.apply(words), check_dtypes=False)
+
+
+@pytest.mark.parametrize(
+    "step",
+    [
         Step("filter", {"expr": "pl.col('age') > 1"}),
         Step("mutate", {"column": "x", "expr": "pl.lit(1)"}),
         Step("edit_cell", {"row": 0, "column": "age", "value": 1}),
         Step("delete_rows", {"rows": [0]}),
         Step("polars", {"code": "df.head(1)"}),
         Step("edit_cells", {"columns": ["age"], "rows": [0], "value": 1}),
-        Step("replace", {"columns": ["age"], "find": "1", "replace": "2", "match": "cell"}),
+        Step("replace", {"columns": ["age"], "find": "1", "replace": "", "match": "cell"}),
+        Step(
+            "replace",
+            {"columns": ["city"], "find": "a", "replace": "b", "match": "cell", "ignore_case": True},
+        ),
         Step(
             "replace",
             {"columns": ["name"], "find": "(?P<a>A)", "replace": "${a}", "match": "regex"},
@@ -1384,6 +1469,23 @@ class TestPipeline:
     def test_sql_reproduces_result(self, pipeline):
         result = pl.from_arrow(duckdb.connect().sql(pipeline.to_sql()).to_arrow_table())
         assert_frame_equal(result, pipeline.run(), check_dtypes=False)
+
+    def test_notes_are_comments_in_the_code(self, pipeline, tmp_path):
+        """`compile` used to drop them."""
+        pipeline.steps[1].note = "In thousands, for the report"
+        script = pipeline.to_polars_script()
+        assert "# Step 2: mutate rev_k = revenue / 1000\n# In thousands, for the report\n" in script
+        sql = pipeline.to_sql()
+        assert '  -- In thousands, for the report\n  "step_2" AS (' in sql
+        result = pl.from_arrow(duckdb.connect().sql(sql).to_arrow_table())
+        assert_frame_equal(result, pipeline.run(), check_dtypes=False)
+        assert "-- mutate rev_k = revenue / 1000\n-- In thousands, for the report\n" in (
+            pipeline.to_dbt()
+        )
+        notebook = pipeline.to_marimo()
+        assert "    # In thousands, for the report\n    def _step(df):" in notebook
+        compile(notebook, "notebook.py", "exec")
+        assert script.count("# In") == 1  # (Only the step that has one)
 
     def test_sql_export_names_offending_steps(self, pipeline):
         pipeline.steps.append(Step("polars", {"code": "df.head(1)"}))
