@@ -177,6 +177,8 @@ class DataView(ScrollView, can_focus=True):
         self._pending: set[tuple[int, int]] = set()  # (version, chunk) being fetched
         self._rows_hint = 0  # Rows known to exist (before the full count is known)
         self._widths_version = -1
+        self._held: dict[int, dict[str, Any]] = {}  # Rows drawn till theirs reload (live)
+        self._held_for = -1  # The view version they're held for
         # A search's matches: {column: match_expr}, and the matches found per chunk
         self._find: dict[str, pl.Expr] | None = None
         self._found: dict[tuple[int, int], dict[str, set[int]]] = {}
@@ -189,25 +191,45 @@ class DataView(ScrollView, can_focus=True):
         """Show `view`, resetting the cursor, selection, and scroll position."""
         self.view = view
         self._rows_hint = 0
+        self._held = {}
         self.cursor_row = 0
         self.cursor_column = 0
         self.anchor = None
         self.scroll_to(0, 0, animate=False)
         self.reload()
 
+    def hold_rows(self) -> None:
+        """Keep the rows on screen to draw until the next `reload` loads theirs, so rows
+        arriving live don't blink the table to placeholders (call just before the view is
+        invalidated: the next version is the one they're held for)."""
+        if self.view is None:
+            return
+        self._held_for = self.view.version + 1
+        first = int(self.scroll_y)
+        count = max(self._viewport.height - HEADER_LINES, 0)
+        rows = ((i, self.view.row(i)) for i in range(first, first + count))
+        self._held = {i: row for i, row in rows if row is not None}
+
     def reload(self) -> None:
         """Re-read the view's schema and size (call after the data or sort changes)."""
         if self.view is None:
             return
         schema = self.view.schema
-        self._columns = [c for c in schema.names() if not c.startswith("__sweet_")]
-        self._dtypes = [schema[c] for c in self._columns]
+        columns = [c for c in schema.names() if not c.startswith("__sweet_")]
+        dtypes = [schema[c] for c in columns]
+        if self.view.version != self._held_for or (columns, dtypes) != (
+            self._columns,
+            self._dtypes,
+        ):
+            self._held = {}
+        self._columns, self._dtypes = columns, dtypes
         self._pending.clear()
         if not self.view.is_lazy:
             self.view.row_count()
         # Rows may already be cached (e.g. when switching back to a sheet)
         sample = self.view.cached_chunk(0)
-        self._compute_widths(sample=sample)
+        if sample is not None or not self._held:  # (Held rows keep their widths)
+            self._compute_widths(sample=sample)
         self._widths_version = self.view.version if sample is not None else -1
         self._update_virtual_size()
         self.cursor_row = min(self.cursor_row, max(self.total_rows - 1, 0))
@@ -441,7 +463,11 @@ class DataView(ScrollView, can_focus=True):
             return
         loaded = view.cached_chunk(chunk)
         if loaded is not None:
-            end = chunk * view.chunk_size + loaded.height
+            start = chunk * view.chunk_size
+            if self._held:
+                end = start + view.chunk_size
+                self._held = {i: row for i, row in self._held.items() if not start <= i < end}
+            end = start + loaded.height
             if loaded.height == view.chunk_size:
                 end += 1  # There may be more
             if end > self._rows_hint:
@@ -589,6 +615,8 @@ class DataView(ScrollView, can_focus=True):
         base = self.rich_style
         is_cursor_row = index == self.cursor_row
         matched = self._matches(index) if row is not None else set()
+        if row is None:
+            row = self._held.get(index)  # (A row on screen before new rows arrived)
         row_style = (
             base + self.get_component_rich_style("dataview--cursor-row") if is_cursor_row else base
         )
