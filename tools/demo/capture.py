@@ -2,15 +2,21 @@
 
 A capture is plain data (it crosses a process boundary for "before" captures):
 
-    {"id", "size", "fg", "bg", "shots": [{"time", "size", "lines"}], "steps": [...], "duration"}
+    {"id", "size", "fg", "bg", "shots": [{"time", "size", "lines", "images"?}], "steps": [...],
+     "duration", "images"?}
 
 Each shot's `lines` are rows in Termshow's version 2 form, `[bg_spans, text_spans]`, with
-`bg_spans` as `[col, len, color]` and `text_spans` as `[col, text, color, classes?]`.
+`bg_spans` as `[col, len, color]` and `text_spans` as `[col, text, color, classes?]`. Its
+`images` are the PNGs on screen (the table panel's table), each `{"image", "region",
+"shown"}`: an index into the capture's `images` (base64 PNGs), where it is, and the
+regions of it that aren't covered (by a toast, say).
 """
 
 from __future__ import annotations
 
 import asyncio
+import base64
+import inspect
 import os
 import re
 import sys
@@ -206,6 +212,68 @@ def _widget_region(app: Any, selector: str) -> dict[str, int] | None:
     return None
 
 
+def _images(app: Any, pngs: dict[str, int]) -> list[dict[str, Any]]:
+    """The PNGs on screen (the table panel's table, where the viewer shows images), for the
+    page to show over the half cells they're drawn in here: each one's index in `pngs`
+    (base64 PNGs, in the order first seen), its region, and the runs of cells of it that
+    are on top (not under a toast, or the bottom of the screen's key menu)."""
+    from textual.errors import NoWidget
+
+    top = app.screen
+    out = []
+    for screen in app.screen_stack:
+        for widget in screen.query("#table-image"):
+            png = getattr(widget, "png", None)
+            if not png or not widget.display:
+                continue
+            try:
+                geometry = screen.find_widget(widget)
+            except NoWidget:
+                continue
+            region = geometry.region
+            visible = region.intersection(geometry.clip)
+            runs = []
+            for y in range(visible.y, visible.bottom):
+                start = None
+                for x in range(visible.x, visible.right + 1):
+                    on_top = x < visible.right and _on_top(top, screen, widget, x, y)
+                    if on_top and start is None:
+                        start = x
+                    elif not on_top and start is not None:
+                        runs.append((start, y, x - start))
+                        start = None
+            if runs:
+                index = pngs.setdefault(base64.b64encode(png).decode("ascii"), len(pngs))
+                out.append({"image": index, "region": _region(*region), "shown": _merged(runs)})
+    return out
+
+
+def _merged(runs: list[tuple[int, int, int]]) -> list[dict[str, int]]:
+    """Runs of cells (x, y, width), a row high each, as regions: a run just like the one in
+    the row above joins it."""
+    out: list[dict[str, int]] = []
+    for x, y, width in runs:
+        last = out[-1] if out else None
+        if last and (last["col"], last["width"], last["row"] + last["height"]) == (x, width, y):
+            last["height"] += 1
+        else:
+            out.append({"row": y, "col": x, "width": width, "height": 1})
+    return out
+
+
+def _on_top(top: Any, screen: Any, widget: Any, x: int, y: int) -> bool:
+    """Whether cell (x, y) of `widget` (on `screen`) shows: on the screen on top, or under
+    one with no background there (a modal's see-through part)."""
+    from textual.errors import NoWidget
+
+    try:
+        if screen.get_widget_at(x, y)[0] is not widget:
+            return False
+        return top is screen or (top.get_widget_at(x, y)[0] is top and top.styles.background.a == 0)
+    except NoWidget:
+        return False
+
+
 def _column_region(app: Any, name: str) -> dict[str, int] | None:
     """Where a column of the grid is on screen, header to last visible row."""
     from sweet.ui.viewer.data_view import HEADER_LINES, DataView
@@ -324,6 +392,9 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
     size = tuple(scene.get("size", (100, 30)))
     app = ViewerApp([str(workdir / name) for name in scene.get("open", [])])
     app.system_clipboard = False  # Recording never reads or writes the real clipboard
+    if scene.get("images"):
+        app.images = scene["images"]  # (As the terminal said; an older viewer ignores it)
+    pngs: dict[str, int] = {}
     shots: list[dict[str, Any]] = []
     steps: list[dict[str, Any]] = []
     t = 0.0
@@ -344,6 +415,8 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                         "lines": [row_line(row, bg) for row in cells],
                     }
                 )
+                if pngs or app.screen_stack[0].query("#table-image"):
+                    shots[-1]["images"] = _images(app, pngs)
                 return cells
 
             for key in _keys(scene.get("setup", [])):
@@ -401,7 +474,9 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                     if n:
                         t += KEY_GAP
                     ((method, args),) = call.items()
-                    getattr(app.session, method)(**{"author": AGENT, **(args or {})})
+                    done = getattr(app.session, method)(**{"author": AGENT, **(args or {})})
+                    if inspect.isawaitable(done):
+                        await done  # (The table as a PNG, say)
                     await settle(pilot)
                     calls.append(method)
                     cells = shot()
@@ -436,4 +511,5 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
         "duration": round(t, 3),
         "shots": shots,
         "steps": steps,
+        **({"images": list(pngs)} if pngs else {}),
     }
