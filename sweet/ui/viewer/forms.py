@@ -84,6 +84,27 @@ def suggest_numbers(sample: pl.Series) -> str | None:
     return None
 
 
+def suggest_cast(samples: list[pl.Series]) -> tuple[str | None, bool]:
+    """The type text columns' samples all read as, and whether as numbers in text (see
+    `suggest_type` and `suggest_numbers`): Int64 and Float64 columns together read as
+    Float64. (None, False) if any is just text, or they don't agree."""
+    guesses = []
+    for sample in samples:
+        if (name := suggest_type(sample)) is not None:
+            guesses.append((name, False))
+        elif (name := suggest_numbers(sample)) is not None:
+            guesses.append((name, True))
+        else:
+            return None, False
+    names = {name for name, _ in guesses}
+    numbers = any(numbers for _, numbers in guesses)
+    if names and names <= {"Int64", "Float64"}:
+        return ("Float64" if "Float64" in names else "Int64"), numbers
+    if len(names) == 1 and not numbers:
+        return names.pop(), False
+    return None, False
+
+
 def _subject(columns: list[str]) -> str:
     """What a form's title says it works on: the column, or how many."""
     return columns[0] if len(columns) == 1 else f"{len(columns)} columns"
@@ -232,10 +253,11 @@ class CastForm(StepForm):
             now = f"{self._columns[0]} is {short_type(self._dtypes[0])} now"
         else:
             now = ", ".join(f"{c} ({short_type(d)})" for c, d in zip(self._columns, self._dtypes))
+        whose = "its" if len(self._columns) == 1 else "their"
         if self._suggestion and self._numbers:
-            now += f" · its values look like numbers in text ({self._suggestion})"
+            now += f" · {whose} values look like numbers in text ({self._suggestion})"
         elif self._suggestion:
-            now += f" · its values look like {self._suggestion}"
+            now += f" · {whose} values look like {self._suggestion}"
         yield Label(now, classes="hint")
         options = []
         for name, about in CAST_TYPES:
@@ -416,6 +438,7 @@ __all__ = [
     "DedupeForm",
     "FillForm",
     "StepForm",
+    "suggest_cast",
     "suggest_numbers",
     "suggest_type",
 ]
