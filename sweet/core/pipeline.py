@@ -125,6 +125,7 @@ class Pipeline:
         for i, step in enumerate(steps, 1):
             lines.append("")
             lines.append(f"# Step {i}: {step.label}")
+            lines += [f"# {step.note}"] if step.note else []
             lines.append(step.to_polars_statements())
 
         if output:
@@ -193,7 +194,11 @@ class Pipeline:
             ctes, last = self._sql_ctes(source_query=inline_sql(self.source, self.schema))
         else:
             ctes, last = self._sql_ctes(source_ref or self._sql_source_ref())
-        body = ",\n  ".join(f"{q(name)} AS ({query})" for name, query in ctes)
+        notes = ["", *(step.note for step in self.active_steps)]  # (The source has none)
+        body = ",\n  ".join(
+            (f"-- {note}\n  " if note else "") + f"{q(name)} AS ({query})"
+            for (name, query), note in zip(ctes, notes)
+        )
         return f"WITH\n  {body}\nSELECT * FROM {q(last)}"
 
     def to_dbt(self, *, source_name: str = "raw", table: str | None = None) -> str:
@@ -212,8 +217,9 @@ class Pipeline:
         lines.append("with")
         for i, (name, query) in enumerate(ctes):
             comma = "," if i < len(ctes) - 1 else ""
-            label = self.active_steps[i - 1].label if i else "source"
-            lines.append(f"-- {label}")
+            step = self.active_steps[i - 1] if i else None
+            lines.append(f"-- {step.label if step else 'source'}")
+            lines += [f"-- {step.note}"] if step and step.note else []
             lines.append(f"{q(name)} as (\n    {query}\n){comma}")
         lines.append(f"select * from {q(last)}")
         return "\n".join(lines) + "\n"
@@ -269,7 +275,8 @@ class Pipeline:
             body = ["df_0 = pl.DataFrame()  # replace with your input data"]
         out += cell(modules, [*body, "df_0"], "df_0")
         for i, step in enumerate(steps, 1):
-            body = [f"# Step {i}: {step.label}", "def _step(df):"]
+            body = [f"# Step {i}: {step.label}", *([f"# {step.note}"] if step.note else [])]
+            body.append("def _step(df):")
             body += [f"    {line}" for line in step.to_polars_statements().splitlines()]
             body += ["    return df", "", f"df_{i} = _step(df_{i - 1})", f"df_{i}"]
             out += cell(f"df_{i - 1}, {modules}", body, f"df_{i}")
