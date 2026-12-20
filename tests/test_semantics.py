@@ -168,6 +168,20 @@ class TestInferFromContent:
         assert result is not None
         assert result[0] == SemanticType.ZIP_CODE
 
+    @pytest.mark.parametrize(
+        ("values", "kind"),
+        [
+            (["2026-03-02", "2026-03-09", "2026-04-11", "2026-05-20"], SemanticType.DATE),
+            (["03/02/2026", "03/09/2026", "04/11/2026", "05/20/2026"], SemanticType.DATE),
+            (["2026-03-02 09:15", "2026-03-09T10:00:00", "2026-04-11 23:59:59"], SemanticType.DATETIME),
+            (["+1 415 555 0134", "(212) 555-0199", "415-555-0101"], SemanticType.PHONE),
+        ],
+    )
+    def test_dates_in_text_are_not_phones(self, values, kind):
+        result = _infer_from_content(pl.Series(values))
+        assert result is not None
+        assert result[0] == kind
+
     def test_boolean_dtype(self):
         s = pl.Series([True, False, True, False])
         result = _infer_from_content(s)
