@@ -1,0 +1,319 @@
+---
+title: "Tables"
+guide-section: "Editing"
+bread-crumbs: false
+tags: [Editing, Steps, Pipelines]
+---
+
+# Tables
+
+Steps get the data into shape. Table steps then make it a presentation table, to put in a
+report: a title, column labels, numbers formatted as money or percentages, colors, notes. Sweet
+makes the table with [Great Tables](https://posit-dev.github.io/great-tables/), and shows it
+drawn in text, or saves it as a file for Word, a web page, or a Typst or LaTeX document.
+
+A table step is written as a line, as a step is:
+
+```text
+title 'Revenue by region' subtitle 'January to June 2026'
+label revenue 'Revenue', sales 'Sales'
+format revenue currency USD decimals 0
+```
+
+Table steps are a stage of their own, after the steps. They apply in order to the steps' result,
+and they leave the data as it is: the grid, a saved CSV, and the steps after a table step are
+the same with it or without it. A sheet's pipeline keeps both, so it makes the same table each
+time it's run, on its data or on new data.
+
+## In the viewer
+
+Table steps go on the command line (`:`) like any step, and a line can have both, between `|`s:
+
+```text
+aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue | title 'Revenue by region' | label revenue 'Revenue', sales 'Sales' | format revenue currency USD decimals 0
+```
+
+The steps change the data, and the table steps are added to the table, which Sweet says:
+
+```text
+Added 3 table steps: t lists them, and ⏎ on one shows the table
+```
+
+The steps panel (`t`) lists the table steps after the steps, under **Table**, numbered `T1`,
+`T2`, and so on, each with its Great Tables call:
+
+```text
+Steps (2) · 3 table · polars
+
+◆ source sales.csv
+● 1. aggregate by region: revenue = sum(…
+   df = df.group_by(["region"]).agg([pl.sql_expr("sum(revenue)").alias("revenue"), …
+● 2. sort -revenue
+   df = df.sort(["revenue"], descending=True)
+Table
+● T1. title 'Revenue by region'
+   .tab_header(title="Revenue by region")
+● T2. label revenue 'Revenue', sales 'Sa…
+   .cols_label(revenue="Revenue", sales="Sales")
+● T3. format revenue currency USD decima…
+   .fmt_currency(columns=["revenue"], currency="USD", decimals=0)
+```
+
+`Enter` on a table step shows the table as it is with the table steps up to there, drawn in
+text, of the data's first 20 rows. On `T3`, it's titled "The table (3 table steps)":
+
+```text
+Revenue by region
+┌────────────┬────────────┬────────────┐
+│ region     │    Revenue │      Sales │
+├────────────┼────────────┼────────────┤
+│ West       │    $33,960 │         60 │
+│ East       │    $33,900 │         60 │
+│ South      │    $33,840 │         60 │
+│ North      │    $33,120 │         60 │
+└────────────┴────────────┴────────────┘
+
+Esc close · every row (4)
+```
+
+`Space` turns a table step off or on, `x` removes it, `K` and `J` move it earlier and later
+(among the table steps), and `e` edits its line. `u` undoes each of these, as it does a step.
+
+To save the table, save the data (`w`) as a table's file: `.html`, `.docx`, `.pptx`, `.rtf`,
+`.typ`, `.tex`, `.svg`, or `.txt` (or `.xlsx`, when there are table steps). Any other file is
+the data, as before. `p` saves the pipeline, table steps and all.
+
+## Every table step
+
+::: {.sw-forms}
+
+```{=html}
+<table class="table">
+<thead><tr><th>Verb</th><th>Written</th><th>For example</th></tr></thead>
+<tbody>
+<tr><td><code>title</code></td><td><code>title 'text' [subtitle 'text']</code></td><td><code>title 'Sales by region' subtitle 'First quarter'</code></td></tr>
+<tr><td><code>label</code></td><td><code>label col 'text', ...</code></td><td><code>label revenue 'Revenue (USD)', units 'Units'</code></td></tr>
+<tr><td><code>format</code></td><td><code>format cols number [decimals n] | integer | currency [CODE] [decimals n] | percent [decimals n] [unscaled] | date [style]</code></td><td><code>format revenue currency USD</code></td></tr>
+<tr><td><code>missing</code></td><td><code>missing [cols] [as 'text']</code></td><td><code>missing as '—'</code></td></tr>
+<tr><td><code>color</code></td><td><code>color cols [palette 'name'|'color', ...] [domain low, high]</code></td><td><code>color growth palette 'red', 'white', 'green' domain -1, 1</code></td></tr>
+<tr><td><code>style</code></td><td><code>style [cols] bold|italic|color 'color'|fill 'color', ... [where &lt;condition&gt;]</code></td><td><code>style revenue bold, fill 'lightyellow' where revenue &gt; 1000</code></td></tr>
+<tr><td><code>spanner</code></td><td><code>spanner 'label' over cols</code></td><td><code>spanner 'Money' over revenue, cost</code></td></tr>
+<tr><td><code>stub</code></td><td><code>stub col</code></td><td><code>stub region</code></td></tr>
+<tr><td><code>group</code></td><td><code>group [by] col</code></td><td><code>group by quarter</code></td></tr>
+<tr><td><code>place</code></td><td><code>place cols [to] first|last</code> or <code>place cols after col</code></td><td><code>place units after revenue</code></td></tr>
+<tr><td><code>hide</code></td><td><code>hide cols</code></td><td><code>hide internal_id</code></td></tr>
+<tr><td><code>align</code></td><td><code>align [cols] left|center|right</code></td><td><code>align region left</code></td></tr>
+<tr><td><code>width</code></td><td><code>width col npx|n%, ...</code></td><td><code>width region 120px, notes 30%</code></td></tr>
+<tr><td><code>footnote</code></td><td><code>footnote 'text' [on title|subtitle|cols]</code></td><td><code>footnote 'Before tax' on revenue</code></td></tr>
+<tr><td><code>source</code></td><td><code>source 'text'</code></td><td><code>source 'Source: the sales team'</code></td></tr>
+<tr><td><code>stylize</code></td><td><code>stylize 1-6 [blue|cyan|pink|green|red|gray]</code></td><td><code>stylize 3 gray</code></td></tr>
+<tr><td><code>stripe</code></td><td><code>stripe</code></td><td><code>stripe</code></td></tr>
+<tr><td><code>locale</code></td><td><code>locale code</code></td><td><code>locale de-CH</code></td></tr>
+<tr><td><code>gt</code></td><td><code>gt &lt;GT methods on gt&gt;</code></td><td><code>gt gt.tab_options(table_font_size='12px')</code></td></tr>
+</tbody>
+</table>
+```
+
+:::
+
+Columns, text, and conditions are written as in a step's line: see
+[Steps as lines](21-steps-as-lines.qmd).
+
+## A few in more detail
+
+**Formats.** `format` shows a column's numbers as `number`, `integer`, `currency` (dollars,
+unless a code like `EUR` says otherwise), or `percent`, and its dates as `date`, in one of
+Great Tables' styles: `iso` to begin with, or `month_day_year`, `day_month_year`, `yMMMd`, and
+the others. A percentage already out of 100 (`12.5`, not `0.125`) is `percent unscaled`. The
+column has to be of the kind the format is for: a number format of a text column says so as
+it's added.
+
+**Colors.** `color` shades each cell by its value, along a palette: two or more colors, or a
+palette's name (`'viridis'`, `'Blues'`, `'RdYlGn'`, and the rest of
+[ColorBrewer's](https://colorbrewer2.org) and matplotlib's). The colors go from the column's
+smallest value to its largest, unless `domain` gives the range.
+
+**Styles where a condition holds.** `style` makes cells bold or italic, or colors their text
+or their fill, in the columns you name (or all of them), and with `where`, only in the rows a
+SQL condition holds for:
+
+```text
+style revenue bold, color 'darkred' where revenue < 0
+```
+
+**The stub and groups.** `stub region` puts the region at the left, as each row's name, and
+`group by quarter` puts the rows under a heading for each quarter. These and `locale` are for
+the whole table, wherever they are among the table steps, and if there are two of one, the later
+one is the one that counts.
+
+**Anything else.** `gt` takes Great Tables methods, chained on `gt`, for what no other table
+step says. It can use `loc`, `style`, `px`, `pct`, `md`, `html`, and `google_font`, but it
+can't save the table or call other code:
+
+```text
+gt gt.tab_options(table_font_size='12px', heading_background_color='#fdf2f8')
+```
+
+A table step that can't work on the data (a column that isn't there, a palette that isn't one)
+says so as it's added, and isn't. If a later step drops a column a table step names, the table
+says which of its steps fails.
+
+## In the shell
+
+`sweet do` takes table steps with the steps, and prints the table, drawn in text:
+
+```bash
+sweet do sales.csv "aggregate by region: revenue = sum(revenue), sales = count()" \
+  "sort -revenue" "title 'Revenue by region' subtitle 'January to June 2026'" \
+  "label revenue 'Revenue', sales 'Sales'" "format revenue currency USD decimals 0" \
+  "source 'From the sales team'"
+```
+
+```text
+  ✓ 2 step(s) and 4 table step(s) on sales.csv: 4 rows × 3 cols in 0.17s
+Revenue by region
+January to June 2026
+┌────────────┬────────────┬────────────┐
+│ region     │    Revenue │      Sales │
+├────────────┼────────────┼────────────┤
+│ West       │    $33,960 │         60 │
+│ East       │    $33,900 │         60 │
+│ South      │    $33,840 │         60 │
+│ North      │    $33,120 │         60 │
+└────────────┴────────────┴────────────┘
+  From the sales team
+```
+
+With `-o`, a table's file is the table, and any other file the data, so the same steps can
+write either:
+
+```bash
+sweet do sales.csv "..." -o table.docx    # The table, for Word
+sweet do sales.csv "..." -o revenue.csv   # The data
+```
+
+An `.xlsx` is the table when there are table steps, and `--to excel` writes the data instead.
+A table of more than 1,000 rows is written, with a warning: a presentation table is usually far
+fewer rows, so filter or aggregate the data first. A PNG or PDF of the table isn't made yet:
+save it as `.svg` or `.html`.
+
+`--save` keeps the steps and the table steps as a pipeline, and `sweet run` makes the table
+again, from the pipeline's data or from new data:
+
+```bash
+sweet do sales.csv "..." --save report.sweet.yaml
+sweet run report.sweet.yaml -i sales_2027.csv -o table.docx
+```
+
+`sweet gt` makes a table from a file too, with steps and table steps after the file's name, or
+with its options:
+
+```bash
+sweet gt sales.csv table.rtf "aggregate by region: revenue = sum(revenue)" \
+  "format revenue currency" "label revenue 'Revenue'"
+```
+
+With `--json`, `sweet do` and `sweet run` give the table, as text, under `table`.
+
+## In a pipeline
+
+A pipeline file has the table steps under `table:`, after the steps, each as its line:
+
+```yaml
+version: 3
+name: sales
+source:
+  path: sales.csv
+  format: csv
+steps:
+  - do: "aggregate by region: revenue = sum(revenue), sales = count()"
+  - do: sort -revenue
+table:
+  - do: title 'Revenue by region' subtitle 'January to June 2026'
+  - do: label revenue 'Revenue', sales 'Sales'
+  - do: format revenue currency USD decimals 0
+  - do: source 'From the sales team'
+```
+
+A table step that's off has `enabled: false`, as a step does. A data step under `table:` (or a
+table step under `steps:`) is an error that says where it goes.
+
+## As code
+
+`sweet compile --to python` writes a Python script that makes the data with Polars and the table
+with Great Tables, the same calls the steps panel shows. `--save-as` says what it saves, the
+table or (for any other file) the data:
+
+```bash
+sweet compile report.sweet.yaml --to python --save-as table.docx -o report.py
+```
+
+```python
+# The table
+table = (
+    GT(df, id="sweet-table")
+    # title 'Revenue by region' subtitle 'January to June 2026'
+    .tab_header(title="Revenue by region", subtitle="January to June 2026")
+    # label revenue 'Revenue', sales 'Sales'
+    .cols_label(revenue="Revenue", sales="Sales")
+    # format revenue currency USD decimals 0
+    .fmt_currency(columns=["revenue"], currency="USD", decimals=0)
+    # source 'From the sales team'
+    .tab_source_note(source_note="From the sales team")
+)
+gridwell.Table.from_gt(table).save("table.docx")
+```
+
+The script makes the same file as `sweet run` does, byte for byte. `--to r` writes an R script
+instead, which gets the data with DuckDB (the steps as SQL) and makes the table with
+[gt](https://gt.rstudio.com):
+
+```r
+table <- gt(df, id = "sweet-table") |>
+  # title 'Revenue by region' subtitle 'January to June 2026'
+  tab_header(title = "Revenue by region", subtitle = "January to June 2026") |>
+  # label revenue 'Revenue', sales 'Sales'
+  cols_label(revenue = "Revenue", sales = "Sales") |>
+  # format revenue currency USD decimals 0
+  fmt_currency(columns = revenue, currency = "USD", decimals = 0) |>
+  # source 'From the sales team'
+  tab_source_note(source_note = "From the sales team")
+gtsave(table, "table.docx")
+```
+
+A table step Sweet can't write in R is a comment in the script that says so, and `sweet
+compile` names it: a `style` whose condition isn't comparisons, `and`, `or`, `not`, `is null`,
+and `in` (one with `like`, say, or a function), or a `gt` step whose calls aren't of plain
+values. gt saves a table as `.html`, `.docx`, `.rtf`, or `.tex` (and as `.png` or `.pdf`, which
+Sweet doesn't yet); for the others, the script says to use the Python script. `--to polars` is
+the data only, as before.
+
+## Agents
+
+An agent proposes a table step as it does a step, as a line (`propose_step`), and its preview is
+the table, drawn in text, rather than a diff of the data. In the steps panel, a proposed table
+step is numbered as the table step it would be, `◐ T4`, and `Enter` on it shows the table with
+it, where `a` accepts it and `r` rejects it. Proposals apply in order, steps and table steps
+alike. See [Proposals](41-proposals.qmd).
+
+`steps` lists the table steps too, and `export` saves the table (`what: table`) or a script
+that makes it (`what: python` or `what: r`). With masks on, an agent sees the masked columns'
+values masked in the table, as it does in the data, and can't save the table at all. See
+[Privacy and masks](42-privacy-and-masks.qmd).
+
+## From Python
+
+`Workspace.do` takes table steps too, and `build_table` gives the table, a Great Tables `GT`,
+to show in a notebook or save:
+
+```python
+from sweet import Workspace
+
+ws = Workspace().load("sales.csv")
+ws.do("aggregate by region: revenue = sum(revenue) | title 'Revenue by region'")
+ws.do("format revenue currency USD decimals 0")
+
+ws.table_steps()                       # The table steps
+table = ws.build_table()               # A GT table
+ws.pipeline().to_python_script(output="table.html")
+```
