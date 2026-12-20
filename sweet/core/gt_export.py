@@ -1,7 +1,8 @@
 """Great Tables integration — produce publication-quality tables from Sweet data.
 
-Provides a bridge between Sweet workspaces and great_tables, enabling
-export to styled HTML/LaTeX tables with formatting, grouping, and styling.
+A thin layer over table steps (`sweet.core.table_steps`): the keyword arguments here
+(`title`, `fmt_currency`, `striping`, ...) are each a table step, and the table is built
+from them as a sheet's table steps are.
 """
 
 from __future__ import annotations
@@ -9,6 +10,70 @@ from __future__ import annotations
 from typing import Any
 
 import polars as pl
+
+from .table_steps import TableStep, build_table
+
+
+def great_table_steps(
+    columns: list[str],
+    *,
+    title: str | None = None,
+    subtitle: str | None = None,
+    rowname_col: str | None = None,
+    groupname_col: str | None = None,
+    fmt_number: list[str] | None = None,
+    fmt_currency: list[str] | None = None,
+    fmt_percent: list[str] | None = None,
+    fmt_integer: list[str] | None = None,
+    locale: str | None = None,
+    source_note: str | None = None,
+    striping: bool = False,
+    stylize: int | None = None,
+) -> list[TableStep]:
+    """The table steps the arguments say (see `to_great_table`), for data with `columns`.
+
+    Raises:
+        ValueError: If the arguments name columns that aren't in `columns`.
+    """
+    all_cols = set(columns)
+    formats = [
+        (fmt_number, "fmt_number", "number"),
+        (fmt_currency, "fmt_currency", "currency"),
+        (fmt_percent, "fmt_percent", "percent"),
+        (fmt_integer, "fmt_integer", "integer"),
+    ]
+    for col_list, label, _ in formats:
+        if col_list:
+            missing = set(col_list) - all_cols
+            if missing:
+                raise ValueError(f"{label} references non-existent columns: {sorted(missing)}")
+    if rowname_col and rowname_col not in all_cols:
+        raise ValueError(f"rowname_col '{rowname_col}' not found in DataFrame")
+    if groupname_col and groupname_col not in all_cols:
+        raise ValueError(f"groupname_col '{groupname_col}' not found in DataFrame")
+
+    steps: list[TableStep] = []
+    if rowname_col:
+        steps.append(TableStep("stub", {"column": rowname_col}))
+    if groupname_col:
+        steps.append(TableStep("group", {"column": groupname_col}))
+    if locale:
+        steps.append(TableStep("locale", {"locale": locale}))
+    if title or subtitle:
+        header = {"title": title or ""}
+        if subtitle:
+            header["subtitle"] = subtitle
+        steps.append(TableStep("title", header))
+    for col_list, _, kind in formats:
+        if col_list:
+            steps.append(TableStep("format", {"columns": list(col_list), "as": kind}))
+    if source_note:
+        steps.append(TableStep("source", {"text": source_note}))
+    if striping:
+        steps.append(TableStep("stripe"))
+    if stylize is not None:
+        steps.append(TableStep("stylize", {"style": stylize}))
+    return steps
 
 
 def to_great_table(
@@ -26,6 +91,7 @@ def to_great_table(
     source_note: str | None = None,
     striping: bool = False,
     stylize: int | None = None,
+    steps: list[TableStep] | None = None,
 ) -> Any:
     """Create a great_tables GT object from a Polars DataFrame.
 
@@ -43,75 +109,32 @@ def to_great_table(
         source_note: Source note displayed at table footer.
         striping: Enable row striping.
         stylize: Apply a built-in style preset (1-6).
+        steps: Table steps to build the table from first (a sheet's, say); the
+            arguments' steps come after them.
 
     Returns:
         A great_tables GT object (can be saved, shown, or further customized).
 
     Raises:
-        ImportError: If great_tables is not installed.
-        ValueError: If referenced columns don't exist in the DataFrame.
+        ValueError: If referenced columns don't exist in the DataFrame, or a step fails
+            (a `StepError`, which is a ValueError).
     """
-    try:
-        from great_tables import GT
-    except ImportError as e:
-        raise ImportError(
-            "great_tables is required for table export. "
-            "Install with: pip install great-tables"
-        ) from e
-
-    # Validate referenced columns exist
-    all_cols = set(df.columns)
-    for col_list, label in [
-        (fmt_number, "fmt_number"),
-        (fmt_currency, "fmt_currency"),
-        (fmt_percent, "fmt_percent"),
-        (fmt_integer, "fmt_integer"),
-    ]:
-        if col_list:
-            missing = set(col_list) - all_cols
-            if missing:
-                raise ValueError(
-                    f"{label} references non-existent columns: {sorted(missing)}"
-                )
-
-    if rowname_col and rowname_col not in all_cols:
-        raise ValueError(f"rowname_col '{rowname_col}' not found in DataFrame")
-    if groupname_col and groupname_col not in all_cols:
-        raise ValueError(f"groupname_col '{groupname_col}' not found in DataFrame")
-
-    # Build the GT object
-    gt = GT(
-        df,
+    extra = great_table_steps(
+        df.columns,
+        title=title,
+        subtitle=subtitle,
         rowname_col=rowname_col,
         groupname_col=groupname_col,
+        fmt_number=fmt_number,
+        fmt_currency=fmt_currency,
+        fmt_percent=fmt_percent,
+        fmt_integer=fmt_integer,
         locale=locale,
+        source_note=source_note,
+        striping=striping,
+        stylize=stylize,
     )
-
-    # Header
-    if title or subtitle:
-        gt = gt.tab_header(title=title, subtitle=subtitle)
-
-    # Formatting
-    if fmt_number:
-        gt = gt.fmt_number(columns=fmt_number)
-    if fmt_currency:
-        gt = gt.fmt_currency(columns=fmt_currency)
-    if fmt_percent:
-        gt = gt.fmt_percent(columns=fmt_percent)
-    if fmt_integer:
-        gt = gt.fmt_integer(columns=fmt_integer)
-
-    # Source note
-    if source_note:
-        gt = gt.tab_source_note(source_note=source_note)
-
-    # Styling options
-    if striping:
-        gt = gt.opt_row_striping()
-    if stylize is not None:
-        gt = gt.opt_stylize(style=stylize)
-
-    return gt
+    return build_table(df, [*(steps or []), *extra])
 
 
 def save_great_table(
@@ -130,11 +153,10 @@ def save_great_table(
     source_note: str | None = None,
     striping: bool = False,
     stylize: int | None = None,
+    steps: list[TableStep] | None = None,
 ) -> str:
-    """Create and save a great_tables table to a file.
-
-    Supports HTML output (.html extension) or raw HTML string for
-    other extensions.
+    """Create and save a great_tables table to a file, as HTML (whatever the file's
+    extension: `sweet.core.table_steps.save_table` saves by extension).
 
     Args:
         df: Polars DataFrame to render.
@@ -158,6 +180,7 @@ def save_great_table(
         source_note=source_note,
         striping=striping,
         stylize=stylize,
+        steps=steps,
     )
 
     from pathlib import Path
