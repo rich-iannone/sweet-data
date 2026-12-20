@@ -99,8 +99,8 @@ cli:
       desc: The MCP server agents connect through, the viewers they attach to, and what they remember.
       contents: [mcp, sessions, serve, memory, nl, nl-pipeline, pipeline]
     - title: Sharing and history
-      desc: Bundles of data and steps to share, snapshots, HTML tables, and synthetic data.
-      contents: [share, open, commit, log, gt, synthesize]
+      desc: Bundles of data and steps to share, snapshots, tables (and the Chrome that draws their PNGs), and synthetic data.
+      contents: [share, open, commit, log, gt, install-chrome, synthesize]
 
 # The tools agents get from `sweet mcp`. `catalog` is a server that only lists them (each
 # `sweet mcp` builds its own, around a session)
