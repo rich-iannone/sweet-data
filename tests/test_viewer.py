@@ -20,7 +20,7 @@ from sweet.ui.viewer.data_view import (
     share,
     short_type,
 )
-from sweet.ui.viewer.panels import ConfirmScreen, OverviewScreen, PromptScreen
+from sweet.ui.viewer.panels import ConfirmScreen, KeyMenu, OverviewScreen, PromptScreen
 
 SIZE = (120, 32)
 N = 5_000
@@ -302,6 +302,21 @@ async def test_the_palette_has_one_quit(trips):
         await settle(pilot)
         titles = [c.title for c in app.get_system_commands(app.screen)]
         assert "Quit" not in titles and "Keys" not in titles and "Theme" in titles
+
+
+async def test_the_palette_shows_each_key(trips):
+    """The palette's help reads as markup, where Textual took a key like "[T]" for a tag."""
+    from textual.markup import to_content
+
+    from sweet.ui.viewer.commands import SweetCommands
+
+    app = ViewerApp([str(trips)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        helps = {title: to_content(h).plain for title, h, _ in SweetCommands(app.screen)._entries()}
+        assert helps["Table step…"].endswith("[T]")
+        assert helps["Sort descending"].endswith("[S]")
+        assert helps["Find…"].endswith("[/]")
 
 
 def test_every_command_has_an_action():
@@ -669,11 +684,18 @@ async def test_steps_panel_branch(trips):
 from textual.widgets import Input  # noqa: E402
 
 from sweet.core.text_form import parse_step  # noqa: E402
-from sweet.ui.viewer.panels import TableScreen  # noqa: E402
 
 
 def option_text(options, index: int) -> str:
     return str(options.get_option_at_index(index).prompt)
+
+
+def table_panel(app) -> tuple[str, str, str]:
+    """The table panel's title, hints, and table (or error), as text."""
+    panel = app.table_panel
+    return tuple(
+        str(panel.query_one(f"#table-{part}").render()) for part in ("title", "note", "text")
+    )
 
 
 async def test_steps_panel_table_steps(trips):
@@ -690,6 +712,7 @@ async def test_steps_panel_table_steps(trips):
         await settle(pilot)
         assert [s.kind for s in app.workspace.steps()] == ["filter"]
         assert [s.kind for s in app.workspace.table_steps()] == ["title", "format", "stripe"]
+        assert app.screen_state()["table_panel"] == "every table step"
         await pilot.press("t")
         await settle(pilot)
         options = app.steps_panel.option_list
@@ -699,11 +722,16 @@ async def test_steps_panel_table_steps(trips):
         options.highlighted = 4  # T2
         await pilot.press("enter")
         await settle(pilot)
-        assert isinstance(app.screen, TableScreen)
-        assert "Trips" in str(app.screen.query_one("#table-text").render())
-        assert "the first 20" in str(app.screen.query_one("#table-keys").render())
+        title, hints, text = table_panel(app)
+        assert title == "Table as of T2 (of 3 table steps)"
+        assert "Trips" in text and "$" in text
+        assert "the first 20 rows" in hints and "Esc: with all of them" in hints
+        assert app.screen_state()["table_panel"] == "as of T2"
+        assert app.focused is options  # (To go on to the next table step)
         await pilot.press("escape")
         await settle(pilot)
+        assert table_panel(app)[0] == "Table · 3 table steps"
+        options.focus()
         rows = app.view.known_row_count
         options.highlighted = 5  # T3
         await pilot.press("space")
@@ -741,26 +769,157 @@ async def test_saving_as_a_tables_file_saves_the_table(trips, tmp_path):
 
 
 async def test_a_table_proposal_previews_as_the_table(trips):
+    """⏎ on a table step proposed shows the table with it in the table panel, as a preview:
+    a accepts it, r rejects it, and Esc goes back to the table without it."""
     app = ViewerApp([str(trips)], lazy=True)
     async with app.run_test(size=SIZE) as pilot:
         await settle(pilot)
         app.workspace.propose(parse_step("label fare 'Fare'"), author="agent:test")
+        app.workspace.propose(parse_step("title 'Trips'"), author="agent:test")
         await pilot.press("t")
         await settle(pilot)
         options = app.steps_panel.option_list
-        index = options.option_count - 1
+        index = options.option_count - 2
         assert option_text(options, index).startswith("◐ T1. label fare 'Fare'")
         options.highlighted = index
         await pilot.press("enter")
         await settle(pilot)
-        assert isinstance(app.screen, TableScreen)
-        assert "Fare" in str(app.screen.query_one("#table-text").render())
-        assert "a accept · r reject" in str(app.screen.query_one("#table-keys").render())
-        await pilot.press("a")
+        title, hints, text = table_panel(app)
+        assert title == "Proposed: 1 of 2: label fare 'Fare' (agent:test)"
+        assert "a accept · r reject · Esc back" in hints and "Fare" in text
+        state = app.screen_state()
+        assert state["mode"] == "preview" and state["table_panel"].startswith("proposal ")
+        topbar = str(app.query_one("#topbar").render())
+        assert "PREVIEW" in topbar and "the table panel shows it" in topbar
+        columns = list(app.grid.columns)
+        app.grid.focus()
+        await pilot.press("d")  # (A preview holds off other changes, as a diff's does)
         await settle(pilot)
-        assert not isinstance(app.screen, TableScreen)
+        assert app.grid.columns == columns and app.workspace.steps() == []
+        await pilot.press("escape")
+        await settle(pilot)
+        assert app.screen_state()["mode"] == "live"
+        assert table_panel(app)[0] == "Table" and len(app.workspace.proposals) == 2
+        options.highlighted = index
+        options.focus()
+        await pilot.press("enter")
+        await settle(pilot)
+        await pilot.press("a")  # (Then the next one shows)
+        await settle(pilot)
         assert [s.label for s in app.workspace.table_steps()] == ["label fare 'Fare'"]
-        assert app.workspace.proposals == []
+        title, _, text = table_panel(app)
+        assert title == "Proposed: title 'Trips' (agent:test)"
+        assert "Trips" in text and "Fare" in text
+        await pilot.press("r")
+        await settle(pilot)
+        assert app.workspace.proposals == [] and app.screen_state()["mode"] == "live"
+        assert table_panel(app)[0] == "Table · 1 table step"
+
+
+async def test_T_writes_a_table_step_for_the_column(trips):
+    """T shows the table steps for the column under the cursor; one opens the command line
+    with its line written, the cursor where the rest goes. Running it opens the table."""
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.goto_column("fare")
+        await pilot.press("T")
+        await settle(pilot)
+        assert isinstance(app.screen, KeyMenu)
+        assert str(app.screen.query_one("#menu-title").render()) == "Table step for fare"
+        keys = str(app.screen.query_one("#menu-keys").render())
+        assert "l  label" in keys and "T  show or hide the table" in keys
+        await pilot.press("l")
+        await settle(pilot)
+        field = app.command_line.input
+        assert field.value == "label fare ''" and field.cursor_position == len("label fare '")
+        assert "label col 'text'" in str(app.command_line.query_one("#line-hint").render())
+        await pilot.press(*"Fare")
+        await pilot.press("enter")
+        await settle(pilot)
+        assert [s.label for s in app.workspace.table_steps()] == ["label fare 'Fare'"]
+        assert app.screen_state()["table_panel_open"]
+        title, hints, text = table_panel(app)
+        assert title == "Table · 1 table step" and "Fare" in text
+        assert "the first 20 rows" in hints
+        # A key that isn't one of T's closes it, doing nothing else
+        await pilot.press("T")
+        await pilot.press("x")
+        await settle(pilot)
+        assert not isinstance(app.screen, KeyMenu) and app.grid.total_rows == N
+        # (The hint shows a form's brackets, though Textual would read "[CODE]" as a tag)
+        await pilot.press("T")
+        await pilot.press("f")
+        await settle(pilot)
+        hint = str(app.command_line.query_one("#line-hint").render())
+        assert "currency [CODE] [decimals n]" in hint
+        await pilot.press("escape")
+        # The selected columns (with a name in quotes), for the steps of columns
+        app.grid.move_cursor(column=app.grid.columns.index("vendor"))
+        await pilot.press("shift+right")
+        await pilot.press("T")
+        await pilot.press("n")
+        await settle(pilot)
+        assert app.command_line.input.value == "footnote '' on vendor, fare"
+        await pilot.press("escape")
+        await pilot.press("T")
+        await pilot.press("T")  # (Hides the table)
+        await settle(pilot)
+        assert not app.screen_state()["table_panel_open"]
+
+
+async def test_the_table_panel_follows_the_table_steps(trips):
+    """The table panel draws the table as the table steps change (as an agent's do), as
+    wide as the table is (if there's room), and as a drawer in a narrow window."""
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.run_command("panel.table")
+        await settle(pilot)
+        title, hints, text = table_panel(app)
+        assert title == "Table" and hints.startswith("T on a column adds a table step")
+        assert "trip_id" in text
+        app.workspace.do("slice first 3 | hide trip_id, vendor", author="agent:test")
+        await settle(pilot)
+        title, hints, text = table_panel(app)
+        assert title == "Table · 1 table step" and "trip_id" not in text
+        assert "every row (3)" in hints
+        panel = app.table_panel
+        assert panel.WIDTH < 48 and panel.styles.width.value == panel.WIDTH
+        # The table step fails once its column has gone: the panel says so
+        app.workspace.do("drop vendor")
+        app._data_changed()
+        await settle(pilot)
+        title, _, text = table_panel(app)
+        assert "vendor" in text and "hide" in text and panel.query_one("#table-text").has_class(
+            "-error"
+        )
+        app.workspace.undo()
+        app._data_changed()
+        await settle(pilot)
+        await pilot.resize_terminal(70, 32)
+        await settle(pilot)
+        assert panel.has_class("-drawer")
+        await pilot.press("escape")
+        await settle(pilot)
+        assert not app.screen_state()["table_panel_open"]
+
+
+async def test_panels_that_dont_fit_close_the_first_opened(trips):
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        await pilot.press("i")
+        await pilot.press("t")
+        await settle(pilot)
+        app.grid.focus()
+        app.run_command("panel.table")  # (Three don't fit in 120 columns: the inspector goes)
+        await settle(pilot)
+        state = app.screen_state()
+        assert state["steps_panel_open"] and state["table_panel_open"]
+        assert not state["inspector_open"]
+        widths = [p.styles.width.value for p in (app.steps_panel, app.table_panel)]
+        assert sum(widths) <= SIZE[0] - app.GRID_MIN_WIDTH
 
 
 async def test_proposal_in_panel(trips):
