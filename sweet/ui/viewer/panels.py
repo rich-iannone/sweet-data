@@ -1,4 +1,5 @@
-"""Viewer panels: the column inspector, the dataset overview, prompts, and confirmations."""
+"""Viewer panels: the column inspector, the dataset overview, the table, prompts, and
+confirmations."""
 
 from __future__ import annotations
 
@@ -8,7 +9,7 @@ from typing import Any
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.containers import Horizontal, ScrollableContainer, Vertical, VerticalScroll
 from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Input, Label, OptionList, Static
@@ -218,6 +219,48 @@ class OverviewScreen(ModalScreen[str | None]):
 
     def on_data_table_row_selected(self, event: DataTable.RowSelected) -> None:
         self.dismiss(event.row_key.value)
+
+
+class TableScreen(ModalScreen[bool | None]):
+    """A presentation table, drawn in text. For a proposal, a accepts it and r rejects it
+    (dismissing with True or False); Esc closes (None)."""
+
+    BINDINGS = [
+        Binding("escape,q", "dismiss(None)", "Close"),
+        Binding("a", "decide(True)", "Accept", show=False),
+        Binding("r", "decide(False)", "Reject", show=False),
+    ]
+
+    DEFAULT_CSS = """
+    TableScreen { align: center middle; }
+    TableScreen > Vertical {
+        width: auto; max-width: 100%; height: auto; max-height: 100%;
+        border: thick $accent; border-title-color: $accent; border-title-style: bold;
+        background: $surface; padding: 0 1;
+    }
+    TableScreen ScrollableContainer { width: auto; height: auto; max-height: 1fr; }
+    TableScreen #table-text { width: auto; }
+    TableScreen #table-keys { color: $text-muted; width: auto; margin-top: 1; }
+    """
+
+    def __init__(self, title: str, text: str, keys: str, *, decide: bool = False) -> None:
+        super().__init__()
+        self._title = title
+        self._text = text
+        self._keys = keys
+        self._decide = decide
+
+    def compose(self) -> ComposeResult:
+        dialog = Vertical()
+        dialog.border_title = self._title
+        with dialog:
+            with ScrollableContainer():
+                yield Static(Text.from_ansi(self._text), id="table-text")
+            yield Static(self._keys, id="table-keys", markup=False)
+
+    def action_decide(self, accept: bool) -> None:
+        if self._decide:
+            self.dismiss(accept)
 
 
 class PromptScreen(ModalScreen[str | None]):
