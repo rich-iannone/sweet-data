@@ -56,7 +56,26 @@ def leaks(text) -> list[str]:
 class TestPolicy:
     def test_detect_pii(self, people):
         found = detect_pii(pl.read_csv(people))
-        assert found == {"email": "email", "ssn": "ssn"}
+        assert found == {"name": "name", "email": "email", "ssn": "ssn"}
+
+    @pytest.mark.parametrize(
+        "column,kind",
+        [
+            # Each of these was flagged, as its letters held a pattern's
+            *[(c, None) for c in ["hotel_id", "cancelled", "excellent_rating", "intel_score"]],
+            *[(c, None) for c in ["fax_free", "adobe_version", "zip_count", "satellite"]],
+            *[(c, None) for c in ["product_name", "customer_id", "is_mobile", "loyalty_card"]],
+            # And these weren't
+            *[(c, "name") for c in ["name", "customer", "customerName", "emergency_contact"]],
+            ("ship_address", "address"), ("ZIPCode", "address"), ("address_line_1", "address"),
+            ("email_address", "email"), ("IPAddress", "ip_address"), ("clientIP", "ip_address"),
+            ("phone2", "phone"), ("work_mobile", "phone"), ("birthDate", "date_of_birth"),
+            ("social_security_number", "ssn"), ("card_no", "credit_card"),
+        ],
+    )
+    def test_detect_pii_by_the_words_of_a_name(self, column, kind):
+        """A name's words say what it holds, not the letters in it."""
+        assert detect_pii(pl.DataFrame({column: [1, 2]})).get(column) == kind
 
     @pytest.mark.parametrize(
         "method,first", [("redact", "•••"), ("partial", "•••6789"), ("null", None)]
@@ -737,6 +756,50 @@ class TestHeadless:
         self.write_policy(tmp_path, text)
         with pytest.raises(SystemExit, match=r"sweet mcp: .*policy\.yaml"):
             headless_policy()
+
+    @pytest.mark.parametrize("text", ["masks: [oops\n", "masks:\n  email: scramble\n", "- a\n"])
+    def test_a_broken_policy_file_stops_the_viewer(self, tmp_path, monkeypatch, text):
+        """It used to open with the default policy, showing the columns the file masks."""
+        from click.testing import CliRunner
+
+        from sweet import cli
+        from sweet.ui.viewer.app import BadPolicy, ViewerApp, read_policy
+
+        self.write_policy(tmp_path, text)
+        with pytest.raises(BadPolicy, match=r"^Can't read .*policy\.yaml: .+ fix the file"):
+            read_policy()
+        with pytest.raises(BadPolicy):
+            ViewerApp([], session=None)
+        monkeypatch.setattr("sweet.ui.viewer.app._has_terminal", lambda: True)
+        (tmp_path / "people.csv").write_text("id,email\n1,a@x.com\n")
+        result = CliRunner().invoke(cli.main, ["people.csv"])
+        assert result.exit_code == 2 and result.output.startswith("Error: Can't read ")
+        (tmp_path / ".sweet" / "policy.yaml").write_text("masks:\n  email: hash\n")
+        assert read_policy().masks["email"].method == "hash"
+
+    async def test_a_policy_file_keeps_the_audit_log_beside_it(self, tmp_path, people):
+        """It used to be kept in memory only, and gone when the session ended."""
+        from sweet.core.journal import Journal
+
+        mcp = SweetMCP(LocalBackend(Session(policy=headless_policy()), AGENT))
+        await self.call(mcp, "open", target=str(people))
+        assert not (tmp_path / ".sweet").exists()  # (No policy file: nothing's written)
+        self.write_policy(tmp_path, "masks:\n  email: hash\n")
+        policy = headless_policy()
+        assert policy.path == tmp_path / ".sweet" / "policy.yaml" and policy == Policy(
+            mode="auto", masks=policy.masks, salt=policy.salt
+        )  # (Where it was read from isn't part of it)
+        for _ in range(2):  # (Two sessions share the file)
+            session = Session(policy=policy)
+            mcp = SweetMCP(LocalBackend(session, AGENT))
+            await self.call(mcp, "open", target=str(people))
+            await self.call(mcp, "propose_step", step="filter amount > 0")
+        audit = tmp_path / ".sweet" / "audit.jsonl"
+        assert session.workspace.audit.kept == audit
+        chains = Journal.chains(audit)
+        assert len(chains) == 2 and all(j.verify() is None for j in chains.values())
+        actions = [(e.action, e.author) for e in chains[session.workspace.audit.chain].entries]
+        assert ("open", AGENT) in actions and ("step", AGENT) in actions
 
     async def test_agent_changes_data_and_undoes_it(self, people):
         mcp = SweetMCP(LocalBackend(Session(policy=headless_policy()), AGENT))
