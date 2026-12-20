@@ -352,8 +352,9 @@ PARAM_HELP: dict[str, dict[str, tuple[str, Any]]] = {
     "export": {
         "path": ("The file to write", None),
         "what": (
-            "data, table, or the pipeline as pipeline, polars, python, r, sql, dbt, or marimo",
-            "data",
+            "data, table, or the pipeline as pipeline, polars, python, r, sql, dbt, or marimo "
+            "(by default, the table for a table's file, like .png or .pdf, else the data)",
+            None,
         ),
     },
     "command": {"id": ("The command's id, like view.sort_ascending", None)},
