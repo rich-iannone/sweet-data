@@ -104,7 +104,8 @@ def _finish_table(frame, steps: list, output_path: str | None, show: int):
     """Make the steps' table of `frame`: of all its rows, saved at `output_path`, or (with
     none) of its first `show`, drawn in text. Return its row count, those rows, the text
     (None when saved), and what to say if it's long for a presentation table."""
-    from .core.table_steps import build_table, check_table, save_table, table_text, table_warning
+    from .core.renderers import save_table, table_text
+    from .core.table_steps import build_table, check_table, table_warning
     from .core.text_table import output_width, use_color
 
     if output_path is None:
@@ -159,8 +160,8 @@ def output_options(func):
         "-o",
         "output_path",
         help="Write the result here (format from extension), or to stdout with - (as CSV, "
-        "unless --to says otherwise). A table's extension (.html, .docx, .pptx, .rtf, .typ, "
-        ".tex, .svg, .txt, or .xlsx with table steps) saves the table",
+        "unless --to says otherwise). A table's extension (.html, .png, .pdf, .docx, .pptx, "
+        ".rtf, .typ, .tex, .svg, .txt, or .xlsx with table steps) saves the table",
     )(func)
 
 
@@ -795,7 +796,7 @@ def gt(
     as_json: bool,
 ):
     """Save data as a presentation table made with Great Tables, as DEST's extension
-    says: .html, .docx, .pptx, .rtf, .typ, .tex, .svg, .txt, or .xlsx.
+    says: .html, .png, .pdf, .docx, .pptx, .rtf, .typ, .tex, .svg, .txt, or .xlsx.
 
     STEPS, written as in `sweet do`, shape the data and the table first (run `sweet do
     TARGET` alone to see how each is written). The options are table steps that come
@@ -846,6 +847,42 @@ def gt(
     if warning:
         click.echo(f"  ⚠ {warning}", err=True)
     click.echo(f"  ✓ Great Tables export: {dest}")
+
+
+@main.command(name="install-chrome")
+@click.option(
+    "--version",
+    "chrome_version",
+    default="stable",
+    show_default=True,
+    help="A release channel (stable, beta, dev, canary), a milestone (156), or an exact version",
+)
+@click.option("--force", is_flag=True, help="Download it again, even if it's there")
+@json_option()
+def install_chrome(chrome_version: str, force: bool, as_json: bool):
+    """Download a headless Chrome for PNGs and PDFs of tables.
+
+    A table saved as .png or .pdf (and shown as an image in the viewer, in a terminal
+    that shows images) is drawn in Chrome or Chromium. Sweet uses one that's installed;
+    this downloads Chrome's headless shell, from Chrome for Testing, for where there's
+    none (a server, say, or a sandbox where Chrome won't start). It's kept in a cache,
+    and used from then on.
+
+    \b
+    Examples:
+        sweet install-chrome
+        sweet install-chrome --version 156 --force
+    """
+    import nokap
+
+    try:
+        path = nokap.install_chrome(chrome_version, force=force)
+    except nokap.NokapError as e:
+        raise Failed(f"Couldn't download Chrome: {e}") from e
+    if as_json:
+        print_json({"path": path, "version": chrome_version})
+        return
+    click.echo(f"  ✓ Chrome's headless shell is at {path}: tables are drawn with it")
 
 
 @main.command()
@@ -1977,12 +2014,12 @@ def run(
     A pipeline replays on its own source, or on new data with --input. Given a
     dash, -o writes the rows to stdout, and what's said of them to stderr. A
     pipeline with table steps shows its table, or saves it with -o (as .html,
-    .docx, .pptx, .rtf, .typ, .tex, .svg, .txt, or .xlsx). With --follow, it runs
-    continuously on a stream (row-by-row steps only), replacing what an earlier
-    run wrote unless you pass --append. The agent steps are
-    detect_and_cast_types, remove_duplicates, standardize_nulls, trim_whitespace,
-    drop_all_null_columns, drop_all_null_rows, detect_outliers, validate, and
-    generate_report.
+    .png, .pdf, .docx, .pptx, .rtf, .typ, .tex, .svg, .txt, or .xlsx). With
+    --follow, it runs continuously on a stream (row-by-row steps only),
+    replacing what an earlier run wrote unless you pass --append. The agent
+    steps are detect_and_cast_types, remove_duplicates, standardize_nulls,
+    trim_whitespace, drop_all_null_columns, drop_all_null_rows,
+    detect_outliers, validate, and generate_report.
 
     \b
     Examples:
@@ -2234,8 +2271,8 @@ def do_cmd(
     how each step is written. A pipeline saved with --save replays with `sweet run`.
     Given a dash, -o writes the rows to stdout, and what's said of them to stderr.
     Table steps (title, label, format, ...) make the data a presentation table,
-    shown in text, or saved with -o (as .html, .docx, .pptx, .rtf, .typ, .tex,
-    .svg, .txt, or .xlsx).
+    shown in text, or saved with -o (as .html, .png, .pdf, .docx, .pptx, .rtf,
+    .typ, .tex, .svg, .txt, or .xlsx).
 
     \b
     Examples:
