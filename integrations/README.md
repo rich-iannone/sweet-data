@@ -173,5 +173,7 @@ to it: the `sweet` skill tells the agent to use only the MCP tools when columns 
 - **Take over**: during a demo, any key but space, `+` and `-` (the demo's pace), and `a`
   and `r` (which decide proposals) gives you control. `ctrl+r` resumes the agent.
 
-Every agent action is recorded in the session's tamper-evident audit log with the agent's
-name.
+Every action is recorded in the session's audit log, with who took it: an agent by its name.
+With a policy file, the log is written beside it, to `.sweet/audit.jsonl`, as the session goes.
+Each line carries the hash of the one before, so a line that's changed, or taken out of the
+middle, shows. Without one, the log is kept in memory, for the session.
