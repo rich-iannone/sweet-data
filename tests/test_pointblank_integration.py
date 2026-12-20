@@ -107,6 +107,14 @@ class TestScan:
         # DataScan returns min/max as native types for numeric columns
         assert float(col["min"]) == 10.0
         assert float(col["max"]) == 50.0
+        assert "stats_of" not in col
+
+    def test_scan_says_text_statistics_are_of_lengths(self):
+        """They used to read as the column's own mean, min, and max."""
+        ws = Workspace()
+        ws.load_df(pl.DataFrame({"region": ["East", "North", "West", "South"]}), name="r")
+        col = ws.scan()["columns"][0]
+        assert col["stats_of"] == "length" and (col["min"], col["max"]) == (4, 5)
 
     def test_scan_no_data_raises(self):
         """Scan raises ValueError when no data is loaded."""
