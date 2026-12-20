@@ -38,14 +38,15 @@ See [Moving around](12-moving-around.qmd).
 | `o` | The overview, of every column |
 | `t` | Show or hide the steps panel |
 | `T`, then `T` | Show or hide the table panel, with the table the table steps make |
+| `B` | Open the HTML view: the sheet, its steps, and its table in your browser, following the viewer |
 | `s`, `S` | Sort by the column, ascending or descending (again to stop) |
 | `c` | Clear the sort |
 | `/` | Find values in the sheet (or the selected columns) |
 :::
 
 A sort is a way of looking, not a step: it changes nothing. See
-[Inspector and overview](13-inspector-and-overview.qmd), and
-[Find and replace](24-find-and-replace.qmd).
+[Inspector and overview](13-inspector-and-overview.qmd),
+[The HTML view](15-html-view.qmd), and [Find and replace](24-find-and-replace.qmd).
 
 ## Editing
 
