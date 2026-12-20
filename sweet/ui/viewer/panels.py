@@ -3,6 +3,7 @@ prompts, and confirmations."""
 
 from __future__ import annotations
 
+import io
 import math
 from typing import Any
 
@@ -225,9 +226,11 @@ class OverviewScreen(ModalScreen[str | None]):
 
 
 class TablePanel(VerticalScroll):
-    """The sheet's table, drawn in text beside the grid: as its table steps make it, as of
-    one of them, or with a table step proposed. The app builds the table (`show`), and the
-    panel draws it to fit its width (cutting a cell too wide for it short, with "…")."""
+    """The sheet's table beside the grid: as its table steps make it, as of one of them, or
+    with a table step proposed. The app builds the table (`show`), and the panel draws it
+    to fit its width: in text (cutting a cell too wide for it short, with "…"), or, in a
+    terminal that shows images, as a PNG of it, as it's published (`sweet.ui.viewer.images`).
+    """
 
     #: Smallest width beside the grid, and the most it takes: a narrower table takes its
     #: own width (`WIDTH`, which the app sizes the panel by)
@@ -257,6 +260,7 @@ class TablePanel(VerticalScroll):
         super().__init__(**kwargs)
         self.WIDTH = 48  # (The table's width, once there's one)
         self._table: Any = None
+        self._png: bytes | None = None  # The table as a PNG, when it's shown as one
         self._room = 0  # Content width the table was last drawn at
 
     def compose(self) -> ComposeResult:
@@ -264,29 +268,76 @@ class TablePanel(VerticalScroll):
         yield KeyHints([], id="table-note")
         yield Static("", id="table-text")
 
-    def show(self, title: str, hints: list[str], table: Any = None, error: str = "") -> None:
-        """Show `title` and `hints` over `table` (a GT table), or else over `error`."""
-        from ...core.table_steps import table_text
+    @property
+    def shows_image(self) -> bool:
+        """Whether the table's shown as a PNG (else it's in text)."""
+        return self._png is not None
 
-        self._table = table
+    def show(
+        self,
+        title: str,
+        hints: list[str],
+        table: Any = None,
+        error: str = "",
+        png: bytes | None = None,
+    ) -> None:
+        """Show `title` and `hints` over `table` (a GT table; as `png`, its PNG, if given),
+        or else over `error`."""
+        from ...core.renderers import png_size, table_text
+        from .images import fit
+
+        self._table, self._png = table, png if table is not None else None
         self.query_one("#table-title", Static).update(title)
         self.query_one("#table-note", KeyHints).set_hints(hints)
         text = self.query_one("#table-text", Static)
         text.set_class(table is None, "-error")
         if table is None:
+            self._show_image(0)
             text.update(Text(error))
             return
-        natural = max(cell_len(line) for line in table_text(table).splitlines())
+        if self._png is not None:
+            natural = fit(*png_size(self._png), self.MAX_WIDTH - self.CHROME)[0]
+        else:
+            natural = max(cell_len(line) for line in table_text(table).splitlines())
         self.WIDTH = min(max(natural + self.CHROME, self.MIN_WIDTH), self.MAX_WIDTH)
         self._draw()
 
     def _draw(self) -> None:
-        from ...core.table_steps import table_text
+        from ...core.renderers import table_text
 
         self._room = self.scrollable_content_region.width
         width = self._room or self.WIDTH - self.CHROME
+        if self._png is not None:
+            self._show_image(width)
+            return
+        self._show_image(0)
         text = table_text(self._table, width=width, color=True)
         self.query_one("#table-text", Static).update(Text.from_ansi(text))
+
+    def _show_image(self, room: int) -> None:
+        """Show the PNG, to fit in `room` columns, in place of the text (0: the text)."""
+        from ...core.renderers import png_size
+        from .images import fit, image_widget
+
+        text = self.query_one("#table-text", Static)
+        found = self.query("#table-image")
+        image = found.first() if found else None
+        text.display = not room
+        if not room or self._png is None:
+            if image is not None:
+                image.display = False
+            return
+        if image is None:
+            image = image_widget(self.app.images, self._png, id="table-image")
+            self.mount(image)
+        elif image.png is not self._png:
+            from PIL import Image
+
+            image.image = Image.open(io.BytesIO(self._png))
+            image.png = self._png
+        columns, rows = fit(*png_size(self._png), room)
+        image.styles.width, image.styles.height = columns, rows
+        image.display = True
 
     def on_resize(self) -> None:
         if self._table is not None and self.scrollable_content_region.width != self._room:
