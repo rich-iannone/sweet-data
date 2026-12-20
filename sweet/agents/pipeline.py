@@ -241,7 +241,7 @@ def _step_remove_all_duplicates(ws: Workspace) -> str:
     if ws.df is None:
         return "No data."
     before = ws.df.height
-    ws.transform("df.unique()", description="Remove duplicate rows")
+    ws.transform("df.unique(maintain_order=True)", description="Remove duplicate rows")
     after = ws.df.height
     removed = before - after
     return f"Removed {removed} duplicate row(s)." if removed else "No duplicates found."
