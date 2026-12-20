@@ -1,15 +1,17 @@
-"""Viewer panels: the column inspector, the dataset overview, the table, prompts, and
-confirmations."""
+"""Viewer panels: the column inspector, the dataset overview, the table, a menu of keys,
+prompts, and confirmations."""
 
 from __future__ import annotations
 
 import math
 from typing import Any
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Horizontal, ScrollableContainer, Vertical, VerticalScroll
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.events import Key
 from textual.message import Message
 from textual.screen import ModalScreen
 from textual.widgets import Button, DataTable, Input, Label, OptionList, Static
@@ -17,6 +19,7 @@ from textual.widgets.option_list import Option
 
 from ...core.stats import ColumnStats
 from .data_view import format_value
+from .steps_panel import KeyHints
 
 BAR_WIDTH = 18
 
@@ -221,46 +224,121 @@ class OverviewScreen(ModalScreen[str | None]):
         self.dismiss(event.row_key.value)
 
 
-class TableScreen(ModalScreen[bool | None]):
-    """A presentation table, drawn in text. For a proposal, a accepts it and r rejects it
-    (dismissing with True or False); Esc closes (None)."""
+class TablePanel(VerticalScroll):
+    """The sheet's table, drawn in text beside the grid: as its table steps make it, as of
+    one of them, or with a table step proposed. The app builds the table (`show`), and the
+    panel draws it to fit its width (cutting a cell too wide for it short, with "…")."""
 
-    BINDINGS = [
-        Binding("escape,q", "dismiss(None)", "Close"),
-        Binding("a", "decide(True)", "Accept", show=False),
-        Binding("r", "decide(False)", "Reject", show=False),
-    ]
+    #: Smallest width beside the grid, and the most it takes: a narrower table takes its
+    #: own width (`WIDTH`, which the app sizes the panel by)
+    MIN_WIDTH = 36
+    MAX_WIDTH = 100
+    #: Columns the border, the padding, and a scrollbar take
+    CHROME = 5
 
     DEFAULT_CSS = """
-    TableScreen { align: center middle; }
-    TableScreen > Vertical {
-        width: auto; max-width: 100%; height: auto; max-height: 100%;
-        border: thick $accent; border-title-color: $accent; border-title-style: bold;
-        background: $surface; padding: 0 1;
+    TablePanel {
+        width: 48;
+        border-left: tall $panel-lighten-1;
+        padding: 0 1;
+        background: $panel;
     }
-    TableScreen ScrollableContainer { width: auto; height: auto; max-height: 1fr; }
-    TableScreen #table-text { width: auto; }
-    TableScreen #table-keys { color: $text-muted; width: auto; margin-top: 1; }
+    TablePanel.hidden { display: none; }
+    TablePanel.-drawer { dock: right; border-left: none; }
+    TablePanel #table-title {
+        text-style: bold; color: $accent; text-wrap: nowrap; text-overflow: ellipsis;
+    }
+    TablePanel #table-note { color: $text-muted; margin-bottom: 1; }
+    TablePanel #table-text { width: auto; text-wrap: nowrap; }
+    TablePanel #table-text.-error { width: 1fr; color: $error; text-wrap: wrap; }
     """
 
-    def __init__(self, title: str, text: str, keys: str, *, decide: bool = False) -> None:
-        super().__init__()
-        self._title = title
-        self._text = text
-        self._keys = keys
-        self._decide = decide
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.WIDTH = 48  # (The table's width, once there's one)
+        self._table: Any = None
+        self._room = 0  # Content width the table was last drawn at
 
     def compose(self) -> ComposeResult:
-        dialog = Vertical()
-        dialog.border_title = self._title
-        with dialog:
-            with ScrollableContainer():
-                yield Static(Text.from_ansi(self._text), id="table-text")
-            yield Static(self._keys, id="table-keys", markup=False)
+        yield Static("Table", id="table-title", markup=False)
+        yield KeyHints([], id="table-note")
+        yield Static("", id="table-text")
 
-    def action_decide(self, accept: bool) -> None:
-        if self._decide:
-            self.dismiss(accept)
+    def show(self, title: str, hints: list[str], table: Any = None, error: str = "") -> None:
+        """Show `title` and `hints` over `table` (a GT table), or else over `error`."""
+        from ...core.table_steps import table_text
+
+        self._table = table
+        self.query_one("#table-title", Static).update(title)
+        self.query_one("#table-note", KeyHints).set_hints(hints)
+        text = self.query_one("#table-text", Static)
+        text.set_class(table is None, "-error")
+        if table is None:
+            text.update(Text(error))
+            return
+        natural = max(cell_len(line) for line in table_text(table).splitlines())
+        self.WIDTH = min(max(natural + self.CHROME, self.MIN_WIDTH), self.MAX_WIDTH)
+        self._draw()
+
+    def _draw(self) -> None:
+        from ...core.table_steps import table_text
+
+        self._room = self.scrollable_content_region.width
+        width = self._room or self.WIDTH - self.CHROME
+        text = table_text(self._table, width=width, color=True)
+        self.query_one("#table-text", Static).update(Text.from_ansi(text))
+
+    def on_resize(self) -> None:
+        if self._table is not None and self.scrollable_content_region.width != self._room:
+            self._draw()
+
+
+class KeyMenu(ModalScreen[str | None]):
+    """The keys that can follow a key (`T`, say), and what each does, over the bottom of
+    the screen. Pressing one dismisses the menu with it; any other key (Esc) closes it."""
+
+    DEFAULT_CSS = """
+    KeyMenu { align: center bottom; background: $background 0%; }
+    KeyMenu > Vertical {
+        width: 100%; height: auto; padding: 0 1;
+        background: $panel; border-top: tall $accent;
+    }
+    KeyMenu #menu-title {
+        text-style: bold; color: $accent; text-wrap: nowrap; text-overflow: ellipsis;
+    }
+    KeyMenu #menu-keys { text-wrap: nowrap; }
+    """
+
+    def __init__(self, title: str, keys: list[tuple[str, str]]) -> None:
+        super().__init__()
+        self._title = title
+        self._keys = keys
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(self._title, id="menu-title", markup=False)
+            yield Static("", id="menu-keys")
+
+    def on_resize(self) -> None:
+        # In columns, down then across, as many as fit
+        entries = [*self._keys, ("Esc", "close")]
+        cell = max(cell_len(f"{key}  {what}") for key, what in entries) + 3
+        across = max(1, (self.size.width - 2) // cell)
+        down = -(-len(entries) // across)
+        lines = []
+        for row in range(down):
+            line = Text()
+            for key, what in entries[row::down]:
+                entry = Text.assemble((key, "bold"), f"  {what}")
+                entry.pad_right(cell - entry.cell_len)
+                line.append_text(entry)
+            lines.append(line)
+        self.query_one("#menu-keys", Static).update(Text("\n").join(lines))
+
+    def on_key(self, event: Key) -> None:
+        event.stop()
+        event.prevent_default()  # (The keys are the menu's, not the app's)
+        self.dismiss(event.key if any(event.key == key for key, _ in self._keys) else None)
 
 
 class PromptScreen(ModalScreen[str | None]):
