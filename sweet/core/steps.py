@@ -170,19 +170,31 @@ class Step:
     def from_dict(cls, d: dict[str, Any] | str) -> Step:
         """A step from its dict form: its `kind` and `params`, or its line as `do` (with
         any params the line doesn't say), or just its line (see `sweet.core.text_form`)."""
+        from .table_steps import TABLE_STEP_TYPES
         from .text_form import parse_step
 
+        def data_step(step: Any, line: str) -> Any:
+            if step.kind in TABLE_STEP_TYPES:
+                raise StepError(
+                    f"'{line}' is a table step: it goes under the pipeline's table:, not steps:"
+                )
+            return step
+
         if isinstance(d, str):
-            return parse_step(d)
+            return data_step(parse_step(d), d)
         if "do" in d:
             if "kind" in d:
                 raise StepError(f"A step has 'do' (its line) or 'kind', not both: {d!r}")
             if not isinstance(d["do"], str):
                 raise StepError(f"A step's 'do' is its line, as text: {d!r}")
-            parsed = parse_step(d["do"])
+            parsed = data_step(parse_step(d["do"]), d["do"])
             kind, params = parsed.kind, {**parsed.params, **(d.get("params") or {})}
         elif "kind" in d:
             kind, params = d["kind"], dict(d.get("params") or {})
+            if kind in TABLE_STEP_TYPES:
+                raise StepError(
+                    f"'{kind}' is a table step: it goes under the pipeline's table:, not steps:"
+                )
         else:
             raise StepError(f"Step is missing 'kind': {d!r}")
         kwargs: dict[str, Any] = {
