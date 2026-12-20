@@ -19,10 +19,13 @@ sequence number (`LIVE_SEQ`) and timestamp (`LIVE_TIME`).
 from __future__ import annotations
 
 import asyncio
+import collections
 import csv
+import glob
 import io
 import json
 import os
+import re
 import threading
 import time
 from collections.abc import AsyncIterator, Callable
@@ -361,7 +364,10 @@ class LiveTable:
         self._spill_parts = 0
         self.started = time.monotonic()
         self.last_append: float | None = None
-        self._rate = 0.0
+        # For the rate: when the first batch came (what was there on opening, read at once,
+        # so it doesn't count), and each later one's time and rows
+        self._first_append: float | None = None
+        self._arrivals: collections.deque[tuple[float, int]] = collections.deque()
         self.error: str | None = None
         self.running = False
 
@@ -385,10 +391,12 @@ class LiveTable:
             self.version += 1
             self._snapshot = None
             self._evict()
-            elapsed = time.monotonic() - (self.last_append or self.started)
-            instant = batch.height / max(elapsed, 1e-3)
-            self._rate = instant if self._rate == 0 else 0.7 * self._rate + 0.3 * instant
             self.last_append = time.monotonic()
+            if self._first_append is None:
+                self._first_append = self.last_append
+            else:
+                self._arrivals.append((self.last_append, batch.height))
+                self._forget_arrivals(self.last_append)
         for listener in list(self._listeners):
             try:
                 listener(batch)
@@ -448,13 +456,23 @@ class LiveTable:
         with self._lock:
             return sum(c.height for c in self._chunks)
 
+    RATE_WINDOW = 10.0  # Seconds
+
     @property
     def rate(self) -> float:
-        """Recent ingest rate in rows per second (decays when the feed goes quiet)."""
-        if self.last_append is None:
-            return 0.0
-        idle = time.monotonic() - self.last_append
-        return self._rate if idle < 2 else self._rate * (2 / idle)
+        """Rows per second over the last `RATE_WINDOW` seconds (falling to 0 when the feed
+        goes quiet), not counting the first batch: rows that were there on opening."""
+        with self._lock:
+            if self._first_append is None:
+                return 0.0
+            now = time.monotonic()
+            self._forget_arrivals(now)
+            span = min(self.RATE_WINDOW, now - self._first_append)
+            return sum(n for _, n in self._arrivals) / span if span > 0 else 0.0
+
+    def _forget_arrivals(self, now: float) -> None:
+        while self._arrivals and self._arrivals[0][0] < now - self.RATE_WINDOW:
+            self._arrivals.popleft()
 
     def status(self) -> dict[str, Any]:
         return {
@@ -473,6 +491,8 @@ async def pump(source: StreamSource, table: LiveTable, *, max_rows: int | None =
     table.running = True
     try:
         async for rows in source.batches():
+            if max_rows is not None:  # (A batch can hold more than the rows left)
+                rows = rows[: max(max_rows - table.total, 0)]
             table.append(rows)
             if max_rows is not None and table.total >= max_rows:
                 return
@@ -490,16 +510,24 @@ async def pump(source: StreamSource, table: LiveTable, *, max_rows: int | None =
 
 
 class StreamSink:
-    """Appends result batches to a file (or stdout).
+    """Writes result batches to a file (or stdout), replacing what an earlier run wrote
+    (or adding to it, with `append`).
 
-    - ``.ndjson`` / ``.jsonl``: appended lines
-    - ``.csv``: appended rows (header written once)
+    - ``.ndjson`` / ``.jsonl``: lines
+    - ``.csv``: rows (header written once)
     - ``.parquet``: rolling part files ``<stem>-000001.parquet``, ... flushed every
       `flush_rows` rows
     - None: NDJSON lines to stdout
     """
 
-    def __init__(self, path: str | None, *, flush_rows: int = 10_000, stdout: Any = None) -> None:
+    def __init__(
+        self,
+        path: str | None,
+        *,
+        flush_rows: int = 10_000,
+        stdout: Any = None,
+        append: bool = False,
+    ) -> None:
         import sys
 
         self.path = Path(path) if path else None
@@ -512,8 +540,25 @@ class StreamSink:
         if suffix not in (".ndjson", ".jsonl", ".csv", ".parquet"):
             raise ValueError("Streaming output must be .ndjson, .jsonl, .csv, or .parquet")
         self.kind = suffix.lstrip(".").replace("jsonl", "ndjson")
-        if self.path is not None:
-            self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.path is None:
+            return
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        if self.kind != "parquet":
+            if not append:
+                self.path.write_text("")
+            return
+        # (An earlier run's parts: with `append`, new ones are numbered after them; without
+        # it, they go, or reading `<stem>-*.parquet` would mix the runs)
+        earlier = [
+            part
+            for part in self.path.parent.glob(f"{glob.escape(self.path.stem)}-*.parquet")
+            if re.fullmatch(r"\d{6}", part.stem[len(self.path.stem) + 1 :])
+        ]
+        if append:
+            self.parts = max((int(part.stem[-6:]) for part in earlier), default=0)
+        else:
+            for part in earlier:
+                part.unlink()
 
     def write(self, batch: pl.DataFrame) -> None:
         batch = batch.select([c for c in batch.columns if not c.startswith("__sweet_")])
@@ -574,6 +619,8 @@ async def run_stream(
         nonlocal rows_in
         async for rows in source.batches():
             batch = pl.DataFrame(rows, infer_schema_length=None)
+            if max_rows is not None:  # (A batch can hold more than the rows left)
+                batch = batch.head(max_rows - rows_in)
             rows_in += batch.height
             for step in active:
                 batch = step.apply(batch)
