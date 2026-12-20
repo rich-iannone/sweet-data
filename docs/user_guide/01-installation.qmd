@@ -71,6 +71,22 @@ double-click a cell to edit it or a header to rename its column.
 Copying cells (`y`) and pasting a table (`Ctrl+V`) use the system clipboard, through `pbcopy`
 and `pbpaste` on macOS, `wl-copy` or `xclip` (or `xsel`) on Linux, and PowerShell on Windows.
 
+In a terminal that shows images (Sixel graphics, as iTerm2, WezTerm, foot, and Windows Terminal
+have, or Kitty's graphics protocol, as kitty and Ghostty have), the table panel shows a
+presentation table as it's published. `SWEET_IMAGES=0` keeps it in text. See
+[Tables](27-tables.qmd#as-an-image).
+
+## Chrome, for PNGs and PDFs
+
+A table saved as a PNG or PDF, or shown as an image, is drawn in a headless Chrome or Chromium.
+Sweet uses the one that's installed; where there's none, this downloads one for Sweet:
+
+```bash
+sweet install-chrome
+```
+
+Nothing else needs Chrome: without it, the table is in text, and saved as any other file.
+
 ## Agents
 
 To let an agent work in your view, install the `mcp` extra and connect your agent to `sweet mcp`.
