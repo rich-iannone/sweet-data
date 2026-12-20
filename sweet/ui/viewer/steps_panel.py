@@ -173,7 +173,11 @@ class StepsPanel(Vertical):
         columns: list[list[str] | None] | None = None,
     ) -> None:
         """Render the source, steps, and proposals (id, step, author). `columns` are each
-        step's input columns, for its SQL."""
+        step's input columns, for its SQL.
+
+        The highlight stays where it was, unless a step has come or gone (one accepted,
+        say): then it goes to what's shown, the latest step when live."""
+        same = sorted(s.id for s in steps) == sorted(s.id for s in self._steps)
         self._steps = steps
         self._entries = [("source", None)]
         options = self.option_list
@@ -209,7 +213,7 @@ class StepsPanel(Vertical):
         where = f" · viewing after step {at_step}" if at_step is not None else ""
         proposed = f" · {len(proposals)} proposed" if proposals else ""
         title.update(f"Steps ({len(steps)}){proposed} · {self.language}{where}")
-        if highlighted is not None and highlighted < len(self._entries):
+        if same and highlighted is not None and highlighted < len(self._entries):
             options.highlighted = highlighted
         else:
             # Start on the entry matching what's shown (the latest step when live)
