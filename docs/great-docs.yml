@@ -119,6 +119,7 @@ mcp:
       - view
       - profile
       - query
+      - table
       - get_selection
       - screen
       - diff
