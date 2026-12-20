@@ -57,11 +57,12 @@ when you save one.
 ## Globs and folders
 
 A glob (quoted, so your shell passes it to Sweet as it is) opens every file it matches as one table,
-the rows of each file after the last (so the files need the same columns; for files with different
-ones, open them as sheets and `concat` them, as in [Summarizing and reshaping](26-reshaping.qmd)). A
-folder opens the same way: Sweet looks for the format most of its files are in and reads all of
-those, in every folder below it. Parquet folders written with partitions in their paths
-(`year=2026/month=03/...`) get a column for each partition.
+the rows of each file after the last. So the files need the same columns (in the same order, but
+for Parquet and Arrow): if one doesn't have them, Sweet says which file, and what it has or lacks.
+For files with different columns, open them as sheets and `concat` them, as in
+[Summarizing and reshaping](26-reshaping.qmd). A folder opens the same way: Sweet looks for the
+format most of its files are in and reads all of those, in every folder below it. Parquet folders
+written with partitions in their paths (`year=2026/month=03/...`) get a column for each partition.
 
 ```bash
 sweet 'logs/2026-*.csv'
