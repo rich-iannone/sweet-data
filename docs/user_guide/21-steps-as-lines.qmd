@@ -49,7 +49,9 @@ A line is the step's verb, then its parts.
 - **Text** is in single quotes: `'East'`, with `''` for a quote inside (`'O''Brien'`).
 - **Conditions and expressions** (a filter's condition, a new column's value, an aggregate) are
   SQL, as DuckDB writes it: `revenue > 0 and region in ('North', 'West')`, `upper(name)`,
-  `sum(revenue)`. Columns in them are named exactly.
+  `sum(revenue)`. Columns in them are named exactly. A number with a decimal point is a float,
+  so `revenue * 0.1` is a `Float64` column. (The code a step makes writes it as `0.1e0`, which
+  Polars and DuckDB both read that way.)
 - **Types** are Polars' names: `String`, `Int64`, `Float64`, `Boolean`, `Date`, `Datetime`,
   `Time`, `Duration`, `Categorical`, `Decimal`, and the other sizes of integer and float.
 - **Words** of a form (`by`, `into`, `keep last`, `nulls last`) can be in any case.
