@@ -20,6 +20,10 @@ How a line is written (`FORMS` has every verb's form):
 - Expressions (a filter's condition, a new column's value, aggregates) are DuckDB SQL, and
   types are Polars' (Int64, Float64, String, Date, ...).
 
+Table steps have lines too (`TABLE_FORMS`): they say how the data is shown as a table
+(`title 'Sales' subtitle 'Q1'`, `format revenue currency USD`), and `parse_step` reads them
+as `TableStep`s (see `sweet.core.table_steps`).
+
 `split_steps` splits text into steps: they're separated by `|` (outside quotes and
 brackets, and not `||`, SQL's concatenation) or by new lines, and an indented line
 continues the one above.
@@ -38,6 +42,7 @@ from decimal import Decimal
 from typing import Any
 
 from .steps import PIVOT_AGGS, Step, StepError, columns_not_found, parse_dtype
+from .table_steps import DATE_STYLES, FORMATS, STYLIZE_COLORS, WIDTH, TableStep
 
 #: Each verb's form ([optional] parts, a|b for one or the other, ... for more), and an
 #: example of it
@@ -89,6 +94,42 @@ FORMS: dict[str, tuple[str, str]] = {
     "polars": ("polars <Polars code on df>", "polars df.with_columns(pl.col('qty') * 2)"),
 }
 
+#: Each table step's form, and an example of it (see `sweet.core.table_steps`)
+TABLE_FORMS: dict[str, tuple[str, str]] = {
+    "title": ("title 'text' [subtitle 'text']", "title 'Sales by region' subtitle 'First quarter'"),
+    "label": ("label col 'text', ...", "label revenue 'Revenue (USD)', units 'Units'"),
+    "format": (
+        "format cols number [decimals n] | integer | currency [CODE] [decimals n] "
+        "| percent [decimals n] [unscaled] | date [style]",
+        "format revenue currency USD",
+    ),
+    "missing": ("missing [cols] [as 'text']", "missing as '—'"),
+    "color": (
+        "color cols [palette 'name'|'color', ...] [domain low, high]",
+        "color growth palette 'red', 'white', 'green' domain -1, 1",
+    ),
+    "style": (
+        "style [cols] bold|italic|color 'color'|fill 'color', ... [where <condition>]",
+        "style revenue bold, fill 'lightyellow' where revenue > 1000",
+    ),
+    "spanner": ("spanner 'label' over cols", "spanner 'Money' over revenue, cost"),
+    "stub": ("stub col", "stub region"),
+    "group": ("group [by] col", "group by quarter"),
+    "place": ("place cols [to] first|last | place cols after col", "place units after revenue"),
+    "hide": ("hide cols", "hide internal_id"),
+    "align": ("align [cols] left|center|right", "align region left"),
+    "width": ("width col npx|n%, ...", "width region 120px, notes 30%"),
+    "footnote": (
+        "footnote 'text' [on title|subtitle|cols]",
+        "footnote 'Before tax' on revenue",
+    ),
+    "source": ("source 'text'", "source 'Source: the sales team'"),
+    "stylize": ("stylize 1-6 [blue|cyan|pink|green|red|gray]", "stylize 3 gray"),
+    "stripe": ("stripe", "stripe"),
+    "locale": ("locale code", "locale de-CH"),
+    "gt": ("gt <GT methods on gt>", "gt gt.tab_options(table_font_size='12px')"),
+}
+
 #: Type names, offered as a cast's type is typed
 TYPES = (
     "String", "Int64", "Float64", "Boolean", "Date", "Datetime", "Time", "Duration",
@@ -115,6 +156,18 @@ KEYWORDS: dict[str, tuple[str, ...]] = {
     "join": ("as", "on", "inner", "left"),
     "concat": ("as",),
     "window_agg": ("every", "of", "by"),
+    # (Table steps)
+    "title": ("subtitle",),
+    "format": (*FORMATS, "decimals", "unscaled"),
+    "missing": ("as",),
+    "color": ("palette", "domain"),
+    "style": ("bold", "italic", "color", "fill", "where"),
+    "spanner": ("over",),
+    "group": ("by",),
+    "place": ("to", "first", "last", "after"),
+    "align": ("left", "center", "right"),
+    "footnote": ("on", "title", "subtitle"),
+    "stylize": STYLIZE_COLORS,
 }
 
 #: Params a step's line doesn't say: the types the forms record for exact code (a fill's,
@@ -147,6 +200,8 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
     "join": {"how": "left", "format": None},
     "concat": {"format": None},
     "window_agg": {"by": None},
+    "format": {"scaled": True},
+    "style": {"bold": False, "italic": False},
 }
 
 #: Params that name columns (or new columns), where one name is the same as a list of it
@@ -156,6 +211,10 @@ _LISTS: dict[str, tuple[str, ...]] = {
     "aggregate": ("by",), "window_agg": ("by",), "pivot": ("index",),
     "unpivot": ("columns", "index"), "combine": ("columns",), "split": ("into",),
     "join": ("on",),
+    # (Table steps)
+    "spanner": ("columns",), "place": ("columns",), "hide": ("columns",),
+    "align": ("columns",), "format": ("columns",), "missing": ("columns",),
+    "color": ("columns",), "style": ("columns",), "footnote": ("columns",),
 }  # fmt: skip
 
 _PLAIN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -272,7 +331,7 @@ class _Reader:
     # -- errors ------------------------------------------------------------------
 
     def example(self) -> str:
-        return f"Write it like: {FORMS[self.verb][1]}"
+        return f"Write it like: {(FORMS.get(self.verb) or TABLE_FORMS[self.verb])[1]}"
 
     def _context(self) -> tuple[str, str]:
         self._skip()
@@ -332,6 +391,12 @@ class _Reader:
         if word is None:
             raise self.error(_either(words))
         return word
+
+    def peek_word(self) -> str | None:
+        """The next bare word (in lower case), without reading it."""
+        self._skip()
+        m = _PLAIN.match(self.line, self.pos, self.end)
+        return m.group().lower() if m is not None else None
 
     # -- names --------------------------------------------------------------------
 
@@ -822,6 +887,219 @@ def _read_polars(r: _Reader) -> dict[str, Any]:
     return {"code": r.rest("Polars code on df, like df.head(5)")}
 
 
+# -- each table step's parts -------------------------------------------------------
+
+#: A locale's code (`de`, `de-CH`, `zh_Hant_TW`)
+_LOCALE = re.compile(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*")
+#: A date style's name (`iso`, `yMMMd`, `year.mn.day`)
+_DATE_STYLE = re.compile(r"[A-Za-z][A-Za-z.]*")
+#: The words that start a style's parts
+_STYLE_WORDS = ("bold", "italic", "color", "fill")
+
+
+def _read_stub(r: _Reader) -> dict[str, Any]:
+    return {"column": r.column("the column of row labels")}
+
+
+def _read_group(r: _Reader) -> dict[str, Any]:
+    start = r.pos
+    if r.keyword("by") and r.at_end():
+        r.pos = start  # (A column called by)
+    return {"column": r.column("the column to group the rows by")}
+
+
+def _read_locale(r: _Reader) -> dict[str, Any]:
+    start = r.pos
+    code = r.chunk("a locale, like de-CH or fr")
+    if not _LOCALE.fullmatch(code):
+        r.pos = start
+        raise r.error("a locale, like de-CH or fr")
+    return {"locale": code}
+
+
+def _read_title(r: _Reader) -> dict[str, Any]:
+    params = {"title": r.string("the title, in single quotes")}
+    if r.keyword("subtitle"):
+        params["subtitle"] = r.string("the subtitle, in single quotes")
+    return params
+
+
+def _read_spanner(r: _Reader) -> dict[str, Any]:
+    label = r.string("the spanner's label, in single quotes")
+    r.expect("over")
+    return {"label": label, "columns": r.columns_list()}
+
+
+def _read_label(r: _Reader) -> dict[str, Any]:
+    labels: dict[str, str] = {}
+    while True:
+        column = r.column()
+        labels[column] = r.string(f"{column}'s label, in single quotes")
+        if not r.punct(","):
+            return {"labels": labels}
+
+
+def _read_place(r: _Reader) -> dict[str, Any]:
+    columns = r.columns_list()
+    r.keyword("to")
+    where = r.expect("first", "last", "after")
+    if where == "after":
+        return {"columns": columns, "after": r.column()}
+    return {"columns": columns, "to": where}
+
+
+def _read_hide(r: _Reader) -> dict[str, Any]:
+    return {"columns": r.columns_list()}
+
+
+def _read_align(r: _Reader) -> dict[str, Any]:
+    start = r.pos
+    word = r.keyword("left", "center", "right")
+    if word is not None and r.at_end():
+        return {"align": word}
+    r.pos = start
+    columns = r.columns_list()
+    return {"columns": columns, "align": r.expect("left", "center", "right")}
+
+
+def _read_width(r: _Reader) -> dict[str, Any]:
+    widths: dict[str, str] = {}
+    while True:
+        column = r.column()
+        start = r.pos
+        number = r.number_text("a width, like 120px or 30%")
+        unit = "%" if r.punct("%") else r.keyword("px")
+        if unit is None or float(number) <= 0:
+            r.pos = start
+            raise r.error("a width, like 120px or 30%")
+        widths[column] = number + unit
+        if not r.punct(","):
+            return {"widths": widths}
+
+
+def _read_format(r: _Reader) -> dict[str, Any]:
+    columns = r.columns_list()
+    kind = r.expect(*FORMATS)
+    params: dict[str, Any] = {"columns": columns, "as": kind}
+    if kind == "currency" and r.peek_word() not in (None, "decimals"):
+        params["currency"] = r.name("a currency's code, like USD")
+    if kind == "date" and not r.at_end():
+        start = r.pos
+        m = _DATE_STYLE.match(r.line, r.pos, r.end)
+        style = m.group() if m else ""
+        if style not in DATE_STYLES:
+            close = difflib.get_close_matches(style, DATE_STYLES, n=1)
+            hint = f" (did you mean {close[0]}?)" if close else ""
+            raise StepError(
+                f"Unknown date style '{style or r.line[start:r.end].strip()}'{hint}. Date "
+                f"styles are: {', '.join(DATE_STYLES)}"
+            )
+        r.pos = m.end()  # type: ignore[union-attr]
+        params["style"] = style
+    options = {
+        "number": ("decimals",), "currency": ("decimals",), "percent": ("decimals", "unscaled"),
+    }  # fmt: skip
+    while not r.at_end() and options.get(kind):
+        word = r.expect(*options[kind])
+        if word == "decimals":
+            params["decimals"] = r.whole("a number of decimal places, like 2")
+        else:
+            params["scaled"] = False
+    return params
+
+
+def _read_missing(r: _Reader) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    if not r.at_end() and r.peek_word() != "as":
+        params["columns"] = r.columns_list()
+    if r.keyword("as"):
+        params["text"] = r.string("the text to show, in single quotes")
+    return params
+
+
+def _read_color(r: _Reader) -> dict[str, Any]:
+    params: dict[str, Any] = {"columns": r.columns_list()}
+    while not r.at_end():
+        word = r.expect("palette", "domain")
+        if word == "palette":
+            palette = r.strings("a palette's name, or colors, in single quotes")
+            params["palette"] = palette[0] if len(palette) == 1 else palette
+        else:
+            start = r.pos
+            domain = r.numbers("the lowest and highest values, like 0, 100")
+            if len(domain) != 2 or domain[0] >= domain[1]:
+                r.pos = start
+                raise r.error("the lowest and highest values, like 0, 100")
+            params["domain"] = domain
+    return params
+
+
+def _read_style(r: _Reader) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    if r.peek_word() not in _STYLE_WORDS:
+        params["columns"] = r.columns_list()
+    while True:
+        word = r.expect(*_STYLE_WORDS)
+        if word in ("bold", "italic"):
+            params[word] = True
+        else:
+            params[word] = r.string("a color, like 'red' or '#ffd700'")
+        r.punct(",")
+        if r.at_end() or r.peek_word() == "where":
+            break
+    if r.keyword("where"):
+        params["where"] = r.rest("a condition, like revenue > 1000")
+    return params
+
+
+def _read_footnote(r: _Reader) -> dict[str, Any]:
+    params: dict[str, Any] = {"text": r.string("the footnote, in single quotes")}
+    if r.keyword("on"):
+        start = r.pos
+        word = r.keyword("title", "subtitle")
+        if word is not None and r.at_end():
+            params["on"] = word
+        else:
+            r.pos = start
+            params["columns"] = r.columns_list("title, subtitle, or a column")
+    return params
+
+
+def _read_source(r: _Reader) -> dict[str, Any]:
+    return {"text": r.string("the source note, in single quotes")}
+
+
+def _read_stylize(r: _Reader) -> dict[str, Any]:
+    start = r.pos
+    style = r.whole("a look, 1 to 6", least=1)
+    if style > 6:
+        r.pos = start
+        raise r.error("a look, 1 to 6")
+    params: dict[str, Any] = {"style": style}
+    color = r.keyword(*STYLIZE_COLORS)
+    if color is not None:
+        params["color"] = color
+    return params
+
+
+def _read_stripe(r: _Reader) -> dict[str, Any]:
+    return {}
+
+
+def _read_gt(r: _Reader) -> dict[str, Any]:
+    return {"code": r.rest("GT methods on gt, like gt.tab_options(table_font_size='12px')")}
+
+
+_TABLE_READERS: dict[str, Callable[[_Reader], dict[str, Any]]] = {
+    "stub": _read_stub, "group": _read_group, "locale": _read_locale, "title": _read_title,
+    "spanner": _read_spanner, "label": _read_label, "place": _read_place, "hide": _read_hide,
+    "align": _read_align, "width": _read_width, "format": _read_format,
+    "missing": _read_missing, "color": _read_color, "style": _read_style,
+    "footnote": _read_footnote, "source": _read_source, "stylize": _read_stylize,
+    "stripe": _read_stripe, "gt": _read_gt,
+}  # fmt: skip
+
+
 _READERS: dict[str, Callable[[_Reader], dict[str, Any]]] = {
     "filter": _read_filter, "sort": _read_sort, "select": _read_columns,
     "drop": _read_columns, "rename": _read_rename, "move": _read_move, "cast": _read_cast,
@@ -859,13 +1137,16 @@ def _record_types(kind: str, params: dict[str, Any], dtypes: dict[str, str]) -> 
 
 
 def _unknown_verb(word: str) -> str:
-    close = difflib.get_close_matches(word.lower(), FORMS, n=1)
+    close = difflib.get_close_matches(word.lower(), [*FORMS, *TABLE_FORMS], n=1)
     hint = f"Did you mean {close[0]}? " if close else ""
-    return f"Unknown step '{word}'. {hint}Steps are: {', '.join(FORMS)}"
+    return (
+        f"Unknown step '{word}'. {hint}Steps are: {', '.join(FORMS)}; and for the table: "
+        f"{', '.join(TABLE_FORMS)}"
+    )
 
 
-def parse_step(line: str, schema: Any = None) -> Step:
-    """The step `line` says (see `FORMS`).
+def parse_step(line: str, schema: Any = None) -> Step | TableStep:
+    """The step `line` says (see `FORMS`), or the table step (see `TABLE_FORMS`).
 
     With the sheet's `schema` ({column: dtype}, or the column names), a bare name matches a
     column ignoring case, `a..b` ranges work, and the step records the columns' types as
@@ -879,10 +1160,14 @@ def parse_step(line: str, schema: Any = None) -> Step:
         raise StepError(f"Write a step, like {FORMS['filter'][1]}")
     m = _PLAIN.match(text)
     verb = m.group().lower() if m else ""
-    if verb not in _READERS:
+    if verb not in _READERS and verb not in _TABLE_READERS:
         raise StepError(_unknown_verb(m.group() if m else text.split()[0]))
     columns, dtypes = _schema_parts(schema)
     reader = _Reader(text, verb, columns, m.end())
+    if verb in _TABLE_READERS:
+        params = _TABLE_READERS[verb](reader)
+        reader.done()
+        return TableStep(verb, params)
     params = _READERS[verb](reader)
     reader.done()
     _record_types(verb, params, dtypes)
@@ -1182,6 +1467,152 @@ def _write_polars(p: dict[str, Any]) -> str:
     return f"polars {_code(p['code'])}"
 
 
+# -- table steps --------------------------------------------------------------------
+
+
+def _write_stub(p: dict[str, Any]) -> str:
+    return f"stub {_name(p['column'])}"
+
+
+def _write_group(p: dict[str, Any]) -> str:
+    return f"group by {_name(p['column'])}"
+
+
+def _write_locale(p: dict[str, Any]) -> str:
+    if not isinstance(p["locale"], str) or not _LOCALE.fullmatch(p["locale"]):
+        raise _NoLine
+    return f"locale {p['locale']}"
+
+
+def _write_title(p: dict[str, Any]) -> str:
+    line = f"title {_text(p['title'])}"
+    return line + (f" subtitle {_text(p['subtitle'])}" if p.get("subtitle") is not None else "")
+
+
+def _write_spanner(p: dict[str, Any]) -> str:
+    return f"spanner {_text(p['label'])} over {_names(p['columns'])}"
+
+
+def _write_label(p: dict[str, Any]) -> str:
+    labels = p["labels"]
+    if not isinstance(labels, dict) or not labels:
+        raise _NoLine
+    return "label " + ", ".join(f"{_name(c)} {_text(t)}" for c, t in labels.items())
+
+
+def _write_place(p: dict[str, Any]) -> str:
+    if p.get("after") is not None:
+        return f"place {_names(p['columns'])} after {_name(p['after'])}"
+    return f"place {_names(p['columns'])} to {_word(p.get('to'), ('first', 'last'))}"
+
+
+def _write_hide(p: dict[str, Any]) -> str:
+    return f"hide {_names(p['columns'])}"
+
+
+def _write_align(p: dict[str, Any]) -> str:
+    align = _word(p["align"], ("left", "center", "right"))
+    if p.get("columns") is None:
+        return f"align {align}"
+    return f"align {_names(p['columns'], KEYWORDS['align'])} {align}"
+
+
+def _write_width(p: dict[str, Any]) -> str:
+    widths = p["widths"]
+    if not isinstance(widths, dict) or not widths:
+        raise _NoLine
+    for width in widths.values():
+        if not isinstance(width, str) or not WIDTH.fullmatch(width):
+            raise _NoLine
+    return "width " + ", ".join(f"{_name(c)} {w}" for c, w in widths.items())
+
+
+def _write_format(p: dict[str, Any]) -> str:
+    kind = _word(p["as"], FORMATS)
+    line = f"format {_names(p['columns'])} {kind}"
+    if p.get("currency") is not None:
+        code = p["currency"]
+        if kind != "currency" or not isinstance(code, str) or not _PLAIN.fullmatch(code):
+            raise _NoLine
+        if code.lower() == "decimals":
+            raise _NoLine
+        line += f" {code}"
+    if p.get("style") is not None:
+        line += f" {_word(p['style'], DATE_STYLES if kind == 'date' else ())}"
+    if p.get("decimals") is not None:
+        line += f" decimals {_whole(p['decimals'])}"
+    if p.get("scaled") is False:
+        line += " unscaled"
+    return line
+
+
+def _write_missing(p: dict[str, Any]) -> str:
+    line = "missing"
+    if p.get("columns") is not None:
+        line += f" {_names(p['columns'], ('as',))}"
+    if p.get("text") is not None:
+        line += f" as {_text(p['text'])}"
+    return line
+
+
+def _write_color(p: dict[str, Any]) -> str:
+    line = f"color {_names(p['columns'], KEYWORDS['color'])}"
+    palette = p.get("palette")
+    if palette is not None:
+        colors = [palette] if isinstance(palette, str) else palette
+        if not isinstance(colors, list) or not colors:
+            raise _NoLine
+        line += " palette " + ", ".join(_text(c) for c in colors)
+    domain = p.get("domain")
+    if domain is not None:
+        if not isinstance(domain, list) or len(domain) != 2:
+            raise _NoLine
+        line += " domain " + ", ".join(_number(d) for d in domain)
+    return line
+
+
+def _write_style(p: dict[str, Any]) -> str:
+    parts = [word for word in ("bold", "italic") if p.get(word) is True]
+    parts += [f"{word} {_text(p[word])}" for word in ("color", "fill") if p.get(word)]
+    if not parts:
+        raise _NoLine
+    line = "style"
+    if p.get("columns") is not None:
+        line += f" {_names(p['columns'], (*_STYLE_WORDS, 'where'))}"
+    line += " " + ", ".join(parts)
+    if p.get("where") is not None:
+        line += f" where {_code(p['where'])}"
+    return line
+
+
+def _write_footnote(p: dict[str, Any]) -> str:
+    line = f"footnote {_text(p['text'])}"
+    if p.get("on") is not None:
+        return line + f" on {_word(p['on'], ('title', 'subtitle'))}"
+    if p.get("columns") is not None:
+        return line + f" on {_names(p['columns'], ('title', 'subtitle'))}"
+    return line
+
+
+def _write_source(p: dict[str, Any]) -> str:
+    return f"source {_text(p['text'])}"
+
+
+def _write_stylize(p: dict[str, Any]) -> str:
+    line = f"stylize {_whole(p['style'])}"
+    return line + (f" {_word(p['color'], STYLIZE_COLORS)}" if p.get("color") is not None else "")
+
+
+def _write_stripe(p: dict[str, Any]) -> str:
+    if p:
+        raise _NoLine
+    return "stripe"
+
+
+def _write_gt(p: dict[str, Any]) -> str:
+    return f"gt {_code(p['code'])}"
+
+
 _WRITERS: dict[str, Callable[[dict[str, Any]], str]] = {
     "filter": _write_filter, "sort": _write_sort, "select": _write_select,
     "drop": _write_drop, "rename": _write_rename, "move": _write_move, "cast": _write_cast,
@@ -1191,6 +1622,14 @@ _WRITERS: dict[str, Callable[[dict[str, Any]], str]] = {
     "bin": _write_bin, "slice": _write_slice, "sample": _write_sample, "join": _write_join,
     "concat": _write_concat, "window_agg": _write_window_agg, "sql": _write_sql,
     "polars": _write_polars,
+    # (Table steps)
+    "stub": _write_stub, "group": _write_group, "locale": _write_locale,
+    "title": _write_title, "spanner": _write_spanner, "label": _write_label,
+    "place": _write_place, "hide": _write_hide, "align": _write_align,
+    "width": _write_width, "format": _write_format, "missing": _write_missing,
+    "color": _write_color, "style": _write_style, "footnote": _write_footnote,
+    "source": _write_source, "stylize": _write_stylize, "stripe": _write_stripe,
+    "gt": _write_gt,
 }  # fmt: skip
 
 
@@ -1212,8 +1651,8 @@ def _canonical(kind: str, params: Mapping[str, Any]) -> dict[str, Any]:
     return out
 
 
-def step_line(step: Step) -> str | None:
-    """The line that says `step` (see `FORMS`), or None if no line does."""
+def step_line(step: Step | TableStep) -> str | None:
+    """The line that says `step` (see `FORMS` and `TABLE_FORMS`), or None if no line does."""
     writer = _WRITERS.get(step.kind)
     if writer is None:
         return None
@@ -1224,7 +1663,7 @@ def step_line(step: Step) -> str | None:
     return None if "\n" in line or "\r" in line else line
 
 
-def exact_line(step: Step) -> tuple[str, dict[str, Any]] | None:
+def exact_line(step: Step | TableStep) -> tuple[str, dict[str, Any]] | None:
     """The step's line and the params it doesn't say (its `EXTRAS`), if the line reads
     back as this very step without the sheet's columns (else None)."""
     line = step_line(step)
@@ -1245,6 +1684,10 @@ def exact_line(step: Step) -> tuple[str, dict[str, Any]] | None:
 # -----------------------------------------------------------------------------
 # Completing a line as it's typed
 # -----------------------------------------------------------------------------
+
+
+#: Every verb's form: the data steps', then the table steps'
+_ALL_FORMS = {**FORMS, **TABLE_FORMS}
 
 
 @dataclass
@@ -1278,11 +1721,11 @@ def complete(text: str, columns: Sequence[str] = ()) -> Completion:
     verb_match = _PLAIN.match(body)
     if not body or (verb_match is not None and verb_match.end() == len(body)):
         typed = body.lower()
-        verbs = [v for v in FORMS if v.startswith(typed)]
+        verbs = [v for v in _ALL_FORMS if v.startswith(typed)]
         completed = next((v for v in verbs if v.startswith(body) and v != body), None)
-        form = FORMS[typed][0] if typed in FORMS else None
+        form = _ALL_FORMS[typed][0] if typed in _ALL_FORMS else None
         if form is None and len(verbs) == 1:
-            form = FORMS[verbs[0]][0]
+            form = _ALL_FORMS[verbs[0]][0]
         return Completion(
             text + completed[len(body) :] if body and completed else None,
             verbs,
@@ -1290,9 +1733,9 @@ def complete(text: str, columns: Sequence[str] = ()) -> Completion:
             len(text) - len(body),
         )
     verb = verb_match.group().lower() if verb_match else ""
-    if verb not in FORMS:
+    if verb not in _ALL_FORMS:
         return Completion()
-    form = FORMS[verb][0]
+    form = _ALL_FORMS[verb][0]
     quote = None
     for ch in segment:  # (Is the line in the middle of quotes?)
         if quote:
@@ -1328,6 +1771,7 @@ __all__ = [
     "EXTRAS",
     "FORMS",
     "KEYWORDS",
+    "TABLE_FORMS",
     "TYPES",
     "Completion",
     "complete",
