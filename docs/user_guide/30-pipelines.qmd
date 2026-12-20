@@ -112,7 +112,9 @@ sweet run sales.sweet.yaml -i sales_2027.csv -o west_2027.parquet
 
 The input can be anything Sweet opens: a file, a URL, or a database's connection string, for a
 pipeline that read a table (the same table, or query, is read from it). A relative path is
-read from the folder you run it in.
+read from the folder you run it in. The pipeline's own source, if it isn't there, is read from
+the pipeline's folder, so a pipeline and its data can travel together (as `sweet demo` reads
+them).
 
 If the input's columns aren't the ones the pipeline was saved with (its `schema`), `sweet run`
 says how, before the result:
@@ -122,9 +124,16 @@ says how, before the result:
   ⚠ column 'sale_id' is Float64 (pipeline expects Int64)
 ```
 
-If a step can't run on it (a column it needs isn't there, say), `sweet run` says why and exits with
-2, writing nothing. `--json` prints the result as JSON instead: the steps, the rows and columns, the
-schema, any differences in the input, and the first rows. See the
+If a step can't run on it (a column it needs isn't there, say), `sweet run` says which step, and
+why, and exits with 2, writing nothing:
+
+```text
+  ⚠ missing input column 'region'
+Error: Step 3 of 3 (select sale_id, region): Column(s) not found: region
+```
+
+`--json` prints the result as JSON instead: the steps, the rows and columns, the schema, any
+differences in the input, and the first rows. See the
 [`sweet run` reference](../reference/cli/run.qmd) for every option.
 
 A pipeline from a database doesn't keep its password: the connection string is saved with
