@@ -110,6 +110,41 @@ async def test_proposal_reviewed_by_the_person(people):
         await client.close()
 
 
+async def test_table_step_proposal_in_the_table_panel(people):
+    """A table step an agent proposes previews in the table panel, and `screen` says what
+    the panel shows, not the table."""
+    app = ViewerApp([str(people)], session="live")
+    async with app.run_test(size=SIZE) as pilot:
+        client = await attach(pilot)
+        await client.call("set_policy", mask="ssn")
+        result = await client.call("propose_step", step="format amount currency USD")
+        assert result["status"] == "proposed"
+        await settle(pilot)
+        await pilot.press("t")
+        await settle(pilot)
+        options = app.steps_panel.option_list
+        options.highlighted = options.option_count - 1  # The proposal
+        await pilot.press("enter")
+        await settle(pilot)
+        text = str(app.table_panel.query_one("#table-text").render())
+        assert "$10.00" in text and "123-45-" in text  # (The person sees it all)
+        screen = await client.call("screen")
+        assert screen["table_panel_open"] and screen["table_panel"].startswith("proposal ")
+        assert SSN not in str(screen)
+        await pilot.press("a")
+        await settle(pilot)
+        assert [s.label for s in app.workspace.table_steps("people")] == [
+            "format amount currency USD"
+        ]
+        assert (await client.call("screen"))["table_panel"] == "every table step"
+        table = await client.call("table")
+        assert "$10.00" in table["table"] and SSN not in table["table"]
+        await client.call("command", command_id="panel.table")  # Agents can close it
+        await settle(pilot)
+        assert not (await client.call("screen"))["table_panel_open"]
+        await client.close()
+
+
 async def test_auto_mode_applies_live(people):
     app = ViewerApp([str(people)], session="live")
     async with app.run_test(size=SIZE) as pilot:
