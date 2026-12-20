@@ -44,6 +44,7 @@ from .policy import (
 )
 from .steps import Step, StepError, frame_schema, parse_dtype, sql_expr
 from .renderers import png_size, render, table_text
+from .rules import RuleChange
 from .table_steps import TableStep, any_step, build_table
 from .text_form import parse_step, split_steps, step_line
 from .view import ROW_ID, TableView
@@ -1075,6 +1076,11 @@ class Session:
         """Add a step (a `Step`, its dict form, or its line). Agents in 'propose' mode
         create a proposal; in 'auto' mode it applies.
 
+        On a sheet with rules (see `Workspace.set_rules`), the result's `rules` say what the
+        step does to them, and an agent's step that breaks an error rule, or makes it worse,
+        doesn't apply in 'auto' mode: it waits for the person, as a proposal (`held`), or,
+        with no viewer to accept it, isn't added.
+
         Args:
             note: A line for the person about the step, kept with it (see `Step.note`).
         """
@@ -1085,7 +1091,17 @@ class Session:
         if note is not None:
             step.note = " ".join(str(note).split())
         diff, preview = self._preview(step, name, None, author, line)
-        if is_agent(author) and self.policy.mode == "propose":
+        proposing = is_agent(author) and self.policy.mode == "propose"
+        guard = [] if proposing else self._guard(step, name)
+        held = is_agent(author) and any(c.blocks for c in guard)
+        if held and self.ui is None:
+            lines = "\n".join(self._guard_lines(guard, name, author))
+            raise SessionError(
+                f"Not applied: it breaks rules the data is checked against\n{lines}\nWith no "
+                "viewer here to accept it anyway, change the step so they hold, or call "
+                "launch_session to propose it to the person."
+            )
+        if proposing or held:
             under = len(self.workspace.pending(name))
             proposal = self.workspace.propose(step, author=author, sheet_name=name)
             self.emit("proposal", sheet=name, proposal=proposal.id, label=step.label, author=author)
@@ -1096,7 +1112,14 @@ class Session:
                 "stacked_on": under,
                 "preview": preview,
             }
-            if self.ui is None:
+            if proposal.guard:
+                result["rules"] = self._guard_lines(proposal.guard, name, author)
+            if held:
+                result["held"] = (
+                    "It breaks rules the data is checked against, so it waits for the person "
+                    "to accept it."
+                )
+            elif self.ui is None:
                 result["note"] = (
                     "Nobody can accept it here: this session has no viewer. Call "
                     "launch_session (or attach, once the person has opened Sweet) to propose "
@@ -1107,7 +1130,30 @@ class Session:
         shows = is_agent(author) and self.demo is not None and hasattr(self.ui, "show_step")
         if shows and isinstance(step, Step):
             self.ui.show_step(name, step, diff)  # (A demonstration shows each change)
-        return {"status": "applied", "step": step.id, "label": step.label, "preview": preview}
+        result = {"status": "applied", "step": step.id, "label": step.label, "preview": preview}
+        if guard:
+            result["rules"] = self._guard_lines(guard, name, author)
+        return result
+
+    def _guard(self, step: Step | TableStep, name: str) -> list[RuleChange]:
+        """What `step` would do to `name`'s rules, applied now (none, if it can't tell)."""
+        if isinstance(step, TableStep) or not self.workspace.rules(name):
+            return []
+        try:
+            return self.workspace.guard(step, sheet_name=name, stacked=False)
+        except (StepError, ValueError, pl.exceptions.PolarsError):
+            return []  # (Applying it fails, and says why)
+
+    def _guard_lines(self, changes: list[RuleChange], name: str, author: str) -> list[str]:
+        """Each of a step's `changes` to the rules in a line, as `author` may see it: a rule
+        that fails for the whole table says why, which can quote its values."""
+        lines = [c.text() for c in changes]
+        if not is_agent(author):
+            return lines
+        return [
+            self._scrub(text, name, [c.rule.name, c.rule.check, c.rule.column or ""], always=True)
+            for c, text in zip(changes, lines)
+        ]
 
     def _apply(
         self, step: Step | TableStep, sheet: str, author: str, *, line: bool = False
