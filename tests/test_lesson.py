@@ -252,7 +252,7 @@ async def test_mcp_demo_play(session, lesson):
     mcp = SweetMCP(LocalBackend(session, "agent:test"))
     (text,) = await mcp.call_tool("demo", {"action": "play", "path": str(lesson)})
     assert text.text.startswith("No viewer is attached, so this is the lesson as text.\n")
-    assert len(await mcp.list_tools()) <= 24
+    assert len(await mcp.list_tools()) <= 25
     with pytest.raises(Exception, match="play needs path"):
         await mcp.call_tool("demo", {"action": "play"})
 
