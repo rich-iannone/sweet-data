@@ -205,9 +205,12 @@ class StepsPanel(Vertical):
         at_step: int | None = None,
         columns: list[list[str] | None] | None = None,
         table: list[TableStep] | None = None,
+        rules: dict[str, tuple[str, str]] | None = None,
     ) -> None:
         """Render the source, steps, and proposals (id, step, author), then the table steps
-        and the table steps proposed. `columns` are each step's input columns, for its SQL.
+        and the table steps proposed. `columns` are each step's input columns, for its SQL,
+        and `rules` what a proposal does to the sheet's rules, by its id: a line, and its
+        style.
 
         The highlight stays where it was, unless a step has come or gone (one accepted,
         say): then it goes to what's shown, the latest step when live."""
@@ -243,6 +246,9 @@ class StepsPanel(Vertical):
             previous, keys = before[proposal_id], "a accept · r reject"
             if previous is not None:
                 keys = f"r reject · a after {numbers[previous]}"
+            if rules and proposal_id in rules:
+                text, style = rules[proposal_id]
+                label.append(f"\n   {text}", style)
             label.append(f"\n   ⏎ preview · {keys}", "dim")
             options.add_option(Option(label))
 
