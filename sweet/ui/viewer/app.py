@@ -7,6 +7,7 @@ journaled step; sorting is a view (it becomes a step when data is saved).
 
 from __future__ import annotations
 
+import asyncio
 import datetime as dt
 import io
 import os
@@ -61,6 +62,8 @@ from ...core.session import Selection, Session
 from ...core.sources import open_sources
 from ...core.stream import LIVE_SEQ, is_stream_target
 from ...session.server import SessionServer
+from ..html import HtmlView
+from ..html import open_browser as browse
 from .command_line import CommandLine
 from .commands import COMMANDS, COMMANDS_BY_ID, SweetCommands, bindings
 from .data_view import DataView, format_value, short_type
@@ -133,12 +136,12 @@ class ViewerApp(App):
     #: drawer over the grid instead (one at a time).
     GRID_MIN_WIDTH = 40
 
-    #: Commands only the person may run (agents get an error). The clipboard is theirs, and
-    #: SQL in a database would read around the columns masked from agents.
+    #: Commands only the person may run (agents get an error). The clipboard is theirs (and
+    #: the browser), and SQL in a database would read around the columns masked from agents.
     HUMAN_ONLY = frozenset(
         {"preview.accept", "preview.reject", "agent.mode", "agent.stop", "policy.mask_column",
          "policy.mask_pii", "demo.resume", "app.quit", "file.open", "file.database",
-         "file.query", "file.save", "edit.copy", "edit.paste", "table.column"}
+         "file.query", "file.save", "edit.copy", "edit.paste", "table.column", "view.html"}
     )  # fmt: skip
     #: Commands that change data (agents need 'auto' mode)
     DATA_COMMANDS = frozenset(
@@ -208,6 +211,7 @@ class ViewerApp(App):
             policy.mask_pii = True
         self.session = Session(self.workspace, policy=policy, ui=self, name=session or "sweet")
         self.server: SessionServer | None = None
+        self.html_view: HtmlView | None = None  # (Started by B)
         self.views: dict[str, TableView] = {}
         self.sheet: str | None = None
         self._tab_sheets: dict[str, str] = {}  # tab id -> sheet name
@@ -341,6 +345,8 @@ class ViewerApp(App):
         self._update_agent_strip()
 
     async def on_unmount(self) -> None:
+        if self.html_view is not None:
+            await self.html_view.stop()
         if self.server is not None:
             await self.server.stop()
 
@@ -826,6 +832,53 @@ class ViewerApp(App):
         if column in self.grid.columns:
             self.grid.move_cursor(column=column)
             self.grid.focus()
+
+    def goto(self, sheet: str, *, row: int | None = None, column: str | None = None) -> None:
+        """Show `sheet`, and move the cursor to `row` (a position in the view) and `column`
+        (where they're given): the HTML view's clicks (see `Session.goto`)."""
+        if sheet not in self.views:
+            return
+        if sheet != self.sheet:
+            self.show_sheet(sheet)
+        if column is not None and column not in self.grid.columns:
+            column = None
+        if row is not None or column is not None:
+            self.grid.move_cursor(row=row, column=column)
+
+    # -- the HTML view ----------------------------------------------------------------
+
+    def open_browser(self, url: str) -> bool:
+        """Open `url` in the person's browser, if there's one here (not over SSH, say).
+        (Tests and the demo recorder put something else here.)"""
+        return browse(url)
+
+    async def action_html_view(self) -> None:
+        """Open the HTML view: the sheet in a browser, following the viewer (B). Over SSH,
+        say where it is, to forward its port."""
+        if self.html_view is None:
+            try:
+                view = HtmlView(self.session)
+                await view.start()
+            except (OSError, ValueError) as e:  # (The port's taken, or SWEET_HTML_PORT is bad)
+                self.notify(f"The HTML view can't start: {e}", severity="error", timeout=10)
+                return
+            self.html_view = view
+        view = self.html_view
+        if await asyncio.to_thread(self.open_browser, view.launcher()):
+            self.notify(
+                "Opened the HTML view in the browser: it follows the viewer, and a click there "
+                "moves the cursor here",
+                timeout=6,
+            )
+            return
+        port = view.port
+        self.notify(
+            f"The HTML view is at {escape(view.url)}\n"
+            f"Over SSH, forward its port to open it there: ssh -L {port}:127.0.0.1:{port} HOST, "
+            f"or rex forward open {escape(view.url)}",
+            title="HTML view",
+            timeout=30,
+        )
 
     def action_goto_row(self) -> None:
         view = self.view
@@ -3052,6 +3105,8 @@ class ViewerApp(App):
             }
         if not self.command_line.has_class("hidden"):
             state["command_line"] = self.command_line.input.value
+        if self._pending is not None and self._pending[0] in ("proposal", "table"):
+            state["proposal"] = self._pending[1]  # (The proposal previewed)
         if not self.table_panel.has_class("hidden") and self.sheet:
             # (What the panel shows, not the table: an agent's `table` masks its values)
             pending = self._pending
