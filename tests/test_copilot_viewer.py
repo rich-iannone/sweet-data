@@ -72,7 +72,7 @@ async def test_masking_from_the_viewer(people):
         client = await attach(pilot)
         assert SSN in (await client.call("view"))["markdown"]  # Masking is off by default
         app.grid.move_cursor(column="ssn")
-        assert app.grid.render_line(1).text.count("PII?") == 1  # Detected, not masked
+        assert app.grid.render_line(1).text.count("PII?") == 2  # (name and ssn) Not masked
         await pilot.press("m")
         await settle(pilot)
         assert "🔒" in app.grid.render_line(1).text
@@ -217,6 +217,36 @@ async def test_demo_shows_each_proposal_with_its_caption(people):
         await settle(pilot)
         status = await client.call("status")
         assert status["control"] == "shared" and app.screen_state()["mode"] == "live"
+        await client.call("end_demo")
+        await client.close()
+
+
+async def test_a_and_r_decide_a_demos_step_and_go_on(people):
+    """They used to decide it, but the agent waited on: only space let it go on."""
+    app = ViewerApp([str(people)], session="live")
+    async with app.run_test(size=SIZE) as pilot:
+        client = await attach(pilot)
+        await client.call("start_demo", mode="step")
+        steps = ["filter amount > 0", "sort amount desc", "rename name to who"]
+        task = asyncio.ensure_future(client.call("propose_step", step=steps[0]))
+        await settle(pilot, 0.2)
+        await pilot.press("a")  # (Nothing to accept yet: it shows the first)
+        await asyncio.wait_for(task, 2)
+        for step, key in zip(steps[1:], "ar"):  # (Accepts the filter, rejects the sort)
+            task = asyncio.ensure_future(client.call("propose_step", step=step))
+            await settle(pilot, 0.2)
+            await pilot.press(key)
+            await asyncio.wait_for(task, 2)
+            await settle(pilot)
+        state = app.screen_state()
+        assert state["steps"] == ["filter amount > 0"]
+        assert state["caption"] == "rename name -> who: renames name to who"
+        await pilot.press("r")  # (Rejects the rename, with nothing waiting)
+        await settle(pilot)
+        status = await client.call("status")
+        state = app.screen_state()
+        assert state["steps"] == ["filter amount > 0"] and state["mode"] == "live"
+        assert status["control"] == "shared"
         await client.call("end_demo")
         await client.close()
 
