@@ -53,7 +53,6 @@ from .create import inline_code, inline_sql, is_inline, read_inline
 from .io import READERS, format_for_path, read_file
 from .steps import STEP_TYPES, NotExportable, Step, StepError, q
 from .table_steps import (
-    LATER_SUFFIXES,
     TableStep,
     is_table_path,
     python_table,
@@ -155,11 +154,6 @@ class Pipeline:
         table_steps = self.active_table if table else []
         # (A table's file is the table, with table steps or without, as in `sweet do -o`)
         saves_table = table and bool(output) and is_table_path(output, bool(table_steps))
-        if saves_table and Path(output).suffix.lower() in LATER_SUFFIXES:
-            raise NotExportable(
-                f"Sweet can't save a table as {Path(output).suffix.lower()} yet: save it as "
-                ".svg or .html, or compile to R, whose gt can"
-            )
         imports, load = self._load_code("df")
         if any(s.kind == "sql" for s in steps):
             imports.append("import duckdb")
