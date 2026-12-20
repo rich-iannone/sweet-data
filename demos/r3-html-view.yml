@@ -1,0 +1,109 @@
+title: "R3, PR 4: the HTML view"
+summary: >
+  `B` opens the viewer's session in the browser, as a page that follows the viewer: the grid
+  (the rows on the viewer's screen and the ones after, the cursor, the selection, and agents'
+  highlights), the sheet's steps and the proposals waiting, each with a diff of the rows it
+  changes, and the table the table steps make, as Great Tables' HTML. The page changes as
+  the viewer does, and a click on a cell there moves the viewer's cursor; edits stay in the
+  viewer. The page's server is in the viewer, on 127.0.0.1 at a free port (or
+  `SWEET_HTML_PORT`), with a token in its link, and takes requests only for this machine and
+  from its own page. Over SSH, `B` says the link, and how to forward its port. Before (main),
+  there was no HTML view, and `B` did nothing. The recorder shoots the page in headless
+  Chrome, and each still shows it beside the terminal.
+base: main
+data: data.py
+
+scenes:
+  - id: follow
+    title: "`B` opens the page, which follows the viewer"
+    note: >
+      240 sales lines. `B` opens the HTML view in the browser; sorting moves the page with
+      the viewer, and a click in the page moves the viewer's cursor.
+    size: [110, 30]
+    open: [sales.csv]
+    steps:
+      - press: down down down right right right
+        still: false
+      - press: B
+        browser: true
+        caption: >
+          `B` opens the HTML view in the browser (here, headless Chrome). The page shows the
+          sheet as the viewer does, with the cursor on the same cell (rep 4, row 4), a bar
+          beside the numbers of the rows on the viewer's screen, and each column's type and
+          sparkline. Before, `B` did nothing
+        highlight:
+          - match: "Opened the HTML view in the browser.*"
+      - press: right S
+        browser: true
+        caption: >
+          `S` sorts by revenue, descending, and the page follows: its bar says how the sheet
+          is sorted, and its grid is in the same order, with the cursor where the viewer's is
+        highlight:
+          - column: revenue
+      - browser: {click: "#grid tr[data-r='7'] td[data-name='region']"}
+        caption: >
+          A click on a cell in the page (row 8's region) moves the viewer's cursor to it.
+          That's all the page can change: edits stay in the viewer
+        highlight:
+          - match: "row 8 · region str = North"
+
+  - id: steps
+    title: Steps, proposals, and their diffs
+    note: >
+      A step of the person's, a proposal and a highlight of an agent's, and the viewer
+      previewing the proposal. The page has them all: the steps, the proposal with a diff of
+      the rows it changes, and the highlight with its note.
+    size: [110, 30]
+    open: [sales.csv]
+    steps:
+      - press: right f
+        still: false
+      - agent:
+          - propose_step: {step: "filter revenue >= 300", note: "Small sales are tests"}
+          - highlight: {row: 2, column: revenue, color: red, note: "The lowest in the North?"}
+        still: false
+      - press: B
+        browser: true
+        caption: >
+          The page lists the sheet's steps (`f` kept the North's rows) and the agent's
+          proposal, with its note, what it would do, and a few of the rows it removes, struck
+          through. The agent's highlight is red in the grid, under the cursor (its note shows
+          on hover)
+        highlight:
+          - match: "agent:claude: The lowest"
+      - press: t
+        still: false
+      - press: enter
+        browser: true
+        caption: >
+          Previewing the proposal in the steps panel: the page's bar says so, the proposal
+          is marked as the one in the preview, and the grid strikes through the rows it
+          would remove, as the viewer's does
+        highlight:
+          - match: "PREVIEW"
+
+  - id: table
+    title: The table, as Great Tables makes it
+    note: >
+      Table steps on the sales: totals by region with a title, labels, and dollars. The page
+      shows the table panel's table as HTML, as it's published, beside the steps.
+    size: [110, 30]
+    open: [sales.csv]
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue |
+          title 'Revenue by region' | label revenue 'Revenue', sales 'Sales' | format
+          revenue currency USD decimals 0
+        still: false
+      - press: enter
+        still: false
+      - press: B
+        browser: {size: [1100, 640]}
+        caption: >
+          The page shows the table the table steps make (T1 to T3), as Great Tables' HTML in
+          its own colors, from the first 20 rows as the table panel makes it, under the
+          sheet's steps
+        highlight:
+          - match: "Revenue by region"
