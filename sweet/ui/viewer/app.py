@@ -12,7 +12,7 @@ import io
 import os
 import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -20,10 +20,11 @@ from typing import Any
 import polars as pl
 from rich.markup import escape
 from textual import events, work
-from textual.app import App, ComposeResult
+from textual.app import App, ComposeResult, SystemCommand
 from textual.containers import Horizontal
 from textual.events import Resize
 from textual.notifications import Notification
+from textual.screen import Screen
 from textual.widget import Widget
 from textual.widgets import Input, Static, Tab, Tabs
 
@@ -56,7 +57,7 @@ from .commands import COMMANDS, COMMANDS_BY_ID, SweetCommands, bindings
 from .data_view import DataView, format_value, short_type
 from .find import FindBar
 from .footer import Footer
-from .forms import CastForm, DedupeForm, FillForm, suggest_numbers, suggest_type
+from .forms import CastForm, DedupeForm, FillForm, suggest_cast, suggest_type
 from .panels import ConfirmScreen, Inspector, OverviewScreen, PromptScreen, QuitScreen
 from .paste import PasteScreen, cell_columns, row_columns
 from .steps_panel import ComposerScreen, StepsPanel
@@ -180,10 +181,7 @@ class ViewerApp(App):
         # None means no socket server, e.g. in tests)
         self.session_name = session
         if policy is None:
-            try:
-                policy = Policy.discover() or Policy()
-            except (OSError, ValueError):
-                policy = Policy()
+            policy = read_policy()
         if mask_pii:
             policy.mask_pii = True
         self.session = Session(self.workspace, policy=policy, ui=self, name=session or "sweet")
@@ -216,6 +214,13 @@ class ViewerApp(App):
         # as a pipeline that replays it; None for pasted data that's never been saved
         self._saved: dict[str, tuple[str, ...] | None] = {}
         self._quit_confirm: QuitScreen | None = None  # Asking to quit without saving
+
+    def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
+        """Textual's palette commands, but for two Sweet has its own of: Quit (`q`, which
+        asks about unsaved steps first), and Keys (the palette gives each command's key)."""
+        for command in super().get_system_commands(screen):
+            if command.title not in ("Quit", "Keys"):
+                yield command
 
     # -- layout -------------------------------------------------------------------
 
@@ -1520,11 +1525,8 @@ class ViewerApp(App):
         schema = self.view.schema
         sample = self.view.cached_chunk(0)
         suggestion, numbers = None, False
-        if len(columns) == 1 and sample is not None and schema[columns[0]] == pl.String:
-            suggestion = suggest_type(sample[columns[0]])
-            if suggestion is None:
-                suggestion = suggest_numbers(sample[columns[0]])
-                numbers = suggestion is not None
+        if sample is not None and all(schema[c] == pl.String for c in columns):
+            suggestion, numbers = suggest_cast([sample[c] for c in columns])
         dtypes = [schema[c] for c in columns]
         self.push_screen(
             CastForm(columns, dtypes, self._form_preview, suggestion=suggestion, numbers=numbers),
@@ -2204,11 +2206,17 @@ class ViewerApp(App):
         done, total = len(lesson.shown), len(lesson.steps)
         if done == total:
             message = f"Lesson done: the sheet keeps its {_plural(done, 'step')}"
+        elif done:
+            kept = "it" if done == 1 else f"the {done} steps"
+            message = f"Left the lesson after step {done} of {total}: the sheet keeps {kept}"
         else:
-            message = f"Left the lesson after {done} of {_plural(total, 'step')}"
-            message += ": the sheet keeps them" if done else ""
+            message = f"Left the lesson before step 1 of {total}"
         if done:
-            message += " · u undoes one, and p saves them as a pipeline"
+            message += (
+                " · u undoes it, and p saves it as a pipeline"
+                if done == 1
+                else " · u undoes one, and p saves them as a pipeline"
+            )
         self.notify(message, timeout=8)
 
     def _branch(self, index: int) -> None:
@@ -2251,6 +2259,8 @@ class ViewerApp(App):
                 continue
             if not self.workspace.refresh_live(name):
                 continue
+            if view is self.view:
+                self.grid.hold_rows()
             view.invalidate(stats=refresh_stats, count=True)
             if view is self.view:
                 rows = view.row_count()  # Before reload, so the scroll area fits the new rows
@@ -2531,8 +2541,8 @@ class ViewerApp(App):
 
     def on_key(self, event) -> None:
         """In a lesson, space shows the next step and backspace goes back. During demos,
-        space accepts a proposal previewed and lets the agent go on, +/- change speed, and
-        other keys (but a and r, which decide proposals) take control.
+        space (or a) accepts a proposal previewed and lets the agent go on, r rejects it and
+        lets the agent go on, +/- change speed, and other keys take control.
 
         (Space, +, = and backspace are also commands; in a lesson or a demo they're its.)
         """
@@ -2550,9 +2560,12 @@ class ViewerApp(App):
         stepping = session.demo["mode"] == "step" and session.control != "human"
         pending = self._pending
         proposal = pending is not None and pending[0] == "proposal"
-        if event.key == "space" and (stepping or proposal):
+        # (a accepts as space does; r rejects a proposal, and lets the agent go on too)
+        if (event.key in ("space", "a") and (stepping or proposal)) or (
+            event.key == "r" and proposal
+        ):
             if proposal:
-                self.action_accept()
+                self.action_reject() if event.key == "r" else self.action_accept()
             if stepping:
                 session.advance()
             event.prevent_default()
@@ -2768,6 +2781,28 @@ def _has_terminal() -> bool:
     return os.isatty(0) and os.isatty(2)  # (Textual reads keys from stdin, draws on stderr)
 
 
+class BadPolicy(ValueError):
+    """`.sweet/policy.yaml` can't be read. The viewer doesn't open without it, since that
+    would show the columns it masks."""
+
+
+def read_policy() -> Policy:
+    """`.sweet/policy.yaml`, from the working directory or a parent, or the default policy
+    when there's none.
+
+    Raises:
+        BadPolicy: When there's one and it can't be read.
+    """
+    path = Policy.find()
+    try:
+        return Policy.load(path) if path else Policy()
+    except (OSError, ValueError) as e:
+        raise BadPolicy(
+            f"Can't read {path}: {e}. The viewer won't open without its masks: fix the file, "
+            "or move it aside"
+        ) from e
+
+
 def run_viewer(
     targets: list[str],
     *,
@@ -2783,8 +2818,10 @@ def run_viewer(
     """Open the viewer on `targets`.
 
     Raises:
+        BadPolicy: When `.sweet/policy.yaml` can't be read.
         NoTerminal: With no terminal (stdin and stderr) to run in.
     """
+    policy = read_policy()
     if not _has_terminal():
         first = targets[0] if targets else ""
         if re.fullmatch(r"[a-z][a-z-]*", first) and not Path(first).exists():  # (A typo)
@@ -2798,6 +2835,7 @@ def run_viewer(
         lazy=lazy,
         session=session,
         mask_pii=mask_pii,
+        policy=policy,
         follow=follow,
         stdin_fd=stdin_fd,
         new_sheet=new_sheet,
@@ -2805,4 +2843,4 @@ def run_viewer(
     ).run()
 
 
-__all__ = ["NoTerminal", "ViewerApp", "run_viewer"]
+__all__ = ["BadPolicy", "NoTerminal", "ViewerApp", "read_policy", "run_viewer"]
