@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 from sweet.cli import main
-from sweet.core.text_form import FORMS
+from sweet.core.text_form import FORMS, TABLE_FORMS
 from sweet.session.mcp import PARAM_HELP, TOOLS, _for_readers
 from sweet.ui.viewer.commands import COMMANDS
 
@@ -222,3 +222,8 @@ def test_keys_page_has_every_key():
 def test_steps_as_lines_has_every_verb():
     text = (DOCS / "user_guide/21-steps-as-lines.qmd").read_text()
     assert [verb for verb in FORMS if f"<td><code>{verb}</code></td>" not in text] == []
+
+
+def test_tables_has_every_table_verb():
+    text = (DOCS / "user_guide/27-tables.qmd").read_text()
+    assert [verb for verb in TABLE_FORMS if f"<td><code>{verb}</code></td>" not in text] == []
