@@ -34,6 +34,7 @@ from typing import Any, ClassVar
 import polars as pl
 
 from .registry import Registry
+from .renderers import renderer_for
 from .steps import (
     _SAFE_BUILTINS,
     STEP_TYPES,
@@ -51,14 +52,8 @@ TABLE_ID = "sweet-table"
 TABLE_ROWS = 1_000
 #: Rows a table step is tried on as it's added, to catch what only rendering finds
 CHECK_ROWS = 20
-#: What a table is saved as, by suffix. (An .xlsx is the table only when there are table
-#: steps: otherwise it's the data, as a spreadsheet.)
-TABLE_SUFFIXES = (
-    ".html", ".htm", ".tex", ".typ", ".rtf", ".svg", ".txt", ".docx", ".pptx", ".xlsx",
-)  # fmt: skip
-#: Suffixes Sweet can't save a table as yet (but R's gt can)
-LATER_SUFFIXES = (".png", ".pdf")
-#: Suffixes R's gt saves a table as (`gtsave`)
+#: Suffixes R's gt saves a table as (`gtsave`). (What Sweet saves one as is its renderers':
+#: see `sweet.core.renderers`.)
 R_SUFFIXES = (".html", ".htm", ".rtf", ".docx", ".tex", ".ltx", ".png", ".pdf")
 
 #: Number formats (`format`)
@@ -1366,45 +1361,6 @@ def check_step(frame: Frame, steps: list[TableStep], step: TableStep) -> None:
         raise
 
 
-def table_text(table: Any, *, width: int | None = None, color: bool = False) -> str:
-    """The table drawn in text (with box drawing), at most `width` columns wide. With
-    `color`, cells have their fills (a `color` step's, or `stripe`'s) as well as their text
-    colors."""
-    import gridwell
-
-    options: dict[str, Any] = {"color": color, "background_colors": color}
-    if width:
-        options["max_width"] = width
-    text = gridwell.Table.from_gt(table).render_ansi(**options).rstrip("\n")
-    return _readable(text) if color else text
-
-
-_SGR = re.compile(r"\x1b\[([0-9;]*)m")
-
-
-def _readable(text: str) -> str:
-    """Give a fill with no text color of its own (`style fill 'lightyellow'`, say) black or
-    white text, whichever reads on it: else it's the terminal's, which may not."""
-    out, at, fg = [], 0, False
-    for m in _SGR.finditer(text):
-        out.append(text[at : m.start()])
-        at = m.end()
-        codes = m.group(1)
-        if codes in ("", "0", "39"):
-            fg = False
-        elif codes.startswith("38;") or re.fullmatch(r"3[0-7]|9[0-7]", codes):
-            fg = True
-        out.append(m.group(0))
-        fill = re.fullmatch(r"48;2;(\d+);(\d+);(\d+)", codes)
-        if fill and not fg and not re.match(r"\x1b\[38;", text[at:]):
-            r, g, b = (int(n) for n in fill.groups())
-            light = 0.299 * r + 0.587 * g + 0.114 * b > 140
-            out.append("\x1b[38;2;0;0;0m" if light else "\x1b[38;2;255;255;255m")
-            fg = True
-    out.append(text[at:])
-    return "".join(out)
-
-
 def table_warning(rows: int) -> str | None:
     """What to say about a table of `rows` rows, if it's long for a presentation table."""
     if rows <= TABLE_ROWS:
@@ -1416,34 +1372,13 @@ def table_warning(rows: int) -> str | None:
 
 
 def is_table_path(path: str | Path, has_steps: bool) -> bool:
-    """Whether a file at `path` is the table rather than the data. An .xlsx is the table
-    only if there are table steps."""
+    """Whether a file at `path` is the table rather than the data (a renderer saves it).
+    An .xlsx is the table only if there are table steps: else it's the data, as a
+    spreadsheet."""
     suffix = Path(str(path)).suffix.lower()
     if suffix == ".xlsx":
         return has_steps
-    return suffix in TABLE_SUFFIXES or suffix in LATER_SUFFIXES
-
-
-def save_table(table: Any, path: str | Path) -> Path:
-    """Save a GT table at `path`, as its suffix says: HTML from GT; LaTeX, Typst, RTF,
-    SVG, text, Word, PowerPoint, and Excel through gridwell."""
-    path = Path(path)
-    suffix = path.suffix.lower()
-    if suffix in LATER_SUFFIXES:
-        raise StepError(f"Sweet can't save a table as {suffix} yet: save it as .svg or .html")
-    if suffix not in TABLE_SUFFIXES:
-        raise StepError(
-            f"A table is saved as {', '.join(TABLE_SUFFIXES)}, "
-            f"not {suffix or 'a file without a suffix'}"
-        )
-    path.parent.mkdir(parents=True, exist_ok=True)
-    if suffix in (".html", ".htm"):
-        path.write_text(table.as_raw_html(make_page=True), encoding="utf-8")
-    else:
-        import gridwell
-
-        gridwell.Table.from_gt(table).save(str(path))
-    return path
+    return renderer_for(path) is not None
 
 
 # -----------------------------------------------------------------------------
@@ -1471,11 +1406,11 @@ def python_table(steps: list[TableStep], output: str | None = None) -> tuple[lis
         lines += [f"    {call}" for call in calls]
     lines.append(")")
     if output is not None:
-        if Path(output).suffix.lower() in (".html", ".htm"):
-            lines.append(f"table.write_raw_html({_python(output)}, make_page=True)")
-        else:
-            imports.append("import gridwell")
-            lines.append(f"gridwell.Table.from_gt(table).save({_python(output)})")
+        renderer = renderer_for(output)
+        if renderer is None:
+            raise StepError(f"A table isn't saved as {Path(output).suffix or 'that'}")
+        imports += renderer.imports
+        lines.append(renderer.python.format(path=_python(output)))
     return imports, lines
 
 
