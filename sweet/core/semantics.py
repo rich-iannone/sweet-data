@@ -150,6 +150,8 @@ _IP_RE = re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$")
 _UUID_RE = re.compile(r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE)
 _JSON_RE = re.compile(r"^\s*[\{\[]")
 _ZIP_RE = re.compile(r"^\d{5}(-\d{4})?$")
+_DATE_RE = re.compile(r"^(\d{4}[-/]\d{1,2}[-/]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{4})$")
+_DATETIME_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}")
 
 
 def _sample_values(series: pl.Series, n: int = 100) -> list[str]:
@@ -207,6 +209,15 @@ def _infer_from_content(series: pl.Series) -> tuple[SemanticType, float] | None:
         ratio = _match_ratio(values, _IP_RE)
         if ratio > 0.7:
             return SemanticType.IP_ADDRESS, min(ratio, 0.95)
+
+        # (Dates before zips and phones, whose digits and dashes they'd pass for)
+        ratio = _match_ratio(values, _DATETIME_RE)
+        if ratio > 0.7:
+            return SemanticType.DATETIME, min(ratio, 0.9)
+
+        ratio = _match_ratio(values, _DATE_RE)
+        if ratio > 0.7:
+            return SemanticType.DATE, min(ratio, 0.9)
 
         ratio = _match_ratio(values, _ZIP_RE)
         if ratio > 0.6:
