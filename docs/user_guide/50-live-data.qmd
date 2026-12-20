@@ -12,7 +12,7 @@ program, or a WebSocket feed. The sheet grows as rows come in, and everything el
 as on any sheet. You can stop it to look closer, and have Sweet tell you when a new row breaks a
 rule you give it.
 
-{{< termshow file="assets/termshow/live.termshow.json" autoplay="false" loop="true" poster="23.6" >}}
+{{< termshow file="assets/termshow/live.termshow.json" autoplay="false" loop="true" poster="21.5" >}}
 
 ## Following a feed
 
@@ -104,7 +104,7 @@ the share of a column's values that are null, or its mean:
 
 ```text
 null rate on temp_c rose from 0% to 8% over the last 100 rows
-mean of temp_c moved from 21.4 to 27.9 (+30%) over the last 1,000 rows
+mean of temp_c rose from 21.4 to 27.9 (+30%) over the last 1,000 rows
 ```
 
 A drift alert fires once when the statistic moves away, and not again until it's come back
