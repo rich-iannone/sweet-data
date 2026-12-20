@@ -8,7 +8,6 @@ the verbs, then the sheet's columns and the words of the verb's form (see
 
 from __future__ import annotations
 
-from rich.markup import escape
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
@@ -17,6 +16,7 @@ from textual.suggester import Suggester
 from textual.widgets import Input, Label, Static
 
 from ...core.text_form import Completion, complete
+from .markup import escape
 
 START_HINT = (
     "Write a step, like filter revenue > 0 (or a row number to go to) · "
@@ -84,19 +84,26 @@ class CommandLine(Vertical):
     def compose(self) -> ComposeResult:
         with Horizontal():
             yield Label(":")
-            yield Input(id="line-input", compact=True, suggester=_Ghost(self))
+            # (Not selecting the line on focus: a line written for the person, by T, say,
+            # is to finish, not to type over)
+            yield Input(
+                id="line-input", compact=True, suggester=_Ghost(self), select_on_focus=False
+            )
         yield Static(START_HINT, id="line-hint", markup=True)
 
     @property
     def input(self) -> Input:
         return self.query_one("#line-input", Input)
 
-    def open(self, columns: list[str]) -> None:
-        """Show the bar, empty, completing the sheet's `columns`."""
+    def open(self, columns: list[str], value: str = "", cursor: int | None = None) -> None:
+        """Show the bar, completing the sheet's `columns`: empty, or with `value` written
+        and the cursor at `cursor` (else at its end)."""
         self.columns = list(columns)
         self.remove_class("hidden")
         self._at, self._draft = len(self.history), ""
-        self._set("")
+        self._set(value)
+        if cursor is not None:
+            self.input.cursor_position = cursor
         self.input.focus()
 
     def close(self) -> None:
