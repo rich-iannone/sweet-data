@@ -7,7 +7,14 @@ import pytest
 
 from sweet.ui.viewer import ViewerApp
 from sweet.ui.viewer.data_view import DataView
-from sweet.ui.viewer.forms import CastForm, DedupeForm, FillForm, suggest_numbers, suggest_type
+from sweet.ui.viewer.forms import (
+    CastForm,
+    DedupeForm,
+    FillForm,
+    suggest_cast,
+    suggest_numbers,
+    suggest_type,
+)
 from sweet.ui.viewer.panels import ConfirmScreen, PromptScreen
 
 from .test_viewer import N, SIZE, answer_prompt, settle, trips  # noqa: F401
@@ -333,6 +340,40 @@ def test_suggest_numbers():
     assert suggest_numbers(pl.Series(["abc", "$1"])) is None
     assert suggest_numbers(pl.Series([None], dtype=pl.String)) is None
     assert suggest_numbers(pl.Series([1, 2])) is None
+
+
+def test_suggest_cast():
+    """For several columns, the guess for one, if they agree."""
+    money, count = pl.Series(["$1,234.50", "$3"]), pl.Series(["1", "2"])
+    assert suggest_cast([money]) == ("Float64", True)
+    assert suggest_cast([money, pl.Series(["$5", None])]) == ("Float64", True)
+    assert suggest_cast([count, pl.Series(["1.5"])]) == ("Float64", False)
+    assert suggest_cast([count, pl.Series(["$7"])]) == ("Int64", True)
+    assert suggest_cast([pl.Series(["2026-01-01"])] * 2) == ("Date", False)
+    assert suggest_cast([count, pl.Series(["2026-01-01"])]) == (None, False)
+    assert suggest_cast([money, pl.Series(["x"])]) == (None, False)
+
+
+async def test_casting_several_columns_reads_numbers_in_text(tmp_path):
+    """Two columns of money started at Float64 with "Numbers in text" unticked."""
+    path = tmp_path / "invoice.csv"
+    pl.DataFrame({"amount": ["$1,234.50", "$12"], "discount": ["$5", None]}).write_csv(path)
+    app = ViewerApp([str(path)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.grid.move_cursor(column="amount")
+        await pilot.press("shift+right", "C")
+        await settle(pilot)
+        form = app.screen
+        assert "their values look like numbers in text (Float64)" in str(
+            form.query_one(".hint").render()
+        )
+        assert form.query_one("#cast-numbers").value
+        await pilot.press("ctrl+s")
+        await settle(pilot)
+        await pilot.press("a")
+        await settle(pilot)
+        assert app.workspace.df.rows() == [(1234.5, 5.0), (12.0, None)]
 
 
 async def test_cast_reads_numbers_in_text(tmp_path):
