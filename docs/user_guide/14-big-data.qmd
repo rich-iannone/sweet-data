@@ -76,4 +76,7 @@ sweet peek trips.parquet
 sweet do trips.parquet "filter fare > 50 | aggregate by borough: trips = count()"
 ```
 
+To show a result, they collect only the rows they show, and count the rest. `sweet do` and
+`sweet run` take `--lazy` and `--eager`, as the viewer does.
+
 See [In the shell](32-in-the-shell.qmd).
