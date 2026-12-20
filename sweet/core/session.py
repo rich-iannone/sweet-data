@@ -874,7 +874,8 @@ class Session:
         self, frame: Any, steps: list[TableStep], name: str, author: str, rows: int = 20
     ) -> dict[str, Any]:
         """The table `steps` make of `frame`'s first `rows`, drawn in text; for agents,
-        with masked values masked."""
+        with masked values masked (and the labels of the steps on masked columns, under
+        `left_out`, when the table is drawn without them)."""
         head = frame.head(rows)
         head = head.collect() if isinstance(head, pl.LazyFrame) else head
         out: dict[str, Any] = {}
@@ -901,6 +902,8 @@ class Session:
                 error = error or e
         else:
             raise SessionError(str(error))
+        if attempt is not steps:
+            out["left_out"] = [s.label for s in steps if s.enabled and s not in attempt]
         out["rows_shown"] = head.height
         return out
 
