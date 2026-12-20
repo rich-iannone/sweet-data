@@ -77,12 +77,18 @@ sweet do sales.csv "filter region = 'West' | aggregate by month: revenue = sum(r
 ```
 
 `sweet do sales.csv`, with no steps, lists how each step is written. A database's table is
-named with `--table`, and `-` reads what's piped in:
+named with `--table`, and `-` reads what's piped in. `-o -` writes the rows to stdout, as CSV
+(or in the format `--to` names), and says what it did on stderr:
 
 ```bash
 sweet do shop.duckdb --table orders "aggregate by status: orders = count()"
 curl -s https://example.com/orders.csv | sweet do - "filter quantity > 10" -o big.parquet
+sweet do sales.csv "filter revenue > 900" -o - --to ndjson | jq -r .rep
 ```
+
+A big file is read lazily (`--eager` reads it into memory first, and `--lazy` doesn't, however
+small it is). Without `-o`, the rows shown are the only ones collected, and the rest are only
+counted. `sweet run` takes `-o -`, `--to`, `--lazy`, and `--eager` too.
 
 [Steps as lines](21-steps-as-lines.qmd) has every step's form.
 
@@ -117,7 +123,8 @@ sweet query sales.csv "SELECT * FROM sales WHERE revenue > 900" -e best.parquet
 
 - `sweet profile` prints each column's type and how many nulls it has, then the first rows.
 - `sweet scan` prints statistics for each column: how many values are missing and how many are
-  unique, and for numbers, their mean, spread, range, and median.
+  unique, and for numbers, their mean, spread, range, and median (for text, the range of its
+  lengths).
 - `sweet describe` says what's in a table, in a paragraph:
 
 ```text
