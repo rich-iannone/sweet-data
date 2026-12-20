@@ -211,6 +211,62 @@ def sales(path: Path, n: int = 240) -> None:
     ).write_csv(path)
 
 
+def sales_v2(path: Path) -> None:
+    """Next month's `sales`: sale 1 gone, sale 3's rep changed, and a sale 241."""
+    sales(path)
+    df = pl.read_csv(path).filter(pl.col("sale_id") != 1)
+    df = df.with_columns(
+        rep=pl.when(pl.col("sale_id") == 3).then(pl.lit("rep 13")).otherwise(pl.col("rep"))
+    )
+    new = {"sale_id": [241], "region": ["West"], "month": ["2026-07"], "rep": ["rep 2"]}
+    pl.concat([df, pl.DataFrame({**new, "revenue": [640]})]).write_csv(path)
+
+
+def sales_rules(path: Path) -> None:
+    """Checks on `sales`, two of them misspelled (`positive` isn't one, nor is `uniqe`)."""
+    path.write_text(
+        "rules:\n"
+        "  - name: revenue positive\n"
+        "    column: revenue\n"
+        "    check: positive\n"
+        "  - name: sale ids unique\n"
+        "    column: sale_id\n"
+        "    check: uniqe\n"
+        "  - name: sale ids whole numbers\n"
+        "    column: sale_id\n"
+        "    check: type(Int64)\n"
+        "  - name: revenue under 1000\n"
+        "    column: revenue\n"
+        '    check: "< 1000"\n'
+    )
+
+
+def guests(path: Path) -> None:
+    """Hotel bookings, with names that fooled the personal-data check: a guest's name, a
+    phone number, a hotel's id (`hotel` has `tel` in it), and a product's name."""
+    pl.DataFrame(
+        {
+            "booking_id": [5001, 5002, 5003, 5004, 5005],
+            "guest_name": ["Ana Ruiz", "Ben Okafor", "Chloe Martin", "Dev Patel", "Eli Novak"],
+            "phone_no": [
+                "+1 415 555 0142",
+                "+44 20 7946 0958",
+                "+1 212 555 0187",
+                "+91 22 5550 1234",
+                "+420 2 5555 0199",
+            ],
+            "hotel_id": ["H-204", "H-117", "H-204", "H-330", "H-117"],
+            "product_name": ["Room upgrade", "Late checkout", "Breakfast", "Spa day", "Parking"],
+            "nights": [3, 1, 2, 5, 4],
+        }
+    ).write_csv(path)
+
+
+def policy_typo(path: Path) -> None:
+    """A policy that masks email, misspelling the method (`scramble` isn't one)."""
+    path.write_text("masks:\n  email: scramble\n")
+
+
 def stores(path: Path) -> None:
     """Revenue by store, a column per quarter, as a spreadsheet keeps it; each store is a
     city and a branch."""
@@ -255,6 +311,10 @@ FILES = {
     "app.sqlite": shop_sqlite,
     "trips.parquet": trips,
     "sales.csv": sales,
+    "sales-v2.csv": sales_v2,
+    "sales-rules.yaml": sales_rules,
+    "guests.csv": guests,
+    "policy-typo.yaml": policy_typo,
     "stores.csv": stores,
     "contacts.csv": evals_dataset("contacts_pii.csv"),
     "orders.csv": evals_dataset("orders.csv"),
