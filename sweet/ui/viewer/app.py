@@ -54,6 +54,7 @@ from ...core.steps import (
     value_filter_step,
 )
 from ...core.renderers import renderer_for, save_table
+from ...core.rules import RuleChange
 from ...core.table_steps import TableStep, any_step, is_table_path, table_warning
 from ...core.view import ROW_ID, TableView
 from ...core.workspace import Workspace
@@ -81,6 +82,15 @@ from .panels import (
     TablePanel,
 )
 from .paste import PasteScreen, cell_columns, row_columns
+from .rules_panel import (
+    COLORS,
+    RulesPanel,
+    change_text,
+    rules_summary,
+    rules_text,
+    rules_title,
+    summary_markup,
+)
 from .steps_panel import ComposerScreen, StepsPanel
 
 #: The actions of registry commands (without arguments)
@@ -141,7 +151,8 @@ class ViewerApp(App):
     HUMAN_ONLY = frozenset(
         {"preview.accept", "preview.reject", "agent.mode", "agent.stop", "policy.mask_column",
          "policy.mask_pii", "demo.resume", "app.quit", "file.open", "file.database",
-         "file.query", "file.save", "edit.copy", "edit.paste", "table.column", "view.html"}
+         "file.query", "file.save", "edit.copy", "edit.paste", "table.column", "view.html",
+         "file.rules"}
     )  # fmt: skip
     #: Commands that change data (agents need 'auto' mode)
     DATA_COMMANDS = frozenset(
@@ -180,6 +191,7 @@ class ViewerApp(App):
         new_sheet: tuple[str, pl.DataFrame | None] | None = None,
         lesson: tuple[Pipeline, str | None, str | None] | None = None,
         images: str | None = None,
+        rules: str | None = None,
     ) -> None:
         super().__init__()
         self.targets = list(targets or [])
@@ -192,6 +204,8 @@ class ViewerApp(App):
         # A lesson to play on starting (`sweet demo`): its pipeline, its file, and the
         # data to play it on instead of its source
         self.lesson = lesson
+        # A rules file to check each sheet opened on starting against (`sweet FILE --rules`)
+        self.rules_file = rules
         self.stdin_data = stdin_data
         # Live data: open targets as streams (`follow`), reading piped stdin from `stdin_fd`
         self.follow = follow
@@ -228,6 +242,13 @@ class ViewerApp(App):
         # for `T i`, or a problem making one (there's no Chrome, say), which `T i` tries again
         self._table_as_image = True
         self._image_problem: str | None = None
+        # What the change previewed (the person's own) does to the sheet's rules (a
+        # proposal's says itself), a count of the checks made of them for the rules panel
+        # (to drop one made for what's no longer shown), and whether it shows their report
+        # as an image (where the terminal shows them)
+        self._guard: list[RuleChange] = []
+        self._rules_generation = 0
+        self._rules_as_image = True
         self._lesson: _Lesson | None = None  # The lesson being played (`play_lesson`)
         self._preview_sort: list[tuple[str, bool]] = []  # The view's sort before a preview
         # Each agent's toast about its proposals waiting: author -> (message, notification)
@@ -273,6 +294,7 @@ class ViewerApp(App):
                 id="empty",
             )
             yield TablePanel(id="table", classes="hidden")
+            yield RulesPanel(id="rules", classes="hidden")
             yield Inspector(id="inspector", classes="hidden")
         yield FindBar(id="find", classes="hidden")
         yield CommandLine(id="line", classes="hidden")
@@ -297,6 +319,10 @@ class ViewerApp(App):
         return self.query_one("#table", TablePanel)
 
     @property
+    def rules_panel(self) -> RulesPanel:
+        return self.query_one("#rules", RulesPanel)
+
+    @property
     def find_bar(self) -> FindBar:
         return self.query_one("#find", FindBar)
 
@@ -314,6 +340,8 @@ class ViewerApp(App):
         self.session.subscribe(self._on_session_event)
         for target in self.targets:
             self.open_target(target, follow=self.follow)
+        if self.rules_file is not None:
+            self._start_rules(self.rules_file)
         if self.new_sheet is not None:
             self._start_sheet(*self.new_sheet)
         if self.lesson is not None:
@@ -377,7 +405,7 @@ class ViewerApp(App):
         width = width or self.size.width
         panels = [
             p
-            for p in (self.steps_panel, self.table_panel, self.inspector)
+            for p in (self.steps_panel, self.table_panel, self.rules_panel, self.inspector)
             if not p.has_class("hidden")
         ]
         room = width - self.GRID_MIN_WIDTH
@@ -420,7 +448,7 @@ class ViewerApp(App):
 
     def _close_drawer(self) -> bool:
         """Close a side panel that covers the grid; True if there was one."""
-        for panel in (self.steps_panel, self.table_panel, self.inspector):
+        for panel in (self.steps_panel, self.table_panel, self.rules_panel, self.inspector):
             if panel.has_class("-drawer") and not panel.has_class("hidden"):
                 self._close_panel(panel)
                 return True
@@ -661,6 +689,9 @@ class ViewerApp(App):
             if self._pending[0] in ("proposal", "table") and self.session.demo is not None:
                 keys = "[b]space[/b] or [b]a[/b] accept · [b]r[/b] reject"
             what = "a table step: the table panel shows it" if tabled else view.diff.summary()
+            # (What it does to the rules comes after the keys: they decide on it)
+            rules = summary_markup(self._preview_guard())
+            keys += f"  {rules}" if rules else ""
             topbar.update(
                 f"[b reverse] PREVIEW [/] {keys}   [b]{escape(self._pending[2])}[/b]  {what}"
             )
@@ -1946,9 +1977,10 @@ class ViewerApp(App):
     # -- steps, previews, and time travel ----------------------------------------------
 
     def _update_steps_panel(self) -> None:
-        """Show the sheet's steps in the steps panel, and its table in the table panel
-        (each if it's open)."""
+        """Show the sheet's steps in the steps panel, its table in the table panel, and
+        its rules in the rules panel (each if it's open)."""
         self._update_table_panel()
+        self._update_rules_panel()
         panel = self.steps_panel
         view = self.view
         if panel.has_class("hidden") or view is None:
@@ -1958,6 +1990,11 @@ class ViewerApp(App):
         proposals = [
             (p.id, p.step, p.author) for p in self.workspace.proposals if p.sheet == view.sheet
         ]
+        rules = {}  # (What each does to the rules)
+        for proposal in self.workspace.pending(view.sheet):
+            summary = rules_summary(proposal.guard)
+            if summary is not None:
+                rules[proposal.id] = (summary[0], COLORS[summary[1]])
         pipeline = self.workspace.pipeline(view.sheet)
         # (The SQL of a dedupe of whole rows names the columns it's given)
         columns = pipeline.input_columns() if panel.language == "sql" else None
@@ -1968,6 +2005,7 @@ class ViewerApp(App):
             at_step=view.at_step,
             columns=columns,
             table=pipeline.table,
+            rules=rules,
         )
 
     def action_toggle_steps(self) -> None:
@@ -2347,16 +2385,221 @@ class ViewerApp(App):
 
         self.push_screen(PromptScreen(f"Edit table step: {step.label}", line), done)
 
+    # -- the rules panel --------------------------------------------------------------
+
+    def action_toggle_rules(self) -> None:
+        if self._toggle_panel(self.rules_panel):
+            self._update_rules_panel()
+
+    def _open_rules_panel(self) -> None:
+        if self.rules_panel.has_class("hidden"):
+            self._toggle_panel(self.rules_panel)
+        self._update_rules_panel()
+
+    def _rules_image(self) -> bool:
+        """Whether the rules panel shows the rules as their report's PNG (else in text)."""
+        return bool(self.images) and self._rules_as_image and self._image_problem is None
+
+    def action_rules_image(self) -> None:
+        """Show the rules as Pointblank's report of them (a PNG of it) or in text, in the
+        rules panel, opening it if it isn't."""
+        if not self.images:
+            self.notify(
+                "This terminal doesn't show images, so the rules are in text "
+                "(SWEET_IMAGES=sixel or tgp says it does)",
+                severity="warning",
+            )
+            return
+        image = not self._rules_image()
+        self._rules_as_image, self._image_problem = image, None
+        self.notify(f"The rules panel shows the rules {'as a report' if image else 'in text'}")
+        self._open_rules_panel()
+
+    def action_load_rules(self) -> None:
+        """Check the sheet against data quality rules from a YAML file (asking for its
+        path), or, with the path cleared, stop checking it."""
+        view = self.view
+        if view is None:
+            return
+        sheet, ws = view.sheet, self.workspace
+        checked = bool(ws.rules(sheet))
+        prompt = f"Check {escape(sheet)} against data quality rules from a YAML file"
+        if checked:
+            prompt += "\n[dim]Clear the path to stop checking it against rules[/dim]"
+
+        def done(path: str | None) -> None:
+            path = (path or "").strip()
+            if path or checked:
+                self._set_rules(sheet, str(Path(path).expanduser()) if path else None)
+
+        source = ws.rules_source(sheet) or ""
+        self.push_screen(PromptScreen(prompt, source, placeholder="rules.yaml"), done)
+
+    def _set_rules(self, sheet: str, path: str | None) -> bool:
+        """Check `sheet` against the rules in the file at `path` (None: stop), and show
+        them; False (saying why) if they can't be read."""
+        try:
+            self.workspace.set_rules(path, sheet_name=sheet)
+        except ValueError as e:
+            self.notify(escape(str(e)), severity="error", timeout=10)
+            return False
+        if path is None:
+            self.notify(f"{escape(sheet)} isn't checked against rules now")
+            return True
+        count = _plural(len(self.workspace.rules(sheet)), "rule")
+        self.notify(f"Checking {escape(sheet)} against {count} from {escape(Path(path).name)}")
+        self._open_rules_panel()
+        return True
+
+    def _start_rules(self, path: str) -> None:
+        """Check each sheet opened on starting against the rules in `path` (`--rules`)."""
+        for sheet in list(self.views):
+            try:
+                self.workspace.set_rules(path, sheet_name=sheet)
+            except ValueError as e:
+                self.notify(escape(str(e)), severity="error", timeout=10)
+                return
+        if self.views:
+            self._open_rules_panel()
+
+    def _update_rules_panel(self) -> None:
+        """Check the sheet's rules on the data in view, for the rules panel (if it's open):
+        as the change previewed leaves it, with what that does to them, or as of the step
+        viewed."""
+        panel, view, ws = self.rules_panel, self.view, self.workspace
+        if panel.has_class("hidden") or view is None:
+            return
+        rules = ws.rules(view.sheet)
+        changes, hints = None, []
+        pending = self._pending
+        if pending is not None and pending[0] in ("add", "replace", "proposal") and view.diff:
+            changes = self._preview_guard() if rules else None
+            hints.append("as the preview leaves the data")
+        elif view.at_step is not None:
+            hints.append(f"as of step {view.at_step}")
+        source = ws.rules_source(view.sheet)
+        if rules and source:
+            hints.append(f"from {Path(source).name}")
+        if rules and view.is_lazy:
+            hints.append(f"on its first {ws.RULE_ROWS:,} rows")
+        self._rules_generation += 1
+        self._check_rules(
+            self._rules_generation, view.sheet, rules, view.base, changes, hints,
+            self._rules_image(),
+        )  # fmt: skip
+
+    @work(thread=True, exclusive=True, group="rules", exit_on_error=False)
+    def _check_rules(
+        self,
+        generation: int,
+        sheet: str,
+        rules: list[Any],
+        frame: Any,
+        changes: list[RuleChange] | None,
+        hints: list[str],
+        image: bool = False,
+    ) -> None:
+        """Check `rules` on `frame` (the data in view) for the rules panel, and, with
+        `image`, make their report as a PNG, drawn in Chrome here, so the viewer doesn't
+        wait. (Until it is, the panel shows them in text.)"""
+        from ...core.renderers import render
+
+        ws = self.workspace
+        title, text = "Rules", rules_text([], [])
+        if rules:
+            try:
+                violations = ws.check_rules(sheet, frame=frame)
+                title, text = rules_title(rules, violations), rules_text(rules, violations)
+            except Exception as e:  # (The data's error: a step's, say)
+                text, rules = f"[$error]The rules can't be checked: {escape(str(e))}[/]", []
+        checked = (generation, sheet, title, hints, change_text(changes), text)
+        if not rules or not image or not self.rules_panel.shows_image:
+            self.call_from_thread(self._rules_checked, *checked)
+        if not rules or not image:
+            return
+        png, problem = None, None
+        try:
+            png = render(ws.rule_report(sheet, frame=frame), "png")
+        except Exception as e:  # (There's no Chrome, say, or it didn't start)
+            problem = str(e) or type(e).__name__
+        self.call_from_thread(self._rules_checked, *checked, png, problem)
+
+    def _rules_checked(
+        self,
+        generation: int,
+        sheet: str,
+        title: str,
+        hints: list[str],
+        change: str,
+        text: str,
+        png: bytes | None = None,
+        problem: str | None = None,
+    ) -> None:
+        if problem and self._image_problem is None:
+            self._image_problem = problem  # (Text from now on, till `T i` tries again)
+            self.notify(f"The rules are in text: {problem}", severity="warning", timeout=10)
+        if generation != self._rules_generation or self.view is None or self.view.sheet != sheet:
+            return  # (Rules checked for what's no longer shown)
+        self.rules_panel.show(title, hints, change, text, png)
+        self._layout_panels()  # (It takes the report's width, if there's room)
+
+    def _preview_guard(self) -> list[RuleChange]:
+        """What the change previewed does to the sheet's rules (nothing, with none)."""
+        pending = self._pending
+        if pending is not None and pending[0] in ("add", "replace"):
+            return self._guard
+        if pending is not None and pending[0] == "proposal":
+            proposal = next((p for p in self.workspace.proposals if p.id == pending[1]), None)
+            return list(proposal.guard or []) if proposal is not None else []
+        return []
+
+    def _check_guard(self) -> None:
+        """Work out what the person's change previewed does to the sheet's rules (a
+        proposal's says, in its `guard`)."""
+        pending, view, ws = self._pending, self.view, self.workspace
+        self._guard = []
+        if pending is None or pending[0] not in ("add", "replace") or view is None:
+            return
+        if view.diff is None or not ws.rules(view.sheet):
+            return
+        try:
+            self._guard = ws.rule_changes(view.diff.after, sheet_name=view.sheet)
+        except (StepError, ValueError, pl.exceptions.PolarsError):
+            pass  # (The rules panel says why they can't be checked)
+
+    def _confirm_breaks(
+        self,
+        label: str,
+        changes: list[RuleChange],
+        accept: Callable[[], None],
+        still: Callable[[], bool],
+    ) -> None:
+        """Ask before accepting a change that breaks error rules (or makes them fail more):
+        `accept` accepts it, if `still` says it's still to decide."""
+        lines = "\n".join(f"  {escape(c.text())}" for c in changes)
+        message = (
+            f"[b]{escape(label)}[/b] breaks rules the data is checked against:\n\n{lines}"
+            "\n\nAccept it anyway?"
+        )
+
+        def done(yes: bool | None) -> None:
+            if yes and still():
+                accept()
+
+        self.push_screen(ConfirmScreen(message, "Accept"), done)
+
     def _start_preview(self, pending: tuple[str, Any, str], diff) -> None:
         view = self.view
         if self._pending is None or self._pending[0] == "table":
             self._preview_sort = list(view.sort)  # (A preview in place of another keeps it)
         self._pending = pending
         view.set_mode(diff=diff)
+        self._check_guard()
         self._data_changed(reset_cursor=True)
 
     def _end_preview(self) -> None:
         pending, self._pending = self._pending, None
+        self._guard = []
         if pending is not None and pending[0] == "table":  # (The grid shows the data still)
             self._update_topbar()
             self._update_steps_panel()
@@ -2383,6 +2626,16 @@ class ViewerApp(App):
         if self._pending is None:
             self._decide(True)
             return
+        pending = self._pending
+        breaks = [c for c in self._preview_guard() if c.blocks]
+        if breaks:
+            still = lambda: self._pending is pending  # noqa: E731
+            self._confirm_breaks(pending[2], breaks, self._accept_preview, still)
+            return
+        self._accept_preview()
+
+    def _accept_preview(self) -> None:
+        """Accept the preview (of a change of the person's, or of a proposal)."""
         kind, payload, _ = self._pending
         sheet = self.view.sheet
         try:
@@ -2400,9 +2653,12 @@ class ViewerApp(App):
         if kind in ("proposal", "table"):
             self._preview_next()
 
-    def _decide(self, accept: bool, proposal_id: str | None = None) -> None:
+    def _decide(
+        self, accept: bool, proposal_id: str | None = None, *, confirmed: bool = False
+    ) -> None:
         """Accept or reject a proposal without previewing it: `proposal_id`, or the oldest
-        one waiting on this sheet."""
+        one waiting on this sheet. (Accepting one that breaks error rules asks first, unless
+        it's `confirmed`.)"""
         view, ws = self.view, self.workspace
         if view is None or not self._require_live():
             return
@@ -2417,6 +2673,15 @@ class ViewerApp(App):
             else:
                 verb = "accept" if accept else "reject"
                 self.notify(f"Nothing to {verb}: no preview or proposal is waiting")
+            return
+        breaks = [c for c in proposal.guard or [] if c.blocks]
+        if accept and breaks and not confirmed:
+            self._confirm_breaks(
+                f"{proposal.step.label} ({proposal.author})",
+                breaks,
+                lambda: self._decide(True, proposal.id, confirmed=True),
+                lambda: any(p.id == proposal.id for p in ws.pending(proposal.sheet)),
+            )
             return
         try:
             if accept:
@@ -2699,6 +2964,7 @@ class ViewerApp(App):
                     self.grid.move_cursor(row=rows - 1)
                 if refresh_stats:
                     self._compute_stats(view)
+                    self._update_rules_panel()  # (The rules, as often as the stats)
         if self.view is not None and self.workspace.live_table(self.view.sheet) is not None:
             self._update_topbar()
 
@@ -2834,6 +3100,11 @@ class ViewerApp(App):
         elif event == "table":
             self._update_steps_panel()
             self._update_topbar()
+        elif event == "rules":
+            self._check_guard()  # (The change previewed against the new rules)
+            self._update_proposal_toasts()
+            self._update_steps_panel()
+            self._update_topbar()
         elif event == "export" and data.get("what") != "table":  # (A table keeps no steps)
             self._mark_saved(data.get("sheet"), str(data.get("what", "data")))
         elif event == "highlight":
@@ -2907,6 +3178,11 @@ class ViewerApp(App):
                 label, fits = proposal.step.label, max(room - len(number) - len(where), 20)
                 label = label if len(label) <= fits else label[: fits - 1] + "…"
                 lines.append(f"{number}{escape(label + where)}")
+                summary = rules_summary(proposal.guard)  # (What it does to the rules)
+                if summary is not None:
+                    text, fits = summary[0], max(room - len(number), 20)
+                    text = text if len(text) <= fits else text[: fits - 1] + "…"
+                    lines.append(f"{' ' * len(number)}[${summary[1]}]{escape(text)}[/]")
             if len(proposals) > self.TOAST_PROPOSALS:
                 lines.append(f"[dim]and {len(proposals) - self.TOAST_PROPOSALS} more[/dim]")
             keys = "[b]a[/b] accept · [b]r[/b] reject"
@@ -3085,6 +3361,7 @@ class ViewerApp(App):
                 "inspector_open": not self.inspector.has_class("hidden"),
                 "steps_panel_open": not self.steps_panel.has_class("hidden"),
                 "table_panel_open": not self.table_panel.has_class("hidden"),
+                "rules_panel_open": not self.rules_panel.has_class("hidden"),
                 "mode": self._mode(),
                 "preview": self.view.diff.to_dict()
                 if self.view is not None and self.view.diff
@@ -3267,8 +3544,10 @@ def run_viewer(
     stdin_fd: int | None = None,
     new_sheet: tuple[str, pl.DataFrame | None] | None = None,
     lesson: tuple[Pipeline, str | None, str | None] | None = None,
+    rules: str | None = None,
 ) -> None:
-    """Open the viewer on `targets`.
+    """Open the viewer on `targets` (checking each against the rules in the file at
+    `rules`, if given).
 
     Raises:
         BadPolicy: When `.sweet/policy.yaml` can't be read.
@@ -3297,6 +3576,7 @@ def run_viewer(
         new_sheet=new_sheet,
         lesson=lesson,
         images=images,
+        rules=rules,
     ).run()
 
 
