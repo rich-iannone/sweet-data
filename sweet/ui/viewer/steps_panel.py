@@ -64,7 +64,17 @@ class KeyHints(Static):
         super().__init__(" · ".join(hints), markup=False, **kwargs)
         self._hints = hints
 
+    def set_hints(self, hints: list[str]) -> None:
+        self._hints = hints
+        self._wrap()
+
     def on_resize(self, event: Resize) -> None:
+        self._wrap()
+
+    def _wrap(self) -> None:
+        if not self.size.width:
+            self.update(" · ".join(self._hints))  # (Until it's laid out)
+            return
         items = [f"{hint} ·" for hint in self._hints[:-1]] + self._hints[-1:]
         lines = [""]
         for item in items:
