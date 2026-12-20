@@ -102,7 +102,8 @@ sweet do sales.csv "filter revenue > 900
 :::
 
 In a form, `[...]` is a part you can leave out, `a|b` is one or the other, and `...` is more of
-the same.
+the same. Table steps (`title`, `format`, `color`, and the rest), which make the data a
+presentation table, are written as lines too: see [Tables](27-tables.qmd).
 
 ## A few in more detail
 
@@ -162,5 +163,5 @@ In the shell, `sweet do` with a file and no steps lists every form.
 ## From one line to code
 
 Each line is also code. The steps panel shows each step as Polars (or as SQL, with `L`), and a
-saved pipeline compiles to a Polars script, SQL, a dbt model, or a marimo notebook. See
-[Pipelines as code](31-pipelines-as-code.qmd).
+saved pipeline compiles to a Polars script, SQL, a dbt model, a marimo notebook, or a Python or
+R script that makes its table too. See [Pipelines as code](31-pipelines-as-code.qmd).
