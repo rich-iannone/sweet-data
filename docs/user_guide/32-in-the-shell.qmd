@@ -90,7 +90,8 @@ A big file is read lazily (`--eager` reads it into memory first, and `--lazy` do
 small it is). Without `-o`, the rows shown are the only ones collected, and the rest are only
 counted. `sweet run` takes `-o -`, `--to`, `--lazy`, and `--eager` too.
 
-[Steps as lines](21-steps-as-lines.qmd) has every step's form.
+[Steps as lines](21-steps-as-lines.qmd) has every step's form. With table steps, `sweet do`
+prints a presentation table, and `-o table.docx` saves it: see [Tables](27-tables.qmd).
 
 ## Pipelines
 
@@ -98,7 +99,7 @@ counted. `sweet run` takes `-o -`, `--to`, `--lazy`, and `--eager` too.
 |---------|------|-----|
 | `sweet run west.sweet.yaml` | Replay a pipeline, on its data or, with `-i`, on other data | [Pipelines](30-pipelines.qmd) |
 | `sweet run west.sweet.yaml --follow -i -` | Run it on rows as they arrive | [Live data](50-live-data.qmd) |
-| `sweet compile west.sweet.yaml --to sql` | Write it as Polars, SQL, dbt, or marimo | [Pipelines as code](31-pipelines-as-code.qmd) |
+| `sweet compile west.sweet.yaml --to sql` | Write it as Polars, SQL, dbt, marimo, or a Python or R script that makes its table too | [Pipelines as code](31-pipelines-as-code.qmd) |
 | `sweet demo west.sweet.yaml --print` | Print it as a lesson, each step with what it did | [Demonstrations](43-demonstrations.qmd) |
 
 ## SQL
