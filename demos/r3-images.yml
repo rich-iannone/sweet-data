@@ -165,10 +165,12 @@ scenes:
       - turn: 8
         settle: 1
         caption: >
-          `export` saves the table as a PDF, drawn in Chrome. Before, Sweet couldn't save a
-          table as a PDF yet
+          `export` saves the table as a PDF, drawn in Chrome: a .pdf or .png is the table,
+          as `sweet do -o` says, without `what: table`. Before, `export` wrote the data
+          unless told otherwise, and couldn't write it as a PDF
         highlight:
-          - match: "revenue\\.pdf[^│]*[^│ ]"
+          - match: "\\{\"path\":\"revenue\\.pdf\"[^│]*\\}"
+          - match: "Cannot detect format[^│]*[^│ ]"
       - turn: 9
         settle: 2
         hold: 3
