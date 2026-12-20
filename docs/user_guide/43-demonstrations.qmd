@@ -45,8 +45,8 @@ dedupe: removes 2 of 32 rows
 Two rows were pasted twice.
 ```
 
-`Space` accepts it and lets the agent go on, and `r` rejects it, as with any proposal (see
-[Proposals](41-proposals.qmd)). In auto mode, where the agent's steps apply as it makes them,
+`Space` (or `a`) accepts it and `r` rejects it, as with any proposal (see
+[Proposals](41-proposals.qmd)), and either way the agent goes on. In auto mode, where the agent's steps apply as it makes them,
 each one shows the same way until the next one comes, and `u` undoes it.
 
 ## At its own pace
@@ -73,7 +73,7 @@ You took control. The agent waits until you resume (ctrl+r).
 | Key | Does, in a demonstration |
 |-----|--------------------------|
 | `Space` | Accept the step shown, and let the agent go on |
-| `a` / `r` | Accept or reject the step shown |
+| `a` / `r` | Accept or reject the step shown, and let the agent go on |
 | `+` / `-` | Faster or slower, when it goes on by itself |
 | `Ctrl+R` | Give control back to the agent, after you've taken it |
 | `Ctrl+X` | End the demonstration, and stop every agent |
@@ -116,7 +116,7 @@ Two rows were pasted twice.
 The sheet keeps the steps you've played when you leave, so you can carry on from there:
 
 ```text
-Left the lesson after 2 of 5 steps: the sheet keeps them · u undoes one, and p saves them as a pipeline
+Left the lesson after step 2 of 5: the sheet keeps the 2 steps · u undoes one, and p saves them as a pipeline
 ```
 
 On other data, a step can fail: then the caption says why (`fails here: Column(s) not found:
