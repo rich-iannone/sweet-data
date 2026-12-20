@@ -72,6 +72,30 @@ class TestSources:
         assert opened.lazy
         assert opened.frame.select(pl.len()).collect().item() == 30
 
+    def test_a_glob_of_files_that_differ_says_how(self, tmp_path, df):
+        """Polars said only `schema lengths differ`, or `schema names differ: got c, expected x`."""
+        df.write_csv(tmp_path / "a.csv")
+        df.drop("value").write_csv(tmp_path / "b.csv")
+        with pytest.raises(ValueError, match=r"b.csv doesn't have the columns .*a.csv has: it has no value\."):  # fmt: skip
+            open_source(str(tmp_path / "*.csv"))
+        (tmp_path / "b.csv").unlink()
+        df.rename({"group": "team"}).write_csv(tmp_path / "c.csv")
+        with pytest.raises(ValueError, match=r"it has no group, and it has team, which .*a.csv hasn't"):  # fmt: skip
+            open_source(str(tmp_path / "*.csv"))
+        df.select("value", "id", "group").write_csv(tmp_path / "c.csv")
+        with pytest.raises(ValueError, match=r"another order: value, id, group, where .* has id, group, value"):  # fmt: skip
+            open_source(str(tmp_path))
+        with pytest.raises(FileNotFoundError, match=r"No files match .*\*\.tsv"):
+            open_source(str(tmp_path / "*.tsv"))
+
+    def test_parquet_files_are_matched_by_name(self, tmp_path, df):
+        df.write_parquet(tmp_path / "a.parquet")
+        df.select("value", "id", "group").write_parquet(tmp_path / "b.parquet")
+        assert open_source(str(tmp_path / "*.parquet")).frame.collect().height == 20
+        df.drop("group").write_parquet(tmp_path / "c.parquet")
+        with pytest.raises(ValueError, match=r"c.parquet doesn't have .* it has no group\."):
+            open_source(str(tmp_path / "*.parquet"))
+
     def test_directory_with_hive_partitions(self, tmp_path, df):
         for year in (2024, 2025):
             part = tmp_path / "events" / f"year={year}"

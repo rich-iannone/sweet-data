@@ -1,0 +1,155 @@
+---
+title: "Editing in steps"
+guide-section: "Editing"
+bread-crumbs: false
+tags: [Editing, Steps]
+---
+
+# Editing in steps
+
+Every change you make in Sweet is a *step*: a filter, a fill, a change of type, even an edit to
+one cell. Steps are kept in order, so each can be undone, looked at as code, switched off, or
+saved as a pipeline to run again on tomorrow's data. The file you opened is never changed.
+
+{{< termshow file="assets/termshow/edit.termshow.json" autoplay="false" loop="true" poster="8.1" >}}
+
+## Changes you make with a key
+
+Most changes are a key away. Some are made at once, as you'd expect of a small change (and `u`
+undoes them), and the bigger ones are shown as a preview first.
+
+| Key | Step | Made |
+|-----|------|------|
+| `f` / `!` | Keep / drop the rows with the value under the cursor | at once |
+| `Enter` | Set the cell (or every selected cell) to a value | at once |
+| `Delete` | Clear the cell (or the selected cells) | at once |
+| `+` / `O` | Insert a row below / above | at once |
+| `x` | Delete the row (or the selected rows) | at once |
+| `d` | Drop the column (or the selected columns) | at once |
+| `=` | Add a column: a name, or `name = SQL` to compute it | at once |
+| `R` | Rename the column (or double-click its header) | at once |
+| `<` / `>` | Move the column left / right | at once |
+| `C` | Change the type of the column (or the selected columns) | previewed |
+| `F` | Fill the column's nulls | previewed |
+| `D` | Remove duplicate rows | previewed |
+| `/` | Find, and replace | previewed |
+| `n` | A step written in SQL or Polars | previewed |
+| `:` | Steps written as lines | at once |
+
+## Previews
+
+A preview shows the data as the step would leave it, before it's made. The header says what it
+is and what it changes:
+
+```text
+ PREVIEW  a accept · r reject   fill team down  1 col changed (27 cells)
+```
+
+In the grid, the cells it changes are highlighted, the rows it adds are green, and the rows it
+removes are struck through in red. On a changed cell, the line below the grid says what it was.
+`N` goes to the next change, so you can check them one by one.
+
+`a` accepts the preview, as a step. `r` (or `Esc`) rejects it, and nothing has changed. Until
+you've done one or the other, the sheet waits: other changes ask you to decide on the preview
+first.
+
+## The forms
+
+`C`, `F`, and `D` each open a short form. `Enter` (or `Ctrl+S`) previews what it describes, and
+`Esc` cancels.
+
+**Change type** (`C`) lists the types a column can be: `String`, `Int64`, `Float64`, `Boolean`,
+`Date`, `Datetime`, `Time`, and `Categorical`. It starts on the type the values look like, so
+dates stored as text start on `Date`. For text with numbers in it, like `$1,234.50`, `15%`, or
+`1,250 g`, tick **Numbers in text** and each value is read as the number in it. **Strict** (on
+unless you turn it off) stops the cast if any value doesn't fit; without it, those values become
+null.
+
+**Fill nulls** (`F`) fills with a value you type, or from the next row with a value: **Down**
+gives each null the value above it, and **Up** the value below. If you've sorted the sheet,
+above and below are as it's sorted.
+
+**Remove duplicate rows** (`D`) treats rows as duplicates when they match on every column, or
+on just the selected ones (select the `email` column, say, for one row per email), and keeps the
+first or the last of each set.
+
+## Writing a step
+
+`n` opens **New step**, for anything the keys don't cover. Pick what kind of step it is:
+
+| Kind | Is |
+|------|----|
+| Filter | Keep the rows where an expression is true |
+| Column | Add or replace a column, computed from an expression |
+| SQL | A SQL query over the table `df` |
+| Polars | Polars code that turns `df` into a new frame |
+
+A filter or a column is written as a SQL expression or a Polars one:
+
+```sql
+revenue > 500 AND region IN ('North', 'West')
+```
+
+```python
+pl.col("revenue") * 1.2
+```
+
+A SQL step is a whole query, in DuckDB's SQL, with the data as `df`:
+
+```sql
+SELECT region, rep, sum(revenue) AS total
+FROM df
+GROUP BY region, rep
+QUALIFY row_number() OVER (PARTITION BY region ORDER BY total DESC) <= 3
+```
+
+And a Polars step is an expression that makes a new frame from `df` (or statements that leave
+one in `df`):
+
+```python
+df.group_by("region").agg(pl.col("revenue").sum()).sort("revenue", descending=True)
+```
+
+`Ctrl+S` previews the step, and `Esc` cancels.
+
+## Steps as lines
+
+`:` takes steps written as lines, the way you'd say them, and runs them at once:
+
+```text
+filter revenue > 500 | sort -revenue | mutate bonus = revenue * 0.1
+```
+
+That's often the quickest way to make a change, and the way the pipelines Sweet saves write
+each step. [Steps as lines](21-steps-as-lines.qmd) has every one.
+
+## Editing cells
+
+`Enter` opens the cell under the cursor for editing, with its value ready to change. Type `∅`
+for null. If what you type doesn't fit the column's type (text in a column of numbers, say),
+Sweet offers to change the column's type first. The first value typed into an empty text column
+(a new one, say) sets its type. [Cells and the clipboard](23-cells-and-clipboard.qmd) has more.
+
+## Sorting
+
+A sort (`s` or `S`) is a way of looking at the data rather than a change to it, so it isn't a
+step. `s` on a second column sorts by it first and by the earlier one after. The same key again
+takes a column's sort off, and `c` clears it. When you save the data with `w`, the sort you see
+is saved as a step, so the file comes out in that order. For a sort in a pipeline, write it as a
+step: `sort -revenue, region`.
+
+## Undo and redo
+
+`u` undoes the last step, and `U` redoes it. The steps panel (`t`) goes further: it can switch off,
+change, move, or remove any step, not just the last. See [The steps panel](22-steps-panel.qmd).
+
+## Keeping the changes
+
+Nothing you do changes the file you opened. To keep what you've made, save it:
+
+- `w` saves the data as a new file, in any format Sweet writes (the extension you give says
+  which). For `sales.csv`, it suggests `sales_sweet.csv`.
+- `p` saves the steps as a pipeline (`<file>.sweet.yaml`), to run again on new data. See
+  [Pipelines](30-pipelines.qmd).
+
+If you quit with changes you haven't saved, Sweet lists them and asks first.

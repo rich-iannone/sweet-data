@@ -10,9 +10,11 @@ Provides git-like semantics optimized for DataFrames:
 from __future__ import annotations
 
 import hashlib
+import json
 import uuid
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
+from pathlib import Path
 from typing import Any
 
 import polars as pl
@@ -30,9 +32,10 @@ class Commit:
         data_hash: Hash of the DataFrame at commit time.
         schema: Column name → type mapping at commit time.
         shape: (rows, cols) at commit time.
-        snapshot: The actual DataFrame (stored for checkout).
+        frame: The data (for a commit kept in a folder, None until it's first read).
         parent_id: ID of the previous commit (None for first).
         metadata: Additional info (operation count, etc.).
+        path: The Parquet file the data is kept in, for a commit kept in a folder.
     """
 
     id: str
@@ -42,9 +45,31 @@ class Commit:
     data_hash: str
     schema: dict[str, str]
     shape: tuple[int, int]
-    snapshot: pl.DataFrame = field(repr=False)
+    frame: pl.DataFrame | None = field(default=None, repr=False)
     parent_id: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    path: Path | None = field(default=None, repr=False)
+
+    @property
+    def snapshot(self) -> pl.DataFrame:
+        """The data as it was committed (stored for checkout)."""
+        if self.frame is None:
+            self.frame = pl.read_parquet(self.path)
+        return self.frame
+
+    def to_record(self) -> dict[str, Any]:
+        """The commit as a line of its folder's log (all but the data)."""
+        return {
+            "id": self.id,
+            "message": self.message,
+            "timestamp": self.timestamp.isoformat(),
+            "sheet": self.sheet_name,
+            "data_hash": self.data_hash,
+            "schema": self.schema,
+            "shape": list(self.shape),
+            "parent_id": self.parent_id,
+            "metadata": self.metadata,
+        }
 
 
 @dataclass
@@ -113,15 +138,59 @@ class DiffResult:
         return "\n".join(parts)
 
 
+LOG_FILE = "log.jsonl"
+
+
+def commits_beside(path: str | Path) -> Path:
+    """The folder a file's commits are kept in: `.sweet/commits/<name>/`, beside it."""
+    path = Path(path)
+    return path.parent / ".sweet" / "commits" / path.name
+
+
 class VersionStore:
     """Manages commits for a workspace — git-like history for tabular data.
 
     Each sheet maintains its own linear commit history. Commits store full
     DataFrame snapshots enabling checkout to any previous state.
+
+    Args:
+        root: A folder to keep the commits in, so they last between runs: each commit's
+            data as Parquet (named by its hash, so a state committed twice is kept once),
+            and a line for each in `log.jsonl`. Commits already there are read back.
+            None keeps them in memory.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, root: str | Path | None = None) -> None:
         self._commits: list[Commit] = []
+        self.root = Path(root) if root is not None else None
+        if self.root is not None and (self.root / LOG_FILE).exists():
+            self._commits = self._read_log()
+
+    def _read_log(self) -> list[Commit]:
+        commits = []
+        log = self.root / LOG_FILE
+        for n, line in enumerate(log.read_text(encoding="utf-8").splitlines(), start=1):
+            if not line.strip():
+                continue
+            try:
+                r = json.loads(line)
+                commits.append(
+                    Commit(
+                        id=r["id"],
+                        message=r["message"],
+                        timestamp=datetime.fromisoformat(r["timestamp"]),
+                        sheet_name=r["sheet"],
+                        data_hash=r["data_hash"],
+                        schema=r["schema"],
+                        shape=tuple(r["shape"]),
+                        parent_id=r.get("parent_id"),
+                        metadata=r.get("metadata") or {},
+                        path=self.root / f"{r['data_hash']}.parquet",
+                    )
+                )
+            except (ValueError, KeyError, TypeError) as e:
+                raise ValueError(f"{log}, line {n}, isn't a commit Sweet can read ({e})") from e
+        return commits
 
     @property
     def commits(self) -> list[Commit]:
@@ -166,10 +235,20 @@ class VersionStore:
             data_hash=data_hash,
             schema=schema,
             shape=df.shape,
-            snapshot=df.clone(),
+            frame=df.clone(),
             parent_id=parent_id,
             metadata=metadata or {},
         )
+
+        if self.root is not None:
+            self.root.mkdir(parents=True, exist_ok=True)
+            new_commit.path = self.root / f"{data_hash}.parquet"
+            if not new_commit.path.exists():
+                partial = new_commit.path.with_suffix(".parquet.partial")
+                df.write_parquet(partial)
+                partial.replace(new_commit.path)
+            with (self.root / LOG_FILE).open("a", encoding="utf-8") as log:
+                log.write(json.dumps(new_commit.to_record(), default=str) + "\n")
 
         self._commits.append(new_commit)
         return new_commit
@@ -402,20 +481,19 @@ def _diff_positional(
 
 
 def _hash_dataframe(df: pl.DataFrame) -> str:
-    """Compute a stable hash for a DataFrame."""
+    """A hash of a DataFrame's schema and content, the same from run to run."""
     h = hashlib.sha256()
     # Include schema
     for col, dtype in df.schema.items():
         h.update(f"{col}:{dtype}".encode())
     # Include shape
     h.update(f"{df.height}x{df.width}".encode())
-    # Include data sample for content hashing
     if df.height > 0:
         try:
-            data_bytes = df.to_pandas().to_csv(index=False).encode()
-            h.update(data_bytes)
+            h.update(df.write_csv().encode())
         except Exception:
-            # Fallback: hash a string repr of first/last rows
-            sample = pl.concat([df.head(10), df.tail(10)]) if df.height > 20 else df
-            h.update(str(sample).encode())
+            try:  # (Nested columns have no CSV form, but have a JSON one)
+                h.update(df.write_ndjson().encode())
+            except Exception:
+                h.update(df.hash_rows(seed=0).to_numpy().tobytes())
     return h.hexdigest()[:16]

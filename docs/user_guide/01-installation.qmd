@@ -1,0 +1,97 @@
+---
+title: "Installation"
+guide-section: "Getting started"
+bread-crumbs: false
+tags: [Viewer]
+---
+
+# Installation
+
+Sweet Data is `sweet-data` on PyPI. It needs Python 3.12 or newer, and it installs the `sweet`
+command:
+
+```bash
+pip install sweet-data
+```
+
+Since `sweet` is a command you'll use from anywhere, it's handy to keep it in an environment of
+its own. Either of these puts it on your path without touching your other projects:
+
+```bash
+uv tool install sweet-data
+pipx install sweet-data
+```
+
+In Python it's `import sweet` (see [From Python](51-from-python.qmd)).
+
+## Extras
+
+A few parts of Sweet need packages not everyone wants, so they're extras:
+
+| Extra | Adds |
+|-------|------|
+| `sweet-data[mcp]` | `sweet mcp`, the server agents connect through |
+| `sweet-data[stream]` | WebSocket feeds (`sweet wss://...`) |
+| `sweet-data[http]` | `sweet serve --http`, a REST API |
+
+Ask for the ones you want in brackets (quoted, so your shell leaves the brackets alone):
+
+```bash
+pip install 'sweet-data[mcp]'
+uv tool install 'sweet-data[mcp,stream]'
+```
+
+Everything else is there from the start: every file format, the cloud stores (S3, GCS, Azure, and
+Hugging Face), DuckDB and SQLite files, following growing files and stdin, and the whole command
+line. Postgres and MySQL servers are reached through DuckDB's own extensions, which DuckDB fetches
+the first time you connect to one.
+
+## Checking it
+
+```bash
+sweet --version
+sweet --help
+```
+
+`sweet --help` lists every command. To try the viewer, open any data file you have:
+
+```bash
+sweet some-file.csv
+```
+
+and press `q` to quit.
+
+## Your terminal
+
+Sweet runs in any modern terminal: macOS Terminal, iTerm2, Ghostty, WezTerm, kitty, Rex, Windows
+Terminal, the terminal in your editor, and the like, locally or over SSH. A terminal with true
+color shows it best. The mouse works too: click a cell to move to it, scroll the grid, and
+double-click a cell to edit it or a header to rename its column.
+
+Copying cells (`y`) and pasting a table (`Ctrl+V`) use the system clipboard, through `pbcopy`
+and `pbpaste` on macOS, `wl-copy` or `xclip` (or `xsel`) on Linux, and PowerShell on Windows.
+
+## Agents
+
+To let an agent work in your view, install the `mcp` extra and connect your agent to `sweet mcp`.
+With Claude Code, Sweet's plugin does that, and brings a skill that teaches the agent how to work
+with you:
+
+```bash
+pip install 'sweet-data[mcp]'
+claude plugin marketplace add rich-iannone/sweet-data
+claude plugin install sweet@sweet-data
+```
+
+[Agents in your view](40-agents-in-your-view.qmd) has the configuration for Claude Desktop,
+Cursor, VS Code, and other MCP clients.
+
+## Upgrading
+
+Upgrade it the way you installed it:
+
+```bash
+pip install --upgrade sweet-data
+uv tool upgrade sweet-data
+pipx upgrade sweet-data
+```

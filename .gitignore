@@ -232,3 +232,11 @@ evals/datasets/*_clean.csv
 
 # Demo pages and stills (regenerate with: uv run python -m tools.demo demos/<script>.yml --png)
 demos/out/
+
+# The docs site's build (`make docs`), and the raw recordings behind its Termshow bundles
+# (regenerate with: uv run python -m tools.docs record)
+/docs/_quarto/
+/docs/_site/
+/docs/.cache/
+.docs-work/
+*.termshow

@@ -126,7 +126,7 @@ pbpaste | sweet new --csv -                        # or CSV text (the first line
   </picture>
 </p>
 
-Open your data in one pane and your agent in another. `sweet mcp` attaches the agent to the viewer you have open, so you see every row it reads and every column it points at. Its changes arrive as proposals, and a toast lists them as they come. Press `a` to accept the oldest one or `r` to reject it, or `t` to open the steps panel and preview each one (`Enter`) first. Proposals stack: each is shown on top of the ones before it, so an agent can propose reading a text column as numbers and then a column computed from it. If you reject one, any proposal after it that depended on it is dropped, and the agent is told why.
+Open your data in one pane and your agent in another. `sweet mcp` attaches the agent to the viewer you have open, so you see the rows and cells it points at, each with its note. Its changes arrive as proposals, and a toast lists them as they come. Press `a` to accept the oldest one or `r` to reject it, or `t` to open the steps panel and preview each one (`Enter`) first. Proposals stack: each is shown on top of the ones before it, so an agent can propose reading a text column as numbers and then a column computed from it. If you reject one, any proposal after it that depended on it is dropped, and the agent is told why.
 
 ```bash
 sweet fares.parquet   # pane 1: you

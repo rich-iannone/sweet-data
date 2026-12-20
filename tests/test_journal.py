@@ -67,6 +67,26 @@ class TestJournal:
         path.write_text(path.read_text().replace('"v":1', '"v":2'))
         assert Journal.load_jsonl(path).verify() == 0
 
+    def test_kept_entries_are_written_as_they_come(self, tmp_path):
+        path = tmp_path / ".sweet" / "audit.jsonl"
+        a, b = Journal(), Journal()
+        a.append("load", payload={"path": "x.csv"})
+        a.keep(path)  # (Writes what's there so far)
+        b.keep(path)
+        b.append("connect", author="agent:x")
+        a.append("step", payload={"k": 1})
+        assert a.kept == path and len(path.read_text().splitlines()) == 3
+        chains = Journal.chains(path)
+        assert list(chains) == [a.chain, b.chain] and a.chain != b.chain
+        assert [len(j) for j in chains.values()] == [2, 1]
+        assert all(j.verify() is None for j in chains.values())
+        assert chains[a.chain].head_hash == a.head_hash
+        # A line changed breaks its own chain
+        path.write_text(path.read_text().replace('"k":1', '"k":2'))
+        assert Journal.chains(path)[a.chain].verify() == 1
+        assert Journal.chains(path)[b.chain].verify() is None
+        assert Journal.load_jsonl(tmp_path / ".sweet" / "audit.jsonl")  # (Reads the chain key)
+
 
 @pytest.fixture
 def csv_file(tmp_path):

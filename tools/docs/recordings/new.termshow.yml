@@ -1,0 +1,35 @@
+# Making a sheet with sweet new, and typing into it
+title: Sweet Data makes a sheet from column names and types, and rows typed in
+files: []
+steps:
+  - marker: "sweet new makes a sheet: columns (with types) and rows"
+  - sleep: 0.5
+  - type: 'sweet new region "target: Int64" -r East,120 -r West,95 -n targets'
+    delay: 0.05
+  - sleep: 0.4
+  - enter
+  - wait_for: "2 rows"
+    screen: true
+  - sleep: 2.4
+  - marker: "+ adds a row, and Enter types into a cell"
+  - type: G
+  - type: "+"
+  - sleep: 1
+  - enter
+  - sleep: 0.6
+  - type: North
+    delay: 0.1
+  - enter
+  - sleep: 0.8
+  - type: l
+  - enter
+  - sleep: 0.5
+  - type: "80"
+    delay: 0.1
+  - enter
+  - sleep: 2.4
+  - marker: "p saves it as a pipeline, rows and all"
+  - type: p
+  - sleep: 1.4
+  - enter
+  - sleep: 3

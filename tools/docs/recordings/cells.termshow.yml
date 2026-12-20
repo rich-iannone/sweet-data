@@ -1,0 +1,47 @@
+# Selecting, setting, pasting, and copying cells
+title: Sweet Data selects cells, sets them at once, pastes a table, and copies cells
+files: [cities.parquet]
+clipboard: "city\tcountry\tpopulation\tarea_km2\nMendoza\tArgentina\t1115041\t168.0\nConcepción\tChile\t223574\t221.6\n"
+steps:
+  - hide
+  - type: sweet cities.parquet
+  - enter
+  - wait_for: "5 rows"
+    screen: true
+  - key: right
+  - key: down
+  - sleep: 0.5
+  - show
+  - marker: "Shift and the arrows select cells"
+  - sleep: 1
+  - type: "\e[1;2B"
+  - sleep: 1.6
+  - marker: "Enter sets every selected cell"
+  - enter
+  - sleep: 1
+  - type: Argentina
+    delay: 0.1
+  - sleep: 0.8
+  - enter
+  - sleep: 2.4
+  - marker: "Ctrl+V pastes a table: into the cells, as new rows, or as a sheet"
+  - key: ctrl+v
+  - sleep: 3.2
+  - key: ctrl+s
+  - sleep: 2.6
+  - marker: "y copies cells as tab-separated text, for a spreadsheet"
+  - type: g
+  - key: home
+  - sleep: 0.4
+  - type: "\e[1;2C"
+  - sleep: 0.4
+  - type: "\e[1;2B"
+  - sleep: 0.3
+  - type: "\e[1;2B"
+  - sleep: 0.3
+  - type: "\e[1;2B"
+  - sleep: 0.3
+  - type: "\e[1;2B"
+  - sleep: 0.6
+  - type: y
+  - sleep: 3

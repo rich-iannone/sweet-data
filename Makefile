@@ -1,4 +1,4 @@
-.PHONY: help install install-dev test test-cov lint format type-check clean build dev run evals evals-report
+.PHONY: help install install-dev test test-cov lint format type-check clean build dev run evals evals-report docs docs-preview docs-recordings
 
 help: ## Show this help message
 	@echo "Available commands:"
@@ -57,8 +57,18 @@ demo: ## Run with demo data
 watch-test: ## Run tests in watch mode
 	pytest-watch
 
-serve-docs: ## Serve documentation locally
-	@echo "Documentation serving not yet implemented"
+# The docs site: Great Docs builds it, and Quarto 2 (`q2`) renders it, into docs/_site
+GREAT_DOCS ?= great-docs
+Q2 ?= q2
+
+docs: ## Build the docs site (needs great-docs, and q2 on the path or in Q2)
+	cd docs && GREAT_DOCS_QUARTO="$(Q2)" $(GREAT_DOCS) build
+
+docs-preview: ## Serve the built docs site locally
+	cd docs && $(GREAT_DOCS) preview
+
+docs-recordings: ## Record the docs site's terminal recordings again (not the agent scenes)
+	python -m tools.docs record
 
 # CI/CD helpers
 ci-test: ## Run tests for CI

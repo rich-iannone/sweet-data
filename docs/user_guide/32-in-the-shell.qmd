@@ -1,0 +1,155 @@
+---
+title: "In the shell"
+guide-section: "Pipelines and the shell"
+bread-crumbs: false
+tags: [Shell, Pipelines]
+---
+
+# In the shell
+
+Sweet's commands work without the viewer, so what you do in it you can do in a script, a
+Makefile, or CI, or leave to an agent: look at a table, run steps on it, replay a pipeline, or
+query it. `sweet peek`, `sweet do`, and `sweet run` read whatever the viewer opens (files, globs,
+URLs, databases, and stdin), and read big data lazily, as the viewer does.
+
+## A look at a table
+
+`sweet peek` prints a table's columns and its first rows. Each column's header has its type, the
+share of it that's null, and a sparkline of its values, over all the rows:
+
+{{< termshow file="assets/termshow/cli-peek.termshow.json" autoplay="false" loop="true" poster="7.0" >}}
+
+```text
+signups.parquet: 32 rows × 6 columns
+┌────────────┬─────────────┬────────────────┬────────────┬────────────┬─────────────┐
+│  signup_id │ team        │ email          │ joined     │ seats      │ referrer    │
+│        i64 │ str · 84% ∅ │ str            │ str        │ str        │ str · 41% ∅ │
+│ ▇▇▇█▇▇█▇▇▇ │ █▂▂▂▂▂      │ ██▅▅▅▅▅▅▅▅     │ ██▅▅▅▅▅▅▅▅ │ ██████████ │ █▅▅▅        │
+├────────────┼─────────────┼────────────────┼────────────┼────────────┼─────────────┤
+│        101 │ Atlas       │ ana@atlas.io   │ 2026-03-02 │ 1          │ search      │
+│        102 │ ∅           │ ben@atlas.io   │ 2026-03-05 │ 8          │ ∅           │
+│        103 │ ∅           │ chloe@atlas.io │ 2026-03-08 │ 15         │ friend      │
+└────────────┴─────────────┴────────────────┴────────────┴────────────┴─────────────┘
+  … 29 more rows
+```
+
+| Option | Does |
+|--------|------|
+| `-n 5` | Show 5 rows (10, to begin with) |
+| `-c order_id,status` | Show only these columns |
+| `--table orders` | Peek at this table, in a database |
+| `--width 100` | Fit the table to 100 characters (the terminal's width, to begin with) |
+| `--budget 500` | Stay under about 500 tokens (2,000, to begin with; 0 for no limit) |
+| `--json` | Each column's type, nulls, distinct values, range, and sparkline, and the first rows |
+
+The budget is for an agent reading the output: with too many rows for it, fewer show, and then
+fewer columns, and the columns that don't fit are listed below the table. `cat orders.csv |
+sweet peek -` peeks at what's piped in.
+
+## Steps
+
+`sweet do` runs steps on a table, each written as a line, as on the viewer's command line (`:`).
+Each step is an argument of its own, or several share one, between `|`s:
+
+{{< termshow file="assets/termshow/cli-do.termshow.json" autoplay="false" loop="true" poster="9.8" >}}
+
+```bash
+sweet do sales.csv "filter region = 'West'" "aggregate by month: revenue = sum(revenue)"
+sweet do sales.csv "filter region = 'West' | aggregate by month: revenue = sum(revenue)"
+```
+
+```text
+  ✓ 2 step(s) on sales.csv: 6 rows × 2 cols in 0.00s
+```
+
+It shows the result's first rows (`--show 20` for more), or writes it to a file with `-o`, in the
+format its extension says. `--save` keeps the steps as a pipeline, to replay with `sweet run`:
+
+```bash
+sweet do sales.csv "filter region = 'West' | aggregate by month: revenue = sum(revenue)" \
+  --save west.sweet.yaml -o west.csv
+```
+
+```text
+  ✓ 2 step(s) on sales.csv: 6 rows × 2 cols in 0.01s
+  ✓ Pipeline saved: west.sweet.yaml (replay it with `sweet run west.sweet.yaml`)
+  → west.csv
+```
+
+`sweet do sales.csv`, with no steps, lists how each step is written. A database's table is
+named with `--table`, and `-` reads what's piped in. `-o -` writes the rows to stdout, as CSV
+(or in the format `--to` names), and says what it did on stderr:
+
+```bash
+sweet do shop.duckdb --table orders "aggregate by status: orders = count()"
+curl -s https://example.com/orders.csv | sweet do - "filter quantity > 10" -o big.parquet
+sweet do sales.csv "filter revenue > 900" -o - --to ndjson | jq -r .rep
+```
+
+A big file is read lazily (`--eager` reads it into memory first, and `--lazy` doesn't, however
+small it is). Without `-o`, the rows shown are the only ones collected, and the rest are only
+counted. `sweet run` takes `-o -`, `--to`, `--lazy`, and `--eager` too.
+
+[Steps as lines](21-steps-as-lines.qmd) has every step's form.
+
+## Pipelines
+
+| Command | Does | See |
+|---------|------|-----|
+| `sweet run west.sweet.yaml` | Replay a pipeline, on its data or, with `-i`, on other data | [Pipelines](30-pipelines.qmd) |
+| `sweet run west.sweet.yaml --follow -i -` | Run it on rows as they arrive | [Live data](50-live-data.qmd) |
+| `sweet compile west.sweet.yaml --to sql` | Write it as Polars, SQL, dbt, or marimo | [Pipelines as code](31-pipelines-as-code.qmd) |
+| `sweet demo west.sweet.yaml --print` | Print it as a lesson, each step with what it did | [Demonstrations](43-demonstrations.qmd) |
+
+## SQL
+
+`sweet query` runs a DuckDB query on a file, in which the table is named for the file:
+
+```bash
+sweet query sales.csv "SELECT region, count(*) AS deals FROM sales GROUP BY region"
+sweet query sales.csv "SELECT * FROM sales WHERE revenue > 900" -e best.parquet
+```
+
+## Making and moving tables
+
+- `sweet new` makes a table from column names and rows, or from CSV text. See
+  [New sheets](25-new-sheets.qmd).
+- `sweet export sales.csv sales.parquet` writes a table in another format, or to cloud storage
+  (`s3://`, `gs://`), or to a table in a database (with `--table`).
+- `sweet load` reads a table from a file, a URL, a database, or a web page (`--selector 2` for
+  the page's third table), and shows it or, with `-e`, writes it.
+
+## Describing a table
+
+- `sweet profile` prints each column's type and how many nulls it has, then the first rows.
+- `sweet scan` prints statistics for each column: how many values are missing and how many are
+  unique, and for numbers, their mean, spread, range, and median (for text, the range of its
+  lengths).
+- `sweet describe` says what's in a table, in a paragraph:
+
+```text
+Dataset 'sales': 240 rows × 5 columns. Column types: 2 numeric, 3 string/other. Data is fully
+complete (no missing values). Numeric highlights: 'sale_id' ranges 1–240 (mean: 120.5); 'revenue'
+ranges 100–996 (mean: 561.8). Categorical columns: 'region' (4 unique values), 'month' (6 unique
+values), 'rep' (9 unique values).
+```
+
+`sweet diff` compares two tables, and `sweet validate` checks one against rules: see
+[Checks and comparisons](33-checks.qmd).
+
+## In scripts
+
+Every command takes `--json`, and prints its result as JSON instead, for a script or an agent to
+read. And every command exits with:
+
+| Code | Means |
+|------|-------|
+| `0` | It did its job |
+| `1` | It ran, and found something: differences, a failed check, or a step that fails in a lesson (`sweet demo --print`) |
+| `2` | It couldn't run: an input that wouldn't read, or a step that can't run on it |
+
+So a script can stop when a pipeline no longer runs on the day's data, or when a check fails.
+An error says what went wrong in a line; set `SWEET_DEBUG=1` for the whole traceback.
+
+The [CLI reference](../reference/cli/index.qmd) has every command and option, including those
+for agents, sessions, and sharing.

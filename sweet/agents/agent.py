@@ -134,15 +134,30 @@ class AgentResult:
 StepFn = Callable[[Workspace], str]
 
 
+# Text that stands for a missing value: `standardize_nulls` makes it null, and measuring
+# quality counts it as missing already, so neither that nor a cast that reads it as null
+# looks like a step that lost data
+NULL_LIKE = ('""', "N/A", "n/a", "NA", "null", "NULL", "None", "none", "-", "")
+
+
 # Built-in step implementations
 def _step_detect_and_cast_types(ws: Workspace) -> str:
     """Apply high-confidence type casts."""
     suggestions = ws.suggest_casts()
     if not suggestions:
         return "No type casts needed — all columns already have appropriate types."
-    ws.apply_casts()
     cols = [s["column"] for s in suggestions if s["confidence"] >= 0.9]
-    return f"Cast {len(cols)} column(s): {', '.join(cols)}" if cols else "No high-confidence casts."
+    if not cols:
+        return "No high-confidence casts."
+    before = ws.df.select(cols)
+    ws.apply_casts()
+    message = f"Cast {len(cols)} column(s): {', '.join(cols)}"
+    for col in cols:  # (Values that didn't parse are now null: say which)
+        lost = before[col].filter(before[col].is_not_null() & ws.df[col].is_null())
+        if lost.len():
+            shown = ", ".join(repr(v) for v in lost.unique(maintain_order=True).head(3))
+            message += f". {lost.len():,} value(s) in {col} didn't parse, and are now null: {shown}"
+    return message
 
 
 def _step_remove_duplicates(ws: Workspace) -> str:
@@ -150,7 +165,7 @@ def _step_remove_duplicates(ws: Workspace) -> str:
     if ws.df is None:
         return "No data."
     before = ws.df.height
-    ws.transform("df.unique()", description="Remove duplicate rows")
+    ws.transform("df.unique(maintain_order=True)", description="Remove duplicate rows")
     after = ws.df.height
     removed = before - after
     return f"Removed {removed} duplicate row(s)." if removed else "No duplicates found."
@@ -161,7 +176,7 @@ def _step_standardize_nulls(ws: Workspace) -> str:
     if ws.df is None:
         return "No data."
 
-    null_values = ['""', "N/A", "n/a", "NA", "null", "NULL", "None", "none", "-", ""]
+    null_values = list(NULL_LIKE)
     str_cols = [col for col in ws.df.columns if ws.df[col].dtype in (pl.Utf8, pl.String)]
 
     if not str_cols:
@@ -376,15 +391,29 @@ class DataAgent:
         return self._custom_steps.get(name) or BUILTIN_STEPS.get(name)
 
     def _measure_quality(self) -> float | None:
-        """Measure current data quality as fraction of passing checks."""
-        if self.workspace.df is None:
+        """Measure current data quality as the fraction of checks that pass: no missing
+        values in each column, no repeated rows, and no rows with a missing value. Text
+        like `n/a` (`NULL_LIKE`) counts as missing, as a null does."""
+        df = self.workspace.df
+        if df is None:
             return None
+        if df.width == 0:
+            return 1.0
         try:
-            result = self.workspace.validate()
-            if result["n_steps"] == 0:
-                return 1.0
-            passed = sum(1 for s in result["steps"] if s["all_passed"])
-            return passed / result["n_steps"]
+            missing = [
+                pl.col(c).is_null() | pl.col(c).is_in(NULL_LIKE)
+                if dtype == pl.String
+                else pl.col(c).is_null()
+                for c, dtype in df.schema.items()
+            ]
+            counts = df.select(
+                [m.any().alias(f"_{i}") for i, m in enumerate(missing)]
+                + [pl.any_horizontal(missing).any().alias("_rows")]
+            ).row(0)
+            passed = sum(1 for has_missing in counts[:-1] if not has_missing)
+            passed += not df.is_duplicated().any()
+            passed += not counts[-1]
+            return passed / (df.width + 2)
         except Exception:
             return None
 

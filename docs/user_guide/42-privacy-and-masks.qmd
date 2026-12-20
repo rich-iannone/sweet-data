@@ -1,0 +1,138 @@
+---
+title: "Privacy and masks"
+guide-section: "Agents"
+bread-crumbs: false
+tags: [Agents, Privacy]
+---
+
+# Privacy and masks
+
+A mask hides a column's values from agents, while you go on seeing them. An agent can still
+work with a masked column (filter on it, count it, join on it), but wherever it reads the
+column's values, it gets dots, a hash, or the last few characters in their place.
+
+{{< termshow file="assets/termshow/agent-privacy.termshow.json" autoplay="false" loop="true" poster="15.4" >}}
+
+## Masking a column
+
+`m` masks the column under the cursor, and `m` again lets agents see it again. Masked columns
+have a `🔒` in their header, and the agent strip says how many masks there are:
+
+```text
+● agent:claude (propose)  ·  🔒 1 mask rule(s)  ·  ctrl+x stop agents · M mode
+```
+
+Sweet marks the columns that look like personal data, too: their header says `PII?` until they're
+masked. **Mask detected PII from agents**, in the palette (`Ctrl+P`), masks all of them at once,
+and so does starting the viewer with `--mask-pii` (or with `SWEET_MASK_PII=1` set):
+
+```bash
+sweet contacts.csv --mask-pii
+```
+
+Personal data, here, means columns whose values look like emails, phone numbers, card numbers,
+Social Security numbers, or IP addresses, or whose names say what they hold (`name`,
+`first_name`, `customer`, `ship_address`, `dob`, `passport`, and the like). A name says it in
+its last words, so `phone_no` is a phone, but `hotel_id` and `zip_count` aren't, and a `name`
+is a person's alone or after a word for one (`customer_name`), not a `product_name`. A mask
+applies to a column of its name on every sheet.
+
+## What the agent reads
+
+An agent reads data only through Sweet, so everything it reads is masked: the rows it views, its
+SQL queries (which run on the masked values), statistics, diffs, your selection, and what's on
+your screen. Even an error leaves the value out. With `email` masked, an agent reading the first
+rows gets:
+
+```text
+| # | id | name       | email | phone           | city     | spend |
+|---|----|------------|-------|-----------------|----------|-------|
+| 0 | 1  | Ana Ruiz   | •••   | +1 415 555 0134 | Oakland  | 120.0 |
+| 1 | 2  | Ben Okafor | •••   | +1 212 555 0199 | Brooklyn | 80.5  |
+```
+
+A mask follows the data, too. A column renamed from a masked one is masked, and so is one made
+from it (a `domain` taken from `email`, say). So is everything a step of SQL or Polars code
+makes, if the code mentions a masked column. With PII masked, columns a join or a concat brings
+in are checked as they arrive.
+
+While any column is masked, an agent can't export data, only its pipeline. Saving and the
+clipboard are yours alone: an agent can't run those commands.
+
+## How it's hidden
+
+A mask hides values in one of four ways:
+
+| Method | The agent reads |
+|--------|-----------------|
+| `redact` | `•••`, for every value (what `m` and PII masking do) |
+| `hash` | A hash, like `h:1488152683` |
+| `partial` | The last four characters, like `•••0134` |
+| `null` | Nulls |
+
+The same value always hashes the same way, so with `hash`, an agent can still match values, count
+them, and join on them, but only in this session: the next one hashes them differently. Nulls
+stay nulls, whichever the method.
+
+## In a policy file
+
+For a project, put the masks in `.sweet/policy.yaml`, and commit it. Sweet looks for it in the
+folder you start in, then in each folder above, in the viewer and in a
+[headless session](44-headless-sessions.qmd) alike:
+
+```yaml
+mode: propose
+mask_pii: true
+masks:
+  salary: hash
+  ssn: redact
+```
+
+`mode` is the agent's mode, to begin with (see [Agents in your view](40-agents-in-your-view.qmd)),
+`mask_pii: true` masks what looks like personal data, and `masks` names columns, each with its
+method.
+
+If the file has a mistake in it (a method Sweet doesn't know, say), the viewer won't open, and it
+says what's wrong, rather than opening without the masks:
+
+```text
+Error: Can't read /work/.sweet/policy.yaml: Unknown mask method 'scramble'. Choose from: redact,
+hash, partial, null. The viewer won't open without its masks: fix the file, or move it aside
+```
+
+With a policy file, a session also keeps an audit log beside it, in `.sweet/audit.jsonl`: a line
+for each thing done (a sheet opened, a step, a proposal and its answer, an undo, an agent
+connecting), with who did it and when. Each line carries the hash of the one before, so a line
+that's changed, or taken out of the middle, shows. Each session's lines carry its own `chain` id,
+so several sessions can share the file. A step is written as it was given, values and all, so
+leave the log out of what you commit (add `.sweet/audit.jsonl` to `.gitignore`) unless you mean to
+share it. Without a policy file, the log is kept in memory, for the session.
+
+## What an agent can change
+
+An agent can mask more, but never less. It can mask a column, turn on PII masking, or make a mask
+stricter (a partial mask a hash, or a hash dots), as when you ask it to be careful with
+personal data. It can't remove a mask, make one looser, or turn PII masking off. If it tries, it's
+told:
+
+```text
+Agents can't weaken the mask on 'email'
+Only a person can turn off PII masking
+```
+
+You can, with `m` and the palette.
+
+## What a mask doesn't do
+
+- **It hides values, not that they're there.** An agent still sees how many rows there are, and
+  how many of a masked column's values are null, or distinct. And since it can filter on a
+  masked column, it could guess a value and count the rows that match. Sweet's skill tells
+  agents never to try, but Sweet can't stop one that does.
+- **It's for the agent's tools.** Sweet's command line (`sweet peek`, `sweet do`) reads files
+  directly, so an agent with a shell can read a file without its masks. The skill tells agents
+  to use only Sweet's tools while columns are masked; to be sure, don't give an agent a shell
+  where the data is.
+- **It doesn't change the data.** You see every value, and what you save has every value.
+
+The [`set_policy`](../reference/mcp/set_policy.qmd) tool is how an agent masks a column, and
+[`status`](../reference/mcp/status.qmd) says what's masked.

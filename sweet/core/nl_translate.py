@@ -53,11 +53,13 @@ _COMPARATORS = {
     "greater than": ">",
     "more than": ">",
     "above": ">",
+    "over": ">",
     ">": ">",
     ">=": ">=",
     "greater than or equal to": ">=",
     "at least": ">=",
     "less than": "<",
+    "fewer than": "<",
     "below": "<",
     "under": "<",
     "<": "<",
@@ -127,14 +129,24 @@ def _filter_null(m: re.Match) -> tuple[str, float]:
 
 @_register(
     r"(?:filter|keep|show|get|where|only)\s+(?:rows?\s+)?(?:where\s+)?(?:the\s+)?['\"]?(\w+)['\"]?"
-    r"\s+(?:column\s+)?(" + _COMP_PATTERN + r")\s+(.+?)$",
+    r"\s+(?:column\s+)?(is\s+)?(" + _COMP_PATTERN + r")\s+(.+?)$",
     "filter",
 )
 def _filter_comparison(m: re.Match) -> tuple[str, float]:
-    col = m.group(1)
-    comp = _COMPARATORS.get(m.group(2).lower(), "==")
-    val = _parse_value(m.group(3))
+    col, said_is, word, raw = m.group(1), m.group(2), m.group(3), m.group(4)
+    comp = _COMPARATORS.get(word.lower(), "==")
+    if said_is and comp in (">", "<", ">=", "<=") and not _is_number(raw):
+        comp, raw = "==", f"{word} {raw}"  # ("is under review" is a value)
+    val = _parse_value(raw)
     return f"df.filter(pl.col('{col}') {comp} {val})", 0.9
+
+
+def _is_number(text: str) -> bool:
+    try:
+        float(text.strip())
+    except ValueError:
+        return False
+    return True
 
 
 @_register(
@@ -246,6 +258,17 @@ def _select_columns(m: re.Match) -> tuple[str, float]:
 )
 def _remove_duplicates(m: re.Match) -> tuple[str, float]:
     return "df.unique()", 0.85
+
+
+@_register(
+    r"(?:drop|remove|delete|exclude|filter\s+out)\s+(?:the\s+)?(?:rows?\s+(?:with\s+)?)?"
+    r"(?:nulls?|missing(?:\s+values?)?|nas?)(?:\s+(?:in|from)\s+['\"]?(\w+)['\"]?)?$",
+    "filter",
+)
+def _drop_nulls(m: re.Match) -> tuple[str, float]:
+    # (Before dropping columns, which would read "nulls" as one)
+    col = m.group(1)
+    return (f"df.drop_nulls(subset=['{col}'])" if col else "df.drop_nulls()"), 0.85
 
 
 @_register(

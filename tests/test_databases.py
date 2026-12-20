@@ -390,6 +390,27 @@ class TestWorkspace:
             ws.query_database("SELECT 1")
 
 
+    def test_load_takes_what_the_cli_does(self, shop_duckdb, tmp_path):
+        """A bare database path, and a glob, were "Cannot detect format" and "File not
+        found", and a database with no table= DuckDB's own error."""
+        ws = Workspace().load(str(shop_duckdb), table="orders")
+        assert ws.current_sheet_name == "orders" and ws.shape == (1000, 4)
+        assert not ws._workbook.sheets["orders"].is_lazy  # (In memory, as load reads)
+        assert ws._sources["orders"]["table"] == "orders"
+        ws.load(f"duckdb:///{shop_duckdb}", query="SELECT count(*) AS n FROM orders")
+        assert ws.current_sheet_name == "orders"  # (The first one loaded stays current)
+        assert ws._workbook.sheets["query"].df.item() == 1000
+        for target in (str(shop_duckdb), f"duckdb:///{shop_duckdb}"):
+            with pytest.raises(ValueError, match=r"has 4 tables \(customers, .*pass table="):
+                Workspace().load(target)
+        for i in range(2):
+            pl.DataFrame({"x": [i, i]}).write_csv(tmp_path / f"part{i}.csv")
+        ws = Workspace().load(str(tmp_path / "part*.csv"))
+        assert ws.df["x"].to_list() == [0, 0, 1, 1]
+        with pytest.raises(FileNotFoundError, match="No files match"):
+            Workspace().load(str(tmp_path / "none*.csv"))
+
+
 class TestPipelines:
     def test_save_and_replay(self, shop_duckdb, tmp_path):
         ws = Workspace()

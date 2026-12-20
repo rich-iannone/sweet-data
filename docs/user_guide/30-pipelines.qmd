@@ -1,0 +1,163 @@
+---
+title: "Pipelines"
+guide-section: "Pipelines and the shell"
+bread-crumbs: false
+tags: [Pipelines, Steps]
+---
+
+# Pipelines
+
+A sheet's pipeline is where its data came from and every step since. `p` saves it as a
+`.sweet.yaml` file: a short text file that says what was done, in the words you'd use to do it,
+that you can keep beside the data, put in git, review in a pull request, and run again on next
+month's file.
+
+{{< termshow file="assets/termshow/cli-pipelines.termshow.json" autoplay="false" loop="true" poster="12.3" >}}
+
+## Saving one
+
+`p` asks where to save the pipeline, starting with the file's name: `sales.sweet.yaml`, beside
+`sales.csv`. For a table in a database, it's named for the table, beside the database; for a
+sheet you made, for the sheet. Sweet says how many steps it saved:
+
+```text
+Saved 3 step(s) to sales.sweet.yaml
+```
+
+`sweet do` saves one from the shell, with `--save` (see [In the shell](32-in-the-shell.qmd)).
+
+## What's in one
+
+```yaml
+version: 2
+name: sales
+source:
+  path: sales.csv
+  format: csv
+schema:
+  sale_id: Int64
+  region: String
+  month: String
+  rep: String
+  revenue: Int64
+steps:
+  - do: filter region = 'West'
+    id: f2083d84
+  - do: mutate bonus = revenue / 10
+    id: 2972576f
+  - id: 938eee7e
+    kind: edit_cell
+    params:
+      row: 3
+      column: rep
+      value: rep 12
+```
+
+- **`source`** is where the data comes from: a file (with its format), a table or a query in a
+  database, a URL, or, for a sheet made in Sweet, the data itself (see
+  [New sheets](25-new-sheets.qmd)).
+- **`schema`** is each column's type, as the data was when it was saved. Running the pipeline on
+  data with other columns or types says so.
+- **`steps`** are the steps, in order. Each is written as its line (`do:`), as you'd type it on
+  the command line, so the file reads as a list of what was done. A step with no line (a cell
+  edit, here) is written by its kind and its parameters.
+
+A step can also have a `note:`, which says why it's there; `enabled: false`, for a step that's
+turned off; and `author:`, for a step an agent made. Each `id` names its step, and a file you
+write by hand can leave them out.
+
+## Writing one by hand
+
+Since each step is a line, a pipeline is quick to write, or change, in an editor. This one has
+just a source and its steps, each with a note:
+
+```yaml
+name: tidy-signups
+source:
+  path: signups.parquet
+steps:
+  - do: dedupe
+    note: Two rows were pasted twice.
+  - do: fill team down
+    note: The spreadsheet names each team on its first row only.
+  - do: "cast joined: Date"
+    note: The dates came in as text.
+  - do: "cast seats: Int64 or null"
+    note: One sign-up's seats say n/a, so it has none.
+  - do: fill referrer with 'unknown'
+```
+
+A line with a colon in it (as a `cast` or an `aggregate` has) goes in quotes, as YAML needs.
+[Steps as lines](21-steps-as-lines.qmd) has every step's form, and `sweet do FILE`, with no
+steps, lists them.
+
+## Running one
+
+`sweet run` replays a pipeline on its source, and shows the first rows of the result:
+
+```bash
+sweet run tidy-signups.sweet.yaml --show 4
+```
+
+```text
+  ✓ 5 step(s) on signups.parquet: 30 rows × 6 cols in 0.00s
+```
+
+`-i` runs it on other data, and `-o` writes the result to a file, in the format its extension
+says:
+
+```bash
+sweet run sales.sweet.yaml -i sales_2027.csv -o west_2027.parquet
+```
+
+The input can be anything Sweet opens: a file, a URL, or a database's connection string, for a
+pipeline that read a table (the same table, or query, is read from it). A relative path is
+read from the folder you run it in. The pipeline's own source, if it isn't there, is read from
+the pipeline's folder, so a pipeline and its data can travel together (as `sweet demo` reads
+them).
+
+If the input's columns aren't the ones the pipeline was saved with (its `schema`), `sweet run`
+says how, before the result:
+
+```text
+  ⚠ new input column 'note'
+  ⚠ column 'sale_id' is Float64 (pipeline expects Int64)
+```
+
+If a step can't run on it (a column it needs isn't there, say), `sweet run` says which step, and
+why, and exits with 2, writing nothing:
+
+```text
+  ⚠ missing input column 'region'
+Error: Step 3 of 3 (select sale_id, region): Column(s) not found: region
+```
+
+`--json` prints the result as JSON instead: the steps, the rows and columns, the schema, any
+differences in the input, and the first rows. See the
+[`sweet run` reference](../reference/cli/run.qmd) for every option.
+
+A pipeline from a database doesn't keep its password: the connection string is saved with
+`***` in its place, and `sweet run` asks for it with `-i`.
+
+## Back in the viewer
+
+`sweet demo` opens a pipeline in the viewer, on its data (or on other data, with `-i`), before
+its first step. `Space` makes each step in turn, showing what it changed, under its line and its
+note, and `Backspace` takes the last one back.
+
+{{< termshow file="assets/termshow/lesson.termshow.json" autoplay="false" loop="true" poster="15.4" >}}
+
+`Esc` stops there, and the sheet keeps the steps made so far, to carry on from: undo them,
+change them in the steps panel, make more, and save the pipeline again with `p`. See
+[Demonstrations](43-demonstrations.qmd) for a pipeline played as a lesson.
+
+## On a stream
+
+`sweet run --follow` runs a pipeline on rows as they arrive (from a growing file, from stdin, or
+from a WebSocket), writing the result as it goes. Only steps that work a row at a time can run
+that way. See [Live data](50-live-data.qmd).
+
+## As code
+
+`sweet compile` turns a pipeline into a Polars script, a DuckDB SQL query, a dbt model, or a
+marimo notebook, to run without Sweet. See [Pipelines as code](31-pipelines-as-code.qmd).

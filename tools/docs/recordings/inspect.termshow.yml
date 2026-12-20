@@ -1,0 +1,27 @@
+# The inspector and the overview
+title: Sweet Data's inspector follows the cursor from column to column, then the overview
+files: [sales.csv]
+steps:
+  - hide
+  - type: sweet sales.csv
+  - enter
+  - wait_for: "240 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "i: the inspector, on the column under the cursor"
+  - sleep: 0.8
+  - key: right
+  - sleep: 0.4
+  - type: i
+  - sleep: 2.8
+  - marker: It follows the cursor
+  - key: right
+    count: 3
+    delay: 1.4
+  - sleep: 2.4
+  - marker: "o: the overview, every column at once"
+  - type: i
+  - sleep: 0.4
+  - type: o
+  - sleep: 4

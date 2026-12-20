@@ -1,0 +1,86 @@
+---
+title: "Inspector and overview"
+guide-section: "Looking at data"
+bread-crumbs: false
+tags: [Viewer]
+---
+
+# Inspector and overview
+
+Before you change a column, it helps to know what's in it. Sweet works out each column's
+statistics over every row, in the background, and shows them in three places: the column
+headers, the inspector, and the overview.
+
+{{< termshow file="assets/termshow/inspect.termshow.json" autoplay="false" loop="true" poster="10.9" >}}
+
+## The headers
+
+Each column's header has its name, its type, its share of nulls, and a sparkline of its values.
+`str · 4% ∅` is a text column with 4% of its values null. The sparkline is the column's
+distribution: a histogram for numbers and dates, and the counts of the most common values for
+everything else. A column whose statistics are still being worked out shows `…` until they're
+ready.
+
+## The inspector
+
+`i` opens the inspector beside the grid, on the column under the cursor, and it follows the
+cursor from column to column. For each column it shows:
+
+| Statistic | What it is |
+|-----------|------------|
+| Rows, Nulls | How many rows, and how many (and what share) are null |
+| Distinct | How many different values, approximately (hence the `~`) |
+| Min, Max | The smallest and largest values, for numbers and dates |
+| Mean, Std dev | For numbers |
+| 25%, Median, 75% | The quartiles, for numbers |
+| Distribution | A histogram, for numbers and dates |
+| Top values | The ten most common values and their counts, for text, booleans, and the like |
+
+Pick a value in **Top values** (click it, or move to the list and press `Enter`) and the sheet
+is filtered to the rows with that value, as `f` would. `i` again closes the inspector.
+
+In a narrow window, the inspector covers the grid as a drawer rather than squeezing it. With the
+steps panel open too, the two share the room beside the grid, and if there isn't room for both,
+the one you opened last stays.
+
+## The overview
+
+`o` shows every column at once, in a table: its type, its share of nulls, its distinct values,
+its minimum, maximum, and mean, and a sparkline of its distribution. It's the quickest way to
+get the measure of a table you haven't seen before. Move to a column and press `Enter` to go to
+it in the grid. `Esc` (or `o`) closes the overview.
+
+## What the statistics are of
+
+The statistics are of the data as it is, after your steps: filter a sheet and the inspector
+describes the rows that are left. In a preview, they're of the data the preview would make, and
+on an earlier step in the steps panel, of the data as it was then.
+
+They're worked out over every row, not a sample, on Polars' streaming engine, so they work on
+data bigger than memory, and you can keep working while they're computed. The inspector says
+**Computing statistics…** until they're ready.
+
+## In the shell
+
+`sweet peek` prints a table's headers with the same types, nulls, and sparklines, and its first
+rows, with no viewer at all:
+
+```bash
+sweet peek sales.csv -n 3
+```
+
+```text
+sales.csv: 240 rows × 5 columns
+┌────────────┬────────────┬────────────┬────────────┬────────────┐
+│    sale_id │ region     │ month      │ rep        │    revenue │
+│        i64 │ str        │ str        │ str        │        i64 │
+│ ██████████ │ ████       │ ██████     │ █████████  │ ▆█▆█▅█▆█▆█ │
+├────────────┼────────────┼────────────┼────────────┼────────────┤
+│          1 │ North      │ 2026-01    │ rep 1      │        100 │
+│          2 │ West       │ 2026-01    │ rep 2      │        819 │
+│          3 │ East       │ 2026-01    │ rep 3      │        638 │
+└────────────┴────────────┴────────────┴────────────┴────────────┘
+  … 237 more rows
+```
+
+With `--json`, it gives each column's statistics as data. See [In the shell](32-in-the-shell.qmd).

@@ -332,8 +332,21 @@ def _as_type(expr: pl.Expr, source: pl.DataType, target: pl.DataType) -> pl.Expr
 
 
 def _differs(old: pl.Expr, new: pl.Expr, source: pl.DataType, target: pl.DataType) -> pl.Expr:
-    """Whether a retyped cell changed: compared as text, or (if either type has no text
-    form) wherever it isn't null on both sides."""
+    """Whether a retyped cell changed: the old value read as the new type, so 100 and 100.0
+    are the same, and so are "100" and 100. A value the new type can't hold ("abc" as a
+    number) changed. Between numbers, or dates and times, the new value is also read back
+    as the old type, so 10.5 and 10 differ, as do a datetime and its date. If the types
+    don't convert, they're compared as text, or (if either has no text form) wherever the
+    cell isn't null on both sides."""
+    if _converts(source, target):
+        as_new = cast_expr(old, source, target, strict=False)
+        differs = as_new.ne_missing(new) | (old.is_not_null() & as_new.is_null())
+        alike = (source.is_numeric() and target.is_numeric()) or (
+            source.is_temporal() and target.is_temporal()
+        )
+        if alike and _converts(target, source):
+            differs = differs | cast_expr(new, target, source, strict=False).ne_missing(old)
+        return differs
     if _converts(source, pl.String) and _converts(target, pl.String):
         return old.cast(pl.String).ne_missing(new.cast(pl.String))
     return ~(old.is_null() & new.is_null())
@@ -404,6 +417,15 @@ def diff_frames(
     missing = [k for k in keys if k not in b_schema or k not in a_schema]
     if missing:
         raise ValueError(f"Key column(s) not in both tables: {', '.join(missing)}")
+    # A key whose type changed is matched as the second table's type, if it reads as it
+    for k in keys:
+        if k in result.type_changes:
+            if not _converts(b_schema[k], a_schema[k]):
+                raise ValueError(
+                    f"Key {k} is {b_schema[k]} in the first table and {a_schema[k]} in the "
+                    "second, and can't be matched"
+                )
+            b = b.with_columns(cast_expr(pl.col(k), b_schema[k], a_schema[k], strict=False))
 
     lineage = keys == [ROW_ID]
     if not lineage:  # (A step's rows can repeat a row id, as a join's matches do)

@@ -133,6 +133,49 @@ def test_do_json(orders, tmp_path):
     assert pl.read_csv(out).height == 9
 
 
+def test_do_and_run_write_to_stdout(orders, tmp_path):
+    """`-o -` used to say `Cannot detect format from extension ''`. What's said of the rows
+    goes to stderr, so it isn't in them."""
+    saved = tmp_path / "p.sweet.yaml"
+    result = sweet("do", orders, "filter amount > 37", "-o", "-", "--save", saved)
+    assert result.exit_code == 0, result.output
+    assert result.stdout == "id,region,amount\n39,,38.0\n40,North,39.0\n"
+    assert result.stderr.startswith("  ✓ 1 step(s) on orders.csv: 2 rows × 3 cols")
+    result = sweet("do", orders, "filter amount > 37", "-o", "-", "--to", "ndjson", "--json")
+    rows = [json.loads(line) for line in result.stdout.splitlines()]
+    assert rows == [{"id": 39, "region": None, "amount": 38.0}, {"id": 40, "region": "North", "amount": 39.0}]  # fmt: skip
+    assert json.loads(result.stderr)["rows"] == 2
+    result = sweet("run", saved, "-o", "-", "--to", "parquet")
+    assert result.exit_code == 0, result.output
+    assert pl.read_parquet(result.stdout_bytes).height == 2
+    result = sweet("do", orders, "filter amount > 37", "-o", "-", "--to", "xml")
+    assert result.exit_code == 2 and "Unsupported file format: xml" in result.output
+
+
+def test_a_preview_reads_only_the_rows_it_shows(monkeypatch):
+    """`do` and `run` used to collect every row of a lazy result to show the first ten."""
+    pl.DataFrame({"n": range(5000)}).write_csv("many.csv")
+    collected = []
+    collect = pl.LazyFrame.collect
+
+    def spy(self, *args, **kwargs):
+        frame = collect(self, *args, **kwargs)
+        collected.append(frame.height)
+        return frame
+
+    monkeypatch.setattr(pl.LazyFrame, "collect", spy)
+    steps = ("filter n >= 10", "--lazy", "--show", 2)
+    result = sweet("do", "many.csv", *steps, "--save", "p.sweet.yaml")
+    assert result.exit_code == 0, result.output
+    assert "4,990 rows × 1 cols" in result.stdout
+    assert result.stdout.endswith("  … 4,988 more rows\n")
+    assert collected and max(collected) <= 1000  # (A step is tried on the first 1,000)
+    collected.clear()
+    ran = output_json(sweet("run", "p.sweet.yaml", "--lazy", "--show", 2, "--json"))
+    assert ran["rows"] == 4990 and ran["head"] == [{"n": 10}, {"n": 11}]
+    assert collected and max(collected) <= 2
+
+
 def test_run_shows_its_result(orders, tmp_path):
     saved = tmp_path / "big.sweet.yaml"
     assert sweet("do", orders, "filter amount > 30", "--save", saved).exit_code == 0
@@ -146,6 +189,39 @@ def test_run_shows_its_result(orders, tmp_path):
     assert again | {"seconds": 0} == ran | {"seconds": 0}
 
 
+def test_run_names_the_step_that_failed(orders, tmp_path):
+    """And the drift that likely says why: it used to print only `Column(s) not found`."""
+    saved = tmp_path / "p.sweet.yaml"
+    steps = ("filter amount > 3", "mutate twice = amount * 2", "select id, region")
+    assert sweet("do", orders, *steps, "--save", saved).exit_code == 0
+    pl.read_csv(orders).drop("region").write_csv("new.csv")
+    result = sweet("run", saved, "-i", "new.csv")
+    assert result.exit_code == 2
+    assert result.output.splitlines() == [
+        "  ⚠ missing input column 'region'",
+        "Error: Step 3 of 3 (select id, region): Column(s) not found: region",
+    ]
+    result = sweet("do", orders, "filter amount > 3", "mutate x = region + 1")
+    assert result.output.startswith("Error: Step 2 of 2 (mutate x = region + 1): arithmetic")
+
+
+def test_run_reads_a_source_beside_the_pipeline(orders):
+    """As `sweet demo` does (`run` used to read it from the working directory only)."""
+    Path("sub").mkdir()
+    pl.read_csv(orders).head(4).write_csv("sub/orders.csv")
+    Path("sub/p.sweet.yaml").write_text(
+        "version: 2\nsource:\n  path: orders.csv\nsteps:\n  - do: filter amount > 1\n"
+    )
+    ran = output_json(sweet("run", "sub/p.sweet.yaml", "--json"))
+    assert ran["rows"] == 38  # (The working directory's, first)
+    orders.unlink()
+    ran = output_json(sweet("run", "sub/p.sweet.yaml", "--json"))
+    assert (ran["input"], ran["rows"]) == (str(Path("sub/orders.csv")), 2)
+    Path("sub/orders.csv").unlink()
+    result = sweet("run", "sub/p.sweet.yaml")
+    assert result.exit_code == 2 and ", here or beside sub/p.sweet.yaml" in result.output
+
+
 def test_agent_steps(orders):
     ran = output_json(sweet("run", orders, "trim_whitespace", "--json", "--show", 1))
     assert ran["success"] and ran["n_passed"] == 1 and ran["rows"] == 40
@@ -153,6 +229,65 @@ def test_agent_steps(orders):
     result = sweet("run", orders, "trim_whitespace")
     assert result.exit_code == 0 and "✓ Agent run: 1 passed" in result.stdout
     assert "┌" in result.stdout
+
+
+def test_a_failed_agent_step_says_why(orders, monkeypatch):
+    """It used to print the step's name and nothing else."""
+    from sweet.agents.agent import BUILTIN_STEPS
+
+    def broken(ws):
+        raise ValueError("conversion failed for 'n/a'\n\nResolved plan: …")
+
+    monkeypatch.setitem(BUILTIN_STEPS, "trim_whitespace", broken)
+    result = sweet("run", orders, "trim_whitespace")
+    assert result.exit_code == 1
+    assert "    ✗ trim_whitespace: ValueError: conversion failed for 'n/a'\n" in result.stdout
+    assert "Resolved plan" not in result.stdout
+    seats = [str(i) for i in range(30)] + ["n/a"]
+    pl.DataFrame({"seats": seats}).write_parquet("signups.parquet")
+    result = sweet("run", "signups.parquet", "detect_and_cast_types")
+    assert result.exit_code == 0, result.output
+    assert "didn't parse, and are now null: 'n/a'" in result.stdout
+
+
+def test_a_closed_pipe_ends_quietly(tmp_path):
+    """As `| head -1` closes it. It used to print `Error: [Errno 32] Broken pipe`, and exit 2."""
+    import subprocess
+    import sys
+
+    pl.DataFrame({"id": range(20_000), "name": ["a name"] * 20_000}).write_csv("big.csv")
+    for args in (["do", "big.csv", "filter id >= 0", "--show", "20000"], ["peek", "big.csv"]):
+        args += ["--json"]
+        with subprocess.Popen(
+            [sys.executable, "-m", "sweet", *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE
+        ) as proc:
+            assert proc.stdout.readline().strip() == b"{"
+            proc.stdout.close()
+            assert proc.wait(timeout=60) == 0
+            assert proc.stderr.read() == b""
+
+
+def test_scan_labels_text_lengths(orders):
+    """They used to print as the text's mean, min, and max."""
+    lines = sweet("scan", orders).stdout.splitlines()
+    region = lines.index(next(line for line in lines if line.strip().startswith("region")))
+    assert lines[region + 1].strip() == "length 4–5 (mean 4.33)"
+    assert lines[region + 3].strip().startswith("mean=19.5  std=11.69  min=0.0  max=39.0")
+    assert "For statistics, see `sweet scan`" in " ".join(sweet("profile", "--help").output.split())
+
+
+def test_outlier_rows_count_from_1(tmp_path):
+    """As the viewer counts them (they used to count from 0)."""
+    pl.DataFrame({"v": [10, 11, 9, 12, 500, 10, 11]}).write_csv("out.csv")
+    result = sweet("detect-outliers", "out.csv")
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines()[-1].split() == ["rows:", "5"]
+    found = output_json(sweet("detect-outliers", "out.csv", "--json"))
+    assert found["columns"][0]["outlier_indices"] == [4]  # (Still from 0 there)
+    values = [10, 11] * 40 + [500 + i for i in range(12)]
+    pl.DataFrame({"v": values}).write_csv("many.csv")
+    result = sweet("detect-outliers", "many.csv")
+    assert result.stdout.splitlines()[-1].split()[-4:] == ["90,", "and", "2", "more"]
 
 
 def test_query(orders, tmp_path):
@@ -242,6 +377,33 @@ def test_checks_exit_1_when_they_find_something(orders, tmp_path):
     )
 
 
+def test_validate_fails_a_rule_it_cant_check(orders, tmp_path):
+    rules = tmp_path / "rules.yaml"
+    rules.write_text(
+        "rules:\n"
+        "  - name: amount positive\n    column: amount\n    check: positive\n"
+        "  - column: amount\n    check: '>= 0'\n"
+        "  - name: region short\n    column: region\n    check: max_length(3)\n"
+        "    severity: info\n"
+    )
+    result = sweet("validate", orders, "-r", rules)
+    assert result.exit_code == 1
+    lines = result.output.splitlines()
+    assert lines[0] == "  Checked 3 rules: 1 passed, 1 error(s), 0 warning(s), 1 info"
+    assert lines[1].startswith(
+        "  ✗ [error] amount positive: Can't be checked: 'positive' isn't a check Sweet knows"
+    )
+    assert lines[2].startswith("  ℹ [info] region short: Column 'region' has")
+    assert lines[3] == "    Samples: 'East', 'West', 'North'"
+    rules.write_text("rule:\n  - column: amount\n    check: '> 0'\n")  # (A misspelt key)
+    result = sweet("validate", orders, "-r", rules)
+    assert result.exit_code == 2
+    assert result.output == "Error: Expected a `rules:` list, and found rule\n"
+    rules.write_text("rules: []\n")
+    result = sweet("validate", orders, "-r", rules)
+    assert result.exit_code == 2 and result.output.endswith("has no rules\n")
+
+
 def test_the_viewer_needs_a_terminal(orders, monkeypatch):
     # (In a script or an agent's shell, it would wait for keys that never come)
     monkeypatch.setattr("sweet.ui.viewer.app._has_terminal", lambda: False)
@@ -261,3 +423,74 @@ def test_usage_errors_exit_2(orders):
     assert sweet("pipeline", orders, "-s", "nope").exit_code == 2
     result = sweet("generate", orders, "-r", "no-such-recipe")
     assert result.exit_code == 2 and "Unknown recipe: 'no-such-recipe'" in result.output
+
+
+# -----------------------------------------------------------------------------
+# sweet commit, log, and diff
+# -----------------------------------------------------------------------------
+
+
+def test_commits_last_between_runs(orders):
+    result = sweet("log", orders)
+    assert result.exit_code == 0 and "No commits yet" in result.output
+    result = sweet("diff", orders)
+    assert result.exit_code == 2 and "has no commits to compare with" in result.output
+    committed = output_json(sweet("commit", orders, "-m", "as it came", "--json"))
+    assert Path(".sweet/commits/orders.csv/log.jsonl").exists()
+    assert sweet("diff", orders, "-k", "id").exit_code == 0  # (Nothing changed since)
+    frame = pl.read_csv(orders)
+    frame.with_columns(amount=pl.when(pl.col("id") == 2).then(99.0).otherwise("amount")).write_csv(
+        orders
+    )
+    assert sweet("commit", orders, "-m", "fixed an amount").exit_code == 0
+    log = output_json(sweet("log", orders, "--json"))
+    assert [e["message"] for e in log] == ["fixed an amount", "as it came"]
+    assert log[0]["parent_id"] == committed["id"]
+    lines = sweet("log", orders).output.splitlines()
+    assert lines[0] == "  2 commits:" and lines[1].endswith("· 40 × 3 · fixed an amount")
+    frame.write_csv(orders)  # (Back as it came)
+    result = sweet("diff", orders, "-k", "id")
+    assert result.exit_code == 1
+    assert "    ~ id 2: amount 99.0 → 1.0" in result.output
+
+
+def test_diff_examples_read_as_lines(tmp_path):
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    pl.DataFrame({"id": [1, 2, 3], "x": ["p", "q", "r"], "n": [1, 2, 3]}).write_csv(a)
+    pl.DataFrame({"id": [2, 3, 4], "x": ["q", "R", None], "n": [2, 3, 4]}).write_csv(b)
+    result = sweet("diff", a, b, "-k", "id")
+    examples = result.output.split("examples:\n")[1].splitlines()
+    assert examples == [
+        "    − id 1: x 'p', n 1",
+        "    ~ id 3: x 'r' → 'R'",
+        "    + id 4: x null, n 4",
+    ]
+    long = tmp_path / "long.csv"
+    pl.DataFrame({"id": [2, 3, 4], "x": ["q", "R", "z" * 200], "n": [2, 3, 4]}).write_csv(long)
+    lines = sweet("diff", a, long, "-k", "id").output.splitlines()
+    assert lines[-1].endswith("…") and len(lines[-1]) == 4 + 110
+
+
+def test_diff_keys_split_on_commas(tmp_path):
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    pl.DataFrame({"r": ["E", "E", "W"], "m": [1, 2, 1], "v": [1, 2, 3]}).write_csv(a)
+    pl.DataFrame({"r": ["E", "E", "W"], "m": [1, 2, 1], "v": [1, 5, 3]}).write_csv(b)
+    for keys in (["-k", "r,m"], ["-k", "r, m"], ["-k", "r", "-k", "m"]):
+        result = sweet("diff", a, b, *keys, "--json")
+        assert result.exit_code == 1, result.output
+        assert json.loads(result.stdout)["key"] == ["r", "m"]
+        assert json.loads(result.stdout)["rows"]["changed"] == 1
+    assert "and 2 if they can't be compared" in " ".join(sweet("diff", "--help").output.split())
+
+
+def test_diff_a_retyped_column_and_key(tmp_path):
+    a, b = tmp_path / "a.parquet", tmp_path / "b.parquet"
+    pl.DataFrame({"id": [1, 2, 3], "v": [100, 200, 300]}).write_parquet(a)
+    pl.DataFrame({"id": ["1", "2", "3"], "v": [100.0, 200.5, 300.0]}).write_parquet(b)
+    diffed = json.loads(sweet("diff", a, b, "-k", "id", "--json").stdout)
+    assert diffed["columns"]["type_changes"] == {"id": ["Int64", "String"], "v": ["Int64", "Float64"]}
+    assert diffed["rows"]["changed"] == 1 and diffed["columns"]["changed_cells"] == {"v": 1}
+    pl.DataFrame({"id": [[1], [2], [3]], "v": [1, 2, 3]}).write_parquet(b)
+    result = sweet("diff", a, b, "-k", "id")
+    assert result.exit_code == 2
+    assert result.output.startswith("Error: Key id is Int64 in the first table and List(Int64)")

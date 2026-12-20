@@ -67,12 +67,15 @@ class Policy:
         mask_pii: Automatically mask columns detected as PII.
         salt: Per-session salt for the "hash" method (hashes are joinable within
             a session but not across sessions).
+        path: The `.sweet/policy.yaml` it was read from, if any. A session keeps its
+            audit log beside it.
     """
 
     mode: str = "propose"
     masks: dict[str, ColumnMask] = field(default_factory=dict)
     mask_pii: bool = False
     salt: int = field(default_factory=lambda: secrets.randbits(62))
+    path: Path | None = field(default=None, compare=False, repr=False)
 
     # -- changes ----------------------------------------------------------------
 
@@ -233,8 +236,10 @@ class Policy:
 
         data = read_yaml(str(path)) or {}
         if not isinstance(data, dict):
-            raise ValueError(f"{path}: a policy must be a YAML mapping")
-        return cls.from_dict(data, mode=mode)
+            raise ValueError("A policy must be a YAML mapping")
+        policy = cls.from_dict(data, mode=mode)
+        policy.path = Path(path)
+        return policy
 
     @staticmethod
     def find(start: str | Path | None = None) -> Path | None:
@@ -267,17 +272,84 @@ def references_any(code: str, columns: dict[str, str] | list[str]) -> bool:
 # PII detection
 # -----------------------------------------------------------------------------
 
-_NAME_PATTERNS: dict[str, re.Pattern[str]] = {
-    "ssn": re.compile(r"(ssn|social.?security)", re.I),
-    "credit_card": re.compile(r"(credit.?card|card.?num|cc.?num)", re.I),
-    "phone": re.compile(r"(phone|mobile|cell|fax|tel)", re.I),
-    "email": re.compile(r"(e.?mail)", re.I),
-    "address": re.compile(r"(address|street|zip|postal)", re.I),
-    "name": re.compile(r"(first.?name|last.?name|full.?name|surname|given.?name)", re.I),
-    "date_of_birth": re.compile(r"(birth.?date|dob|date.?of.?birth)", re.I),
-    "passport": re.compile(r"(passport)", re.I),
-    "ip_address": re.compile(r"(ip.?addr|^ip$)", re.I),
+# What a column's name ends with, in words, for each kind (in order: `email address` is an
+# email, and `ship address` an address). A word for a number (`phone_no`, `zip_code`,
+# `address_2`) can follow.
+PII_NAME_ENDINGS: dict[str, list[str]] = {
+    "ssn": ["ssn", "social security", "socialsecurity"],
+    "credit_card": [
+        "credit card", "creditcard", "card number", "cardnumber", "card num", "card no",
+        "cc number", "cc num", "ccnum", "cvv", "cvc",
+    ],
+    "ip_address": ["ip", "ip address", "ipaddress", "ip addr", "ipv4", "ipv6"],
+    "email": ["email", "e mail", "mail", "email address", "emailaddress", "e mail address"],
+    "phone": ["phone", "telephone", "tel", "mobile", "cell", "cellphone", "fax"],
+    "address": [
+        "address", "addr", "street", "zip", "zipcode", "postcode", "postal", "postal code",
+    ],
+    "name": [
+        "name", "firstname", "lastname", "fullname", "givenname", "familyname", "surname",
+        "forename", "middlename", "maidenname", "username", "nickname",
+        "customer", "client", "contact", "patient", "person", "employee", "recipient",
+        "cardholder",
+    ],
+    "date_of_birth": ["dob", "birth date", "birthdate", "date of birth", "birthday"],
+    "passport": ["passport"],
 }
+_NUMBER_WORDS = {"number", "num", "no", "nr", "code", "line"}
+# Words that say it only alone, or after whose it is: `customer` and `home_mobile`, but not
+# `vip_customer` (a flag, or a count) or `is_mobile`
+_ALONE = {
+    "customer", "client", "contact", "patient", "person", "employee", "recipient",
+    "cardholder", "cell", "mobile", "mail",
+}
+_WHOSE = {
+    "home", "work", "office", "personal", "business", "private", "primary", "secondary",
+    "alt", "alternate", "other", "main", "emergency", "contact", "billing", "shipping",
+}
+# The words before `name` that make it a person's (`product_name` and `file_name` aren't)
+_PERSON_WORDS = {
+    "first", "last", "full", "given", "family", "middle", "maiden", "sur", "fore", "nick",
+    "legal", "display", "user", "customer", "client", "contact", "patient", "person",
+    "employee", "member", "guest", "student", "owner", "recipient", "sender", "holder",
+    "cardholder", "buyer", "seller", "parent", "spouse",
+}
+
+
+def name_words(column: str) -> list[str]:
+    """A column name's words, in lower case: `shipAddress2` and `ship_address_2` are both
+    ship, address, 2."""
+    spaced = re.sub(r"([a-z])([A-Z])|([A-Z])([A-Z][a-z])", r"\1\3 \2\4", column)
+    return re.findall(r"[a-z]+|\d+", spaced.lower())
+
+
+def pii_name_kind(column: str, endings: dict[str, list[str]] | None = None) -> str | None:
+    """The kind of personal data a column's name says it holds, if any.
+
+    The name has to end with the kind's words, as whole words, so `hotel_id`, `cancelled`,
+    `zip_count`, and `adobe_version` aren't phones, addresses, or birth dates. A `name` is a
+    person's alone or after a word for one (`first_name`, `customer_name`), not a
+    `product_name`.
+    """
+    words = name_words(column)
+    plain = list(words)
+    while plain and (plain[-1] in _NUMBER_WORDS or plain[-1].isdigit()):
+        plain.pop()
+    for kind, phrases in (endings or PII_NAME_ENDINGS).items():
+        for phrase in phrases:
+            wanted = phrase.split()
+            for said in (words, plain):
+                if said[-len(wanted):] != wanted:
+                    continue
+                before = said[: -len(wanted)]
+                if phrase == "name" and before and before[-1] not in _PERSON_WORDS:
+                    continue
+                if phrase in _ALONE and before and before[-1] not in _WHOSE:
+                    continue
+                return kind
+    return None
+
+
 _VALUE_PATTERNS: dict[str, re.Pattern[str]] = {
     "ssn": re.compile(r"^\d{3}-\d{2}-\d{4}$"),
     "credit_card": re.compile(r"^\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}$"),
@@ -305,9 +377,6 @@ def detect_pii(frame: pl.DataFrame | pl.LazyFrame, *, sample: int = 200) -> dict
                     if sum(1 for v in non_null if pattern.match(v)) / len(non_null) >= 0.7:
                         found[column] = kind
                         break
-        if column not in found:
-            for kind, pattern in _NAME_PATTERNS.items():
-                if pattern.search(column):
-                    found[column] = kind
-                    break
+        if column not in found and (kind := pii_name_kind(column)):
+            found[column] = kind
     return found

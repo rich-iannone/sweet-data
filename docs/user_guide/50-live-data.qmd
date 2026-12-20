@@ -1,0 +1,192 @@
+---
+title: "Live data"
+guide-section: "More"
+bread-crumbs: false
+tags: [Live, Viewer, Pipelines]
+---
+
+# Live data
+
+Sweet can follow data as it arrives: a log that's still being written, the output of another
+program, or a WebSocket feed. The sheet grows as rows come in, and everything else works on it
+as on any sheet. You can stop it to look closer, and have Sweet tell you when a new row breaks a
+rule you give it.
+
+{{< termshow file="assets/termshow/live.termshow.json" autoplay="false" loop="true" poster="21.5" >}}
+
+## Following a feed
+
+`--follow` (or `-F`) opens a file and keeps reading it as it grows:
+
+```bash
+sweet --follow feed.ndjson
+```
+
+It reads what's in the file first, then each line as it's written. If the file is cut short or
+replaced, as a log is when it's rotated, Sweet starts again from its beginning. With `--follow`,
+data piped in is followed too, until the program writing it ends:
+
+```bash
+tail -f app.log | sweet --follow
+```
+
+A WebSocket URL is always followed, with no `--follow`, and if the connection drops, Sweet
+reconnects. WebSockets need the `stream` extra:
+
+```bash
+pip install 'sweet-data[stream]'
+sweet wss://feeds.example.com/sensors
+```
+
+Each line is a row. Sweet looks at the first line to tell what they are:
+
+| The first line | Is read as | Each row |
+|----------------|------------|----------|
+| Starts with `{` or `[` | JSON, one object per line | The object's keys, as columns (a line that isn't JSON goes in a `_raw` column) |
+| Has tabs, more than commas | TSV, with a header | The header's columns |
+| Has commas | CSV, with a header | The header's columns, with numbers, `true` and `false`, and empty values read as such |
+| Anything else | Text | The whole line, in a `line` column |
+
+## The live header
+
+While rows arrive, the header says so, and how fast they come:
+
+```text
+● LIVE 12 rows/s  feed  1,240 rows × 4 cols  1,240 ingested   feed.ndjson
+```
+
+With the cursor on the last row, it stays on the newest row as more come; move up, and it
+stays where you put it. A feed that's finished (piped data, once the program writing it has
+ended) says `■ ENDED` instead.
+
+The sheet keeps the newest million rows. Its steps work as on any sheet, and run again on the
+new rows as they come: filter a live sheet, sort it, or summarize it, and the view stays up to
+date.
+
+## Freezing it
+
+`Space` freezes the view, to look at a row before it scrolls away. The rows go on arriving, and
+the header counts them:
+
+```text
+ FROZEN  125 new rows · space to catch up  feed  1,240 rows × 4 cols  1,365 ingested
+```
+
+`Space` again catches up with them, and follows the newest row again.
+
+## Alerts
+
+`A` adds an alert: a condition, in SQL, that every new row should meet. Say your sensors should
+never read 30 °C:
+
+```text
+Alert when a new row breaks this condition (SQL)
+temp_c < 30
+```
+
+From then on, each row that breaks it flashes in the grid, and a toast says how many did:
+
+```text
+⚠ feed: 3 new row(s) violate temp_c < 30
+```
+
+A feed that keeps breaking it keeps the one toast, counting the rows (`41 rows so far, in 9
+batches`) rather than adding one each time. A row for which the condition is null (one with
+no `temp_c`, here) doesn't break it, as with a check constraint in SQL. A condition is checked
+on the rows after the sheet's steps, when the steps work a row at a time: filter out one
+sensor, and its rows can't set it off.
+
+### Drift
+
+An agent can add another kind of alert, for drift: a statistic of one column over the latest
+rows, which fires when it moves too far from the first rows' (the baseline). It watches either
+the share of a column's values that are null, or its mean:
+
+```text
+null rate on temp_c rose from 0% to 8% over the last 100 rows
+mean of temp_c rose from 21.4 to 27.9 (+30%) over the last 1,000 rows
+```
+
+A drift alert fires once when the statistic moves away, and not again until it's come back
+and moved away once more.
+
+## On a stream, without the viewer
+
+`sweet run --follow` runs a [pipeline](30-pipelines.qmd) on a stream, writing the rows that come
+out as they're made. Give it the stream with `-i` (a file, `-` for stdin, or a WebSocket URL),
+and the file to write with `-o`:
+
+```bash
+sweet run hot.sweet.yaml --follow -i feed.ndjson -o hot.ndjson
+tail -f app.log | sweet run parse.sweet.yaml --follow -i - -o parsed.parquet
+```
+
+```text
+  ✓ 280 rows in → 16 out → hot.ndjson
+```
+
+| `-o` | Writes |
+|------|--------|
+| `.ndjson` or `.jsonl` | A line for each row, added to the file |
+| `.csv` | A row for each row, added to the file, with the header once |
+| `.parquet` | Files of 10,000 rows each: `parsed-000001.parquet`, `parsed-000002.parquet`, ... |
+| None | JSON lines, to stdout |
+
+It runs until the stream ends, or until you stop it with `Ctrl+C`. `--max-rows` stops it once
+that many rows have come in (it finishes the batch of rows it's reading), and `--duration` after
+that many seconds. `--json` prints what it did, once it's done, on one line:
+
+```json
+{"rows_in": 280, "rows_out": 16, "parts": 0, "seconds": 1.002}
+```
+
+Only steps that work a row at a time can run on a stream: filters, new columns, casts, renames,
+and the like. A step that needs every row at once, like a sort or a summary, can't, and `sweet
+run` says which:
+
+```text
+Error: These steps need all rows at once, so they can't run on a stream: sort -temp_c. Run the pipeline on a file instead, or remove them.
+```
+
+## With an agent
+
+An agent opens a feed with `open`, with `follow: true` (or a WebSocket URL), in your viewer or
+in a [headless session](44-headless-sessions.qmd). It adds alerts with the `alerts` tool, a row
+condition (`{"sql": "temp_c < 30"}`) or a drift check:
+
+```json
+{"column": "temp_c", "stat": "null_rate", "threshold": 0.05, "window": 100}
+```
+
+| Key | Means |
+|-----|-------|
+| `column` | The column to watch |
+| `stat` | `null_rate`, the share of values that are null, or `mean` |
+| `threshold` | How far it can move before the alert fires: in points of the share for `null_rate` (`0.05` is 5 points), and as a share of the baseline for `mean` (`0.1` is 10%). It's `0.1` to begin with |
+| `window` | How many of the latest rows to look at, and how many of the first make the baseline (1,000, to begin with) |
+| `severity` | `warning`, or `error` |
+
+`alerts` with no rule lists the alerts set on each sheet, and the latest that fired. `watch` waits
+for the next one, up to a timeout, and returns it with a few of the rows that set it off, masked as
+everything an agent reads is (see [Privacy and masks](42-privacy-and-masks.qmd)). So an agent can
+watch a feed for you, calling `watch` in a loop, and tell you what it finds:
+
+```json
+{
+  "alert": {
+    "rule": "temp_c < 30", "kind": "row", "sheet": "feed", "severity": "warning",
+    "message": "1 new row(s) violate temp_c < 30", "count": 1,
+    "samples": [
+      {"ts": "2026-12-19T19:15:41.793+00:00", "sensor": "s3", "temp_c": 30.35,
+       "humidity": 35.6}
+    ],
+    "id": "85c53395", "time": "2026-12-19T19:15:41.854018+00:00"
+  }
+}
+```
+
+With no alert by the timeout, `watch` says how each live sheet is doing: its rows, how fast
+they come, and whether the feed is still running.
+
+See the [`sweet run` reference](../reference/cli/run.qmd), and the agent's
+[`alerts`](../reference/mcp/alerts.qmd) and [`watch`](../reference/mcp/watch.qmd) tools.

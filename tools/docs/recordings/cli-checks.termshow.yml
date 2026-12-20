@@ -1,0 +1,31 @@
+# sweet diff and sweet validate
+title: "sweet diff compares two versions of a table, and sweet validate checks one against rules"
+files: [sales.csv, signups.parquet]
+write:
+  checks.yaml: |
+    rules:
+      - name: signup ids are unique
+        column: signup_id
+        check: unique
+      - name: every sign-up has an email
+        column: email
+        check: not_null
+      - name: seats are whole numbers
+        column: seats
+        check: regex('^[0-9]+$')
+        severity: warning
+steps:
+  - hide
+  - run: "sweet do sales.csv \"filter sale_id > 2\" \"replace cells 'rep 3' with 'rep 13' in rep\" -o sales-v2.csv > /dev/null 2>&1"
+  - run: clear
+  - show
+  - marker: "sweet diff: rows added, removed, and changed, matched by a key"
+  - sleep: 0.4
+  - run: sweet diff sales.csv sales-v2.csv -k sale_id -n 0
+  - sleep: 3.4
+  - marker: "sweet validate checks a table against rules, and exits 1 if one fails"
+  - run: clear
+  - run: cat checks.yaml
+  - sleep: 2
+  - run: sweet validate signups.parquet -r checks.yaml
+  - sleep: 4

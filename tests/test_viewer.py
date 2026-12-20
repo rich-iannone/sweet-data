@@ -294,6 +294,16 @@ async def test_run_command_by_id(trips):
         assert app.view.sort == [("fare", True)]
 
 
+async def test_the_palette_has_one_quit(trips):
+    """Textual's Quit (which doesn't ask about unsaved steps) ranked above Sweet's, and its
+    Keys showed Textual's panel."""
+    app = ViewerApp([str(trips)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        titles = [c.title for c in app.get_system_commands(app.screen)]
+        assert "Quit" not in titles and "Keys" not in titles and "Theme" in titles
+
+
 def test_every_command_has_an_action():
     for command in COMMANDS:
         name = command.action.split("(")[0]
@@ -595,6 +605,27 @@ async def test_steps_panel_toggle_remove_move(trips):
         await settle(pilot)
         assert [s.id for s in app.workspace.steps()] == ["f1"]
         assert "fare2" not in app.grid.columns
+
+
+async def test_steps_panel_goes_to_a_new_step(trips):
+    """The highlight stayed on step 1 as steps came, where a toggle keeps it."""
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await with_steps(pilot)
+        await pilot.press("t")
+        await settle(pilot)
+        options = app.steps_panel.option_list
+        options.highlighted = 1  # f1
+        await pilot.press("space")
+        await settle(pilot)
+        assert options.highlighted == 1  # (The same steps)
+        await pilot.press("space")
+        await settle(pilot)
+        for n, step_id in enumerate(["s1", "s2"], 3):
+            app.workspace.apply_step(Step("sort", {"columns": ["fare"]}, id=step_id))
+            app._data_changed()
+            await settle(pilot)
+            assert options.highlighted == n  # (The step just made)
 
 
 async def test_steps_panel_edit_with_preview(trips):

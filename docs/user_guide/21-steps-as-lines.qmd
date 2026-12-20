@@ -1,0 +1,166 @@
+---
+title: "Steps as lines"
+guide-section: "Editing"
+bread-crumbs: false
+tags: [Editing, Steps, Pipelines]
+---
+
+# Steps as lines
+
+Every step can be written as one line of text that says what it does:
+
+```text
+filter revenue > 0 and region != 'Test'
+sort -order_date, region
+aggregate by region: total = sum(revenue), orders = count()
+```
+
+It's the same line everywhere. You write it on the viewer's command line (`:`), give it to
+`sweet do` in the shell, and pass it to `Workspace.do` in Python, and an agent proposes steps
+with it. The steps panel shows each step as its line, and a saved pipeline writes it down that
+way too, so a pipeline reads like a list of what was done.
+
+## The command line
+
+Press `:` and write a step. As you type, the line underneath says how the step is written and
+what can come next: first the verbs, then the sheet's columns and the words of the verb's form.
+`Tab` finishes the word you're typing (or `→` takes the rest of it, shown dimmed), and `↑` and
+`↓` go through the lines you've run before. `Enter` runs the line, and `Esc` closes it.
+
+{{< termshow file="assets/termshow/command-line.termshow.json" autoplay="false" loop="true" poster="10.3" >}}
+
+Put several steps on a line between `|`s, and they run in turn:
+
+```text
+filter region = 'West' and revenue > 500 | sort -revenue | select rep, revenue | slice first 3
+```
+
+Either all of the steps on a line are made or none is: if one fails, the line stays as you wrote
+it, with the problem underneath, for you to fix. A number on its own (`5000`, or `-1` for the
+last row) goes to that row instead.
+
+## How a line is written
+
+A line is the step's verb, then its parts.
+
+- **Columns** are bare words (`order_date`), or in double quotes if they have spaces or odd
+  characters in them (`"unit price"`). `jan..dec` is every column from `jan` to `dec`, as they're
+  ordered. A column you name with the wrong case (`Revenue` for `revenue`) is found anyway.
+- **Text** is in single quotes: `'East'`, with `''` for a quote inside (`'O''Brien'`).
+- **Conditions and expressions** (a filter's condition, a new column's value, an aggregate) are
+  SQL, as DuckDB writes it: `revenue > 0 and region in ('North', 'West')`, `upper(name)`,
+  `sum(revenue)`. Columns in them are named exactly. A number with a decimal point is a float,
+  so `revenue * 0.1` is a `Float64` column. (The code a step makes writes it as `0.1e0`, which
+  Polars and DuckDB both read that way.)
+- **Types** are Polars' names: `String`, `Int64`, `Float64`, `Boolean`, `Date`, `Datetime`,
+  `Time`, `Duration`, `Categorical`, `Decimal`, and the other sizes of integer and float.
+- **Words** of a form (`by`, `into`, `keep last`, `nulls last`) can be in any case.
+
+In the shell, a step on a line of its own can go on over the next lines when they're indented:
+
+```bash
+sweet do sales.csv "filter revenue > 900
+  and region = 'North'"
+```
+
+## Every step
+
+::: {.sw-forms}
+
+```{=html}
+<table class="table">
+<thead><tr><th>Verb</th><th>Written</th><th>For example</th></tr></thead>
+<tbody>
+<tr><td><code>filter</code></td><td><code>filter &lt;condition&gt;</code></td><td><code>filter revenue &gt; 0 and region != 'Test'</code></td></tr>
+<tr><td><code>sort</code></td><td><code>sort [-]col [desc], ... [nulls last]</code></td><td><code>sort -revenue, region</code></td></tr>
+<tr><td><code>select</code></td><td><code>select cols</code></td><td><code>select order_id, region..revenue</code></td></tr>
+<tr><td><code>drop</code></td><td><code>drop cols</code></td><td><code>drop notes, internal_id</code></td></tr>
+<tr><td><code>rename</code></td><td><code>rename col -&gt; new, ...</code></td><td><code>rename amt -&gt; amount, cust -&gt; customer</code></td></tr>
+<tr><td><code>move</code></td><td><code>move cols to first|last</code> or <code>move cols before|after col</code></td><td><code>move total after revenue</code></td></tr>
+<tr><td><code>cast</code></td><td><code>cast cols: Type, ... [numbers in text] [or null]</code></td><td><code>cast order_date: Date, qty: Int64</code></td></tr>
+<tr><td><code>fill</code></td><td><code>fill cols with &lt;value&gt;</code> or <code>fill cols down|up [in order of [-]col, ...]</code></td><td><code>fill region with 'Unknown'</code></td></tr>
+<tr><td><code>replace</code></td><td><code>replace [cells|regex] 'find' with 'new'|null in cols [ignoring case]</code></td><td><code>replace 'N/A' with null in region</code></td></tr>
+<tr><td><code>mutate</code></td><td><code>mutate name = &lt;expression&gt;</code></td><td><code>mutate margin = revenue - cost</code></td></tr>
+<tr><td><code>dedupe</code></td><td><code>dedupe [on cols] [keep last]</code></td><td><code>dedupe on email keep last</code></td></tr>
+<tr><td><code>aggregate</code></td><td><code>aggregate [by cols:] name = &lt;aggregate&gt;, ...</code></td><td><code>aggregate by region: total = sum(revenue), orders = count()</code></td></tr>
+<tr><td><code>pivot</code></td><td><code>pivot [row cols] by col: agg(col)</code></td><td><code>pivot region by month: sum(revenue)</code></td></tr>
+<tr><td><code>unpivot</code></td><td><code>unpivot cols [into name, value] [keeping cols]</code></td><td><code>unpivot jan..dec into month, sales</code></td></tr>
+<tr><td><code>split</code></td><td><code>split col by 'sep' into names [keep]</code></td><td><code>split name by ' ' into first, last</code></td></tr>
+<tr><td><code>combine</code></td><td><code>combine cols into name [with 'sep'] [keep]</code></td><td><code>combine first, last into name</code></td></tr>
+<tr><td><code>bin</code></td><td><code>bin col at n, ... [labels 'a', ...] [closed left] [into name]</code> or <code>bin col every n</code></td><td><code>bin age at 18, 65 labels 'young', 'adult', 'senior'</code></td></tr>
+<tr><td><code>slice</code></td><td><code>slice first n | last n | from i | n from i</code></td><td><code>slice first 100</code></td></tr>
+<tr><td><code>sample</code></td><td><code>sample n | p% [seed s]</code></td><td><code>sample 10% seed 1</code></td></tr>
+<tr><td><code>join</code></td><td><code>join path [as format] on cols [inner]</code></td><td><code>join customers.csv on customer_id</code></td></tr>
+<tr><td><code>concat</code></td><td><code>concat path [as format]</code></td><td><code>concat orders_2024.csv</code></td></tr>
+<tr><td><code>window_agg</code></td><td><code>window_agg every interval of col [by cols]: name = &lt;aggregate&gt;, ...</code></td><td><code>window_agg every 1h of ts: requests = count()</code></td></tr>
+<tr><td><code>sql</code></td><td><code>sql &lt;query on df&gt;</code></td><td><code>sql select region, count(*) as n from df group by region</code></td></tr>
+<tr><td><code>polars</code></td><td><code>polars &lt;Polars code on df&gt;</code></td><td><code>polars df.with_columns(pl.col('qty') * 2)</code></td></tr>
+</tbody>
+</table>
+```
+
+:::
+
+In a form, `[...]` is a part you can leave out, `a|b` is one or the other, and `...` is more of
+the same.
+
+## A few in more detail
+
+**Sorting.** A `-` before a column sorts it largest first (or write `desc` after it). Nulls sort
+first unless you say `nulls last`:
+
+```text
+sort -revenue, region nulls last
+```
+
+**Casting text with numbers in it.** `numbers in text` reads the number in each value, so
+`$1,234.50` becomes `1234.5`, `($14.25)` becomes `-14.25`, `15%` becomes `15.0`, and `1,250 g`
+becomes `1250`. `or null` makes any value that doesn't fit null, where it would otherwise stop
+the step:
+
+```text
+cast amount: Float64, discount: Float64, weight: Int64 numbers in text
+```
+
+**Filling down.** `fill team down` gives each null the value above it. To fill in an order other
+than the data's, say which: `fill team down in order of joined`.
+
+**Replacing.** `replace 'St.' with 'Street' in address` replaces the text wherever it's found in
+a value, and `with null` makes each value with it in null. `replace cells` replaces only whole
+cells that match, and `replace regex` takes a regular expression:
+
+```text
+replace regex '^rep ' with 'R' in rep
+```
+
+**Binning.** `bin revenue every 250` makes a `revenue_bin` column of each value's bin (its lower
+bound). `at` gives the breaks yourself, with `labels` for the bins:
+
+```text
+bin revenue at 250, 750 labels 'low', 'mid', 'high' into band
+```
+
+**Joining.** `join` adds the columns of another file, matching rows on the columns you name
+(keeping every row of this sheet, unless you say `inner`). `concat` adds another file's rows
+after this sheet's.
+
+**Code.** `sql` and `polars` take a whole query or a Polars expression, on the data as `df`, for
+whatever the other verbs don't do.
+
+## When a line is wrong
+
+Sweet says what it expected, with an example:
+
+```text
+Unknown step 'fliter'. Did you mean filter? Steps are: filter, sort, select, drop, ...
+After "rename rep": expected "->" and the new name, not "seller". Write it like: rename amt -> amount, cust -> customer
+Column(s) not found: revnue (did you mean revenue?)
+```
+
+In the shell, `sweet do` with a file and no steps lists every form.
+
+## From one line to code
+
+Each line is also code. The steps panel shows each step as Polars (or as SQL, with `L`), and a
+saved pipeline compiles to a Polars script, SQL, a dbt model, or a marimo notebook. See
+[Pipelines as code](31-pipelines-as-code.qmd).

@@ -26,6 +26,7 @@ import asyncio
 import inspect
 import json
 import os
+import re
 import shlex
 import sys
 import time
@@ -43,17 +44,18 @@ from .client import RemoteError, SessionClient
 from .launch import NAMES, LaunchError, open_pane, viewer_command
 from .registry import find_session, list_sessions
 
-STEP_HELP = (
+STEP_INTRO = (
     "A step is a line saying what it does, like \"filter revenue > 0\": its kind, then its "
     "parts. Columns are bare names, or in double quotes (\"unit price\"), and a..b is the "
     "columns from a to b; text is in single quotes ('East'). Conditions, new values, and "
     "aggregates are DuckDB SQL; types are Polars names (Int64, Float64, String, Boolean, "
     "Date, Datetime, ...). In each form, [x] is optional, a|b is one or the other, and ... "
-    "is more of the same: "
-    + "; ".join(form for form, _ in FORMS.values())
-    + ". Examples: "
-    + "; ".join(FORMS[kind][1] for kind in ("sort", "cast", "aggregate", "pivot", "unpivot"))
-    + ". What the parts mean: sort's -col (or col desc) is descending. cast's numbers in text "
+    "is more of the same:"
+)
+STEP_EXAMPLES = ("sort", "cast", "aggregate", "pivot", "unpivot")
+#: What follows the forms and examples, paragraph by paragraph
+STEP_NOTES = (
+    "What the parts mean: sort's -col (or col desc) is descending. cast's numbers in text "
     'reads the number in text like "$1,234.50", and or null makes a value that doesn\'t fit '
     "null (else it's an error). fill down|up gives each null the value above|below it, and "
     "in order of fills in that row order without moving rows. replace cells matches whole "
@@ -68,7 +70,7 @@ STEP_HELP = (
     "range's lower edge; into is {col}_bin by default. slice's i is 0-based (from -5 counts "
     "from the end). sample's seed is 0 by default. join reads a lookup file (left by "
     "default); concat puts a file's rows below. window_agg intervals are like 30s, 1m, 1h, "
-    "1d, 1w. One step per call: propose them in turn. "
+    "1d, 1w. One step per call: propose them in turn.",
     "Cell edits have no line, so send them as objects, {kind, params}: "
     "edit_cell {row, column, value}; "
     "edit_cells {columns, rows (null: a new row), values (a list per row) | value}; "
@@ -76,10 +78,30 @@ STEP_HELP = (
     "Rows are 0-based positions (view's # column). Any step can be an object, which can "
     "also say what no line does: mutate {column, sql | expr, position? (0-based, for a new "
     "column)}; filter {sql | expr}; sql {query, table? (the input's name, default df)}; expr "
-    "is a Polars expression, like pl.col(\"revenue\") > 0. "
+    "is a Polars expression, like pl.col(\"revenue\") > 0.",
     "Every step exports to Polars. All but cell edits and polars export to SQL (and dbt) "
     "too, except steps written with expr, joins and concats of a file that isn't CSV, "
-    "Parquet, or JSON, and steps after a pivot that need its columns."
+    "Parquet, or JSON, and steps after a pivot that need its columns.",
+)
+STEP_HELP = " ".join(
+    (
+        STEP_INTRO,
+        "; ".join(form for form, _ in FORMS.values())
+        + ". Examples: "
+        + "; ".join(FORMS[kind][1] for kind in STEP_EXAMPLES)
+        + ".",
+        *STEP_NOTES,
+    )
+)
+#: STEP_HELP as the docs site's reference shows it: its forms and examples listed, as code
+STEP_HELP_FOR_READERS = "\n\n".join(
+    (
+        STEP_INTRO,
+        "\n".join(f"- `{form}`" for form, _ in FORMS.values()),
+        "Examples:",
+        "\n".join(f"- `{FORMS[kind][1]}`" for kind in STEP_EXAMPLES),
+        *STEP_NOTES,
+    )
 )
 
 
@@ -236,6 +258,122 @@ TOOLS: list[Tool] = [
         inputSchema=_obj({"name": S}),
     ),
 ]
+
+
+#: Each parameter without a description of its own, described for the docs site's reference,
+#: with its default (an agent reads them in the tool's description)
+PARAM_HELP: dict[str, dict[str, tuple[str, Any]]] = {
+    "open": {
+        "target": ("A file, glob, directory, or URL, or a database's file or URL", None),
+        "name": ("The sheet's name (default: from the file's name)", None),
+        "follow": ("Open it live, so that new rows keep arriving", False),
+        "table": ("A database's one table or view to open (default: all of them)", None),
+    },
+    "create_sheet": {
+        "rows": ("The rows: objects, or lists in the order of columns", None),
+        "csv": ("A CSV snippet, its first line the column names (unless header is false)", None),
+        "columns": ('Column names, with optional types ("revenue: Int64")', None),
+        "header": ("Whether the CSV's first line is the column names", True),
+    },
+    "view": {
+        "offset": ("The first row to show", 0),
+        "limit": ("How many rows to show", 20),
+        "columns": ("The columns to show (default: all of them)", None),
+        "where": ("A SQL condition for the rows to show (in this view only: not a step)", None),
+        "sort": ("Columns to sort this view by, '-col' for descending (not a step)", None),
+    },
+    "profile": {"columns": ("The columns to describe (default: all of them)", None)},
+    "query": {
+        "sql": ("A query over the open sheets, each a table named after its sheet", None),
+        "limit": ("The most rows to return", 50),
+    },
+    "propose_step": {
+        "note": ("One line for the person about why, kept with the step", None),
+    },
+    "wait": {
+        "proposal": ("One proposal's id, to wait for it alone (default: all of yours)", None),
+        "timeout": ("The most seconds to wait, up to 300", 60),
+    },
+    "steps": {
+        "action": ("toggle, remove, move, or replace (default: list the steps)", None),
+        "step_id": ("The id of the step to change", None),
+        "index": ("Where move puts the step (0-based)", None),
+    },
+    "diff": {
+        "before": ("The sheet before", None),
+        "after": ("The sheet after", None),
+        "key": ("Columns naming each row (without them, only the schema and row counts)", None),
+    },
+    "highlight": {
+        "row": ("A row, by its id in view's # column", None),
+        "column": ("A column, by its name", None),
+        "note": ("A note to show with it", None),
+        "color": ("yellow, red, green, blue, magenta, or cyan", "yellow"),
+        "clear": ("Remove your highlights instead", False),
+    },
+    "export": {
+        "path": ("The file to write", None),
+        "what": ("data, or the pipeline as pipeline, polars, sql, dbt, or marimo", "data"),
+    },
+    "command": {"id": ("The command's id, like view.sort_ascending", None)},
+    "set_policy": {
+        "mask": ("A column to mask from agents", None),
+        "method": ("How to mask it: redact, hash, partial, or null", "redact"),
+        "mask_pii": ("Mask each column that looks like personal data", None),
+        "mode": ("The agents' mode, no higher than it is: read-only, propose, or auto", None),
+    },
+    "demo": {
+        "action": ("start, narrate, end, or play", None),
+        "mode": ("start's mode: continuous, or step (each action waits for Space)", "continuous"),
+        "speed": ("start's speed, from 0.25 to 4", 1.0),
+        "text": ("narrate's text, shown to the person", None),
+        "path": ("play's lesson: a pipeline file, absolute or from the viewer's folder", None),
+    },
+    "watch": {"timeout": ("The most seconds to wait", 30)},
+    "alerts": {"rule": ("A check to add, of either kind (default: list them)", None)},
+    "launch_session": {"targets": ("What the viewer opens, as `sweet` takes them", None)},
+    "attach": {"name": ("The viewer's session name (default: the most recent)", None)},
+}
+
+
+def _for_readers(tool: Tool) -> Tool:
+    """A tool as the docs site's reference shows it: each parameter described, its list of
+    types written out ("string or object", as Great Docs reads a type as one name), the step
+    forms listed, its first sentence kept whole, its JSON shown as code, and any other
+    `<placeholder>` written so it doesn't read as an HTML tag."""
+    described = PARAM_HELP.get(tool.name, {})
+    properties = {}
+    for name, p in tool.input_schema.get("properties", {}).items():
+        if isinstance(p.get("type"), list):
+            p = p | {"type": " or ".join(p["type"])}
+        if name in described:
+            description, default = described[name]
+            p = p | {"description": description}
+            if default is not None:
+                p = p | {"default": default}
+        properties[name] = p
+    schema = tool.input_schema | {"properties": properties}
+    description = (tool.description or "").replace(STEP_HELP, STEP_HELP_FOR_READERS)
+    # Great Docs ends a tool's summary at its first ". ", so "e.g. " would end it too
+    description = description.replace("(e.g. ", "(such as ")
+    # JSON as code, so its quotes aren't made curly
+    description = re.sub(r'\[?\{"[^{}]*\}\]?', lambda m: f"`{m.group(0)}`", description)
+    description = re.sub(r"`[^`]*`|<(?=[A-Za-z])", _escape_tag, description)
+    return tool.model_copy(update={"input_schema": schema, "description": description})
+
+
+def _escape_tag(match: re.Match[str]) -> str:
+    """A code span as it is, and a `<` that would open a tag as `&lt;`."""
+    return "&lt;" if match.group(0) == "<" else match.group(0)
+
+
+async def _list_tools(ctx: Any, params: Any) -> ListToolsResult:
+    return ListToolsResult(tools=[_for_readers(t) for t in TOOLS])
+
+
+#: The tools, listed by a server that runs none: the docs site's MCP reference reads it
+#: (`serve` runs a `SweetMCP`'s own server)
+catalog = Server("sweet", on_list_tools=_list_tools)
 
 TOOL_METHODS = {
     "status": "status",
@@ -631,3 +769,7 @@ async def serve(
             print(f"sweet mcp: {e}", file=sys.stderr)
     async with stdio_server() as (read_stream, write_stream):
         await app.server.run(read_stream, write_stream, app.server.create_initialization_options())
+
+
+if __name__ == "__main__":  # `sweet mcp`, as the docs site's `.well-known/mcp.json` runs it
+    asyncio.run(serve())

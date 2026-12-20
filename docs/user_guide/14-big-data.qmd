@@ -1,0 +1,82 @@
+---
+title: "Big data"
+guide-section: "Looking at data"
+bread-crumbs: false
+tags: [Viewer, Data]
+---
+
+# Big data
+
+A file of ten million rows opens as quickly as one of ten, and scrolls as smoothly. Sweet does it
+by reading only what you look at.
+
+## Lazy and in memory
+
+A small file is read into memory as it opens. A big one is *scanned lazily*: Sweet reads its
+columns and types, shows the first screenful of rows, and reads the rest a chunk at a time as you
+get to them, keeping the chunks you've seen lately. The header says which a sheet is:
+
+```text
+trips  10,000,000 rows × 8 cols  lazy   trips.parquet
+```
+
+Until the rows have been counted, the header says `counting…` in place of the number.
+
+These are lazy:
+
+- Local files of 64 MB or more, or of 8 MB or more for Parquet and DuckDB files and 16 MB or more
+  for Arrow and SQLite files. (Those formats are compressed, or read through Python, so they take
+  much more room in memory than on disk.)
+- Globs and folders.
+- Remote data (`s3://`, `gs://`, `az://`, `hf://`, `https://`).
+- Database servers.
+
+CSV, Parquet, NDJSON, and Arrow files can be scanned lazily; JSON, Avro, and Excel files are
+always read into memory. `--lazy` and `--eager` decide for yourself:
+
+```bash
+sweet --eager events.parquet   # read it all into memory, for quicker sorts and steps
+sweet --lazy small.csv         # scan it, whatever its size
+```
+
+## Working with lazy data
+
+Almost everything works the same on a lazy sheet as on one in memory, without reading it into
+memory:
+
+- **Sorting.** The first screens of a sorted sheet come from a quick top-k sort, and the full
+  order is found from just the sort columns when you go further down.
+- **Steps.** Each step adds to a query plan rather than making a copy of the data, so a step on
+  ten million rows takes no more memory than one on ten, and undoing one is instant. Sweet runs
+  each new step on the first 1,000 rows straight away, so most mistakes show up at once.
+- **Statistics.** The headers, the inspector, and the overview are worked out over every row on
+  Polars' streaming engine, in the background (see
+  [Inspector and overview](13-inspector-and-overview.qmd)).
+- **Find.** Matches are counted over every row.
+
+A few steps need every row in memory at once: Polars and SQL steps, and pivots. On a lazy sheet,
+Sweet reads the data in before running one. That's fine for most data, but on a very big table
+it's worth filtering it first, or writing the step as one of the steps that stay lazy (an
+`aggregate` rather than SQL, say: see [Steps as lines](21-steps-as-lines.qmd)).
+
+## Keys, and steps
+
+Keys that change cells (setting, clearing, copying, pasting, and deleting rows) work on up to
+10,000 rows at a time. For more than that, a step is the way: a `filter` drops any number of
+rows, and `replace` or `fill` changes any number of cells.
+
+## In the shell
+
+`sweet peek`, `sweet do`, and `sweet run` scan big data lazily too, and run their steps on
+Polars' streaming engine, so a filter or an aggregate over ten million rows never has them all
+in memory at once:
+
+```bash
+sweet peek trips.parquet
+sweet do trips.parquet "filter fare > 50 | aggregate by borough: trips = count()"
+```
+
+To show a result, they collect only the rows they show, and count the rest. `sweet do` and
+`sweet run` take `--lazy` and `--eager`, as the viewer does.
+
+See [In the shell](32-in-the-shell.qmd).

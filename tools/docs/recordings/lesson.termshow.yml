@@ -1,0 +1,24 @@
+# Playing a lesson with sweet demo
+title: Sweet Data plays a lesson, a pipeline's steps one at a time with their notes
+files: [signups.parquet, tidy-signups.sweet.yaml]
+record:
+  cols: 104
+steps:
+  - marker: "sweet demo plays a pipeline, a step at a time"
+  - sleep: 0.5
+  - type: sweet demo tidy-signups.sweet.yaml
+  - sleep: 0.3
+  - enter
+  - wait_for: "0/5"
+    screen: true
+  - sleep: 2.4
+  - marker: "Space shows each step's change, under what it did and why"
+  - type: " "
+  - sleep: 3.2
+  - type: " "
+  - sleep: 3.2
+  - type: " "
+  - sleep: 3.2
+  - marker: "Backspace goes back one"
+  - key: backspace
+  - sleep: 3

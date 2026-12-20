@@ -36,6 +36,24 @@ class TestFilterTranslations:
         assert r is not None
         assert "!=" in r.expression
 
+    @pytest.mark.parametrize(
+        ("text", "expression"),
+        [
+            ("keep rows where revenue is over 50", "pl.col('revenue') > 50"),
+            ("keep rows where revenue over 50", "pl.col('revenue') > 50"),
+            ("keep rows where revenue is greater than 50", "pl.col('revenue') > 50"),
+            ("keep rows where units is fewer than 3", "pl.col('units') < 3"),
+            ("keep rows where region is West", 'pl.col(\'region\') == "West"'),
+            ("keep rows where region is not West", 'pl.col(\'region\') != "West"'),
+            # What follows isn't a number, so "under" is part of the value
+            ("keep rows where status is under review", 'pl.col(\'status\') == "under review"'),
+        ],
+    )
+    def test_filter_comparison_after_is(self, text, expression):
+        r = translate(text)
+        assert r is not None
+        assert r.expression == f"df.filter({expression})"
+
     def test_filter_at_least(self):
         r = translate("filter score at least 80")
         assert r is not None
@@ -351,6 +369,24 @@ class TestTranslateMulti:
     def test_empty_returns_empty(self):
         results = translate_multi("")
         assert results == []
+
+    def test_drop_nulls_then_sort(self):
+        results = translate_multi("drop nulls then sort by revenue")
+        assert [r.expression for r in results] == ["df.drop_nulls()", "df.sort('revenue')"]
+
+    @pytest.mark.parametrize(
+        ("text", "expression"),
+        [
+            ("drop nulls", "df.drop_nulls()"),
+            ("remove rows with missing values", "df.drop_nulls()"),
+            ("drop rows with nulls in revenue", "df.drop_nulls(subset=['revenue'])"),
+            ("drop revenue", "df.drop('revenue')"),
+        ],
+    )
+    def test_drop_nulls_is_not_a_column(self, text, expression):
+        r = translate(text)
+        assert r is not None
+        assert r.expression == expression
 
     def test_untranslatable_skipped(self):
         results = translate_multi("do something weird; sort by name")

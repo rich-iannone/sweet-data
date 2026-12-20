@@ -1,0 +1,116 @@
+---
+title: "The steps panel"
+guide-section: "Editing"
+bread-crumbs: false
+tags: [Editing, Steps]
+---
+
+# The steps panel
+
+`t` opens the steps panel beside the grid: the sheet's source, then every step you've made, in
+order, each with its line and the first line of its code. It's where you go back to see the data
+as it was, turn a step off to see what it does, fix one you got wrong, or try something else
+from partway through.
+
+{{< termshow file="assets/termshow/steps.termshow.json" autoplay="false" loop="true" poster="3.4" >}}
+
+```text
+Steps (3) · polars
+⏎ view · space toggle · x remove · K/J move · e edit · b branch · L SQL
+
+◆ source sales.csv
+● 1. filter revenue > 500
+   df = df.filter(pl.sql_expr("revenue > 500"))
+● 2. sort -revenue
+   df = df.sort(["revenue"], descending=True)
+● 3. mutate bonus = revenue * 0.1
+   df = df.with_columns((pl.sql_expr("revenue * 0.1e0")).alias("bonus"))
+```
+
+A long line is cut to the panel's width, and code of more than one line ends in `…`.
+
+A step an agent made has the agent's name after it. A step an agent has proposed, and you haven't
+decided on yet, comes after the steps, marked `◐`: `Enter` on it previews it, and `a` and `r`
+accept and reject it. See [Proposals](41-proposals.qmd).
+
+## Going back
+
+Move to a step and press `Enter`, and the grid shows the data as it was after that step (or, on
+the source, before any of them). The header says so:
+
+```text
+ AS OF STEP 1/3  Esc back to live data   sales  135 rows · read-only
+```
+
+The data is read-only while you're there, and the inspector and the overview describe it as it
+was then. `Esc` (or `Enter` on the last step) comes back to the data as it is now.
+
+## Changing the steps
+
+| Key | Does |
+|-----|------|
+| `Enter` | Show the data as it was after this step |
+| `Space` | Turn the step off, or on again |
+| `x`, `Delete`, or `Backspace` | Remove the step |
+| `K` / `J` (or `Shift+↑` / `Shift+↓`) | Move the step earlier / later |
+| `e` | Edit the step, as a preview |
+| `b` | Branch: a new sheet from the data as it was after this step |
+| `L` | Show the code as SQL, or as Polars again |
+
+A step that's off is marked `○` and struck through, and the data is as if it weren't there. It
+stays in the list, and in a pipeline you save, so it can be turned on again later:
+
+```yaml
+steps:
+  - do: filter revenue > 500
+  - do: sort -revenue
+    enabled: false
+  - do: mutate bonus = revenue * 0.1
+```
+
+Turning a step off, removing it, and moving it each replay the steps from the source, so the
+steps after it work on the data as it now is. If a later step can't, Sweet says why and leaves
+the steps as they were:
+
+```text
+Step 'filter bonus > 50' failed: Column(s) not found: bonus
+```
+
+Each of these is undone with `u`, like any other change.
+
+## Editing a step
+
+`e` opens the step to change it. A filter or a column written as an expression, and a SQL or
+Polars step, opens in the step composer (as `n` does, with the code in place). Any other step
+opens as its parameters, in YAML. For `fill team down`:
+
+```yaml
+columns:
+  - team
+strategy: down
+```
+
+`Ctrl+S` shows the edit as a preview, of the data with the step changed and every step after it
+replayed. `a` accepts it, and `r` leaves the step as it was.
+
+## Branches
+
+`b` makes a new sheet from the data as it was after a step, with the steps up to there: a way to
+try a different route without losing the one you're on. On the source, it's a sheet of the data
+as it was opened. Sweet asks for the new sheet's name (`sales_branch`, to begin with) and opens
+it as a sheet of its own, beside the first; `]` and `[` go between them.
+
+## Polars or SQL
+
+The panel shows each step's code as Polars to begin with. `L` shows it as SQL, as DuckDB writes
+it, and the title says which:
+
+```text
+● 1. filter revenue > 500
+   SELECT * FROM input WHERE revenue > 500
+```
+
+A few steps have no SQL form, and say `(no SQL form)`: edits to cells, inserted and deleted rows
+(which go by the rows' places), Polars code, and a filter or column written in Polars. The whole
+pipeline turns into a Polars script, a SQL query, a dbt model, or a marimo notebook with `sweet
+compile`: see [Pipelines as code](31-pipelines-as-code.qmd).

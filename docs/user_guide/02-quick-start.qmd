@@ -1,0 +1,115 @@
+---
+title: "Quick start"
+guide-section: "Getting started"
+bread-crumbs: false
+tags: [Viewer, Steps, Pipelines]
+---
+
+# Quick start
+
+This page takes you from opening a file to a pipeline you can run again, in about five minutes.
+Any data file of yours will do. The examples use a Parquet file of ten million taxi trips, with a
+fare, a tip, a distance, and a borough for each.
+
+## Open it
+
+```bash
+sweet trips.parquet
+```
+
+That's all it takes. The file is open before you've finished reading the header: Sweet scans a
+big file lazily, reading the rows the screen shows rather than the whole file, and works out the
+rest in the background.
+
+{{< termshow file="assets/termshow/open.termshow.json" autoplay="false" loop="true" poster="8.8" >}}
+
+Across the top is the sheet's name, its size (10,000,000 rows × 8 columns), and its source. Each
+column is headed by its name, its type, its share of nulls (`str · 4% ∅` is text, 4% of it null),
+and a sparkline of its values. The line at the bottom says which row and column you're on, and
+the value under the cursor, and the footer lists the keys you're most likely to want next.
+
+## Look around
+
+Move with the arrow keys (or `h` `j` `k` `l`), `Page Up` and `Page Down`, `g` for the top and
+`G` for the bottom. `Ctrl+G` goes to a row by its number.
+
+Press `i` and the inspector opens beside the grid, with the column's statistics over all ten
+million rows: its nulls, distinct values, minimum, maximum, mean, quartiles, a histogram, and its
+most common values. It follows the cursor from column to column. `o` shows a summary of every
+column at once. [Inspector and overview](13-inspector-and-overview.qmd) has more.
+
+## Change something
+
+With the cursor on a value, `f` keeps only the rows with that value, and `!` drops them. Each of
+those is a step, undone with `u` (and redone with `U`). `s` sorts by the column, smallest first,
+and `S` sorts largest first; the same key again takes the sort off.
+
+Press `:` and you can write steps as lines. Try:
+
+```text
+filter fare > 50 and tip = 0 | sort -fare
+```
+
+The line below what you type says how each step is written and which columns fit, and `Tab`
+finishes a word. `Enter` runs the steps. Every step is one line, written the way you'd say it:
+`filter`, `sort`, `select`, `rename`, `cast`, `fill`, `dedupe`, `aggregate`, and so on.
+[Steps as lines](21-steps-as-lines.qmd) has every one.
+
+## See the steps
+
+Press `t` for the steps panel. Every change you've made is there, in order, with its code.
+`Enter` on a step shows the data as it was then, `Space` switches a step off and on, and `L`
+shows the code as SQL instead of Polars. `Esc` takes you back to the data as it is now.
+[The steps panel](22-steps-panel.qmd) has the rest.
+
+## Keep it
+
+Press `p` to save the steps as a pipeline, a `.sweet.yaml` file with each step written as its
+line. Then run it from the shell, on the same file or on a new one:
+
+```bash
+sweet run trips.sweet.yaml --show 5
+sweet run trips.sweet.yaml -i trips_2027.parquet -o expensive.parquet
+```
+
+Or turn it into code:
+
+```bash
+sweet compile trips.sweet.yaml --to polars -o expensive.py
+```
+
+`w` saves the data itself, to a file of any format Sweet writes (the extension says which).
+
+## Leave
+
+Press `q` to quit. If you've changed something you haven't saved, Sweet says what you'd lose
+and asks first.
+
+## The keys to know
+
+`Ctrl+P` opens the command palette, which finds any command by a few of its letters and shows
+its key. These are the keys you'll use most:
+
+| Key | Does |
+|-----|------|
+| `←` `↓` `↑` `→` | Move around (or `h` `j` `k` `l`); `Shift` with an arrow selects |
+| `i` / `o` | The column inspector / an overview of every column |
+| `s` / `S` | Sort ascending / descending |
+| `f` / `!` | Keep / drop the rows with the value under the cursor |
+| `/` | Find (and replace) |
+| `Enter` | Edit the cell |
+| `n` | Write a step in SQL or Polars, previewed first |
+| `:` | Write steps as lines (or a row number to go to) |
+| `t` | The steps panel: every change, as code |
+| `u` / `U` | Undo / redo |
+| `w` / `p` | Save the data / save the steps as a pipeline |
+| `q` | Quit |
+
+[Keys](52-keys.qmd) lists all of them.
+
+## Where to go next
+
+- [Opening data](10-opening-data.qmd): globs, folders, buckets, URLs, and stdin.
+- [Editing in steps](20-editing-in-steps.qmd): fills, casts, and dedupes, previewed first.
+- [In the shell](32-in-the-shell.qmd): `sweet peek` and `sweet do`, with no viewer at all.
+- [Agents in your view](40-agents-in-your-view.qmd): an agent that works where you're looking.

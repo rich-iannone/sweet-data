@@ -1,0 +1,350 @@
+title: "Bug fixes before the release"
+summary: >
+  Fixes for the bugs logged in BUGS.md, the significant ones first. `sweet validate` fails a
+  rule it can't check, where it used to pass it. `sweet commit` keeps its commits, so `log`
+  finds them. The viewer won't open with a policy it can't read, where it used to drop the
+  policy's masks without a word. Personal data is matched by the words of a column's name, so
+  `guest_name` is a name and `hotel_id` isn't a phone. In a demo, `a` and `r` accept and
+  reject as they do everywhere else, and leaving a lesson says what the sheet keeps. A cast of
+  several columns reads numbers in text, the steps panel goes to the step just made, and the
+  palette has one Quit. `sweet diff` prints its examples as lines, `sweet do -o -` writes to
+  stdout, and the labs commands read "is over 990" and dates in text. "Before" is
+  `docs-site`, the branch this one is on; the CLI scenes were recorded live, in a scratch Rex
+  session, with a scripted agent's shell. (The live table no longer blinks to placeholders on
+  each batch either, but that's too quick for a still: the Live data guide's recording shows
+  it.)
+base: docs-site
+data: data.py
+
+scenes:
+  - id: validate
+    title: "`sweet validate` fails a rule it can't check"
+    note: >
+      Two of the four rules are misspelled: `positive` isn't a check, and `uniqe` is a typo.
+      The agent runs them on the sales, then compares two months of them, then asks the labs
+      commands two questions.
+    rex: true
+    compare: true
+    files: [sales.csv, sales-v2.csv, sales-rules.yaml, signups.parquet]
+    panes: [[110, 40]]
+    chat:
+      - say: Check the sales against sales-rules.yaml, then tell me what changed in v2.
+      - bash: sweet validate sales.csv -r sales-rules.yaml
+        lines: 4
+        pause: 2
+      - bash: sweet diff sales.csv sales-v2.csv -k sale_id
+        lines: 12
+        pause: 2
+      - bash: sweet nl sales.csv "keep rows where revenue is over 990"
+        lines: 3
+        pause: 2
+      - bash: sweet semantic-types signups.parquet
+        lines: 6
+        pause: 2
+      - reply: >-
+          Two of the rules can't be checked as written (positive and uniqe), so fix those
+          first. v2 drops sale 1, adds sale 241, and changes sale 3's rep.
+        pause: 3
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          `positive` and `uniqe` aren't checks Sweet knows, so they fail as errors that say
+          so, and the command exits 1. Before, every rule passed, the two it couldn't read
+          among them
+        highlight:
+          - match: "Can't be checked: 'positive' isn't a check Sweet knows|All 4 rules passed\\."
+          - match: "Can't be checked: 'uniqe' isn't a check Sweet knows"
+          - match: "Exit code 1"
+      - turn: 3
+        settle: 1
+        caption: >
+          `sweet diff`'s examples read as lines: a removed row, a changed cell (`rep 'rep 3'
+          → 'rep 13'`), and an added row. Before, they were Python dicts
+        highlight:
+          - match: "~ sale_id 3: rep 'rep 3' → 'rep 13'|\\{'status': '~'[^│]*[^│ ]"
+      - turn: 4
+        settle: 1
+        caption: >
+          "is over 990" is a comparison, so `nl` keeps three rows. Before, it compared
+          revenue with the text "over 990", and the step failed
+        highlight:
+          - match: "Result: 3 rows × 5 columns|Step 'keep rows where revenue is over 990' failed[^│]*[^│ ]"
+      - turn: 5
+        settle: 1
+        caption: >
+          Dates in text are dates: `joined` (`2026-03-02`, …) was read as a phone number
+          before
+        highlight:
+          - match: "joined +(date|phone) +\\d+%"
+      - turn: 6
+        settle: 2
+        hold: 3
+        still: false
+
+  - id: commits
+    title: "`sweet commit` keeps its commits, and `sweet do -o -` writes to stdout"
+    note: >
+      The agent commits the sales, lists the commits, and then writes the biggest sales to
+      stdout, as a pipe would read them.
+    rex: true
+    compare: true
+    files: [sales.csv]
+    panes: [[110, 30]]
+    chat:
+      - say: Commit the sales as they are, then show me the sales of 990 or more as CSV.
+      - bash: sweet commit sales.csv -m "March export"
+        lines: 2
+        pause: 1
+      - bash: sweet log sales.csv
+        lines: 2
+        pause: 2
+      - bash: sweet do sales.csv "filter revenue >= 990" "select sale_id, rep, revenue" -o -
+        lines: 7
+        pause: 2
+      - reply: Committed, and those are the four sales of 990 or more.
+        pause: 3
+    steps:
+      - turn: 3
+        settle: 1
+        caption: >
+          The commit is kept in `.sweet/commits/` beside the file, so the next command, `log`,
+          finds it. Before, `commit` said it committed, and `log` found nothing
+        highlight:
+          - match: "\\[[0-9a-f]{8}\\] \\d{4}-[^│]*March export|No commits yet\\."
+      - turn: 4
+        settle: 1
+        caption: >
+          Given a dash, `-o` writes the rows to stdout as CSV, and the summary to stderr.
+          Before, Sweet took `-` for a file name, and couldn't tell its format
+        highlight:
+          - match: "sale_id,rep,revenue|Cannot detect format from extension ''[^│]*[^│ ]"
+      - turn: 5
+        settle: 2
+        hold: 3
+        still: false
+
+  - id: pii
+    title: Personal data is matched by the words of a column's name
+    note: >
+      The bookings have a guest's name, a phone number, a hotel's id, and a product's name.
+      The orders have a customer.
+    size: [110, 12]
+    open: [orders.parquet, guests.csv]
+    compare: true
+    steps:
+      - wait: 0.5
+        caption: >
+          `guest_name` and `phone_no` are flagged `PII?`, and `hotel_id` and `product_name`
+          aren't. Before, `hotel_id` was flagged as a phone (`hotel` has `tel` in it), and
+          `guest_name` wasn't flagged
+        highlight: [{column: guest_name}, {column: hotel_id}]
+      - press: right_square_bracket
+        caption: "In the orders, `customer` is a person, so it's flagged too. Before, it wasn't"
+        highlight: [{column: customer}]
+
+  - id: cast
+    title: A cast of several columns reads numbers in text
+    note: >
+      The invoice's `amount` and `discount` are text (`$1,234.50`, `15%`). `C` with both
+      selected opens the cast form.
+    size: [110, 26]
+    open: [invoice.csv]
+    compare: true
+    steps:
+      - press: right shift+right C
+        caption: >
+          The form guesses from both columns: Float64, with **Numbers in text** ticked. Before,
+          it wasn't ticked, as it is for a column on its own, so Enter failed
+        highlight:
+          - match: "▐X▌ Numbers in text"
+          - match: "their values look like"
+          - match: "numbers in text \\(Float64\\)"
+
+  - id: steps-panel
+    title: The steps panel goes to the step just made
+    note: >
+      With the steps panel open, `x` deletes a row, twice.
+    size: [110, 22]
+    open: [orders.parquet]
+    setup: t escape
+    compare: true
+    steps:
+      - press: x
+        caption: >
+          The panel's highlight goes to the new step. Before, it stayed on the source
+        highlight: StepsPanel
+      - press: x
+        caption: "And to the next one. Before, it stayed where it was"
+        highlight: StepsPanel
+
+  - id: palette
+    title: The palette has one Quit
+    note: >
+      `Ctrl+P` opens the palette, and the person looks for quit, and then for keys.
+    size: [110, 20]
+    open: [orders.parquet]
+    compare: true
+    steps:
+      - press: ctrl+p
+        type: quit
+        caption: >
+          One Quit: Sweet's, which asks before it drops unsaved steps. Before, Textual's came
+          first, and quit without asking
+        highlight: [{match: "Quit the application[^│]*|Exit Sweet[^│]*"}]
+      - press: backspace backspace backspace backspace
+        type: keys
+        caption: >
+          Textual's Keys is gone too: it listed Textual's keys, not Sweet's (the palette shows
+          Sweet's beside each command, as `[q]` beside Quit). Before, it was there
+        highlight: [{match: "Keys[^│]*"}]
+
+  - id: demo-keys
+    title: In a demo, `a` accepts a step and `r` rejects one
+    note: >
+      The agent makes a small table and demonstrates two steps, a step at a time. The person
+      accepts the first with `a` and rejects the second with `r`.
+    rex: true
+    compare: true
+    panes: [[60, 30], [90, 30]]
+    chat:
+      - say: Make a small orders table beside you and show me how you'd tidy it, a step at a time.
+      - call: launch_session
+        args: {targets: []}
+        lines: 2
+        pause: 2.5
+      - call: create_sheet
+        args:
+          name: orders
+          rows:
+            - {order: 1, customer: Ann, amount: 12.5}
+            - {order: 2, customer: Bo, amount: 8.0}
+            - {order: 2, customer: Bo, amount: 8.0}
+            - {order: 3, customer: Cy, amount: -4.0}
+            - {order: 4, customer: Di, amount: 20.0}
+        lines: 1
+        pause: 2
+      - call: demo
+        args: {action: start, mode: step}
+        lines: 1
+        pause: 0.5
+      - call: propose_step
+        args: {step: dedupe, note: "Bo's order was entered twice."}
+        lines: 4
+        pause: 0.5
+      - call: propose_step
+        args: {step: "filter amount > 0", note: "Cy's order is a refund."}
+        lines: 4
+        pause: 0.5
+      - call: wait
+        args: {timeout: 60}
+        lines: 2
+        pause: 1
+      - call: demo
+        args: {action: end}
+        lines: 1
+        pause: 0.5
+      - reply: The dedupe is in; you kept the refund.
+        pause: 3
+    steps:
+      - turn: 4
+        settle: 1
+        caption: The agent starts a demo in step mode and proposes a dedupe
+        still: false
+      - send: space
+        until: "dedupe: removes 1 of 5 rows"
+        timeout: 8
+        settle: 1.5
+        caption: "`Space` shows the first proposal: its diff, and the agent's note"
+        still: false
+      - send: a
+        until: "filter amount > 0: removes"
+        timeout: 6
+        settle: 1.5
+        caption: >
+          `a` accepts the dedupe, as `Space` does, and lets the agent go on: the refund is the
+          next proposal. Before, `a` accepted it, but the agent was left waiting on its next
+          proposal, and nothing more was shown
+        highlight:
+          - match: "filter amount > 0: removes[^│]*[^│ ]|propose_step\\(step: \"filter[^│]*[^│ ]"
+      - send: r
+        until: "kept the refund"
+        timeout: 6
+        settle: 1.5
+        caption: >
+          `r` rejects the filter, and the agent's `wait` hears so: the refund stays. Before,
+          the agent was still waiting, and the demo still on, so there was nothing for `r` to
+          reject
+        highlight:
+          - match: "Rejected \\[[0-9a-f]+\\] filter amount > 0|demo \\(space: next\\)"
+      - settle: 2
+        hold: 3
+        still: false
+
+  - id: lesson
+    title: Leaving a lesson says what the sheet keeps
+    note: >
+      The person plays the lesson on tidying the sign-ups with `sweet demo`, watches one step,
+      and leaves with `Esc`.
+    rex: true
+    compare: true
+    files: [signups.parquet, tidy-signups.sweet.yaml]
+    panes: [[50, 30], [100, 30]]
+    chat:
+      - say: I'll step through the tidy-signups lesson.
+        pause: 0.5
+      - person: [demo, tidy-signups.sweet.yaml]
+        pause: 2
+    steps:
+      - turn: 2
+        until: "0/5"
+        timeout: 10
+        settle: 1.5
+        caption: The lesson opens before its first step
+        still: false
+      - send: space
+        settle: 1.5
+        caption: The first step, the dedupe
+        still: false
+      - send: escape
+        until: "Left the lesson"
+        timeout: 5
+        settle: 1
+        caption: >
+          "Left the lesson after step 1 of 5: the sheet keeps it". Before, "after 1 of 5
+          steps: the sheet keeps them" read as if it kept all five
+        highlight:
+          - match: "Left the lesson after[^│▌]*[^│▌ ]"
+          - match: "keeps (it|them) · u undoes[^│▌]*[^│▌ ]"
+        hold: 3
+
+  # Last: the policy it writes would be read by the scenes after it
+  - id: policy
+    title: The viewer won't open with a policy it can't read
+    note: >
+      The person's `.sweet/policy.yaml` masks `email` from agents, but misspells the method
+      (`scramble` isn't one). They open the contacts.
+    rex: true
+    compare: true
+    files: [contacts.csv, policy-typo.yaml]
+    panes: [[50, 24], [110, 24]]
+    chat:
+      - say: I've set up a policy so you can't see emails. I'll open the contacts.
+      - bash: mkdir -p .sweet
+        lines: 1
+        pause: 0.3
+      - bash: cp policy-typo.yaml .sweet/policy.yaml
+        lines: 1
+        pause: 0.5
+      - person: [contacts.csv]
+        pause: 3
+    steps:
+      - turn: 4
+        settle: 2.5
+        caption: >
+          The viewer says what's wrong with the policy, and won't open without its masks.
+          Before, it opened as if there were no policy: email wasn't masked from agents, and
+          nothing said so
+        highlight:
+          - match: "Unknown mask method 'scramble'\\. Choose from: [a-z, ]+\\.|alice\\.johnson@gmail\\.com"
+        hold: 3

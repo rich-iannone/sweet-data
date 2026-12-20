@@ -1,0 +1,323 @@
+"""Make the docs site's terminal recordings and its animated logo (see `tools/docs/__init__.py`)."""
+
+from __future__ import annotations
+
+import argparse
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parents[2]
+HERE = Path(__file__).resolve().parent
+RECORDINGS = HERE / "recordings"
+WORK = ROOT / ".docs-work"
+SITE = ROOT / "docs"
+BUNDLES = SITE / "assets" / "termshow"
+LOGO = SITE / "assets"
+AGENTS = ROOT / "demos" / "docs-agents.yml"
+
+#: Sweet's own background and text (as in `tools.demo`), so the terminal is the viewer's color
+THEME = {"base": "default", "bg": "#1e1e1e", "fg": "#e0e0e0", "cursor": "#ff4f9a"}
+
+#: Where an `at:` names a marker: "label", or "label + seconds"
+MARKER_AT = re.compile(r"^(?P<label>.*?)(?:\s+\+\s*(?P<plus>\d+(?:\.\d+)?))?$")
+
+
+# -----------------------------------------------------------------------------
+# The logo
+# -----------------------------------------------------------------------------
+
+
+def hero_svg(theme: str) -> str:
+    """The lockup as the README's hero draws it: the icing slides onto the mark and pours
+    down it, the letters drop in, and a drop falls from the last drip every few seconds."""
+    from ..readme import hero
+    from ..readme import logo as mark
+    from ..readme.svg import STILL_CSS, num
+
+    pad = 6
+    width = hero.MARK + hero.GAP + mark.width(hero.WORD) + 2 * pad
+    height = hero.MARK + 2 * pad
+    w, h = num(width), num(height)
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{w}" height="{h}" viewBox="0 0 {w} {h}" '
+        'role="img" aria-label="Sweet Data"><title>Sweet Data</title>'
+        f"<style>{hero.CSS.replace(chr(10), '')}{STILL_CSS}</style>"
+        + "".join(hero._logo(theme, pad, pad))
+        + "</svg>\n"
+    )
+
+
+def write_logo() -> None:
+    LOGO.mkdir(parents=True, exist_ok=True)
+    for theme in ("light", "dark"):
+        path = LOGO / f"hero.{theme}.svg"
+        path.write_text(hero_svg(theme))
+        print(f"Wrote {path.relative_to(ROOT)}", file=sys.stderr)
+
+
+# -----------------------------------------------------------------------------
+# Recordings
+# -----------------------------------------------------------------------------
+
+
+def _great_docs() -> str:
+    found = os.environ.get("GREAT_DOCS") or shutil.which("great-docs")
+    if not found:
+        sys.exit("Great Docs isn't on the PATH: install it, or set GREAT_DOCS to its command")
+    return found
+
+
+def _sweet_bin() -> str:
+    """The folder with this checkout's `sweet` in it."""
+    venv = ROOT / ".venv" / "bin"
+    if (venv / "sweet").exists():
+        return str(venv)
+    found = shutil.which("sweet")
+    if not found:
+        sys.exit("There's no `sweet` to record: run `uv sync` first")
+    return str(Path(found).parent)
+
+
+def _tables(names: list[str]) -> Path:
+    """The sample tables in `names` (from `demos/docs_data.py`), written once into the work
+    folder."""
+    sys.path.insert(0, str(ROOT))
+    from demos.docs_data import FILES
+
+    tables = WORK / "tables"
+    tables.mkdir(parents=True, exist_ok=True)
+    for name in names:
+        if name not in FILES:
+            sys.exit(f"There's no sample table {name} (there are {', '.join(FILES)})")
+        if not (tables / name).exists():
+            print(f"  writing {name}", file=sys.stderr)
+            FILES[name](tables / name)
+    return tables
+
+
+def _folder(name: str, files: list[str], write: dict[str, str]) -> Path:
+    """A fresh folder for a recording to run in, with the files it needs: sample tables by
+    name, files from the repository by their paths (like `examples/sensor_feed.py`), and
+    the files in `write` (names and their text)."""
+    tables = _tables([f for f in files if "/" not in f])
+    folder = WORK / "runs" / name
+    shutil.rmtree(folder, ignore_errors=True)
+    folder.mkdir(parents=True)
+    for file in files:
+        if "/" in file:
+            shutil.copy2(ROOT / file, folder / Path(file).name)
+            continue
+        try:
+            os.link(tables / file, folder / file)  # (The trips are big, and only read)
+        except OSError:
+            shutil.copy2(tables / file, folder / file)
+    for file, text in write.items():
+        (folder / file).write_text(text)
+    return folder
+
+
+def _markers(recording: Path) -> dict[str, float]:
+    """Each marker's time in a recording, by its label."""
+    out, now = {}, 0.0
+    with recording.open() as f:
+        next(f)
+        for line in f:
+            if not line.strip() or line.startswith("#"):
+                continue
+            delay, code, data = json.loads(line)
+            now += delay
+            if code == "m":
+                out[data] = round(now, 3)
+    return out
+
+
+def _resolve(items: list[dict[str, Any]], markers: dict[str, float], speed: float) -> list:
+    """Timeline items with `at:` naming a marker, at that marker's time."""
+    out = []
+    for item in items:
+        at = item["at"]
+        if isinstance(at, str):
+            m = MARKER_AT.match(at)
+            if m["label"] not in markers:
+                sys.exit(f"No marker {m['label']!r} (there are {', '.join(markers)})")
+            at = markers[m["label"]] / speed + float(m["plus"] or 0)
+        out.append(item | {"at": round(at, 3)})
+    return out
+
+
+def script_as_run(name: str, folder: Path | None, recording: Path | None) -> dict[str, Any]:
+    """A recording's script with the shell, its environment, and the terminal filled in, and
+    `at:`s that name markers (with the recording made) turned into times."""
+    script = yaml.safe_load((RECORDINGS / f"{name}.termshow.yml").read_text())
+    for key in ("files", "write", "title", "clipboard"):  # (Ours, not Termshow's)
+        script.pop(key, None)
+    home = WORK / "home"
+    record = {
+        "shell": "bash --norc --noprofile",
+        "cols": 100,
+        "rows": 28,
+        "typing_delay": 0.06,
+        "timeout": 30,
+        **script.get("record", {}),
+    }
+    record["env"] = {
+        "PATH": f"{WORK / 'shims'}:{_sweet_bin()}:/usr/bin:/bin",
+        "COLORTERM": "truecolor",
+        "LANG": "en_US.UTF-8",
+        "HOME": str(home),
+        "SWEET_SESSIONS_DIR": str(home / "sessions"),
+        **record.get("env", {}),
+    }
+    if folder:
+        record["cwd"] = str(folder)
+    script["record"] = record
+    script["settings"] = {
+        "theme": THEME,
+        "window_chrome": "colorful",
+        "show_cursor": False,  # (Sweet's grid has its own cursor)
+        **script.get("settings", {}),
+    }
+    if recording:
+        markers = _markers(recording)
+        speed = float(script["settings"].get("speed", 1.0))
+        for key in ("chapters", "annotations", "highlights", "snippets"):
+            if key in script:
+                script[key] = _resolve(script[key], markers, speed)
+    return script
+
+
+def _write_script(name: str, script: dict[str, Any]) -> Path:
+    path = WORK / f"{name}.termshow.yml"
+    path.write_text(yaml.safe_dump(script, sort_keys=False, allow_unicode=True))
+    return path
+
+
+#: Stand-ins for the system clipboard's commands, ahead of them on the recordings' PATH, so
+#: a recording that copies or pastes uses a file in its home (with the script's `clipboard:`
+#: in it to paste) and leaves yours alone
+SHIMS = {
+    "pbcopy": 'cat > "$HOME/clipboard"',
+    "pbpaste": 'cat "$HOME/clipboard" 2>/dev/null',
+}
+
+
+def _home(clipboard: str | None) -> None:
+    home, shims = WORK / "home", WORK / "shims"
+    shutil.rmtree(home, ignore_errors=True)
+    home.mkdir(parents=True)
+    shims.mkdir(parents=True, exist_ok=True)
+    for command, body in SHIMS.items():
+        shim = shims / command
+        shim.write_text(f"#!/bin/sh\n{body}\n")
+        shim.chmod(0o755)
+    if clipboard is not None:
+        (home / "clipboard").write_text(clipboard)
+
+
+def record(name: str) -> None:
+    source = yaml.safe_load((RECORDINGS / f"{name}.termshow.yml").read_text())
+    folder = _folder(name, source.get("files", []), source.get("write", {}))
+    _home(source.get("clipboard"))
+    recording = WORK / f"{name}.termshow"
+    steps = _write_script(name, script_as_run(name, folder, None))
+    print(f"Recording {name}", file=sys.stderr)
+    subprocess.run(
+        [_great_docs(), "termshow", "record", str(recording), "--steps", str(steps)], check=True
+    )
+
+
+def export(name: str, snap: bool = False) -> None:
+    recording = WORK / f"{name}.termshow"
+    if not recording.exists():
+        sys.exit(f"There's no recording of {name}: record it first")
+    script = _write_script(name, script_as_run(name, None, recording))
+    BUNDLES.mkdir(parents=True, exist_ok=True)
+    bundle = BUNDLES / f"{name}.termshow.json"
+    command = [_great_docs(), "termshow", "export", str(recording), "--bundle"]
+    subprocess.run([*command, "--script", str(script), "-o", str(bundle)], check=True)
+    # The player's label for it (a recording is titled with its file's name)
+    title = yaml.safe_load((RECORDINGS / f"{name}.termshow.yml").read_text()).get("title")
+    if title:
+        data = json.loads(bundle.read_text())
+        data["title"] = title
+        bundle.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+    print(f"Wrote {bundle.relative_to(ROOT)} ({bundle.stat().st_size / 1024:.0f} KB)")
+    if snap:
+        snaps = WORK / "snaps"
+        snaps.mkdir(exist_ok=True)
+        moments = [["--chapter", label] for label in _markers(recording)] + [["--end"]]
+        for n, moment in enumerate(moments, 1):
+            out = snaps / f"{name}-{n:02d}.png"
+            subprocess.run(
+                [_great_docs(), "termshow", "snap", str(recording), *moment]
+                + ["--script", str(script), "--png", "-o", str(out)],
+                check=True,
+                capture_output=True,
+            )
+        print(f"  {len(moments)} snaps in {snaps.relative_to(ROOT)}/{name}-*.png")
+
+
+def _names(given: list[str]) -> list[str]:
+    known = sorted(p.name.removesuffix(".termshow.yml") for p in RECORDINGS.glob("*.termshow.yml"))
+    for name in given:
+        if name not in known:
+            sys.exit(f"There's no recording {name} (there are {', '.join(known)})")
+    return given or known
+
+
+# -----------------------------------------------------------------------------
+# The agent scenes
+# -----------------------------------------------------------------------------
+
+
+def agents(snap: bool = False) -> None:
+    """Record the agent scenes with `tools.demo`, and copy their bundles here (with `snap`,
+    its stills are in `demos/out/docs-agents/stills/`)."""
+    command = [sys.executable, "-m", "tools.demo", str(AGENTS)] + (["--png"] if snap else [])
+    subprocess.run(command, cwd=ROOT, check=True)
+    out = ROOT / "demos" / "out" / AGENTS.stem
+    BUNDLES.mkdir(parents=True, exist_ok=True)
+    for bundle in sorted(out.glob("*.termshow.json")):
+        target = BUNDLES / f"agent-{bundle.name}"
+        shutil.copy2(bundle, target)
+        print(f"Wrote {target.relative_to(ROOT)} ({target.stat().st_size / 1024:.0f} KB)")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(
+        prog="python -m tools.docs", description=__doc__.split("\n")[0]
+    )
+    commands = parser.add_subparsers(dest="command", required=True)
+    commands.add_parser("logo", help="write the hero's animated logo")
+    for command, about in [
+        ("record", "record scripts in tools/docs/recordings/, and write their bundles"),
+        ("export", "write the bundles again from the kept recordings"),
+    ]:
+        sub = commands.add_parser(command, help=about)
+        sub.add_argument("names", nargs="*", help="recordings (default: all of them)")
+        sub.add_argument("--snap", action="store_true", help="also a PNG at each marker")
+    sub = commands.add_parser("agents", help="record the agent scenes (in a scratch Rex session)")
+    sub.add_argument("--snap", action="store_true", help="also a PNG of each still")
+    args = parser.parse_args()
+
+    if args.command == "logo":
+        write_logo()
+    elif args.command == "agents":
+        agents(args.snap)
+    else:
+        for name in _names(args.names):
+            if args.command == "record":
+                record(name)
+            export(name, args.snap)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,34 @@
+# The command line: a step as a line, with Tab completing it
+title: "Sweet Data's command line: steps written as lines, with Tab completing them"
+files: [sales.csv]
+steps:
+  - hide
+  - type: sweet sales.csv
+  - enter
+  - wait_for: "240 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "The : line takes a step as a line of text"
+  - sleep: 0.8
+  - type: ":"
+  - sleep: 1.6
+  - type: filter rev
+    delay: 0.12
+  - sleep: 0.8
+  - marker: Tab completes a verb or a column, and the hint says what comes next
+  - key: tab
+  - sleep: 1.6
+  - type: " > 500"
+    delay: 0.12
+  - sleep: 1.2
+  - enter
+  - sleep: 2.2
+  - marker: "Steps go between |s, on one line"
+  - type: ":"
+  - sleep: 0.6
+  - type: "sort -revenue | aggregate by region: total = sum(revenue), sales = count()"
+    delay: 0.05
+  - sleep: 1.4
+  - enter
+  - sleep: 3.2

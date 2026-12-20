@@ -327,3 +327,49 @@ class TestWorkspaceConventions:
         ws.load_df(pl.DataFrame({"x": [1]}), name="data")
         with pytest.raises(ValueError, match="No conventions loaded"):
             ws.check_conventions()
+
+
+# ---------------------------------------------------------------------------
+# Types, by the columns' names, and banned values in any case
+# ---------------------------------------------------------------------------
+
+
+class TestTypesAndBannedValues:
+    def test_types_are_checked_by_name(self):
+        conventions = Conventions(types=TypeConventions(dates="pl.Date", money="Int64", ids="pl.Utf8"))
+        df = pl.DataFrame({
+            "sale_id": [1],
+            "customerId": ["c1"],
+            "order_date": ["2026-01-02"],
+            "shipped_on": [None],
+            "unit_price": [9.5],
+            "total": [10],
+            "idea": [1],  # (Not an id)
+            "valid": [True],
+        })
+        found = {(v.rule, v.column) for v in validate(df, conventions)}
+        assert found == {
+            ("types.ids", "sale_id"),
+            ("types.dates", "order_date"),
+            ("types.dates", "shipped_on"),
+            ("types.money", "unit_price"),
+        }
+        (message,) = [v.message for v in validate(df, conventions) if v.column == "sale_id"]
+        assert message == "Column 'sale_id' is Int64, and ids should be pl.Utf8"
+
+    def test_a_type_that_isnt_one(self):
+        conventions = Conventions(types=TypeConventions(ids="pl.Text64"))
+        (violation,) = validate(pl.DataFrame({"id": [1]}), conventions)
+        assert violation.severity == "error" and "isn't a type" in violation.message
+
+    def test_the_starter_files_types_are_checked(self, tmp_path):
+        f = tmp_path / "conventions.yaml"
+        f.write_text(generate_default_yaml())
+        df = pl.DataFrame({"sale_id": [1, 2], "revenue": [10, 20]})
+        assert [v.rule for v in validate(df, load_conventions(f))] == ["types.ids"]
+
+    def test_banned_values_match_in_any_case(self):
+        conventions = Conventions(quality=QualityConventions(banned_values=["N/A", "null"]))
+        df = pl.DataFrame({"status": ["ok", "n/a", "N/A", "NULL", "nullable"]})
+        (violation,) = validate(df, conventions)
+        assert violation.message == "Column 'status' contains banned value(s): 'N/A', 'NULL', 'n/a'"

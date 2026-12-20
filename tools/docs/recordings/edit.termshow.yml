@@ -1,0 +1,48 @@
+# Editing in steps: fill down, cast, and dedupe, each previewed, then the steps panel
+title: Sweet Data tidies a spreadsheet export, each change a previewed step
+files: [signups.parquet]
+record:
+  cols: 104
+steps:
+  - hide
+  - type: sweet signups.parquet
+  - enter
+  - wait_for: "32 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: A spreadsheet export, with the usual problems
+  - sleep: 2.6
+  - marker: "F fills each team down into the empty cells, as a preview first"
+  - key: right
+  - sleep: 0.5
+  - type: F
+  - sleep: 1.6
+  - key: tab
+  - sleep: 0.6
+  - enter
+  - sleep: 2.8
+  - marker: "a accepts it, as a step"
+  - type: a
+  - sleep: 1.6
+  - marker: "C makes the dates stored as text dates"
+  - key: right
+    count: 2
+    delay: 0.3
+  - sleep: 0.4
+  - type: C
+  - sleep: 1.8
+  - enter
+  - sleep: 2.6
+  - type: a
+  - sleep: 1.4
+  - marker: "D drops the rows pasted twice"
+  - type: D
+  - sleep: 1.6
+  - enter
+  - sleep: 2.6
+  - type: a
+  - sleep: 1.4
+  - marker: "t: every step, with its code"
+  - type: t
+  - sleep: 4

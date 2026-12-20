@@ -1,0 +1,40 @@
+# Numbers stored as text, read as numbers
+title: Sweet Data reads money, percentages, and weights stored as text as numbers
+files: [invoice.csv]
+steps:
+  - hide
+  - type: sweet invoice.csv
+  - enter
+  - wait_for: "8 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "Money, percentages, and weights, stored as text"
+  - sleep: 2
+  - marker: "C sees they're numbers in text, and previews them as numbers"
+  - key: right
+  - sleep: 0.5
+  - type: C
+  - sleep: 2.6
+  - enter
+  - sleep: 3
+  - type: a
+  - sleep: 1.4
+  - marker: "Several columns at once: select them first"
+  - key: right
+  - sleep: 0.4
+  - type: "\e[1;2C"
+  - sleep: 0.8
+  - type: C
+  - sleep: 2.4
+  - enter
+  - sleep: 2.6
+  - marker: "If a value doesn't fit, the form says what would help"
+  - key: tab
+  - sleep: 0.6
+  - type: " "
+  - sleep: 1.2
+  - key: ctrl+s
+  - sleep: 3
+  - type: a
+  - sleep: 3

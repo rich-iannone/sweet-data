@@ -169,6 +169,26 @@ class TestLiveTable:
     def test_empty_snapshot(self):
         assert LiveTable("t").snapshot().height == 0
 
+    def test_the_rate_leaves_out_the_backlog(self, monkeypatch):
+        """1,000 rows there on opening, then one every 0.4 s: 2.5 rows a second (it said
+        163,769, and took a dozen rows to come down)."""
+        clock = [100.0]
+        monkeypatch.setattr("sweet.core.stream.time.monotonic", lambda: clock[0])
+        table = LiveTable("t")
+        assert table.rate == 0
+        table.append([{"a": i} for i in range(1000)])
+        assert table.rate == 0
+        rates = []
+        for i in range(30):
+            clock[0] += 0.4
+            table.append([{"a": i}])
+            rates.append(table.rate)
+        assert all(r == pytest.approx(2.5) for r in rates)
+        clock[0] += 5
+        assert table.rate == pytest.approx(13 / 10)  # (Quiet for 5 s: half the window)
+        clock[0] += 10
+        assert table.rate == 0
+
 
 # -----------------------------------------------------------------------------
 # Live sheets
@@ -332,7 +352,22 @@ class TestAlerts:
         frame = pl.DataFrame({"v": [10.0, 10.0]})
         monitor.check(frame, frame)
         later = pl.concat([frame, pl.DataFrame({"v": [30.0, 30.0]})])
-        assert "moved from 10 to 30" in monitor.check(later, later)[0].message
+        assert "rose from 10 to 30 (+200%) over" in monitor.check(later, later)[0].message
+
+    def test_a_falling_mean_reads_as_a_fall(self):
+        monitor = AlertMonitor("s", lambda a: None)
+        monitor.add(rule_from_dict({"column": "v", "stat": "mean", "window": 2, "threshold": 0.5}))
+        frame = pl.DataFrame({"v": [20.0, 20.0]})
+        monitor.check(frame, frame)
+        later = pl.concat([frame, pl.DataFrame({"v": [10.0, 10.0]})])
+        alert = monitor.check(later, later)[0]
+        assert alert.message == "mean of v fell from 20 to 10 (-50%) over the last 2 rows"
+        monitor = AlertMonitor("s", lambda a: None)
+        monitor.add(rule_from_dict({"column": "v", "stat": "mean", "window": 2, "threshold": 0.5}))
+        zero = pl.DataFrame({"v": [0.0, 0.0]})
+        monitor.check(zero, zero)
+        later = pl.concat([zero, pl.DataFrame({"v": [-3.0, -3.0]})])
+        assert monitor.check(later, later)[0].message.startswith("mean of v fell from 0 to -3 over")
 
     def test_broken_rule_reports_error(self):
         monitor = AlertMonitor("s", lambda a: None)
@@ -420,6 +455,47 @@ class TestStreamJobs:
         csv_sink = StreamSink(str(tmp_path / "out.csv"))
         await run_stream([], FileTailSource(feed, poll=0.02), csv_sink, max_rows=6)
         assert pl.read_csv(tmp_path / "out.csv").height == 6
+
+    async def test_max_rows_cuts_a_batch(self, feed, tmp_path):
+        """The feed's six rows come in one batch, and only four are read."""
+        out = tmp_path / "out.ndjson"
+        summary = await run_stream([], FileTailSource(feed, poll=0.02), StreamSink(str(out)), max_rows=4)
+        assert (summary["rows_in"], summary["rows_out"]) == (4, 4)
+        assert len(out.read_text().splitlines()) == 4
+        table = LiveTable("feed")
+        await pump(FileTailSource(feed, poll=0.02), table, max_rows=4)
+        assert (table.total, table.rows) == (4, 4)
+
+    async def test_a_run_replaces_what_the_last_one_wrote(self, feed, tmp_path):
+        async def run(path, max_rows=6, **options):
+            sink = StreamSink(str(path), **options)
+            await run_stream([], FileTailSource(feed, poll=0.02), sink, max_rows=max_rows)
+
+        for name, header in (("out.ndjson", 0), ("out.csv", 1)):
+            await run(tmp_path / name)
+            await run(tmp_path / name)
+            assert len((tmp_path / name).read_text().splitlines()) == header + 6
+            await run(tmp_path / name, append=True)
+            assert len((tmp_path / name).read_text().splitlines()) == header + 12
+        def write(batches, **options):
+            sink = StreamSink(str(tmp_path / "out.parquet"), flush_rows=2, **options)
+            for _ in range(batches):
+                sink.write(pl.DataFrame({"id": [1, 2]}))
+            sink.flush()
+
+        def parts():
+            return sorted(p.name for p in tmp_path.glob("out-0*.parquet"))
+
+        (tmp_path / "out-notes.parquet").write_text("not a part")  # (Left alone)
+        write(3)
+        assert len(parts()) == 3
+        write(1)  # (It used to rewrite one part of the three)
+        assert parts() == ["out-000001.parquet"]
+        assert pl.read_parquet(tmp_path / "out-0*.parquet").height == 2
+        write(2, append=True)
+        assert parts() == ["out-000001.parquet", "out-000002.parquet", "out-000003.parquet"]
+        assert pl.read_parquet(tmp_path / "out-0*.parquet").height == 6
+        assert (tmp_path / "out-notes.parquet").read_text() == "not a part"
 
     async def test_stateful_steps_rejected(self, feed):
         with pytest.raises(ValueError, match="need all rows at once"):
@@ -510,6 +586,14 @@ class TestViewerLive:
             assert app._flash, "violating rows should flash"
             assert any("violate temp < 60" in a.message for a in app.session.recent_alerts)
 
+            # Broken again while its toast is up: the one toast counts both
+            with feed.open("a") as f:
+                f.write(lines([{"id": 9, "temp": 95.0, "site": "b"}]))
+            await settle(pilot, 1.0)
+            toasts = [n for n in app._notifications if "violate temp < 60" in n.message]
+            assert len(toasts) == 1
+            assert "2 rows so far, in 2 batches" in toasts[0].message
+
     async def test_scrolling_up_stops_following(self, feed):
         from sweet.ui.viewer import ViewerApp
 
@@ -521,6 +605,37 @@ class TestViewerLive:
                 f.write(lines([{"id": 6, "temp": 30.0, "site": "a"}]))
             await settle(pilot, 1.0)
             assert app.view.known_row_count == 7 and app.grid.cursor_row == 0
+
+    async def test_new_rows_dont_blink_the_table(self, feed):
+        """A live tick keeps the rows on screen, at their widths, till theirs reload, rather
+        than drawing placeholders while it reads them."""
+        from sweet.ui.viewer import ViewerApp
+
+        def screen(grid):
+            return "\n".join(grid.render_line(y).text for y in range(grid.size.height))
+
+        app = ViewerApp([str(feed)], follow=True)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await settle(pilot, 0.8)
+            grid, view = app.grid, app.view
+            assert view.is_lazy
+            widths, before = list(grid._widths), screen(grid)
+            assert "·" not in before
+
+            grid.hold_rows()  # What a tick does, with the rows not read again yet
+            view.invalidate(stats=False, count=True)
+            view.row_count()
+            grid.reload()
+            now = screen(grid)
+            assert [(a, b) for a, b in zip(before.splitlines(), now.splitlines()) if a != b] == []
+            assert grid._widths == widths
+            await settle(pilot)
+            assert grid._held == {} and "·" not in screen(grid)
+
+            view.invalidate(stats=False, count=True)  # (Unheld, they're placeholders)
+            view.row_count()
+            grid.reload()
+            assert "·" in screen(grid)
 
     async def test_tick_while_closing(self, feed):
         """The live timer can fire while the app shuts down, after its widgets are gone."""

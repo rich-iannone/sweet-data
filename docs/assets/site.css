@@ -1,0 +1,35 @@
+/* Sweet Data docs, on every page (the homepage has assets/homepage.css besides) */
+
+/* The recordings: Sweet's own terminal, on a little shadow of berry, with its progress, its
+   chapters, and its focus in icing */
+.gd-termshow {
+  --gd-tp-accent: #ff4f9a;
+  --gd-tp-chapter-color: #ff8cc0;
+  --gd-tp-ann-border: rgba(255, 79, 154, 0.45);
+  --gd-tp-radius: 12px;
+  box-shadow:
+    0 22px 44px -30px rgba(120, 20, 70, 0.5),
+    0 2px 6px -3px rgba(0, 0, 0, 0.25);
+}
+
+:is(body.quarto-dark, html.quarto-dark, [data-bs-theme="dark"]) .gd-termshow {
+  box-shadow:
+    0 22px 44px -26px rgba(0, 0, 0, 0.9),
+    0 0 0 1px rgba(255, 140, 192, 0.08);
+}
+
+/* Tables of keys and of step forms, in the guides */
+.sw-keys table td:first-child,
+.sw-forms table td:first-child {
+  white-space: nowrap;
+}
+
+.sw-forms table td:nth-child(2) code {
+  white-space: pre-wrap;
+}
+
+@media print {
+  .gd-termshow {
+    box-shadow: none;
+  }
+}

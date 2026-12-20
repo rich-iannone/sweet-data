@@ -20,6 +20,7 @@ as one frame per table and view with `open_sources()`; see `sweet.core.databases
 
 from __future__ import annotations
 
+import glob
 import io as _io
 import sys
 from collections.abc import Callable
@@ -243,7 +244,53 @@ def _scan(target: str, fmt: str) -> pl.LazyFrame:
     reader = READERS.get(fmt)
     if reader.scan is None:
         raise ValueError(f"Format '{fmt}' can't be scanned lazily; open a single file instead")
+    files = sorted(glob.glob(str(Path(target).expanduser()), recursive=True))
+    if not files:
+        raise FileNotFoundError(f"No files match {target}")
+    same_columns(files, fmt)
     return reader.scan(target)
+
+
+# (Formats whose files are matched by column name, not position, when they're read as one)
+BY_NAME = {"parquet", "ipc"}
+
+
+def same_columns(files: list[str], fmt: str) -> None:
+    """Check that `files` (read as one table) have the same columns, as the first has.
+
+    Polars says only `schema lengths differ`, or `did not find column b`. This says which
+    file, and how.
+
+    Raises:
+        ValueError: Naming the first file that differs.
+    """
+    if len(files) < 2:
+        return
+    reader = READERS.get(fmt)
+    first = reader.scan(files[0]).collect_schema().names()
+    for path in files[1:]:
+        names = reader.scan(path).collect_schema().names()
+        if names == first or (fmt in BY_NAME and sorted(names) == sorted(first)):
+            continue
+        missing = [c for c in first if c not in names]
+        extra = [c for c in names if c not in first]
+        if missing or extra:
+            how = [f"it has no {_some(missing)}"] if missing else []
+            how += [f"it has {_some(extra)}, which {files[0]} hasn't"] if extra else []
+            why = f"{path} doesn't have the columns {files[0]} has: {', and '.join(how)}"
+        else:
+            why = (
+                f"{path} has the columns {files[0]} has in another order: {_some(names)}, "
+                f"where {files[0]} has {_some(first)}"
+            )
+        raise ValueError(f"{why}. (The files are read as one table, so they need the same columns)")
+
+
+def _some(names: list[str], most: int = 6) -> str:
+    """`names`, in a list cut short after `most` of them."""
+    if len(names) <= most:
+        return ", ".join(names)
+    return f"{', '.join(names[:most])}, and {len(names) - most} more"
 
 
 def _open_remote(target: str, format: str | None, lazy: bool | None) -> OpenedSource:
@@ -279,6 +326,7 @@ def _open_directory(path: Path, format: str | None) -> OpenedSource:
     fmt = max(counts, key=counts.get)
     ext = READERS.get(fmt).extensions[0]
     pattern = str(path / "**" / f"*{ext}")
+    same_columns(sorted(glob.glob(pattern, recursive=True)), fmt)
     opts = {"hive_partitioning": True} if fmt == "parquet" else {}
     lf = READERS.get(fmt).scan(pattern, **opts)
     return OpenedSource(lf, path.name, {"path": pattern, "format": fmt})

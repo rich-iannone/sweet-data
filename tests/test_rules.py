@@ -45,15 +45,19 @@ class TestParseRules:
         assert len(rules) == 1
         assert rules[0].severity == "warning"
 
-    def test_parse_skips_invalid_entries(self):
-        raw = [
-            {"name": "good", "check": "> 0"},
-            "not a dict",
-            {"no_name": True, "check": "x"},
-        ]
-        rules = parse_rules(raw)
-        assert len(rules) == 1
-        assert rules[0].name == "good"
+    def test_parse_rejects_an_entry_that_isnt_a_mapping(self):
+        raw = [{"name": "good", "check": "> 0"}, "not a dict"]
+        with pytest.raises(ValueError, match="Rule 2 isn't a mapping"):
+            parse_rules(raw)
+
+    def test_parse_names_a_rule_without_a_name(self):
+        # A rule without a name is still checked, under its column and check
+        rules = parse_rules([
+            {"column": "revenue", "check": "> 0"},
+            {"check": "revenue > 0"},
+            {"column": "x"},
+        ])
+        assert [r.name for r in rules] == ["revenue > 0", "revenue > 0", "x"]
 
     def test_parse_with_defaults(self):
         raw = [{"name": "r1", "column": "x", "check": "> 0"}]
@@ -443,6 +447,158 @@ class TestExpressionSafety:
         rules = [Rule(name="bad", column="x", check="eval('1+1')")]
         result = validate(df, rules)
         assert not result.passed
+
+
+# ---------------------------------------------------------------------------
+# Rules that can't be checked fail, rather than pass
+# ---------------------------------------------------------------------------
+
+
+def _one(df, check, column=None, severity="error"):
+    result = validate(df, [Rule(name="r", column=column, check=check, severity=severity)])
+    return result, (result.violations[0] if result.violations else None)
+
+
+class TestUncheckableRulesFail:
+    df = pl.DataFrame({"region": ["North", "South", "East"], "revenue": [10, 20, 30]})
+
+    @pytest.mark.parametrize("check", ["positive", "is_positive()", "> 0 and < 5", "unqiue"])
+    def test_a_check_sweet_doesnt_know_fails(self, check):
+        result, v = _one(self.df, check, column="revenue")
+        assert not result.passed and result.rules_passed == 0
+        assert "Can't be checked" in v.message
+        if check != "> 0 and < 5":
+            assert "isn't a check Sweet knows" in v.message
+
+    def test_the_unknown_check_lists_the_columns(self):
+        _, v = _one(self.df, "positive", column="revenue")
+        assert "(region, revenue)" in v.message
+
+    def test_it_fails_even_as_a_warning(self):
+        result, v = _one(self.df, "positive", column="revenue", severity="warning")
+        assert not result.passed and v.severity == "error"
+
+    @pytest.mark.parametrize(
+        "check", ["not_null", "unique", "> 0", "between(0, 5)", "in(a, b)", "type(int)",
+                  "max_null_pct(5)", "regex('^A')", "min_length(2)"],
+    )
+    def test_a_column_check_without_a_column_fails(self, check):
+        result, v = _one(self.df, check)
+        assert not result.passed
+        assert "needs a column" in v.message
+
+    def test_an_empty_check_fails(self):
+        result, v = _one(self.df, "", column="revenue")
+        assert not result.passed and "has no check" in v.message
+
+    def test_a_bad_severity_fails(self):
+        result, v = _one(self.df, "> 0", column="revenue", severity="critical")
+        assert not result.passed and "severity is 'critical'" in v.message
+
+    @pytest.mark.parametrize(
+        "check", ["max_null_pct(five)", "between(1)", "min_length(x)", "in()", "type()"],
+    )
+    def test_a_check_written_wrongly_fails(self, check):
+        result, v = _one(self.df, check, column="region")
+        assert not result.passed and "write the" in v.message
+
+    def test_an_unknown_type_fails(self):
+        result, v = _one(self.df, "type(money)", column="revenue")
+        assert not result.passed and "'money' isn't a type" in v.message
+
+    def test_length_of_a_number_column_fails(self):
+        result, v = _one(self.df, "max_length(3)", column="revenue")
+        assert not result.passed and "needs a text column" in v.message
+
+    def test_a_regex_on_a_number_column_fails(self):
+        result, v = _one(self.df, "regex('^1')", column="revenue")
+        assert not result.passed and "needs a text column" in v.message
+
+    def test_an_invalid_regex_fails(self):
+        result, v = _one(self.df, "regex('(')", column="region")
+        assert not result.passed and "isn't a regular expression" in v.message
+
+    def test_comparing_text_with_a_number_fails(self):
+        result, v = _one(self.df, "> 5", column="region")
+        assert not result.passed and "can't be compared with 5" in v.message
+
+    def test_between_on_text_fails(self):
+        result, v = _one(self.df, "between(0, 10)", column="region")
+        assert not result.passed and "can't be compared" in v.message
+
+    def test_an_expression_that_isnt_true_or_false_fails(self):
+        result, v = _one(self.df, "revenue + 1")
+        assert not result.passed and "isn't true or false" in v.message
+
+
+class TestExpressionChecks:
+    df = pl.DataFrame({"region": ["North", "South", None], "revenue": [10, -5, 30]})
+
+    def test_an_expression_holds(self):
+        result, _ = _one(self.df, "revenue > -10 and revenue < 100")
+        assert result.passed and result.rules_passed == 1
+
+    def test_an_expression_counts_its_failing_rows(self):
+        result, v = _one(self.df, "revenue > 0", column="revenue")
+        assert not result.passed
+        assert v.failing_rows == 1 and v.sample_values == [-5]
+
+    def test_a_null_result_passes(self):
+        # As in a SQL CHECK constraint, unknown isn't a failure
+        result, _ = _one(self.df, "region <> 'East'")
+        assert result.passed
+
+
+class TestChecksReadMoreForms:
+    def test_type_takes_polars_names(self):
+        df = pl.DataFrame({"n": [1, 2]}, schema={"n": pl.Int64})
+        for check in ("type(Int64)", "type(int64)", "type(pl.Int64)", "type('Int64')"):
+            assert validate(df, [Rule(name="t", column="n", check=check)]).passed, check
+        assert not validate(df, [Rule(name="t", column="n", check="type(Int32)")]).passed
+
+    def test_type_datetime_takes_any_unit(self):
+        df = pl.DataFrame({"t": pl.Series([None], dtype=pl.Datetime("ms"))})
+        assert validate(df, [Rule(name="t", column="t", check="type(datetime)")]).passed
+
+    def test_numeric_takes_decimal(self):
+        df = pl.DataFrame({"d": pl.Series(["1.5"]).cast(pl.Decimal(10, 1))})
+        assert validate(df, [Rule(name="t", column="d", check="type(numeric)")]).passed
+
+    def test_regex_takes_an_unquoted_pattern(self):
+        df = pl.DataFrame({"code": ["AB12", "x"]})
+        result, v = _one(df, r"regex(^[A-Z]{2}\d{2}$)", column="code")
+        assert v.failing_rows == 1 and v.sample_values == ["x"]
+
+    def test_less_greater_reads_as_not_equal(self):
+        df = pl.DataFrame({"x": [0, 1, 0]})
+        _, v = _one(df, "<> 0", column="x")
+        assert v is not None and v.failing_rows == 2
+
+
+class TestSeverityCounts:
+    def test_info_is_counted(self):
+        df = pl.DataFrame({"x": [1, None]})
+        result = validate(df, [
+            Rule(name="i", column="x", check="not_null", severity="info"),
+            Rule(name="w", column="x", check="> 5", severity="warning"),
+        ])
+        assert result.passed
+        assert (result.error_count, result.warning_count, result.info_count) == (0, 1, 1)
+        assert result.to_dict()["info_count"] == 1
+
+
+class TestSampleOrder:
+    def test_unique_samples_come_in_the_order_they_appear(self):
+        df = pl.DataFrame({"id": [9, 3, 9, 7, 3, 7, 1]})
+        for _ in range(5):
+            _, v = _one(df, "unique", column="id")
+            assert v.sample_values == [9, 3, 7]
+
+    def test_in_set_samples_come_in_the_order_they_appear(self):
+        df = pl.DataFrame({"s": ["z", "a", "y", "z", "x", "a"]})
+        for _ in range(5):
+            _, v = _one(df, "in(a)", column="s")
+            assert v.sample_values == ["z", "y", "x"]
 
 
 # ---------------------------------------------------------------------------

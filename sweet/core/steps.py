@@ -140,6 +140,12 @@ class Step:
         Raises:
             NotExportable: If this step has no SQL equivalent.
         """
+        if isinstance(self.params.get("sql"), str):
+            try:  # (Written in as it is, an expression that isn't one can make other SQL)
+                sql_expr(self.params["sql"])
+            except Exception as e:
+                why = str(e).split("\n\n")[0].strip()
+                raise NotExportable(f"Step '{self.label}' can't be exported to SQL: {why}") from e
         sql = self.type.to_sql(self.params, input_ref, columns)
         if sql is None:
             raise NotExportable(
@@ -297,9 +303,32 @@ def sql_expr(sql: str) -> pl.Expr:
     """A Polars expression from a SQL expression.
 
     Polars SQL (2.0 and later) divides integers like DuckDB does (``7 / 2 = 3.5``), so
-    expressions mean the same thing in a step, its Polars export, and its SQL export.
+    expressions mean the same thing in a step, its Polars export, and its SQL export. A
+    number with a point in it is a float in each (see `float_literals`).
     """
-    return pl.sql_expr(sql)
+    return pl.sql_expr(float_literals(sql))
+
+
+# A quoted string or name, or a number with a point in it (`0.1`, `1.`, `.5`)
+_QUOTED_OR_DECIMAL = re.compile(
+    r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|(?<![\w.])(\d+\.\d*|\.\d+)(?![\w.])"
+)
+
+
+def float_literals(sql: str) -> str:
+    """`sql` with each number that has a point in it written as a float (`0.1` as `0.1e0`).
+
+    Polars SQL and DuckDB both read `0.1` as a decimal, so `revenue * 0.1` would make a
+    decimal column, where people expect a float (as `revenue / 3` makes).
+    """
+
+    def as_float(m: re.Match) -> str:
+        number = m.group(1)
+        if number is None:
+            return m.group(0)  # (A quoted string or name)
+        return f"{'0' if number.startswith('.') else ''}{number.rstrip('.')}e0"
+
+    return _QUOTED_OR_DECIMAL.sub(as_float, sql)
 
 
 def _expr_param(params: dict[str, Any], kind: str) -> pl.Expr:
@@ -312,7 +341,7 @@ def _expr_param(params: dict[str, Any], kind: str) -> pl.Expr:
 
 def _expr_code(params: dict[str, Any]) -> str:
     if "sql" in params:
-        return f"pl.sql_expr({json.dumps(params['sql'])})"
+        return f"pl.sql_expr({json.dumps(float_literals(params['sql']))})"
     return params["expr"]
 
 
@@ -369,6 +398,7 @@ def sql_name(name: str) -> str:
 
 #: Each row's position in a step's SQL input, for steps whose result depends on row order
 ROW_N = "__sweet_n"
+WHOLE_ROW, ROW_SOURCE = "__sweet_row", "__sweet_input"  # (A row as a struct, in DuckDB)
 
 
 def _numbered(input_ref: str) -> str:
@@ -782,7 +812,7 @@ class FilterStep(StepType):
     def to_sql(self, params, input_ref, columns):
         if "sql" not in params:
             return None
-        return f"SELECT * FROM {input_ref} WHERE {params['sql']}"
+        return f"SELECT * FROM {input_ref} WHERE {float_literals(params['sql'])}"
 
     def describe(self, params):
         return f"Filter: {_expr_text(params)}"
@@ -1356,8 +1386,12 @@ class ReplaceStep(StepType):
         col = q(column)
         if match == "cell":
             dtype = (params.get("dtypes") or {}).get(column)
-            if not dtype:
-                return None
+            if not dtype:  # (DuckDB reads a text literal as the column's type, as Sweet does)
+                blank = isinstance(replace, str) and not replace.strip()
+                if params.get("ignore_case") or blank:
+                    return None  # (Each depends on whether it's text)
+                new = "NULL" if replace is None else sql_literal(replace)
+                return f"CASE WHEN {col} = {sql_literal(find)} THEN {new} ELSE {col} END"
             parsed = parse_dtype(dtype)
             if parsed != pl.String:
                 hit = f"{col} = {literal_sql(find, dtype)}"
@@ -1422,17 +1456,17 @@ class MutateStep(StepType):
     def to_sql(self, params, input_ref, columns):
         if "sql" not in params:
             return None
-        col = params["column"]
+        col, sql = params["column"], float_literals(params["sql"])
         position = params.get("position")
         if position is not None:
             if columns is None:
                 return None
             names = [q(c) for c in columns]
-            names.insert(min(int(position), len(names)), f"{params['sql']} AS {q(col)}")
+            names.insert(min(int(position), len(names)), f"{sql} AS {q(col)}")
             return f"SELECT {', '.join(names)} FROM {input_ref}"
         if columns is not None and col in columns:
-            return f"SELECT * REPLACE ({params['sql']} AS {q(col)}) FROM {input_ref}"
-        return f"SELECT *, {params['sql']} AS {q(col)} FROM {input_ref}"
+            return f"SELECT * REPLACE ({sql} AS {q(col)}) FROM {input_ref}"
+        return f"SELECT *, {sql} AS {q(col)} FROM {input_ref}"
 
     def describe(self, params):
         return f"Mutate: {params['column']} = {_expr_text(params)}"
@@ -1924,13 +1958,18 @@ class DedupeStep(StepType):
         return f"df.unique(subset={cols}, keep={_py(params.get('keep', 'first'))}, maintain_order=True)"
 
     def to_sql(self, params, input_ref, columns):
+        latest = " DESC" if params.get("keep", "first") == "last" else ""
         if params.get("columns"):
             subset = _columns(params)
         elif columns is not None:
             subset = [c for c in columns if not c.startswith("__sweet_")]
-        else:
-            return None  # (Whole rows, but which columns they have isn't known)
-        latest = " DESC" if params.get("keep", "first") == "last" else ""
+        else:  # (Whole rows, whose columns aren't known: each row as one value)
+            return (
+                f"SELECT * EXCLUDE ({ROW_N}, {WHOLE_ROW}) FROM (SELECT *, row_number() OVER () "
+                f"AS {ROW_N}, {ROW_SOURCE} AS {WHOLE_ROW} FROM {input_ref} AS {ROW_SOURCE}) "
+                f"QUALIFY row_number() OVER (PARTITION BY {WHOLE_ROW} ORDER BY {ROW_N}{latest}) "
+                f"= 1 ORDER BY {ROW_N}"
+            )
         return (
             f"SELECT * EXCLUDE ({ROW_N}) FROM {_numbered(input_ref)} QUALIFY row_number() "
             f"OVER (PARTITION BY {', '.join(q(c) for c in subset)} ORDER BY {ROW_N}{latest}) = 1 "
@@ -1959,9 +1998,10 @@ def _interval_sql(every: str) -> str | None:
 class WindowAggStep(StepType):
     """Aggregate over tumbling time windows.
 
-    Params: `time` (a datetime column), `every` (e.g. "30s", "1m", "1h", "1d"),
-    `aggs` ({output column: SQL aggregate, e.g. "AVG(temp)"}), optional `by`
-    (group columns). Output columns: time, by..., aggs, sorted by time then `by`.
+    Params: `time` (a datetime column, or text that reads as one, as a CSV's times are),
+    `every` (e.g. "30s", "1m", "1h", "1d"), `aggs` ({output column: SQL aggregate, e.g.
+    "AVG(temp)"}), optional `by` (group columns). Output columns: time, by..., aggs, sorted
+    by time then `by`.
     """
 
     stateful = True
@@ -1977,6 +2017,8 @@ class WindowAggStep(StepType):
     def apply(self, df, params):
         time_col, by = params["time"], list(params.get("by") or [])
         _require_columns(df, [time_col, *by])
+        if frame_schema(df)[time_col] == pl.String:
+            df = df.with_columns(pl.col(time_col).str.to_datetime())
         aggs = [sql_expr(expr).alias(name) for name, expr in params["aggs"].items()]
         grouped = df.sort(time_col).group_by_dynamic(
             time_col, every=params["every"], group_by=by or None
@@ -1984,15 +2026,30 @@ class WindowAggStep(StepType):
         return grouped.agg(aggs).select([time_col, *by, *params["aggs"]]).sort([time_col, *by])
 
     def to_polars(self, params):
+        time = json.dumps(params["time"])
+        read = f"df.with_columns(pl.col({time}).str.to_datetime())"
+        return self._windows_code(
+            params, f"({read} if df.collect_schema()[{time}] == pl.String else df)"
+        )
+
+    def to_polars_statements(self, params):
+        time = json.dumps(params["time"])
+        return (
+            f"if df.collect_schema()[{time}] == pl.String:  # (Times read as text)\n"
+            f"    df = df.with_columns(pl.col({time}).str.to_datetime())\n"
+            f"df = {self._windows_code(params, 'df')}"
+        )
+
+    def _windows_code(self, params, df):
         time_col, by = params["time"], list(params.get("by") or [])
         aggs = ", ".join(
-            f"pl.sql_expr({json.dumps(expr)}).alias({json.dumps(name)})"
+            f"pl.sql_expr({json.dumps(float_literals(expr))}).alias({json.dumps(name)})"
             for name, expr in params["aggs"].items()
         )
         group = f", group_by={_cols_py(by)}" if by else ""
         order = _cols_py([time_col, *by])
         return (
-            f"df.sort({json.dumps(time_col)}).group_by_dynamic({json.dumps(time_col)}, "
+            f"{df}.sort({json.dumps(time_col)}).group_by_dynamic({json.dumps(time_col)}, "
             f"every={json.dumps(params['every'])}{group}).agg([{aggs}])"
             f".select({_cols_py([time_col, *by, *params['aggs']])}).sort({order})"
         )
@@ -2003,7 +2060,7 @@ class WindowAggStep(StepType):
             return None
         time_col, by = params["time"], list(params.get("by") or [])
         select = [f"time_bucket({interval}, {q(time_col)}) AS {q(time_col)}", *[q(b) for b in by]]
-        select += [f"{expr} AS {q(name)}" for name, expr in params["aggs"].items()]
+        select += [f"{float_literals(expr)} AS {q(name)}" for name, expr in params["aggs"].items()]
         keys = ", ".join([f"time_bucket({interval}, {q(time_col)})", *[q(b) for b in by]])
         order = ", ".join([q(time_col), *[q(b) for b in by]])
         return f"SELECT {', '.join(select)} FROM {input_ref} GROUP BY {keys} ORDER BY {order}"
@@ -2164,7 +2221,7 @@ class AggregateStep(StepType):
     def to_polars(self, params):
         by = _list_param(params, "by")
         aggs = ", ".join(
-            f"pl.sql_expr({json.dumps(expr)}).alias({json.dumps(name)})"
+            f"pl.sql_expr({json.dumps(float_literals(expr))}).alias({json.dumps(name)})"
             for name, expr in params["aggs"].items()
         )
         if not by:
@@ -2173,7 +2230,8 @@ class AggregateStep(StepType):
 
     def to_sql(self, params, input_ref, columns):
         by = [q(c) for c in _list_param(params, "by")]
-        select = [*by, *(f"{expr} AS {q(name)}" for name, expr in params["aggs"].items())]
+        aggs = params["aggs"].items()
+        select = [*by, *(f"{float_literals(expr)} AS {q(name)}" for name, expr in aggs)]
         sql = f"SELECT {', '.join(select)} FROM {input_ref}"
         if by:
             order = ", ".join(f"{c} NULLS LAST" for c in by)
