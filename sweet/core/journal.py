@@ -61,10 +61,17 @@ class JournalEntry:
 
 
 class Journal:
-    """An append-only list of hash-chained `JournalEntry` records."""
+    """An append-only list of hash-chained `JournalEntry` records.
+
+    With `keep`, each entry is also written to a JSONL file as it's made. Several sessions
+    can keep theirs in one file: each line names its session's chain (`chains` reads them
+    apart).
+    """
 
     def __init__(self) -> None:
         self._entries: list[JournalEntry] = []
+        self._kept: Path | None = None
+        self.chain = uuid.uuid4().hex[:12]
 
     @property
     def entries(self) -> list[JournalEntry]:
@@ -100,7 +107,28 @@ class Journal:
         )
         entry = JournalEntry(**{**entry.content(), "hash": entry.compute_hash()})
         self._entries.append(entry)
+        if self._kept is not None:
+            self._write([entry])
         return entry
+
+    def keep(self, path: str | Path) -> Journal:
+        """Write the entries so far to `path` (a JSONL file, added to), and each new one as
+        it's made."""
+        self._kept = Path(path)
+        self._kept.parent.mkdir(parents=True, exist_ok=True)
+        self._write(self._entries)
+        return self
+
+    @property
+    def kept(self) -> Path | None:
+        """The file the entries are written to, if any."""
+        return self._kept
+
+    def _write(self, entries: list[JournalEntry]) -> None:
+        # (One write per entry, to a file opened for appending: sessions' lines don't mix)
+        with self._kept.open("a") as f:
+            for entry in entries:
+                f.write(_canonical({"chain": self.chain, **asdict(entry)}) + "\n")
 
     def verify(self) -> int | None:
         """Check the chain. Returns the seq of the first bad entry, or None if intact."""
@@ -125,10 +153,26 @@ class Journal:
     def from_records(cls, records: list[dict[str, Any]]) -> Journal:
         """Rebuild a journal from exported records (call `verify()` afterwards)."""
         journal = cls()
-        journal._entries = [JournalEntry(**r) for r in records]
+        journal._entries = [
+            JournalEntry(**{k: v for k, v in r.items() if k != "chain"}) for r in records
+        ]
         return journal
 
     @classmethod
     def load_jsonl(cls, path: str | Path) -> Journal:
         lines = Path(path).read_text().splitlines()
         return cls.from_records([json.loads(line) for line in lines if line.strip()])
+
+    @classmethod
+    def chains(cls, path: str | Path) -> dict[str, Journal]:
+        """The journals kept in one file (by `keep`), by chain, in the order they began."""
+        records: dict[str, list[dict[str, Any]]] = {}
+        for line in Path(path).read_text().splitlines():
+            if line.strip():
+                record = json.loads(line)
+                records.setdefault(record.get("chain", ""), []).append(record)
+        journals = {}
+        for chain, chain_records in records.items():
+            journals[chain] = cls.from_records(chain_records)
+            journals[chain].chain = chain
+        return journals
