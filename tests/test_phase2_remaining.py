@@ -65,6 +65,19 @@ class TestDetectPII:
         pii_cols = [c["column"] for c in result["pii_columns"]]
         assert "salary" in pii_cols
 
+    def test_detect_by_the_words_of_a_name(self):
+        """As the viewer does: `hotel_id` was a phone, and `customer` nothing."""
+        df = pl.DataFrame(
+            {c: [1, 2] for c in ["hotel_id", "zip_count", "customer", "annual_income", "city"]}
+        )
+        ws = Workspace()
+        ws.load_df(df, name="test")
+
+        result = ws.detect_pii()
+
+        found = {c["column"]: c["pii_type"] for c in result["pii_columns"]}
+        assert found == {"customer": "name", "annual_income": "salary"}
+
     def test_no_pii(self):
         """No PII detected in clean data."""
         df = pl.DataFrame({"x": [1, 2, 3], "category": ["a", "b", "c"]})
