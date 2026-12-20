@@ -24,7 +24,7 @@ Steps (3) · polars
 ● 2. sort -revenue
    df = df.sort(["revenue"], descending=True)
 ● 3. mutate bonus = revenue * 0.1
-   df = df.with_columns((pl.sql_expr("revenue * 0.1")).alias("bonus"))
+   df = df.with_columns((pl.sql_expr("revenue * 0.1e0")).alias("bonus"))
 ```
 
 A long line is cut to the panel's width, and code of more than one line ends in `…`.
