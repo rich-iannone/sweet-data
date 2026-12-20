@@ -56,11 +56,12 @@ def print_json(data) -> None:
     click.echo(json_text(data))
 
 
-def _preview(frame, show: int) -> str:
-    """A frame's first `show` rows as a text table, under its columns' names and types."""
+def _preview(frame, show: int, total: int | None = None) -> str:
+    """A frame's first `show` rows as a text table, under its columns' names and types (of
+    `total` rows, when `frame` is only the first of them)."""
     from .core.text_table import draw
 
-    return draw(frame.head(show), total=frame.height)
+    return draw(frame.head(show), total=frame.height if total is None else total)
 
 
 def _head(frame, show: int) -> list[dict]:
@@ -69,6 +70,61 @@ def _head(frame, show: int) -> list[dict]:
 
 def _schema(frame) -> list[dict[str, str]]:
     return [{"name": name, "type": str(dtype)} for name, dtype in frame.schema.items()]
+
+
+def _finish(frame, output_path: str | None, output_format: str | None, show: int):
+    """Write the whole of `frame` to `output_path`, or (with none) take its first `show` rows
+    to preview, and return its row count and those rows.
+
+    A lazy frame isn't collected to be previewed: its rows are counted, and only the first
+    ones are read.
+    """
+    import polars as pl
+
+    if output_path is None and hasattr(frame, "collect"):
+        rows = frame.select(pl.len()).collect(engine="streaming").item()
+        return rows, frame.head(show).collect()
+    df = frame.collect(engine="streaming") if hasattr(frame, "collect") else frame
+    if output_path:
+        _write_output(df, output_path, output_format)
+    return df.height, df.head(show)
+
+
+def _write_output(df, output_path: str, output_format: str | None) -> None:
+    """Write `df` to `output_path` (its format from its extension, or `output_format`), or for
+    "-" to stdout, as CSV unless `output_format` says otherwise."""
+    import io
+
+    from .core.io import WRITERS, write_file
+
+    if output_path != "-":
+        write_file(df, output_path, output_format)
+        return
+    name = (output_format or "csv").lower()
+    if name not in WRITERS:
+        raise ValueError(f"Unsupported file format: {name}")
+    buffer = io.BytesIO()
+    WRITERS.get(name).write(df, buffer)
+    sys.stdout.flush()
+    sys.stdout.buffer.write(buffer.getvalue())
+    sys.stdout.buffer.flush()
+
+
+def output_options(func):
+    """`-o`/`--output` and `--to`, for a command that writes its result."""
+    func = click.option(
+        "--to",
+        "output_format",
+        help="Write in this format (csv, parquet, json, ndjson, ipc, or excel) instead of "
+        "the one -o's extension says",
+    )(func)
+    return click.option(
+        "--output",
+        "-o",
+        "output_path",
+        help="Write the result here (format from extension), or to stdout with - (as CSV, "
+        "unless --to says otherwise)",
+    )(func)
 
 
 class SweetGroup(click.Group):
@@ -105,12 +161,35 @@ class SweetGroup(click.Group):
         (SWEET_DEBUG=1 shows the traceback instead)."""
         try:
             return super().invoke(ctx)
-        except (click.ClickException, click.exceptions.Exit, click.Abort):
-            raise
         except Exception as e:
+            if _broken_pipe(e):  # (As `| head` closes it: nothing more is wanted)
+                _quiet_stdout()
+                raise click.exceptions.Exit(0) from None
+            if isinstance(e, (click.ClickException, click.exceptions.Exit, click.Abort)):
+                raise
             if os.environ.get("SWEET_DEBUG", "") not in ("", "0"):
                 raise
             raise Failed(_message(e)) from e
+
+
+def _broken_pipe(e: BaseException | None) -> bool:
+    """Whether `e` (or what caused it) is a write to a pipe its reader closed."""
+    while e is not None:
+        if isinstance(e, BrokenPipeError):
+            return True
+        e = e.__cause__ or e.__context__
+    return False
+
+
+def _quiet_stdout() -> None:
+    """Point stdout at /dev/null, so what's still buffered for the closed pipe doesn't
+    raise again as Python exits."""
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        os.dup2(devnull, sys.stdout.fileno())
+        os.close(devnull)
+    except (OSError, ValueError):
+        pass
 
 
 def _reattach_tty() -> None:
@@ -758,7 +837,8 @@ def transform(file: str, transform: tuple[str, ...], export_path: str | None, fm
 @click.argument("file", type=click.Path(exists=True))
 @json_option(legacy="format")
 def profile(file: str, as_json: bool):
-    """Profile a data file: show schema, shape, nulls, and statistics (no TUI).
+    """Profile a data file: show its shape, its schema with null counts, and its first
+    rows (no TUI). For statistics, see `sweet scan`.
 
     \b
     Examples:
@@ -791,7 +871,8 @@ def scan(file: str, as_json: bool):
     """Deep statistical scan of a data file via Pointblank (no TUI).
 
     Shows per-column statistics: type, missingness, uniqueness, descriptive
-    statistics (mean, median, std, quartiles), and sample values.
+    statistics (mean, median, std, quartiles), and sample values. For a text
+    column, the statistics are of its values' lengths.
 
     \b
     Examples:
@@ -819,7 +900,11 @@ def scan(file: str, as_json: bool):
             median = col.get("median")
 
             click.echo(f"    {col_name:<20} {col_type:<10} missing={n_missing} unique={n_unique}")
-            if mean is not None:
+            if mean is not None and col.get("stats_of") == "length":
+                low, high = col.get("min"), col.get("max")
+                span = f"{low}" if low == high else f"{low}–{high} (mean {mean:.3g})"
+                click.echo(f"      {'':20} length {span}")
+            elif mean is not None:
                 std = col.get("std", "?")
                 min_val = col.get("min", "?")
                 max_val = col.get("max", "?")
@@ -919,6 +1004,9 @@ def detect_types(file: str, as_json: bool):
 def detect_outliers(file: str, method: str, threshold: float, as_json: bool):
     """Detect statistical outliers in numeric columns (no TUI).
 
+    Rows are counted from 1, as in the viewer (in --json, `outlier_indices` count from
+    0).
+
     \b
     Examples:
         sweet detect-outliers data.csv
@@ -945,9 +1033,11 @@ def detect_outliers(file: str, method: str, threshold: float, as_json: bool):
                         f"    {col['column']:<20} {col['n_outliers']} outlier(s) "
                         f"[bounds: {col['lower_bound']:.4g} – {col['upper_bound']:.4g}]"
                     )
-                    if col["outlier_indices"]:
-                        idx_str = ", ".join(str(i) for i in col["outlier_indices"][:10])
-                        click.echo(f"      {'':20} rows: {idx_str}")
+                    if col["outlier_indices"]:  # (Counted from 1, as in the viewer)
+                        rows = col["outlier_indices"]
+                        idx_str = ", ".join(f"{i + 1:,}" for i in rows[:10])
+                        more = f", and {len(rows) - 10:,} more" if len(rows) > 10 else ""
+                        click.echo(f"      {'':20} rows: {idx_str}{more}")
 
 
 @main.command()
@@ -1238,7 +1328,8 @@ def _run_agent_steps(
             s_icon = {"passed": "✓", "failed": "✗", "rolled_back": "↩", "skipped": "⊘"}.get(
                 step.status.value, "?"
             )
-            click.echo(f"    {s_icon} {step.step_name}: {step.message}")
+            said = step.message or (step.error or "").split("\n\n")[0].strip()  # (Not the plan)
+            click.echo(f"    {s_icon} {step.step_name}: {said}")
         click.echo(f"  {result.summary}")
         click.echo(_preview(df, show))
     if not result.success:
@@ -1610,66 +1701,82 @@ def _print_stages(result) -> None:
 
 
 @main.command(name="commit")
-@click.argument("file", type=click.Path(exists=True))
+@click.argument("file", type=click.Path(exists=True, dir_okay=False))
 @click.option("--message", "-m", required=True, help="Commit message describing this state")
 @json_option()
 def vc_commit(file: str, message: str, as_json: bool):
-    """Snapshot the current data state with a message.
+    """Snapshot a file's data as it is now, with a message.
+
+    The commits are kept in .sweet/commits/ beside the file (the data as
+    Parquet, and a log), so `sweet log` lists them and `sweet diff FILE`
+    compares the file with the last one.
 
     \b
     Examples:
         sweet commit sales.csv -m "raw data loaded"
     """
+    from .core.versioning import commits_beside
     from .core.workspace import Workspace
 
     ws = Workspace()
     ws.load(file)
+    ws.keep_commits(commits_beside(file))
     result = ws.commit(message)
     if as_json:
         print_json(result)
         return
     click.echo(f"  ✓ Committed [{result['id']}] \"{result['message']}\"")
-    click.echo(f"    Sheet: {result['sheet']} | Shape: {result['shape'][0]}×{result['shape'][1]}")
+    click.echo(f"    {result['shape'][0]:,} rows × {result['shape'][1]} columns")
 
 
 @main.command(name="log")
-@click.argument("file", type=click.Path(exists=True))
+@click.argument("file", type=click.Path(exists=True, dir_okay=False))
 @click.option("--limit", "-n", type=int, default=None, help="Number of commits to show")
 @json_option()
 def vc_log(file: str, limit: int | None, as_json: bool):
-    """Show commit history for a dataset.
+    """Show a file's commits, the most recent first.
 
     \b
     Examples:
         sweet log sales.csv
         sweet log sales.csv -n 5
     """
-    from .core.workspace import Workspace
+    from .core.versioning import VersionStore, commits_beside
 
-    ws = Workspace()
-    ws.load(file)
-    entries = ws.version_log(limit=limit)
+    commits = VersionStore(commits_beside(file)).log(limit=limit)
+    entries = [
+        {
+            "id": c.id,
+            "message": c.message,
+            "timestamp": c.timestamp.isoformat(),
+            "sheet": c.sheet_name,
+            "shape": c.shape,
+            "parent_id": c.parent_id,
+        }
+        for c in commits
+    ]
 
     if as_json:
         print_json(entries)
         return
     if not entries:
-        click.echo("  No commits yet.")
+        click.echo(f"  No commits yet (sweet commit {file} -m MESSAGE makes one).")
         return
 
-    click.echo(f"  Commit history ({len(entries)} commits):")
+    click.echo(f"  {len(entries)} commit{'s' * (len(entries) != 1)}:")
     for entry in entries:
-        ts = entry["timestamp"][:19]
-        shape = f"{entry['shape'][0]}×{entry['shape'][1]}"
-        parent = f" ← {entry['parent_id']}" if entry["parent_id"] else ""
-        click.echo(f"  [{entry['id']}] {ts} | {shape}{parent}")
-        click.echo(f"    {entry['message']}")
+        ts = entry["timestamp"][:19].replace("T", " ")
+        shape = f"{entry['shape'][0]:,} × {entry['shape'][1]}"
+        click.echo(f"  [{entry['id']}] {ts} UTC · {shape} · {entry['message']}")
 
 
 @main.command(name="diff")
 @click.argument("file1")
 @click.argument("file2", required=False)
-@click.option("--key", "-k", multiple=True, help="Key column(s) for row matching")
+@click.option(
+    "--key", "-k", multiple=True,
+    help="Key column(s) for row matching (repeat it, or separate them with commas)",
+)
 @click.option(
     "--format", "fmt", type=click.Choice(["text", "json", "markdown"]), default="text"
 )
@@ -1680,8 +1787,10 @@ def vc_diff(
 ):
     """Diff two datasets (schema, added/removed/changed rows, changed cells).
 
-    Inputs can be any files, globs, or URLs Sweet can open. Without --key,
-    only schema and row counts are compared. Exits 1 if the data changed, 0 if not.
+    Inputs can be any files, globs, or URLs Sweet can open. With one file,
+    it's compared with its last commit (see `sweet commit`). Without --key,
+    only schema and row counts are compared. Exits 1 if the data changed, 0
+    if not, and 2 if they can't be compared.
 
     \b
     Examples:
@@ -1690,16 +1799,17 @@ def vc_diff(
         sweet diff data.csv            # against its last commit
     """
     fmt = "json" if as_json else fmt
-    if file2 is None:
-        _diff_against_commit(file1, key, fmt)
-        return
-
+    key = tuple(k.strip() for part in key for k in part.split(",") if k.strip())
     from .core.diff import diff_frames
     from .core.sources import open_source
 
     try:
-        before = open_source(file1, lazy=True).frame
-        after = open_source(file2, lazy=True).frame
+        if file2 is None:
+            before = _last_commit(file1).snapshot.lazy()
+            after = open_source(file1, lazy=True).frame
+        else:
+            before = open_source(file1, lazy=True).frame
+            after = open_source(file2, lazy=True).frame
         result = diff_frames(before, after, key=list(key) or None)
     except (FileNotFoundError, ValueError) as e:
         raise Failed(str(e)) from e
@@ -1736,57 +1846,80 @@ def _print_diff(result, sample: int) -> None:
     if examples:
         click.echo("\n  examples:")
         for ex in examples:
-            click.echo(f"    {ex}")
+            click.echo(f"    {_example(ex)}")
 
 
-def _diff_against_commit(file1: str, key: tuple[str, ...], fmt: str) -> None:
-    from .core.workspace import Workspace
-
-    ws = Workspace()
-    ws.load(file1)
-    result = ws.diff(key_columns=list(key) or None)
-    if fmt == "json":
-        print_json(result)
-    elif not result["has_changes"]:
-        click.echo("  No changes detected.")
+def _example(ex: dict, width: int = 110) -> str:
+    """An example row of a diff on one line: `~ sale_id 1: revenue 100 → 101`, `+ sale_id 7:
+    region 'North', …`, or `− row 3: …`."""
+    if "key" in ex:
+        where = ", ".join(f"{k} {_sample(v)}" for k, v in ex["key"].items())
     else:
-        click.echo(f"  {result['summary']}")
-        if result["sample_changes"]:
-            click.echo(f"  Sample changes ({len(result['sample_changes'][:5])} shown):")
-            for change in result["sample_changes"][:5]:
-                click.echo(f"    {change}")
-    raise SystemExit(1 if result["has_changes"] else 0)
+        where = f"row {ex.get('row', '?')}"
+    if ex["status"] == "~":
+        what = ", ".join(
+            f"{c} {_sample(ch['from'])} → {_sample(ch['to'])}" for c, ch in ex["changes"].items()
+        )
+    else:
+        keys = ex.get("key", {})
+        what = ", ".join(f"{c} {_sample(v)}" for c, v in ex["values"].items() if c not in keys)
+    status = {"-": "−"}.get(ex["status"], ex["status"])
+    line = f"{status} {where}: {what}" if what else f"{status} {where}"
+    return line if len(line) <= width else line[: width - 1] + "…"
+
+
+def _last_commit(file: str):
+    """A file's last commit, as `sweet commit` kept it."""
+    from .core.versioning import VersionStore, commits_beside
+
+    commits = VersionStore(commits_beside(file)).log(limit=1)
+    if not commits:
+        raise Failed(
+            f"{file} has no commits to compare with (sweet commit {file} -m MESSAGE makes one)"
+        )
+    return commits[0]
 
 
 @main.command(name="run")
 @click.argument("target", type=click.Path(exists=True, dir_okay=False))
 @click.argument("steps", nargs=-1)
 @click.option("--input", "-i", "input_path", help="Run on this data instead of the pipeline's source")
-@click.option("--output", "-o", "output_path", help="Write the result here (format from extension)")
+@output_options
 @json_option(legacy="format")
+@click.option(
+    "--lazy/--eager",
+    default=None,
+    help="Force lazy scanning or in-memory loading (default: lazy for large or remote data)",
+)
 @click.option("--show", type=int, default=10, help="Rows to preview when not writing output")
 @click.option("--no-validate", is_flag=True, help="Agent steps: skip validation between steps")
 @click.option("--no-rollback", is_flag=True, help="Agent steps: don't roll back on failure")
 @click.option("--follow", "-F", is_flag=True, help="Run continuously on a live source (file tail, stdin, ws://)")
 @click.option("--max-rows", type=int, help="With --follow: stop after this many input rows")
 @click.option("--duration", type=float, help="With --follow: stop after this many seconds")
+@click.option("--append", is_flag=True, help="With --follow: add to the output, not replace it")
 def run(
     target: str,
     steps: tuple[str, ...],
     input_path: str | None,
     output_path: str | None,
+    output_format: str | None,
     as_json: bool,
+    lazy: bool | None,
     show: int,
     no_validate: bool,
     no_rollback: bool,
     follow: bool,
     max_rows: int | None,
     duration: float | None,
+    append: bool,
 ):
     """Replay a .sweet.yaml pipeline, or run agent steps on a data file.
 
-    A pipeline replays on its own source, or on new data with --input. With
-    --follow, it runs continuously on a stream (row-by-row steps only). The agent
+    A pipeline replays on its own source, or on new data with --input. Given a
+    dash, -o writes the rows to stdout, and what's said of them to stderr. With
+    --follow, it runs continuously on a stream (row-by-row steps only), replacing
+    what an earlier run wrote unless you pass --append. The agent
     steps are detect_and_cast_types, remove_duplicates, standardize_nulls,
     trim_whitespace, drop_all_null_columns, drop_all_null_rows, detect_outliers,
     validate, and generate_report.
@@ -1810,9 +1943,12 @@ def run(
     if steps:
         raise click.UsageError("Agent steps can't be combined with a pipeline file")
     if follow:
-        _follow_pipeline(target, input_path, output_path, as_json, max_rows, duration)
+        if output_format:
+            raise click.UsageError("--to isn't for --follow: a stream's format is -o's extension")
+        output_path = None if output_path == "-" else output_path  # (NDJSON to stdout)
+        _follow_pipeline(target, input_path, output_path, as_json, max_rows, duration, append)
         return
-    _replay_pipeline(target, input_path, output_path, as_json, show)
+    _replay_pipeline(target, input_path, output_path, as_json, show, output_format, lazy)
 
 
 def _follow_pipeline(
@@ -1822,6 +1958,7 @@ def _follow_pipeline(
     as_json: bool,
     max_rows: int | None,
     duration: float | None,
+    append: bool = False,
 ) -> None:
     import asyncio
 
@@ -1840,7 +1977,7 @@ def _follow_pipeline(
     stdin = sys.stdin.buffer if target == "-" else None
     try:
         source = stream_source(target, format=stream_format, stdin=stdin)
-        sink = StreamSink(output_path)
+        sink = StreamSink(output_path, append=append)
         progress = None
         if output_path and not as_json:
             progress = lambda i, o: click.echo(f"\r  {i:,} in → {o:,} out", nl=False, err=True)  # noqa: E731
@@ -1859,12 +1996,18 @@ def _follow_pipeline(
 
 
 def _replay_pipeline(
-    pipeline_file: str, input_path: str | None, output_path: str | None, as_json: bool, show: int
+    pipeline_file: str,
+    input_path: str | None,
+    output_path: str | None,
+    as_json: bool,
+    show: int,
+    output_format: str | None = None,
+    lazy: bool | None = None,
 ) -> None:
     import time
 
     from .core.create import is_inline
-    from .core.io import write_file
+    from .core.lesson import source_path
     from .core.pipeline import Pipeline
     from .core.sources import is_database, open_source
     from .core.steps import StepError
@@ -1874,7 +2017,9 @@ def _replay_pipeline(
     source = pipeline.source or {}
     # (A sheet made in Sweet keeps its data in the pipeline)
     inline = input_path is None and is_inline(source)
-    target = input_path or source.get("path") or source.get("uri")
+    # (A relative path not in the working directory is read beside the pipeline, as a
+    # lesson's is)
+    target = input_path or source_path(pipeline, pipeline_file)
     if target is None and not inline:
         raise click.UsageError("The pipeline has no file source; pass --input")
     if target and "***" in target:
@@ -1891,14 +2036,27 @@ def _replay_pipeline(
             frame = open_source(
                 target,
                 format=None if input_path else source.get("format"),
+                lazy=lazy,
                 table=source.get("table") if database else None,
                 query=source.get("query") if database else None,
             ).frame
             drift = _schema_drift(pipeline.schema, frame)
-        result = pipeline.run(frame)
-        df = result.collect(engine="streaming") if hasattr(result, "collect") else result
-        if output_path:
-            write_file(df, output_path)
+    except FileNotFoundError as e:
+        beside = "" if input_path else f", here or beside {pipeline_file}"
+        raise Failed(f"{e}{beside}") from e
+    except (StepError, ValueError) as e:
+        raise Failed(str(e)) from e
+    steps = pipeline.active_steps
+    try:
+        for n, step in enumerate(steps, 1):
+            frame = step.apply(frame)
+    except ValueError as e:
+        for message in drift:  # (Which likely say why)
+            click.echo(f"  ⚠ {message}", err=True)
+        why = str(e).removeprefix(f"Step '{step.label}' failed: ")
+        raise Failed(f"Step {n} of {len(steps)} ({step.label}): {why}") from e
+    try:
+        rows, first = _finish(frame, output_path, output_format, show)
     except (StepError, ValueError, FileNotFoundError) as e:
         raise Failed(str(e)) from e
     elapsed = time.perf_counter() - start
@@ -1908,26 +2066,28 @@ def _replay_pipeline(
         "input": target,
         "output": output_path,
         "steps": len(pipeline.active_steps),
-        "rows": df.height,
-        "columns": df.width,
+        "rows": rows,
+        "columns": first.width,
         "seconds": round(elapsed, 3),
         "schema_drift": drift,
-        "schema": _schema(df),
-        "head": [] if output_path else _head(df, show),
+        "schema": _schema(first),
+        "head": [] if output_path else _head(first, show),
     }
+    aside = output_path == "-"  # (The rows are on stdout)
     if as_json:
-        print_json(summary)
+        click.echo(json_text(summary), err=aside)
         return
     for message in drift:
         click.echo(f"  ⚠ {message}", err=True)
     click.echo(
         f"  ✓ {len(pipeline.active_steps)} step(s) on {target or 'the data it holds'}: "
-        f"{df.height:,} rows × {df.width} cols in {elapsed:.2f}s"
+        f"{rows:,} rows × {first.width} cols in {elapsed:.2f}s",
+        err=aside,
     )
-    if output_path:
+    if output_path and not aside:
         click.echo(f"  → {output_path}")
-    else:
-        click.echo(_preview(df, show))
+    elif not output_path:
+        click.echo(_preview(first, show, total=rows))
 
 
 def _schema_drift(expected: dict[str, str] | None, frame) -> list[str]:
@@ -1949,19 +2109,26 @@ def _schema_drift(expected: dict[str, str] | None, frame) -> list[str]:
 @main.command(name="do")
 @click.argument("target")
 @click.argument("steps", nargs=-1)
-@click.option("--output", "-o", "output_path", help="Write the result here (format from extension)")
+@output_options
 @click.option("--save", "save_path", help="Save the steps as a .sweet.yaml pipeline")
 @click.option("--table", help="For a database, run on this table or view")
 @click.option("--format", "input_format", help="The input's format (detected by default)")
+@click.option(
+    "--lazy/--eager",
+    default=None,
+    help="Force lazy scanning or in-memory loading (default: lazy for large or remote data)",
+)
 @click.option("--show", type=int, default=10, help="Rows to preview when not writing output")
 @json_option()
 def do_cmd(
     target: str,
     steps: tuple[str, ...],
     output_path: str | None,
+    output_format: str | None,
     save_path: str | None,
     table: str | None,
     input_format: str | None,
+    lazy: bool | None,
     show: int,
     as_json: bool,
 ):
@@ -1970,16 +2137,17 @@ def do_cmd(
     Each step is an argument of its own (or several share one, between |s),
     written as in the viewer's command line (:). Run `sweet do TARGET` alone to see
     how each step is written. A pipeline saved with --save replays with `sweet run`.
+    Given a dash, -o writes the rows to stdout, and what's said of them to stderr.
 
     \b
     Examples:
         sweet do orders.csv "filter revenue > 0" "sort revenue desc"
         sweet do orders.csv "filter region = 'West' | select region, revenue" -o west.csv
         sweet do orders.csv "dedupe on order_id" --save clean.sweet.yaml
+        sweet do orders.csv "filter revenue > 0" -o - --to ndjson | jq .region
     """
     import time
 
-    from .core.io import write_file
     from .core.steps import StepError
     from .core.text_form import FORMS
     from .core.workspace import Workspace
@@ -1991,38 +2159,43 @@ def do_cmd(
     ws = Workspace()
     try:
         stdin = sys.stdin.buffer if target == "-" else None
-        sheets = ws.read_sheets(target, format=input_format, table=table, stdin=stdin)
+        sheets = ws.read_sheets(target, format=input_format, lazy=lazy, table=table, stdin=stdin)
         if len(sheets) > 1:
             raise click.UsageError(
                 f"{target} has {len(sheets)} tables ({', '.join(sheets)}): pass --table"
             )
         ws.do("\n".join(steps))
-        df = ws.lazy.collect(engine="streaming")
-        if output_path:
-            write_file(df, output_path)
+        rows, first = _finish(ws.lazy, output_path, output_format, show)
         if save_path:
             ws.save_pipeline(save_path)
     except (StepError, ValueError, FileNotFoundError) as e:
         raise Failed(str(e)) from e
     elapsed = time.perf_counter() - start
     applied = len(ws.pipeline().active_steps)
+    aside = output_path == "-"  # (The rows are on stdout)
     if as_json:
-        print_json(
-            {"target": target, "steps": applied, "rows": df.height, "columns": df.width,
-             "schema": _schema(df), "seconds": round(elapsed, 3), "output": output_path,
-             "pipeline": save_path, "head": [] if output_path else _head(df, show)}
+        click.echo(
+            json_text(
+                {"target": target, "steps": applied, "rows": rows, "columns": first.width,
+                 "schema": _schema(first), "seconds": round(elapsed, 3), "output": output_path,
+                 "pipeline": save_path, "head": [] if output_path else _head(first, show)}
+            ),
+            err=aside,
         )  # fmt: skip
         return
     click.echo(
-        f"  ✓ {applied} step(s) on {target}: {df.height:,} rows × {df.width} cols "
-        f"in {elapsed:.2f}s"
+        f"  ✓ {applied} step(s) on {target}: {rows:,} rows × {first.width} cols "
+        f"in {elapsed:.2f}s",
+        err=aside,
     )
     if save_path:
-        click.echo(f"  ✓ Pipeline saved: {save_path} (replay it with `sweet run {save_path}`)")
-    if output_path:
+        click.echo(
+            f"  ✓ Pipeline saved: {save_path} (replay it with `sweet run {save_path}`)", err=aside
+        )
+    if output_path and not aside:
         click.echo(f"  → {output_path}")
-    else:
-        click.echo(_preview(df, show))
+    elif not output_path:
+        click.echo(_preview(first, show, total=rows))
 
 
 @main.command(name="compile")
@@ -2644,7 +2817,9 @@ def auto_join_cmd(left_file: str, right_file: str, output: str | None, join_type
 def validate_cmd(file: str, rules: str, as_json: bool):
     """Validate a dataset against data quality rules.
 
-    Exits 1 if a rule fails with severity error (warnings alone exit 0).
+    Exits 1 if a rule fails with severity error (warnings alone exit 0). A rule
+    Sweet can't check (a check it doesn't know, or one that doesn't suit the
+    column) fails as an error, rather than passing.
 
     \b
     Examples:
@@ -2657,26 +2832,38 @@ def validate_cmd(file: str, rules: str, as_json: bool):
     ws.load(file)
     result = ws.validate_rules(rules)
 
+    if result["rules_checked"] == 0:
+        raise Failed(f"{rules} has no rules")
+
     if as_json:
         print_json(result)
     else:
         checked = result["rules_checked"]
         passed = result["rules_passed"]
-        errors = result["error_count"]
-        warnings = result["warning_count"]
 
-        if result["passed"] and warnings == 0:
+        if not result["violations"]:
             click.echo(f"  ✓ All {checked} rules passed.")
         else:
-            click.echo(f"  Checked {checked} rules: {passed} passed, {errors} error(s), {warnings} warning(s)")
+            click.echo(
+                f"  Checked {checked} rules: {passed} passed, {result['error_count']} error(s), "
+                f"{result['warning_count']} warning(s), {result['info_count']} info"
+            )
+            icons = {"error": "✗", "warning": "⚠", "info": "ℹ"}
             for v in result["violations"]:
-                icon = "✗" if v["severity"] == "error" else "⚠"
-                click.echo(f"  {icon} [{v['severity']}] {v['rule_name']}: {v['message']}")
+                click.echo(f"  {icons[v['severity']]} [{v['severity']}] {v['rule_name']}: {v['message']}")
                 if v.get("sample_values"):
-                    click.echo(f"    Samples: {v['sample_values']}")
+                    samples = ", ".join(_sample(s) for s in v["sample_values"])
+                    click.echo(f"    Samples: {samples}")
 
     if result["error_count"] > 0:
         raise SystemExit(1)
+
+
+def _sample(value) -> str:
+    """A sample value as validate prints it: text quoted, so that spaces show; null as null."""
+    if value is None:
+        return "null"
+    return repr(value) if isinstance(value, str) else str(value)
 
 
 # ---------------------------------------------------------------------------
