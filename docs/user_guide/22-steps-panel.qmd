@@ -34,7 +34,8 @@ decided on yet, comes after the steps, marked `◐`: `Enter` on it previews it, 
 accept and reject it. See [Proposals](41-proposals.qmd).
 
 Table steps, which make the data a presentation table, come after the steps, under **Table**,
-numbered `T1`, `T2`, and so on, and `Enter` on one shows the table. See [Tables](27-tables.qmd).
+numbered `T1`, `T2`, and so on, and `Enter` on one shows the table as of it, in the table panel
+beside the grid. See [Tables](27-tables.qmd).
 
 ## Going back
 
