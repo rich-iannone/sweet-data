@@ -44,7 +44,16 @@ from ...core.diff import STATUS, TableDiff
 from ...core.find import count_matches, match_expr, next_match
 from ...core.io import write_file
 from ...core.pipeline import PIPELINE_SUFFIX, Pipeline
-from ...core.steps import Step, StepError, dtype_name, q, typed_value, value_filter_step
+from ...core.steps import (
+    Step,
+    StepError,
+    dtype_name,
+    frame_schema,
+    q,
+    typed_value,
+    value_filter_step,
+)
+from ...core.table_steps import TableStep, any_step, is_table_path, save_table, table_warning
 from ...core.view import ROW_ID, TableView
 from ...core.workspace import Workspace
 from ...core.policy import Policy
@@ -58,7 +67,14 @@ from .data_view import DataView, format_value, short_type
 from .find import FindBar
 from .footer import Footer
 from .forms import CastForm, DedupeForm, FillForm, suggest_cast, suggest_type
-from .panels import ConfirmScreen, Inspector, OverviewScreen, PromptScreen, QuitScreen
+from .panels import (
+    ConfirmScreen,
+    Inspector,
+    OverviewScreen,
+    PromptScreen,
+    QuitScreen,
+    TableScreen,
+)
 from .paste import PasteScreen, cell_columns, row_columns
 from .steps_panel import ComposerScreen, StepsPanel
 
@@ -581,6 +597,8 @@ class ViewerApp(App):
         mode = "lazy" if view.is_lazy else "in memory"
         steps = len(self.workspace._workbook.sheets[view.sheet].transform_steps)
         step_text = f" · {steps} step{'s' if steps != 1 else ''}" if steps else ""
+        table_steps = len(self.workspace._workbook.sheets[view.sheet].table_steps)
+        step_text += f" · {_plural(table_steps, 'table step')}" if table_steps else ""
         topbar = self.query_one("#topbar", Static)
         # (The keys come first, so a narrow window cuts the description, not them)
         lesson = self._lesson if self._lesson_here() else None
@@ -1341,6 +1359,7 @@ class ViewerApp(App):
             return
         if not self._require_live():
             return
+        before = len(self.workspace.table_steps(self.view.sheet))
         try:
             self.workspace.do(text)
         except (StepError, ValueError) as e:
@@ -1350,6 +1369,13 @@ class ViewerApp(App):
         self.grid.focus()
         self.view.invalidate()
         self._data_changed()
+        added = len(self.workspace.table_steps(self.view.sheet)) - before
+        if added > 0:  # (Which change the table, not the data in view)
+            self.notify(
+                f"Added {_plural(added, 'table step')}: [b]t[/b] lists them, and ⏎ on one "
+                "shows the table",
+                timeout=5,
+            )
 
     def on_command_line_closed(self, event: CommandLine.Closed) -> None:
         self._close_line()
@@ -1683,7 +1709,10 @@ class ViewerApp(App):
         path = "" if is_database_source(source) else source.get("path", "")
         suffix = Path(path).suffix if path and "*" not in path else ".parquet"
         default = f"{view.sheet}_sweet{suffix or '.parquet'}"
-        self.push_screen(PromptScreen("Save data as", default), self._save_data_to)
+        prompt = "Save data as"
+        if self.workspace.table_steps(view.sheet):
+            prompt += " (or the table, as .html, .docx, .typ, ...)"
+        self.push_screen(PromptScreen(prompt, default), self._save_data_to)
 
     def _save_data_to(self, path: str | None) -> None:
         if not path or self.view is None:
@@ -1700,6 +1729,10 @@ class ViewerApp(App):
             view.set_sort([])
             view.invalidate()
             self._data_changed()
+        # (A table's file, .docx or .html say, is the table, as `sweet do -o` has it)
+        if is_table_path(path, bool(self.workspace.table_steps(view.sheet))):
+            self._save_table_to(path)
+            return
         try:
             write_file(self.workspace.df, path)
         except Exception as e:
@@ -1707,6 +1740,21 @@ class ViewerApp(App):
             return
         self._mark_saved(view.sheet, "data")
         self.notify(f"Saved {path}")
+
+    def _save_table_to(self, path: str) -> None:
+        sheet = self.view.sheet
+        try:
+            table = self.workspace.build_table(sheet)
+            save_table(table, path)
+        except Exception as e:
+            self.notify(f"Couldn't save the table: {e}", severity="error", timeout=8)
+            return
+        # (Not saved as such: a table's file keeps no steps)
+        warning = table_warning(table._tbl_data.shape[0])
+        if warning:
+            self.notify(f"Saved the table as {path}. {warning}", severity="warning", timeout=8)
+        else:
+            self.notify(f"Saved the table as {path}")
 
     def action_save_pipeline(self) -> None:
         view = self.view
@@ -1736,24 +1784,30 @@ class ViewerApp(App):
         self._mark_saved(self.view.sheet, "pipeline")
         manual = sum(1 for s in pipeline.steps if s.kind == "manual")
         note = f" ({manual} manual edit(s) can't be replayed)" if manual else ""
-        self.notify(f"Saved {len(pipeline.steps)} step(s) to {path}{note}")
+        table = f" and {len(pipeline.table)} table step(s)" if pipeline.table else ""
+        self.notify(f"Saved {len(pipeline.steps)} step(s){table} to {path}{note}")
 
     # -- quitting ------------------------------------------------------------------------
 
-    def _saved_as(self, name: str) -> tuple[str, ...]:
-        """A sheet's steps, to compare with what it had when last saved."""
-        return tuple(repr(s.to_dict()) for s in self.workspace.steps(name))
+    def _saved_as(self, name: str, *, table: bool = True) -> tuple[str, ...]:
+        """A sheet's steps (and table steps), to compare with what it had when last saved."""
+        steps = [*self.workspace.steps(name), *(self.workspace.table_steps(name) if table else [])]
+        return tuple(repr(s.to_dict()) for s in steps)
+
+    #: The exports that keep the table steps (besides the data's)
+    KEEPS_TABLE = ("pipeline", "python", "r")
 
     def _mark_saved(self, name: str | None, what: str) -> None:
         """Note that sheet `name` was saved, as "data" or as code (a pipeline, say). Code
-        only keeps the changes to data read from somewhere, and only if it replays them."""
+        only keeps the changes to data read from somewhere, and only if it replays them.
+        Data doesn't keep the table steps, and nor does code other than `KEEPS_TABLE`."""
         if name not in self.views:
             return
         if what != "data":
             replays = all(s.kind != "manual" for s in self.workspace.steps(name))
             if not self.workspace._sources.get(name) or not replays:
                 return
-        self._saved[name] = self._saved_as(name)
+        self._saved[name] = self._saved_as(name, table=what in self.KEEPS_TABLE)
 
     def _unsaved(self) -> list[str]:
         """What quitting would lose: a line for each sheet changed since it was saved."""
@@ -1807,7 +1861,14 @@ class ViewerApp(App):
         pipeline = self.workspace.pipeline(view.sheet)
         # (The SQL of a dedupe of whole rows names the columns it's given)
         columns = pipeline.input_columns() if panel.language == "sql" else None
-        panel.show(where, pipeline.steps, proposals, at_step=view.at_step, columns=columns)
+        panel.show(
+            where,
+            pipeline.steps,
+            proposals,
+            at_step=view.at_step,
+            columns=columns,
+            table=pipeline.table,
+        )
 
     def action_toggle_steps(self) -> None:
         panel = self.steps_panel
@@ -1841,6 +1902,9 @@ class ViewerApp(App):
         if event.kind == "preview_proposal":
             self._preview_proposal(str(event.target))
             return
+        if event.kind == "show_table":
+            self._show_table(str(event.target))
+            return
         if event.kind in ("accept", "reject"):
             accept = event.kind == "accept"
             if self._pending is not None or not event.target:
@@ -1857,20 +1921,28 @@ class ViewerApp(App):
         if self._pending is not None:
             self.notify("Accept (a) or reject (r) the preview first", severity="warning")
             return
-        if event.kind == "edit":
-            self._edit_step(str(event.target))
-            return
         ws, step_id = self.workspace, str(event.target)
+        table = [s.id for s in ws.table_steps(view.sheet)]
+        if event.kind == "edit":
+            if step_id in table:
+                self._edit_table_step(step_id)
+            else:
+                self._edit_step(step_id)
+            return
         try:
             if event.kind == "toggle":
                 ws.toggle_step(step_id, sheet_name=view.sheet)
             elif event.kind == "remove":
                 ws.remove_step(step_id, sheet_name=view.sheet)
             elif event.kind == "move":
-                index = [s.id for s in ws.steps(view.sheet)].index(step_id)
-                ws.move_step(step_id, index + int(event.value), sheet_name=view.sheet)
+                ids = table if step_id in table else [s.id for s in ws.steps(view.sheet)]
+                ws.move_step(step_id, ids.index(step_id) + int(event.value), sheet_name=view.sheet)
         except (StepError, ValueError) as e:
             self.notify(str(e), severity="error", timeout=8)
+            return
+        if step_id in table:  # (A table step leaves the data as it is)
+            self._update_steps_panel()
+            self._update_topbar()
             return
         view.set_mode()
         self._data_changed()
@@ -1915,16 +1987,110 @@ class ViewerApp(App):
         proposal = next((p for p in self.workspace.proposals if p.id == proposal_id), None)
         if proposal is None or self.view is None:
             return
+        # (Its place in the stack first, where a narrow window won't cut it off)
+        stack = [p.id for p in self.workspace.pending(proposal.sheet)]
+        where = f"{stack.index(proposal_id) + 1} of {len(stack)}: " if len(stack) > 1 else ""
+        title = f"{where}{proposal.step.label} ({proposal.author})"
+        if isinstance(proposal.step, TableStep):
+            self._preview_table_proposal(proposal_id, title)
+            return
         try:
             diff = self.workspace.preview_proposal(proposal_id)
         except (StepError, ValueError) as e:
             self.notify(str(e), severity="error", timeout=8)
             return
-        # (Its place in the stack first, where a narrow window won't cut it off)
-        stack = [p.id for p in self.workspace.pending(proposal.sheet)]
-        where = f"{stack.index(proposal_id) + 1} of {len(stack)}: " if len(stack) > 1 else ""
-        title = f"{where}{proposal.step.label} ({proposal.author})"
         self._start_preview(("proposal", proposal_id, title), diff)
+
+    #: Rows of the data a table is drawn from in the viewer
+    TABLE_ROWS = 20
+
+    def _table_text(self, table: Any) -> str:
+        from ...core.table_steps import table_text
+
+        return table_text(table, width=max(self.size.width - 8, 40), color=True)
+
+    def _table_rows(self, sheet: str, table: Any) -> str:
+        """Which of the sheet's rows `table` (drawn in the viewer) shows."""
+        drawn = table._tbl_data.shape[0]
+        frame = self.workspace._sheet(sheet).frame
+        rows = frame.height if isinstance(frame, pl.DataFrame) else None
+        if drawn < self.TABLE_ROWS or rows == drawn:
+            return f"every row ({drawn:,})"
+        return f"the first {drawn} of {rows:,} rows" if rows else f"the first {drawn} rows"
+
+    def _preview_table_proposal(self, proposal_id: str, title: str) -> None:
+        """Show the table a table step proposed would make: a accepts it, r rejects it."""
+        proposal = next(p for p in self.workspace.proposals if p.id == proposal_id)
+        try:
+            table = self.workspace.preview_table_proposal(proposal_id, rows=self.TABLE_ROWS)
+            text = self._table_text(table)
+        except (StepError, ValueError) as e:
+            self.notify(str(e), severity="error", timeout=8)
+            return
+        keys = f"a accept · r reject · Esc close · {self._table_rows(proposal.sheet, table)}"
+
+        def done(accept: bool | None) -> None:
+            if accept is None:
+                return
+            self._decide(accept, proposal_id)
+            if all(p.id != proposal_id for p in self.workspace.pending(proposal.sheet)):
+                self._preview_next()
+
+        self.push_screen(TableScreen(f"Proposed: {title}", text, keys, decide=True), done)
+
+    def _show_table(self, step_id: str) -> None:
+        """Show the sheet's table as of table step `step_id` (the steps up to it)."""
+        from ...core.table_steps import build_table
+
+        view = self.view
+        steps = self.workspace.table_steps(view.sheet)
+        at = next((n for n, s in enumerate(steps, 1) if s.id == step_id), None)
+        if at is None:
+            return
+        try:
+            frame = self.workspace._sheet(view.sheet).frame.head(self.TABLE_ROWS)
+            frame = frame.collect() if isinstance(frame, pl.LazyFrame) else frame
+            table = build_table(frame, steps[:at])
+            text = self._table_text(table)
+        except (StepError, ValueError) as e:
+            self.notify(str(e), severity="error", timeout=8)
+            return
+        title = f"The table ({_plural(len(steps), 'table step')})"
+        if at < len(steps):
+            title = f"The table as of T{at} (of {len(steps)} table steps)"
+        keys = f"Esc close · {self._table_rows(view.sheet, table)}"
+        self.push_screen(TableScreen(title, text, keys))
+
+    def _edit_table_step(self, step_id: str) -> None:
+        """Edit a table step as its line (as on the command line)."""
+        from ...core.text_form import parse_step, step_line
+
+        view = self.view
+        step = next((s for s in self.workspace.table_steps(view.sheet) if s.id == step_id), None)
+        if step is None:
+            return
+        line = step_line(step)
+        if line is None:
+            self.notify("That table step has no line to edit: remove it and add another")
+            return
+
+        def done(text: str | None) -> None:
+            if not text or not text.strip() or text.strip() == line:
+                return
+            try:
+                schema = frame_schema(self.workspace._sheet(view.sheet).frame)
+                new = parse_step(text.strip(), schema)
+                if not isinstance(new, TableStep):
+                    raise StepError(f"'{text.strip()}' is a data step: write a table step")
+                new.enabled = step.enabled
+                self.workspace.replace_step(step_id, new, sheet_name=view.sheet)
+            except (StepError, ValueError) as e:
+                self.notify(str(e), severity="error", timeout=8)
+                return
+            self._update_steps_panel()
+            self._update_topbar()
+
+        self.push_screen(PromptScreen(f"Edit table step: {step.label}", line), done)
 
     def _start_preview(self, pending: tuple[str, Any, str], diff) -> None:
         view = self.view
@@ -2001,7 +2167,9 @@ class ViewerApp(App):
         except (StepError, ValueError) as e:
             self.notify(str(e), severity="error", timeout=8)
             return
-        if accept and not proposal.author.startswith("agent"):
+        if isinstance(proposal.step, TableStep):
+            self._update_topbar()  # (A table step leaves the data as it is)
+        elif accept and not proposal.author.startswith("agent"):
             view.invalidate()  # (An agent's step refreshes the view when it arrives)
             self._data_changed()
         verb = "Accepted" if accept else "Rejected"
@@ -2386,7 +2554,7 @@ class ViewerApp(App):
             if event == "propose" and by_agent and self._demo_previews(data.get("sheet")):
                 self._preview_next()  # (A demonstration shows each proposal as it comes)
             if event == "drop":
-                label = Step.from_dict(data["step"]).label if data.get("step") else "a step"
+                label = any_step(data["step"]).label if data.get("step") else "a step"
                 self.notify(
                     f"{data.get('proposer', 'A')}'s proposal {escape(label)} no longer applies, "
                     f"so it's gone: {escape(str(data.get('reason', '')))}",
@@ -2397,8 +2565,11 @@ class ViewerApp(App):
                     self._end_preview()
             self._update_proposal_toasts()
             self._update_steps_panel()
-        elif event == "export":
-            self._mark_saved(data.get("sheet"), "data" if data.get("what") == "data" else "code")
+        elif event == "table":
+            self._update_steps_panel()
+            self._update_topbar()
+        elif event == "export" and data.get("what") != "table":  # (A table keeps no steps)
+            self._mark_saved(data.get("sheet"), str(data.get("what", "data")))
         elif event == "highlight":
             highlight = data.get("highlight")
             if highlight and self.view is not None and highlight["sheet"] == self.view.sheet:

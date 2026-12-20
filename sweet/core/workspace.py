@@ -8,6 +8,7 @@ operation journaling for undo/redo.
 
 from __future__ import annotations
 
+import copy
 import uuid
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -21,10 +22,20 @@ import polars as pl
 from .journal import Journal
 from .pipeline import Pipeline
 from .steps import NotExportable, Step, StepError, frame_schema
+from .table_steps import TableStep, any_step, check_step, check_table
 from .transforms import TransformStep, compute_dataframe_hash, generate_polars_code
 from .workbook import Sheet, Workbook
 
 ROW_ID_COLUMN = "__sweet_row"
+
+
+#: Why a table step has no data diff
+_TABLE_NOT_DATA = "A table step changes how the table looks, not the data: see table_preview"
+
+
+def _copies(steps: list[TableStep]) -> list[TableStep]:
+    """Copies of table steps (so one list's changes don't reach another's)."""
+    return copy.deepcopy(steps)
 
 
 def _enabled(transform_steps: list[TransformStep]) -> list[TransformStep]:
@@ -53,6 +64,7 @@ class OperationKind(str, Enum):
     IMPUTE = "impute"
     AUGMENT = "augment"
     RECIPE = "recipe"
+    TABLE = "table"
 
 
 @dataclass
@@ -73,6 +85,9 @@ class Operation:
         step: The applied step as a dict, for step-based operations.
         transform_step: The TransformStep this operation appended to its sheet.
         redo_snapshot: DataFrame state after the operation, kept once undone (for redo).
+        table_snapshot: The sheet's table steps before the operation, for a change to
+            them (they're the operation's undo; the data stays as it is).
+        redo_table: The table steps after it, kept once undone (for redo).
     """
 
     id: str
@@ -90,13 +105,17 @@ class Operation:
     redo_snapshot: pl.DataFrame | pl.LazyFrame | None = field(default=None, repr=False)
     steps_snapshot: list[TransformStep] | None = field(default=None, repr=False)
     redo_steps: list[TransformStep] | None = field(default=None, repr=False)
+    table_snapshot: list[TableStep] | None = field(default=None, repr=False)
+    redo_table: list[TableStep] | None = field(default=None, repr=False)
 
 
 @dataclass
 class Proposal:
     """A step that has been suggested (e.g. by an agent) but not applied.
 
-    A sheet's pending proposals stack: each applies on top of the ones before it.
+    A sheet's pending proposals stack: each applies on top of the ones before it. (A
+    proposed table step stacks on the sheet's table steps and the table steps proposed
+    before it.)
 
     Attributes:
         id: Proposal id.
@@ -112,7 +131,7 @@ class Proposal:
 
     id: str
     sheet: str
-    step: Step
+    step: Step | TableStep
     author: str
     created: datetime
     status: str = "pending"
@@ -238,15 +257,19 @@ class Workspace:
 
     def apply_step(
         self,
-        step: Step | dict[str, Any],
+        step: Step | TableStep | dict[str, Any],
         *,
         author: str | None = None,
         result: pl.DataFrame | None = None,
     ) -> "Workspace":
         """Apply a step to the active sheet, journaled and undoable.
 
+        A table step (see `sweet.core.table_steps`) goes on the sheet's table steps: it
+        changes how the table looks, and leaves the data as it is.
+
         Args:
-            step: A `Step`, or its dict form (``{"kind": "filter", "params": {...}}``).
+            step: A `Step` or `TableStep`, or its dict form
+                (``{"kind": "filter", "params": {...}}``, or ``{"do": "title 'Sales'"}``).
             author: Overrides the step's author ("human", "agent:<name>", ...).
             result: The step's output, if it was already computed elsewhere (e.g. by
                 the TUI's code panel). The step is journaled as producing it.
@@ -258,13 +281,15 @@ class Workspace:
             ValueError: If no data is loaded, or the step is invalid or fails.
         """
         if isinstance(step, dict):
-            step = Step.from_dict(step)
+            step = any_step(step)
         if author is not None:
             step.author = author
 
         sheet = self._require_active_sheet()
         if not sheet.has_data():
             raise ValueError("No data loaded in active sheet")
+        if isinstance(step, TableStep):
+            return self._apply_table_step(sheet, step)
 
         # Lazy sheets stay lazy: the step extends the query plan, and the old
         # plan is the (nearly free) undo snapshot.
@@ -315,6 +340,91 @@ class Workspace:
                 pass  # Learning is best-effort, never block transforms
 
         return self
+
+    def _apply_table_step(self, sheet: Sheet, step: TableStep) -> "Workspace":
+        check_step(sheet.frame, sheet.table_steps, step)
+        self._set_table(
+            sheet, [*_copies(sheet.table_steps), step], step.label, step.author, step.to_dict()
+        )
+        return self
+
+    def _set_table(
+        self,
+        sheet: Sheet,
+        steps: list[TableStep],
+        description: str,
+        author: str,
+        step: dict[str, Any] | None = None,
+    ) -> None:
+        """Give `sheet` these table steps, journaled (and undoable) as one operation."""
+        before = sheet.table_steps
+        sheet.table_steps = steps
+        self._record_operation(
+            kind=OperationKind.TABLE,
+            sheet=sheet.name,
+            metadata={"description": description, "table": [s.to_dict() for s in steps]},
+            author=author,
+            step=step,
+            table_snapshot=before,
+        )
+
+    def table_steps(self, sheet_name: str | None = None) -> list[TableStep]:
+        """The sheet's table steps (copies: change them through the workspace)."""
+        return _copies(self._sheet(sheet_name).table_steps)
+
+    def stacked_table(
+        self, sheet_name: str | None = None, *, until: str | None = None
+    ) -> list[TableStep]:
+        """The sheet's table steps, then the pending table steps proposed for it (those
+        before proposal `until`, if given)."""
+        sheet = self._sheet(sheet_name)
+        steps = _copies(sheet.table_steps)
+        for proposal in self.pending(sheet.name):
+            if proposal.id == until:
+                break
+            if isinstance(proposal.step, TableStep):
+                steps.append(proposal.step)
+        return steps
+
+    def build_table(self, sheet_name: str | None = None, *, rows: int | None = None) -> Any:
+        """The sheet's table: its data (the first `rows`, if given) as a GT table, made
+        by its table steps."""
+        from .table_steps import build_table
+
+        sheet = self._sheet(sheet_name)
+        if not sheet.has_data():
+            raise ValueError("No data loaded in the sheet")
+        frame = sheet.frame if rows is None else sheet.frame.head(rows)
+        return build_table(frame, sheet.table_steps)
+
+    def table_preview(
+        self,
+        step: TableStep,
+        *,
+        sheet_name: str | None = None,
+        stacked: bool = False,
+        rows: int = 20,
+        until: str | None = None,
+    ) -> Any:
+        """The table with `step` added (on the sheet's first `rows`), without adding it.
+        With `stacked`, the pending proposals (before `until`) are taken as accepted.
+
+        Raises:
+            StepError: If the step doesn't fit the data, or the table fails with it.
+        """
+        from .table_steps import build_table
+
+        sheet = self._sheet(sheet_name)
+        if stacked:
+            frame, steps = self.stacked_frame(sheet.name, until=until), self.stacked_table(
+                sheet.name, until=until
+            )
+        else:
+            frame, steps = sheet.frame, _copies(sheet.table_steps)
+        head = frame.head(rows)
+        head = head.collect() if isinstance(head, pl.LazyFrame) else head
+        check_step(head, steps, step)
+        return build_table(head, [*steps, step])
 
     def amend_step(self, step: Step, *, author: str | None = None) -> "Workspace":
         """Replace the step just applied to the active sheet, without a new undo entry.
@@ -480,10 +590,34 @@ class Workspace:
         )
         return self
 
-    def _edit(self, sheet_name: str | None, change, description: str, author: str) -> "Workspace":
+    def _edit(
+        self, sheet_name: str | None, change, description: str, author: str, *, table: bool = False
+    ) -> "Workspace":
+        if table:
+            return self._edit_table(sheet_name, change, description, author)
         steps = self.steps(sheet_name)
         new_steps = change(steps)
         return self.edit_steps(new_steps, description=description, author=author, sheet_name=sheet_name)
+
+    def _edit_table(
+        self, sheet_name: str | None, change, description: str, author: str
+    ) -> "Workspace":
+        """Change the sheet's table steps (as `change` says), if the table still makes (or
+        didn't before)."""
+        sheet = self._sheet(sheet_name)
+        new_steps = change(_copies(sheet.table_steps))
+        try:
+            check_table(sheet.frame, sheet.table_steps)
+        except StepError:
+            pass  # (The table didn't make before, so the change may be what mends it)
+        else:
+            check_table(sheet.frame, new_steps)
+        self._set_table(sheet, new_steps, description, author)
+        return self
+
+    def _in_table(self, step_id: str, sheet_name: str | None) -> bool:
+        """Whether `step_id` is one of the sheet's table steps."""
+        return any(s.id == step_id for s in self._sheet(sheet_name).table_steps)
 
     @staticmethod
     def _find(steps: list[Step], step_id: str) -> int:
@@ -502,31 +636,48 @@ class Workspace:
             steps[i].enabled = (not steps[i].enabled) if enabled is None else enabled
             return steps
 
-        return self._edit(sheet_name, change, f"Toggle step {step_id}", author)
+        table = self._in_table(step_id, sheet_name)
+        return self._edit(sheet_name, change, f"Toggle step {step_id}", author, table=table)
 
     def remove_step(self, step_id: str, *, author: str = "human", sheet_name: str | None = None) -> "Workspace":
         def change(steps):
             del steps[self._find(steps, step_id)]
             return steps
 
-        return self._edit(sheet_name, change, f"Remove step {step_id}", author)
+        table = self._in_table(step_id, sheet_name)
+        return self._edit(sheet_name, change, f"Remove step {step_id}", author, table=table)
 
     def move_step(
         self, step_id: str, index: int, *, author: str = "human", sheet_name: str | None = None
     ) -> "Workspace":
-        """Move a step to position `index` (0-based)."""
+        """Move a step to position `index` (0-based) among the sheet's steps (or its
+        table steps, for a table step)."""
 
         def change(steps):
             step = steps.pop(self._find(steps, step_id))
             steps.insert(max(0, min(index, len(steps))), step)
             return steps
 
-        return self._edit(sheet_name, change, f"Move step {step_id} to {index}", author)
+        table = self._in_table(step_id, sheet_name)
+        description = f"Move step {step_id} to {index}"
+        return self._edit(sheet_name, change, description, author, table=table)
 
     def replace_step(
-        self, step_id: str, step: Step, *, author: str = "human", sheet_name: str | None = None
+        self,
+        step_id: str,
+        step: Step | TableStep,
+        *,
+        author: str = "human",
+        sheet_name: str | None = None,
     ) -> "Workspace":
-        """Replace a step (keeping its id and position)."""
+        """Replace a step (keeping its id and position): a data step with a data step, a
+        table step with a table step."""
+        table = self._in_table(step_id, sheet_name)
+        if table != isinstance(step, TableStep):
+            stage = "table step" if table else "data step"
+            raise ValueError(f"Step '{step_id}' is a {stage}: replace it with a {stage}")
+        if table:
+            step.validate(frame_schema(self._sheet(sheet_name).frame))
 
         def change(steps):
             i = self._find(steps, step_id)
@@ -534,16 +685,27 @@ class Workspace:
             steps[i] = step
             return steps
 
-        return self._edit(sheet_name, change, f"Edit step {step_id}", author)
+        return self._edit(sheet_name, change, f"Edit step {step_id}", author, table=table)
 
     def insert_step(
-        self, index: int, step: Step, *, author: str = "human", sheet_name: str | None = None
+        self,
+        index: int,
+        step: Step | TableStep,
+        *,
+        author: str = "human",
+        sheet_name: str | None = None,
     ) -> "Workspace":
+        """Insert a step at `index` among the sheet's steps (or table steps, for a table
+        step)."""
+
         def change(steps):
             steps.insert(max(0, min(index, len(steps))), step)
             return steps
 
-        return self._edit(sheet_name, change, f"Insert step at {index}", author)
+        table = isinstance(step, TableStep)
+        if table:
+            step.validate(frame_schema(self._sheet(sheet_name).frame))
+        return self._edit(sheet_name, change, f"Insert step at {index}", author, table=table)
 
     def branch_at(self, name: str, index: int, *, sheet_name: str | None = None) -> "Workspace":
         """Create a new sheet from the data after the first `index` steps."""
@@ -558,6 +720,7 @@ class Workspace:
             base=sheet.base,
         )
         branch.frame = frame
+        branch.table_steps = _copies(sheet.table_steps)
         self._workbook.sheets[name] = branch
         sheet.branches[name] = branch
         self._workbook.set_current_sheet(name)
@@ -588,7 +751,9 @@ class Workspace:
         from .diff import diff_step
 
         if isinstance(step, dict):
-            step = Step.from_dict(step)
+            step = any_step(step)
+        if isinstance(step, TableStep):
+            raise ValueError(_TABLE_NOT_DATA)
         sheet = self._sheet(sheet_name)
         frame = self.stacked_frame(sheet.name) if stacked else sheet.frame
         return diff_step(frame, step)
@@ -598,17 +763,30 @@ class Workspace:
         from .diff import diff_step
 
         proposal = self._get_proposal(proposal_id)
+        if isinstance(proposal.step, TableStep):
+            raise ValueError(_TABLE_NOT_DATA)
         return diff_step(self.stacked_frame(proposal.sheet, until=proposal_id), proposal.step)
+
+    def preview_table_proposal(self, proposal_id: str, *, rows: int = 20) -> Any:
+        """The table a pending table step proposal would make (on the sheet's first
+        `rows`), on top of the proposals before it."""
+        proposal = self._get_proposal(proposal_id)
+        if not isinstance(proposal.step, TableStep):
+            raise ValueError("That proposal is a data step: see preview_proposal")
+        return self.table_preview(
+            proposal.step, sheet_name=proposal.sheet, stacked=True, rows=rows, until=proposal_id
+        )
 
     def stacked_frame(self, sheet_name: str | None = None, *, until: str | None = None):
         """A sheet's data with its pending proposals applied (lazily), up to proposal
-        `until` (not included)."""
+        `until` (not included). (Proposed table steps leave the data as it is.)"""
         sheet = self._sheet(sheet_name)
         frame = sheet.frame
         for proposal in self.pending(sheet.name):
             if proposal.id == until:
                 break
-            frame = proposal.step.apply(frame.lazy())
+            if isinstance(proposal.step, Step):
+                frame = proposal.step.apply(frame.lazy())
         return frame
 
     def preview_steps(self, steps: list[Step], *, sheet_name: str | None = None):
@@ -643,7 +821,7 @@ class Workspace:
     #: Audit actions that change a sheet's data, after which its proposals are checked again
     _RECHECK = frozenset(
         {"step", "transform", "amend", "undo", "redo", "reject", "schema_change", "impute"}
-        | {"synthesize", "augment", "recipe", "load"}
+        | {"synthesize", "augment", "recipe", "load", "table"}
     )
 
     @property
@@ -662,19 +840,26 @@ class Workspace:
         return [p for p in self._proposals.values() if p.sheet == name]
 
     def propose(
-        self, step: Step | dict[str, Any], *, author: str = "human", sheet_name: str | None = None
+        self,
+        step: Step | TableStep | dict[str, Any],
+        *,
+        author: str = "human",
+        sheet_name: str | None = None,
     ) -> Proposal:
-        """Record a step as a pending proposal (not applied), on top of the sheet's pending
-        ones. Validates it first.
+        """Record a step (or table step) as a pending proposal (not applied), on top of the
+        sheet's pending ones. Validates it first.
 
         Raises:
             ValueError: If the step would fail on the sheet's data (with the pending
-                proposals applied).
+                proposals applied), or a table step would make the table fail.
         """
         if isinstance(step, dict):
-            step = Step.from_dict(step)
+            step = any_step(step)
         sheet = self._sheet(sheet_name)
-        self.preview_step(step, sheet_name=sheet.name, stacked=True)  # Raises if it fails
+        if isinstance(step, TableStep):  # (Each raises if the step fails)
+            self.table_preview(step, sheet_name=sheet.name, stacked=True)
+        else:
+            self.preview_step(step, sheet_name=sheet.name, stacked=True)
         step.author = author
         proposal = Proposal(
             id=uuid.uuid4().hex[:8],
@@ -736,16 +921,23 @@ class Workspace:
         pending = [p for p in self._proposals.values() if p.sheet == sheet_name]
         sheet = self._workbook.sheets.get(sheet_name)
         frame = sheet.frame.lazy() if sheet is not None and sheet.has_data() else None
+        table = _copies(sheet.table_steps) if sheet is not None else []
         for proposal in pending:
             try:
                 if frame is None:
                     raise ValueError("its sheet is gone")
+                if isinstance(proposal.step, TableStep):
+                    check_step(frame, table, proposal.step)
+                    table.append(proposal.step)
+                    continue
                 after = proposal.step.apply(frame)
                 after = after.lazy() if isinstance(after, pl.DataFrame) else after
                 self._probe(proposal.step, after)
             except Exception as e:
                 reason = str(e).strip().splitlines()[0] if str(e).strip() else type(e).__name__
-                reason = reason.removeprefix(f"Step '{proposal.step.label}' failed: ")
+                label = proposal.step.label
+                reason = reason.removeprefix(f"Step '{label}' failed: ")
+                reason = reason.removeprefix(f"Table step '{label}' failed: ")
                 del self._proposals[proposal.id]
                 self._decide(proposal, "dropped", author, reason)
                 payload = {
@@ -795,6 +987,7 @@ class Workspace:
             source={k: v for k, v in source.items() if k != "schema"} if source else None,
             name=name,
             schema=source.get("schema") if source else None,
+            table=_copies(sheet.table_steps),
         )
 
     def save_pipeline(self, path: str | Path, sheet_name: str | None = None) -> Path:
@@ -1300,7 +1493,10 @@ class Workspace:
                 del self._redo_stack[-applied:]  # (Undone, so they were never done)
             if len(lines) > 1:
                 where = f"Step {applied + 1} of {len(lines)} ({lines[applied]})"
-                why = str(e).removeprefix(f"Step '{step.label}' failed: ") if step else e
+                why = str(e)
+                if step is not None:
+                    why = why.removeprefix(f"Step '{step.label}' failed: ")
+                    why = why.removeprefix(f"Table step '{step.label}' failed: ")
                 raise StepError(f"{where}: {why}") from e
             raise StepError(str(e)) from e
         return self
@@ -2203,6 +2399,10 @@ class Workspace:
                         metadata=step_data.get("metadata"),
                     )
                     sheet.transform_steps.append(step)
+            if name in bundle["tables"]:
+                ws._workbook.sheets[name].table_steps = [
+                    TableStep.from_dict(d) for d in bundle["tables"][name]
+                ]
 
         # Restore current sheet
         current = bundle["manifest"].get("current_sheet")
@@ -2827,7 +3027,8 @@ class Workspace:
         striping: bool = False,
         stylize: int | None = None,
     ) -> "Any":
-        """Create a great_tables GT object from the active sheet.
+        """Create a great_tables GT object from the active sheet, made by its table steps
+        and then the steps these arguments say.
 
         Args:
             title: Table title.
@@ -2870,6 +3071,7 @@ class Workspace:
             source_note=source_note,
             striping=striping,
             stylize=stylize,
+            steps=sheet.table_steps,
         )
 
     # -------------------------------------------------------------------------
@@ -2971,10 +3173,13 @@ class Workspace:
         """
         for i in range(len(self._journal) - 1, -1, -1):
             op = self._journal[i]
-            if op.snapshot is None:
+            if op.snapshot is None and op.table_snapshot is None:
                 continue
             sheet = self._workbook.sheets.get(op.sheet)
-            if sheet is not None:
+            if sheet is not None and op.table_snapshot is not None:
+                # A change to the table: the data stays as it is
+                op.redo_table, sheet.table_steps = sheet.table_steps, list(op.table_snapshot)
+            elif sheet is not None:
                 op.redo_snapshot = sheet.frame
                 sheet.frame = op.snapshot
                 if op.steps_snapshot is not None:
@@ -3013,6 +3218,14 @@ class Workspace:
             raise ValueError(f"Sheet '{op.sheet}' has no data")
         self._redo_stack.pop()
 
+        if op.kind == OperationKind.TABLE:
+            op.table_snapshot, sheet.table_steps = sheet.table_steps, list(op.redo_table or [])
+            op.redo_table = None
+            op.timestamp = datetime.now(timezone.utc)
+            self._journal.append(op)
+            self._audit("redo", op.sheet, {"operation": op.id, "step": op.step})
+            return self
+
         op.snapshot = sheet.frame
         if op.redo_snapshot is not None:
             sheet.frame = op.redo_snapshot
@@ -3034,7 +3247,9 @@ class Workspace:
     @property
     def can_undo(self) -> bool:
         """Whether there are operations that can be undone."""
-        return any(op.snapshot is not None for op in self._journal)
+        return any(
+            op.snapshot is not None or op.table_snapshot is not None for op in self._journal
+        )
 
     @property
     def can_redo(self) -> bool:
@@ -3628,8 +3843,10 @@ class Workspace:
         step: dict[str, Any] | None = None,
         transform_step: TransformStep | None = None,
         steps_snapshot: list[TransformStep] | None = None,
+        table_snapshot: list[TableStep] | None = None,
     ) -> Operation:
-        """Record an operation in the undo journal and the audit log, then notify listeners."""
+        """Record an operation in the undo journal and the audit log, then notify listeners.
+        (`table_snapshot` is the sheet's table steps before a change to them.)"""
         op = Operation(
             id=str(uuid.uuid4()),
             timestamp=datetime.now(timezone.utc),
@@ -3644,6 +3861,7 @@ class Workspace:
             step=step,
             transform_step=transform_step,
             steps_snapshot=steps_snapshot,
+            table_snapshot=table_snapshot,
         )
         self._journal.append(op)
         if snapshot is not None and step is None and steps_snapshot is None:
@@ -3652,7 +3870,7 @@ class Workspace:
             if target is not None:
                 target.base = None
         # Any new data change invalidates the redo stack (standard undo/redo behavior)
-        if snapshot is not None:
+        if snapshot is not None or table_snapshot is not None:
             self._redo_stack.clear()
 
         payload: dict[str, Any] = {"operation": op.id, "metadata": op.metadata}
@@ -3662,7 +3880,9 @@ class Workspace:
             payload["step"] = step
         if input_hash or output_hash:
             payload["input_hash"], payload["output_hash"] = input_hash, output_hash
-        action = "step" if step is not None else kind.value
+        action = (
+            "table" if table_snapshot is not None else "step" if step is not None else kind.value
+        )
         self._audit(action, sheet, payload, author=author)
         return op
 

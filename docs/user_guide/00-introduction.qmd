@@ -49,8 +49,8 @@ The guide follows the order you'd meet things in:
 - **Editing**: [editing in steps](20-editing-in-steps.qmd),
   [writing steps as lines](21-steps-as-lines.qmd), [the steps panel](22-steps-panel.qmd),
   [cells and the clipboard](23-cells-and-clipboard.qmd),
-  [find and replace](24-find-and-replace.qmd), [new sheets](25-new-sheets.qmd), and
-  [summarizing and reshaping](26-reshaping.qmd).
+  [find and replace](24-find-and-replace.qmd), [new sheets](25-new-sheets.qmd),
+  [summarizing and reshaping](26-reshaping.qmd), and [tables](27-tables.qmd).
 - **Pipelines and the shell**: [pipelines](30-pipelines.qmd),
   [pipelines as code](31-pipelines-as-code.qmd), Sweet [in the shell](32-in-the-shell.qmd), and
   [checks and comparisons](33-checks.qmd).

@@ -1,0 +1,182 @@
+title: "R3, PR 1: table steps"
+summary: >
+  Steps get the data into shape, and table steps now make it a presentation table, to put in
+  a report: a title, column labels, numbers as money or percentages, colors, notes. A table
+  step is written as a line, as a step is (`title 'Revenue by region'`, `format revenue
+  currency USD`), and goes wherever a step does: on the viewer's command line (`:`), in an
+  agent's `propose_step`, in `sweet do`, and in a pipeline file, under `table:`. Table steps
+  are a stage of their own, after the steps, with the steps' undo, toggling, reordering, and
+  proposals, and they leave the data as it is. The steps panel lists them under Table, and ⏎
+  on one shows the table as it is there, drawn in text. `sweet do` and `sweet run` print the
+  table, and save it as a .docx, .html, .rtf, .typ, .tex, .pptx, .svg, or .xlsx; `sweet
+  compile` writes it as a Python script (Great Tables) or an R script (gt). Before, there
+  were no table steps: `title` was a verb Sweet didn't know, and the line failed. The last
+  scene was recorded live, in real time, in a scratch Rex session, with a scripted agent
+  running commands as an agent's shell tool does.
+base: main
+data: data.py
+
+scenes:
+  - id: viewer
+    title: Table steps on the command line, and the table in the steps panel
+    note: >
+      240 sales lines. One line on the command line (`:`) totals the revenue and counts the
+      sales by region, sorts them, and then makes the table: a title, the columns' labels,
+      and the revenue as dollars. The steps panel lists the table steps under Table, and ⏎
+      on the last shows the table.
+    size: [112, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue |
+          title 'Revenue by region' | label revenue 'Revenue', sales 'Sales' | format
+          revenue currency USD decimals 0
+        still: false
+      - press: enter
+        caption: >
+          ⏎ applies the two steps, the totals by region, biggest first, and adds the three
+          table steps to the table, which leave the data as it is. Before, `title` was a
+          verb Sweet didn't know, and the line failed: none of it applied
+        highlight:
+          - match: "Added 3 table steps[^│]*[^│ ]|Unknown step 'title'[^│]*[^│ ]"
+          - match: "4 rows[^│]*?cols"
+      - press: t
+        compare: false
+        caption: >
+          The steps panel lists the table steps after the steps, under Table, numbered T1,
+          T2, and T3, each with its Great Tables call
+        highlight:
+          - match: "Steps \\(2\\) · 3 table"
+          - match: "● T1\\. title[^│]*[^│ ]"
+          - match: "\\.tab_header[^│]*[^│ ]"
+      - press: down down down enter
+        compare: false
+        hold: 3.5
+        caption: >
+          ⏎ on T3 shows the table as it is with the table steps up to there, drawn in text:
+          the title, the labels, and the revenue as dollars
+        highlight:
+          - match: "The table \\(3 table steps\\)"
+          - match: "Revenue by region"
+          - match: "\\$33,960"
+      - press: escape
+        still: false
+      - press: up space
+        compare: false
+        caption: >
+          `Space` turns T2 off (`x` would remove it, and `K` and `J` move it), and `u` undoes
+          each of these, as for a step. The grid doesn't change: table steps leave the data
+          as it is
+        highlight:
+          - match: "○ T2\\. label[^│]*[^│ ]"
+      - press: u
+        still: false
+      - press: enter
+        compare: false
+        hold: 3
+        caption: >
+          With T2 back on, ⏎ on it shows the table as of T2: the title and the labels, and
+          the revenue not yet as dollars
+        highlight:
+          - match: "The table as of T2 \\(of 3 table steps\\)"
+          - region: [56, 13, 5, 1]  # (The table's 33960, not the grid's)
+
+  - id: agent
+    title: An agent proposes a table step
+    note: >
+      The same totals by region, with a title and the revenue as dollars. An agent proposes
+      shading the revenue in blues, as a line. Its preview is the table with it, and `a`
+      accepts it.
+    size: [112, 30]
+    open: [sales.csv]
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue |
+          title 'Revenue by region' | format revenue currency USD decimals 0
+        still: false
+      - press: enter
+        still: false
+      - agent:
+          - propose_step: {step: "color revenue palette 'Blues'"}
+        still: false
+      - press: t
+        caption: >
+          The agent's table step is proposed, numbered as the table step it would be, T3,
+          and the panel opens on it. Before, an agent couldn't propose a table step
+        highlight:
+          - match: "◐ T3\\. color revenue[^│]*[^│ ]"
+      - press: enter
+        hold: 3.5
+        caption: >
+          ⏎ previews it: the table with it, each revenue shaded from light to dark blue (a
+          step's preview is the change to the data)
+        highlight:
+          - match: "a accept · r reject"
+          - match: "\\$33,960"
+      - press: a
+        hold: 3
+        caption: >
+          `a` accepts it, and it's T3, by agent:claude
+        highlight:
+          - match: "● T3\\. color revenue[^│]*[^│ ]"
+
+  - id: shell
+    title: "`sweet do` prints the table, and saves it for Word"
+    note: >
+      Asked for the revenue by region, as a table for a report, the agent runs `sweet do`
+      with the steps and the table steps, and the table comes back drawn in text. Then it
+      saves the same table as a .docx.
+    rex: true
+    compare: true
+    files: [sales.csv]
+    panes: [[100, 34]]
+    chat:
+      - say: Make a table of the revenue by region in sales.csv, for my report.
+      - bash: >-
+          sweet do sales.csv "aggregate by region: revenue = sum(revenue), sales = count()"
+          "sort -revenue" "title 'Revenue by region' subtitle 'January to June 2026'"
+          "label revenue 'Revenue', sales 'Sales'" "format revenue currency USD decimals 0"
+        lines: 14
+        timeout: 8
+        pause: 2
+      - reply: The West leads, at $33,960, and the four regions are within $840 of each other.
+        pause: 1
+      - say: Save it for Word.
+      - bash: >-
+          sweet do sales.csv "aggregate by region: revenue = sum(revenue), sales = count()"
+          "sort -revenue" "title 'Revenue by region' subtitle 'January to June 2026'"
+          "label revenue 'Revenue', sales 'Sales'" "format revenue currency USD decimals 0"
+          -o revenue.docx
+        lines: 4
+        timeout: 8
+        pause: 2
+      - reply: It's in revenue.docx, the same table as above.
+        pause: 4
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          `sweet do` runs the two steps and the three table steps, and prints the table drawn
+          in text: the title and subtitle, the labels, and the revenue as dollars. Before,
+          `title` was a step Sweet didn't know, and the command failed
+        highlight:
+          - match: "✓ 2 step\\(s\\) and 3 table step\\(s\\)[^│]*[^│ ]|Error: Step 3 of 5[^│]*[^│ ]"
+          - match: "(?<!')January to June 2026"  # (The subtitle, not the error's quote of it)
+          - match: "\\$33,960"
+      - turn: 5
+        settle: 1
+        compare: false
+        caption: >
+          With `-o`, a table's file (.docx, .html, .rtf, .typ, and the others) is the table,
+          and any other file is the data
+        highlight:
+          - match: "→ revenue\\.docx \\(the table\\)"
+      - turn: 6
+        settle: 1.5
+        hold: 3
+        still: false

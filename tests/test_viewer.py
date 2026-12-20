@@ -666,6 +666,103 @@ async def test_steps_panel_branch(trips):
         assert "fare2" not in app.grid.columns
 
 
+from textual.widgets import Input  # noqa: E402
+
+from sweet.core.text_form import parse_step  # noqa: E402
+from sweet.ui.viewer.panels import TableScreen  # noqa: E402
+
+
+def option_text(options, index: int) -> str:
+    return str(options.get_option_at_index(index).prompt)
+
+
+async def test_steps_panel_table_steps(trips):
+    """Table steps are the panel's second section: ⏎ on one shows the table as of it, and
+    they toggle, move, and edit as steps do (leaving the data as it is)."""
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        await pilot.press("colon")
+        app.command_line.input.value = (
+            "filter vendor = 'CMT' | title 'Trips' | format fare currency USD | stripe"
+        )
+        await pilot.press("enter")
+        await settle(pilot)
+        assert [s.kind for s in app.workspace.steps()] == ["filter"]
+        assert [s.kind for s in app.workspace.table_steps()] == ["title", "format", "stripe"]
+        await pilot.press("t")
+        await settle(pilot)
+        options = app.steps_panel.option_list
+        assert options.get_option_at_index(2).disabled and "Table" in option_text(options, 2)
+        assert option_text(options, 3).startswith("● T1. title 'Trips'")
+        assert '.tab_header(title="Trips")' in option_text(options, 3)
+        options.highlighted = 4  # T2
+        await pilot.press("enter")
+        await settle(pilot)
+        assert isinstance(app.screen, TableScreen)
+        assert "Trips" in str(app.screen.query_one("#table-text").render())
+        assert "the first 20" in str(app.screen.query_one("#table-keys").render())
+        await pilot.press("escape")
+        await settle(pilot)
+        rows = app.view.known_row_count
+        options.highlighted = 5  # T3
+        await pilot.press("space")
+        await settle(pilot)
+        assert [s.enabled for s in app.workspace.table_steps()] == [True, True, False]
+        assert app.view.known_row_count == rows
+        await pilot.press("K")
+        await settle(pilot)
+        assert [s.kind for s in app.workspace.table_steps()] == ["title", "stripe", "format"]
+        assert [s.kind for s in app.workspace.steps()] == ["filter"]
+        options.highlighted = 3  # T1
+        await pilot.press("e")
+        await settle(pilot)
+        assert app.screen.query_one(Input).value == "title 'Trips'"
+        await answer_prompt(pilot, "title 'CMT trips'")
+        assert app.workspace.table_steps()[0].params["title"] == "CMT trips"
+
+
+async def test_saving_as_a_tables_file_saves_the_table(trips, tmp_path):
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.workspace.do("filter vendor = 'CMT' | slice first 10 | title 'Trips'")
+        app._data_changed()
+        await settle(pilot)
+        await pilot.press("w")
+        await settle(pilot)
+        assert "or the table, as .html" in str(app.screen.query_one("Label").render())
+        await answer_prompt(pilot, str(tmp_path / "trips.html"))
+        assert "Trips" in (tmp_path / "trips.html").read_text()
+        await pilot.press("w")
+        await settle(pilot)
+        await answer_prompt(pilot, str(tmp_path / "trips.csv"))
+        assert pl.read_csv(tmp_path / "trips.csv").height == 10  # (The data)
+
+
+async def test_a_table_proposal_previews_as_the_table(trips):
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.workspace.propose(parse_step("label fare 'Fare'"), author="agent:test")
+        await pilot.press("t")
+        await settle(pilot)
+        options = app.steps_panel.option_list
+        index = options.option_count - 1
+        assert option_text(options, index).startswith("◐ T1. label fare 'Fare'")
+        options.highlighted = index
+        await pilot.press("enter")
+        await settle(pilot)
+        assert isinstance(app.screen, TableScreen)
+        assert "Fare" in str(app.screen.query_one("#table-text").render())
+        assert "a accept · r reject" in str(app.screen.query_one("#table-keys").render())
+        await pilot.press("a")
+        await settle(pilot)
+        assert not isinstance(app.screen, TableScreen)
+        assert [s.label for s in app.workspace.table_steps()] == ["label fare 'Fare'"]
+        assert app.workspace.proposals == []
+
+
 async def test_proposal_in_panel(trips):
     app = ViewerApp([str(trips)], lazy=True)
     async with app.run_test(size=SIZE) as pilot:

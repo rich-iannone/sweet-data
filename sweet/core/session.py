@@ -42,6 +42,7 @@ from .policy import (
     references_any,
 )
 from .steps import Step, StepError, frame_schema, parse_dtype, sql_expr
+from .table_steps import TableStep, any_step, build_table, table_text
 from .text_form import parse_step, split_steps, step_line
 from .view import ROW_ID, TableView
 from .alerts import Alert, AlertMonitor, rule_from_dict
@@ -146,7 +147,7 @@ class Session:
             if view is not None:
                 view.invalidate()
             self._forget_rows(sheet)
-        if event in ("accept", "reject", "drop", "step"):
+        if event in ("accept", "reject", "drop", "step", "table"):
             for loop, wake in list(self._waiters):
                 try:
                     loop.call_soon_threadsafe(wake.set)
@@ -612,6 +613,7 @@ class Session:
             "pii": self.pii(sheet),
             "lazy": view.is_lazy,
             "steps": len(self.workspace.steps(sheet)),
+            "table_steps": len(self.workspace.table_steps(sheet)),
             "source": source.get("path") or source.get("uri"),
         }
 
@@ -733,8 +735,18 @@ class Session:
                 {**s.to_dict(), "label": s.label, "author": s.author, "enabled": s.enabled}
                 for s in self.workspace.steps(name)
             ],
+            "table": [
+                {**s.to_dict(), "label": s.label, "author": s.author, "enabled": s.enabled}
+                for s in self.workspace.table_steps(name)
+            ],
             "proposals": [
-                {"id": p.id, "step": p.step.to_dict(), "label": p.step.label, "author": p.author}
+                {
+                    "id": p.id,
+                    "step": p.step.to_dict(),
+                    "label": p.step.label,
+                    "author": p.author,
+                    "stage": "table" if isinstance(p.step, TableStep) else "data",
+                }
                 for p in self.workspace.proposals
                 if p.sheet == name
             ],
@@ -774,13 +786,16 @@ class Session:
         step = self._read_step(step, name, author)
         return self._preview(step, name, stacked, author, line)[1]
 
-    def _read_step(self, step: Step | dict[str, Any] | str, sheet: str, author: str) -> Step:
-        """A step given as a `Step`, its dict form, or its line. A line is read with the
-        columns the step would see: the pending proposals' too, if it would be one."""
-        if isinstance(step, Step):
+    def _read_step(
+        self, step: Step | TableStep | dict[str, Any] | str, sheet: str, author: str
+    ) -> Step | TableStep:
+        """A step (or table step) given as a `Step`, its dict form, or its line. A line is
+        read with the columns the step would see: the pending proposals' too, if it would
+        be one."""
+        if isinstance(step, (Step, TableStep)):
             return step
         if not isinstance(step, str):
-            return Step.from_dict(step)
+            return any_step(step)
         lines = split_steps(step)
         if len(lines) > 1:
             raise SessionError("One step at a time: send the others after this one")
@@ -791,11 +806,15 @@ class Session:
         return parse_step(lines[0] if lines else "", frame_schema(frame))
 
     def _preview(
-        self, step: Step, name: str, stacked: bool | None, author: str, line: bool
-    ) -> tuple[TableDiff, dict[str, Any]]:
-        """What `step` would change: the diff, and its summary as `author` may see it."""
+        self, step: Step | TableStep, name: str, stacked: bool | None, author: str, line: bool
+    ) -> tuple[TableDiff | None, dict[str, Any]]:
+        """What `step` would change: the diff, and its summary as `author` may see it. (A
+        table step changes the table, not the data: there's no diff, and the summary has the
+        table, drawn in text.)"""
         if stacked is None:
             stacked = is_agent(author) and self.policy.mode == "propose"
+        if isinstance(step, TableStep):
+            return None, self._table_preview(step, name, stacked, author, line)
         policy = None
         if is_agent(author) and self.policy.active:
             # Mask columns the step would derive from masked ones, before it's applied
@@ -834,6 +853,71 @@ class Session:
         summary["effect"] = effect(step, result)
         return result, summary
 
+    def _table_preview(
+        self, step: TableStep, name: str, stacked: bool, author: str, line: bool
+    ) -> dict[str, Any]:
+        """The table with `step` added, on the sheet's first rows, drawn in text (with masked
+        values masked, for agents)."""
+        ws = self.workspace
+        try:
+            ws.table_preview(step, sheet_name=name, stacked=stacked)  # (Raises if it fails)
+        except (StepError, ValueError) as e:
+            if is_agent(author):
+                e = self._masked_error(e, name, step)
+            raise _step_error(step, e, author, line=line) from e
+        frame = ws.stacked_frame(name) if stacked else ws._workbook.sheets[name].frame
+        steps = [*(ws.stacked_table(name) if stacked else ws.table_steps(name)), step]
+        out = self._table_text(frame, steps, name, author)
+        return {"effect": "changes how the table looks, not the data", **out}
+
+    def _table_text(
+        self, frame: Any, steps: list[TableStep], name: str, author: str, rows: int = 20
+    ) -> dict[str, Any]:
+        """The table `steps` make of `frame`'s first `rows`, drawn in text; for agents,
+        with masked values masked."""
+        head = frame.head(rows)
+        head = head.collect() if isinstance(head, pl.LazyFrame) else head
+        out: dict[str, Any] = {}
+        masked = self.masked_columns(name) if is_agent(author) else {}
+        tries = [steps]
+        if masked:
+            head = self._mask_rows(head, name, author)
+            # (Steps on masked columns may not fit their masked values: then the table is
+            # shown without them)
+            tries.append(
+                [
+                    s
+                    for s in steps
+                    if s.kind != "gt" and not masked.keys() & set(s.type.columns(s.params))
+                ]
+            )
+            out["masked"] = sorted(masked)
+        error: Exception | None = None
+        for attempt in tries:
+            try:
+                out["table"] = table_text(build_table(head, attempt))
+                break
+            except (StepError, ValueError) as e:
+                error = error or e
+        else:
+            raise SessionError(str(error))
+        out["rows_shown"] = head.height
+        return out
+
+    def table(
+        self, sheet: str | None = None, *, rows: int = 20, author: str = "human"
+    ) -> dict[str, Any]:
+        """The sheet's table (its first `rows`), drawn in text, as `author` may see it.
+
+        Raises:
+            SessionError: If the table can't be made (a table step doesn't fit the data).
+        """
+        name = self._sheet_name(sheet)
+        steps = self.workspace.table_steps(name)
+        frame = self.workspace._workbook.sheets[name].frame
+        out = self._table_text(frame, steps, name, author, rows)
+        return {"sheet": name, **out, "steps": len(steps)}
+
     def _check_unmasking(self, step: Step, policy: Policy, sheet: str) -> None:
         """Refuse an agent's step that would show masked values outside their columns: a
         pivot on a masked column makes its values into column names."""
@@ -854,7 +938,7 @@ class Session:
     ) -> Exception:
         """`step`'s failure as an agent may read it (see `_scrub`). Free-form code might
         read any column, so its errors are always scrubbed."""
-        code = step.kind in ("polars", "sql", "manual")
+        code = step.kind in ("polars", "sql", "manual", "gt")
         message = self._scrub(
             str(error), sheet, _reads(step), policy=policy, frame=frame, always=code
         )
@@ -986,11 +1070,14 @@ class Session:
                 )
             return result
         self._apply(step, name, author, line=line)
-        if is_agent(author) and self.demo is not None and hasattr(self.ui, "show_step"):
+        shows = is_agent(author) and self.demo is not None and hasattr(self.ui, "show_step")
+        if shows and isinstance(step, Step):
             self.ui.show_step(name, step, diff)  # (A demonstration shows each change)
         return {"status": "applied", "step": step.id, "label": step.label, "preview": preview}
 
-    def _apply(self, step: Step, sheet: str, author: str, *, line: bool = False) -> None:
+    def _apply(
+        self, step: Step | TableStep, sheet: str, author: str, *, line: bool = False
+    ) -> None:
         previous = self.workspace.current_sheet_name
         self.workspace._workbook.set_current_sheet(sheet)
         try:
@@ -1072,21 +1159,34 @@ class Session:
     def export(
         self, path: str, *, what: str = "data", sheet: str | None = None, author: str = "human"
     ) -> dict[str, Any]:
-        """Write data or the pipeline (as .sweet.yaml, polars, sql, dbt, or marimo).
+        """Write data, the table (made by the sheet's table steps, saved as the path's suffix
+        says: .html, .docx, .typ, ...), or the pipeline (as .sweet.yaml, polars, python
+        (which makes the table too), r (the data with DuckDB and the table with gt), sql,
+        dbt, or marimo).
 
-        Agents can't export data while masks are active (the file would hold raw values),
-        nor the pipeline of a sheet made in Sweet, which holds its data (except as dbt).
+        Agents can't export data or the table while masks are active (the file would hold
+        raw values), nor the pipeline of a sheet made in Sweet, which holds its data (except
+        as dbt).
         """
         name = self._sheet_name(sheet)
-        if what == "data":
+        if what in ("data", "table"):
             if is_agent(author) and self.masked_columns(name):
                 raise PolicyError(
-                    "Data export is blocked while masks are active; export the pipeline instead"
+                    f"{what.title()} export is blocked while masks are active; export the "
+                    "pipeline instead"
                 )
-            from .io import write_file
-
             df = self.workspace._workbook.sheets[name].df
-            write_file(df, path)
+            if what == "data":
+                from .io import write_file
+
+                write_file(df, path)
+            else:
+                from .table_steps import save_table
+
+                try:
+                    save_table(self.workspace.build_table(name), path)
+                except (StepError, ValueError) as e:
+                    raise SessionError(str(e)) from e
             result = {"path": path, "rows": df.height}
         else:
             pipeline = self.workspace.pipeline(name)
@@ -1101,13 +1201,16 @@ class Session:
             text = {
                 "pipeline": pipeline.to_yaml,
                 "polars": pipeline.to_polars_script,
+                "python": pipeline.to_python_script,
+                "r": pipeline.to_r_script,
                 "sql": pipeline.to_sql,
                 "dbt": pipeline.to_dbt,
                 "marimo": pipeline.to_marimo,
             }.get(what)
             if text is None:
                 raise SessionError(
-                    f"Unknown export '{what}' (data, pipeline, polars, sql, dbt, marimo)"
+                    f"Unknown export '{what}' (data, table, pipeline, polars, python, r, sql, "
+                    "dbt, marimo)"
                 )
             try:
                 Path(path).write_text(text())

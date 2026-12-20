@@ -1,3 +1,4 @@
+import copy
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -27,6 +28,7 @@ class Sheet:
         df: The data as a Polars DataFrame (materialized on access for lazy sheets)
         lf: The data as a LazyFrame (the plan for lazy sheets; `df.lazy()` otherwise)
         transform_steps: List of transformations applied to this sheet
+        table_steps: How the sheet's data is shown as a table (`TableStep`s)
         extra_cells: Additional computed cells (e.g., {"profit": "revenue - cost"})
         branches: Dictionary of branched sheets
         parent: Reference to parent sheet (if this is a branch)
@@ -50,6 +52,7 @@ class Sheet:
         self._df = df
         self._lf = lf if df is None else None
         self.transform_steps = transform_steps if transform_steps is not None else []
+        self.table_steps: list = []
         self.extra_cells = extra_cells if extra_cells is not None else {}
         self.branches = branches if branches is not None else {}
         self.parent = parent
@@ -191,6 +194,8 @@ class Sheet:
             parent=self,
             base=self.base,
         )
+
+        new_sheet.table_steps = copy.deepcopy(self.table_steps)
 
         # Add to branches
         self.branches[name] = new_sheet

@@ -1,10 +1,11 @@
 """The steps panel and the step composer.
 
-The steps panel lists a sheet's source, its steps, and any pending proposals.
-Selecting an entry shows the data as of that point (time travel); keys toggle,
-remove, reorder, edit, and branch from steps. Each step is shown with its code
-in Polars or SQL (press L to switch). On a proposal, ⏎ previews it, and a and r
-accept and reject it.
+The steps panel lists a sheet's source, its steps, and any pending proposals,
+then (under "Table") its table steps. Selecting a step shows the data as of that
+point (time travel), and a table step the table as of it; keys toggle, remove,
+reorder, edit, and branch from steps. Each step is shown with its code in Polars
+or SQL (press L to switch), and each table step with its Great Tables call. On a
+proposal, ⏎ previews it, and a and r accept and reject it.
 """
 
 from __future__ import annotations
@@ -32,12 +33,16 @@ from textual.widgets import (
 from textual.widgets.option_list import Option
 
 from ...core.steps import NotExportable, Step, StepError
+from ...core.table_steps import TableStep
 
 
-def step_code(step: Step, language: str, columns: list[str] | None = None) -> str:
+def step_code(step: Step | TableStep, language: str, columns: list[str] | None = None) -> str:
     """A step's code in "polars" or "sql" (or a note if it has no such form). `columns`
-    are the step's input columns, which some steps' SQL names (a dedupe of whole rows)."""
+    are the step's input columns, which some steps' SQL names (a dedupe of whole rows).
+    A table step's code is its Great Tables calls, in either."""
     try:
+        if isinstance(step, TableStep):
+            return "\n".join(step.to_python())
         if language == "sql":
             return step.to_sql("input", columns)
         return step.to_polars_statements()
@@ -118,9 +123,10 @@ class StepsPanel(Vertical):
             self.index = index
 
     class Action(Message):
-        """A request to change the pipeline: kind is toggle/remove/move/edit/branch, or
-        preview_proposal, or accept/reject (target: the proposal, or "" for the preview or
-        the oldest proposal)."""
+        """A request to change the pipeline: kind is toggle/remove/move/edit/branch (target:
+        a step's or a table step's id), or preview_proposal, or show_table (target: a table
+        step), or accept/reject (target: the proposal, or "" for the preview or the oldest
+        proposal)."""
 
         def __init__(self, kind: str, target: str | int, value: Any = None) -> None:
             super().__init__()
@@ -131,10 +137,11 @@ class StepsPanel(Vertical):
     def __init__(self, **kwargs: Any) -> None:
         super().__init__(**kwargs)
         self.language = "polars"
-        self._entries: list[
-            tuple[str, Any]
-        ] = []  # ("source", None) / ("step", Step) / ("proposal", id)
+        # ("source", None) / ("step", Step) / ("proposal", id) / ("header", None) / ("table",
+        # TableStep)
+        self._entries: list[tuple[str, Any]] = []
         self._steps: list[Step] = []
+        self._table: list[TableStep] = []
 
     def compose(self) -> ComposeResult:
         yield Static("Steps", id="steps-title")
@@ -163,22 +170,41 @@ class StepsPanel(Vertical):
             text.truncate(max(room, 1), overflow="ellipsis")
         return Text.assemble(head, text, (tail, "italic dim"))
 
+    def _step_option(
+        self, number: str, step: Step | TableStep, columns: list[str] | None = None
+    ) -> Option:
+        mark = "●" if step.enabled else "○"
+        label = self._line(
+            Text(f"{mark} {number}. ", "bold" if step.enabled else "dim"),
+            step.label,
+            "" if step.enabled else "dim strike",
+            step.author,
+        )
+        # The first line of code; the list cuts it to the panel's width
+        code = step_code(step, self.language, columns).splitlines()
+        if code:
+            label.append("\n   " + code[0] + (" …" if len(code) > 1 else ""), "dim")
+        return Option(label)
+
     def show(
         self,
         source: str,
         steps: list[Step],
-        proposals: list[tuple[str, Step, str]],
+        proposals: list[tuple[str, Step | TableStep, str]],
         *,
         at_step: int | None = None,
         columns: list[list[str] | None] | None = None,
+        table: list[TableStep] | None = None,
     ) -> None:
-        """Render the source, steps, and proposals (id, step, author). `columns` are each
-        step's input columns, for its SQL.
+        """Render the source, steps, and proposals (id, step, author), then the table steps
+        and the table steps proposed. `columns` are each step's input columns, for its SQL.
 
         The highlight stays where it was, unless a step has come or gone (one accepted,
         say): then it goes to what's shown, the latest step when live."""
-        same = sorted(s.id for s in steps) == sorted(s.id for s in self._steps)
-        self._steps = steps
+        table = table or []
+        ids = sorted(s.id for s in [*steps, *table])
+        same = ids == sorted(s.id for s in [*self._steps, *self._table])
+        self._steps, self._table = steps, table
         self._entries = [("source", None)]
         options = self.option_list
         highlighted = options.highlighted
@@ -188,31 +214,45 @@ class StepsPanel(Vertical):
         )
         for n, step in enumerate(steps, 1):
             self._entries.append(("step", step))
-            mark = "●" if step.enabled else "○"
-            label = self._line(
-                Text(f"{mark} {n}. ", "bold" if step.enabled else "dim"),
-                step.label,
-                "" if step.enabled else "dim strike",
-                step.author,
-            )
-            # The first line of code; the list cuts it to the panel's width
             inputs = columns[n - 1] if columns and n <= len(columns) else None
-            code = step_code(step, self.language, inputs).splitlines()
-            if code:
-                label.append("\n   " + code[0] + (" …" if len(code) > 1 else ""), "dim")
-            options.add_option(Option(label))
-        # Proposals are numbered as the steps they'd be: they apply in order, each on top of
-        # the ones before it
-        for n, (proposal_id, step, author) in enumerate(proposals, len(steps) + 1):
+            options.add_option(self._step_option(str(n), step, inputs))
+        # Proposals are numbered as the steps they'd be (table steps as T1, T2, ...): they
+        # apply in order, each on top of the ones before it
+        numbers: dict[str, str] = {}
+        counts = {"data": len(steps), "table": len(table)}
+        for proposal_id, step, _ in proposals:
+            stage = "table" if isinstance(step, TableStep) else "data"
+            counts[stage] += 1
+            numbers[proposal_id] = f"T{counts[stage]}" if stage == "table" else str(counts[stage])
+        before = {p[0]: proposals[k - 1][0] if k else None for k, p in enumerate(proposals)}
+
+        def add_proposal(proposal_id: str, step: Step | TableStep, author: str) -> None:
             self._entries.append(("proposal", proposal_id))
-            label = self._line(Text(f"◐ {n}. ", "bold yellow"), step.label, "", author)
-            keys = "a accept · r reject" if n == len(steps) + 1 else f"r reject · a after {n - 1}"
+            number = numbers[proposal_id]
+            label = self._line(Text(f"◐ {number}. ", "bold yellow"), step.label, "", author)
+            previous, keys = before[proposal_id], "a accept · r reject"
+            if previous is not None:
+                keys = f"r reject · a after {numbers[previous]}"
             label.append(f"\n   ⏎ preview · {keys}", "dim")
             options.add_option(Option(label))
+
+        for proposal_id, step, author in proposals:
+            if not isinstance(step, TableStep):
+                add_proposal(proposal_id, step, author)
+        tabled = [p for p in proposals if isinstance(p[1], TableStep)]
+        if table or tabled:
+            self._entries.append(("header", None))
+            options.add_option(Option(Text("Table", "bold"), disabled=True))
+            for n, step in enumerate(table, 1):
+                self._entries.append(("table", step))
+                options.add_option(self._step_option(f"T{n}", step))
+            for proposal_id, step, author in tabled:
+                add_proposal(proposal_id, step, author)
         title = self.query_one("#steps-title", Static)
         where = f" · viewing after step {at_step}" if at_step is not None else ""
         proposed = f" · {len(proposals)} proposed" if proposals else ""
-        title.update(f"Steps ({len(steps)}){proposed} · {self.language}{where}")
+        tables = f" · {len(table)} table" if table else ""
+        title.update(f"Steps ({len(steps)}){tables}{proposed} · {self.language}{where}")
         if same and highlighted is not None and highlighted < len(self._entries):
             options.highlighted = highlighted
         else:
@@ -241,12 +281,14 @@ class StepsPanel(Vertical):
         index, kind, value = current
         if kind == "proposal":
             self.post_message(self.Action("preview_proposal", value))
-        else:
+        elif kind == "table":
+            self.post_message(self.Action("show_table", value.id))
+        elif kind in ("source", "step"):
             self.post_message(self.Selected(index))  # source -> 0 steps, step n -> n steps
 
     def _step_action(self, kind: str, value: Any = None) -> None:
         current = self._current()
-        if current is not None and current[1] == "step":
+        if current is not None and current[1] in ("step", "table"):
             self.post_message(self.Action(kind, current[2].id, value))
 
     def action_toggle_step(self) -> None:
@@ -257,10 +299,11 @@ class StepsPanel(Vertical):
 
     def action_move_step(self, delta: int) -> None:
         current = self._current()
-        if current is not None and current[1] == "step":
+        if current is not None and current[1] in ("step", "table"):
             self._step_action("move", delta)
+            # (The highlight goes with it, within its own list)
             new_index = current[0] + delta
-            if 1 <= new_index <= len(self._steps):
+            if 0 <= new_index < len(self._entries) and self._entries[new_index][0] == current[1]:
                 self.call_after_refresh(setattr, self.option_list, "highlighted", new_index)
 
     def action_edit_step(self) -> None:

@@ -84,7 +84,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("file.database", "Open database…", "open_database", None, "Connect to a Postgres or MySQL server, or open a DuckDB or SQLite file"),
     Command("file.query", "Query database…", "query_database", None, "Run SQL in the sheet's database and open the rows as a new sheet"),
     Command("sheet.new", "New sheet", "new_sheet", "ctrl+n", "Start an empty sheet to type into"),
-    Command("file.save", "Save data as…", "save_data", "w", "Write the current sheet to a file"),
+    Command("file.save", "Save data as…", "save_data", "w", "Write the current sheet to a file (or its table, as .html, .docx, ...)"),
     Command("file.pipeline", "Save pipeline as…", "save_pipeline", "p", "Save every step as a replayable .sweet.yaml file"),
     Command("sheet.next", "Next sheet", "sheet(1)", "right_square_bracket", "Switch to the next sheet", key_display="]"),
     Command("sheet.previous", "Previous sheet", "sheet(-1)", "left_square_bracket", "Switch to the previous sheet", key_display="["),

@@ -90,6 +90,42 @@ def _finish(frame, output_path: str | None, output_format: str | None, show: int
     return df.height, df.head(show)
 
 
+def _saves_table(output_path: str | None, output_format: str | None, table_steps: list) -> bool:
+    """Whether -o is for the table (.html, .docx, ...: .xlsx only with table steps) rather
+    than the data. --to says it's the data."""
+    from .core.table_steps import is_table_path
+
+    if not output_path or output_path == "-" or output_format:
+        return False
+    return is_table_path(output_path, bool(table_steps))
+
+
+def _finish_table(frame, steps: list, output_path: str | None, show: int):
+    """Make the steps' table of `frame`: of all its rows, saved at `output_path`, or (with
+    none) of its first `show`, drawn in text. Return its row count, those rows, the text
+    (None when saved), and what to say if it's long for a presentation table."""
+    from .core.table_steps import build_table, check_table, save_table, table_text, table_warning
+    from .core.text_table import output_width, use_color
+
+    if output_path is None:
+        rows, first = _finish(frame, None, None, show)
+        df = first
+    else:
+        df = frame.collect(engine="streaming") if hasattr(frame, "collect") else frame
+        rows, first = df.height, df.head(show)
+    try:
+        table = build_table(df, steps)
+        if output_path:
+            save_table(table, output_path)
+            text = None
+        else:
+            text = table_text(table, width=output_width(), color=use_color())
+    except Exception:
+        check_table(first, steps)  # (Which names the step it fails at, if one does)
+        raise
+    return rows, first, text, table_warning(rows)
+
+
 def _write_output(df, output_path: str, output_format: str | None) -> None:
     """Write `df` to `output_path` (its format from its extension, or `output_format`), or for
     "-" to stdout, as CSV unless `output_format` says otherwise."""
@@ -123,7 +159,8 @@ def output_options(func):
         "-o",
         "output_path",
         help="Write the result here (format from extension), or to stdout with - (as CSV, "
-        "unless --to says otherwise)",
+        "unless --to says otherwise). A table's extension (.html, .docx, .pptx, .rtf, .typ, "
+        ".tex, .svg, .txt, or .xlsx with table steps) saves the table",
     )(func)
 
 
@@ -727,6 +764,7 @@ def export(source: str, dest: str, fmt: str | None, table: str | None, mode: str
 @main.command()
 @click.argument("source", type=click.Path(exists=True))
 @click.argument("dest", type=click.Path())
+@click.argument("steps", nargs=-1)
 @click.option("--title", type=str, default=None, help="Table title.")
 @click.option("--subtitle", type=str, default=None, help="Table subtitle.")
 @click.option("--rowname-col", type=str, default=None, help="Column to use as row names.")
@@ -742,6 +780,7 @@ def export(source: str, dest: str, fmt: str | None, table: str | None, mode: str
 def gt(
     source: str,
     dest: str,
+    steps: tuple[str, ...],
     title: str | None,
     subtitle: str | None,
     rowname_col: str | None,
@@ -755,38 +794,57 @@ def gt(
     source_note: str | None,
     as_json: bool,
 ):
-    """Export data as a publication-quality HTML table using Great Tables.
+    """Save data as a presentation table made with Great Tables, as DEST's extension
+    says: .html, .docx, .pptx, .rtf, .typ, .tex, .svg, .txt, or .xlsx.
+
+    STEPS, written as in `sweet do`, shape the data and the table first (run `sweet do
+    TARGET` alone to see how each is written). The options are table steps that come
+    after them.
 
     \b
     Examples:
         sweet gt data.csv report.html --title "Summary"
-        sweet gt data.csv table.html --fmt-currency revenue --striping
+        sweet gt data.csv table.docx --fmt-currency revenue --striping
         sweet gt data.csv styled.html --stylize 3 --groupname-col region
+        sweet gt orders.csv table.rtf "aggregate by region: revenue = sum(revenue)" \\
+            "format revenue currency" "label revenue 'Revenue'"
     """
-    from .core.gt_export import save_great_table
+    from .core.gt_export import great_table_steps
+    from .core.steps import StepError
     from .core.workspace import Workspace
 
     ws = Workspace()
-    ws.load(source)
-
-    save_great_table(
-        ws.df,
-        dest,
-        title=title,
-        subtitle=subtitle,
-        rowname_col=rowname_col,
-        groupname_col=groupname_col,
-        fmt_number=list(fmt_number) or None,
-        fmt_currency=list(fmt_currency) or None,
-        fmt_percent=list(fmt_percent) or None,
-        fmt_integer=list(fmt_integer) or None,
-        source_note=source_note,
-        striping=striping,
-        stylize=stylize,
-    )
+    try:
+        ws.load(source)
+        if steps:
+            ws.do("\n".join(steps))
+        extra = great_table_steps(
+            ws.df.columns,
+            title=title,
+            subtitle=subtitle,
+            rowname_col=rowname_col,
+            groupname_col=groupname_col,
+            fmt_number=list(fmt_number) or None,
+            fmt_currency=list(fmt_currency) or None,
+            fmt_percent=list(fmt_percent) or None,
+            fmt_integer=list(fmt_integer) or None,
+            source_note=source_note,
+            striping=striping,
+            stylize=stylize,
+        )
+        table_steps = [*ws.table_steps(), *extra]
+        rows, first, _, warning = _finish_table(ws.df, table_steps, dest, 20)
+    except (StepError, ValueError, FileNotFoundError) as e:
+        raise Failed(str(e)) from e
     if as_json:
-        print_json({"source": source, "output": dest, "rows": ws.shape[0], "columns": ws.shape[1]})
+        print_json(
+            {"source": source, "output": dest, "rows": rows, "columns": first.width,
+             "steps": len(ws.pipeline().active_steps), "table_steps": len(table_steps),
+             "table_warning": warning}
+        )  # fmt: skip
         return
+    if warning:
+        click.echo(f"  ⚠ {warning}", err=True)
     click.echo(f"  ✓ Great Tables export: {dest}")
 
 
@@ -1917,18 +1975,22 @@ def run(
     """Replay a .sweet.yaml pipeline, or run agent steps on a data file.
 
     A pipeline replays on its own source, or on new data with --input. Given a
-    dash, -o writes the rows to stdout, and what's said of them to stderr. With
-    --follow, it runs continuously on a stream (row-by-row steps only), replacing
-    what an earlier run wrote unless you pass --append. The agent
-    steps are detect_and_cast_types, remove_duplicates, standardize_nulls,
-    trim_whitespace, drop_all_null_columns, drop_all_null_rows, detect_outliers,
-    validate, and generate_report.
+    dash, -o writes the rows to stdout, and what's said of them to stderr. A
+    pipeline with table steps shows its table, or saves it with -o (as .html,
+    .docx, .pptx, .rtf, .typ, .tex, .svg, .txt, or .xlsx). With --follow, it runs
+    continuously on a stream (row-by-row steps only), replacing what an earlier
+    run wrote unless you pass --append. The agent steps are
+    detect_and_cast_types, remove_duplicates, standardize_nulls, trim_whitespace,
+    drop_all_null_columns, drop_all_null_rows, detect_outliers, validate, and
+    generate_report.
 
     \b
     Examples:
         # Replay a pipeline, on its source or on new data
         sweet run clean.sweet.yaml
         sweet run clean.sweet.yaml -i orders_2026.csv -o clean_2026.parquet
+        # Rebuild its table from new data
+        sweet run report.sweet.yaml -i sales_2027.csv -o table.docx
         # Run it continuously on a stream
         sweet run clean.sweet.yaml --follow -i events.ndjson -o clean.ndjson
         tail -f app.log | sweet run parse.sweet.yaml --follow -i - -o parsed.parquet
@@ -1967,6 +2029,11 @@ def _follow_pipeline(
     from .core.stream import StreamSink, run_stream, stream_source
 
     pipeline = Pipeline.load(pipeline_file)
+    if _saves_table(output_path, None, pipeline.active_table):
+        raise click.UsageError(
+            f"--follow writes a stream's rows, not a table ({output_path}): "
+            "run without --follow to save the table"
+        )
     source_spec = pipeline.source or {}
     target = input_path or source_spec.get("url") or source_spec.get("path")
     if target is None:
@@ -2055,9 +2122,17 @@ def _replay_pipeline(
             click.echo(f"  ⚠ {message}", err=True)
         why = str(e).removeprefix(f"Step '{step.label}' failed: ")
         raise Failed(f"Step {n} of {len(steps)} ({step.label}): {why}") from e
+    table_steps = pipeline.active_table
+    saves_table = _saves_table(output_path, output_format, table_steps)
+    text = warning = None
     try:
-        rows, first = _finish(frame, output_path, output_format, show)
+        if saves_table or (table_steps and not output_path):
+            rows, first, text, warning = _finish_table(frame, table_steps, output_path, show)
+        else:
+            rows, first = _finish(frame, output_path, output_format, show)
     except (StepError, ValueError, FileNotFoundError) as e:
+        for message in drift:
+            click.echo(f"  ⚠ {message}", err=True)
         raise Failed(str(e)) from e
     elapsed = time.perf_counter() - start
 
@@ -2065,27 +2140,47 @@ def _replay_pipeline(
         "pipeline": pipeline_file,
         "input": target,
         "output": output_path,
-        "steps": len(pipeline.active_steps),
+        "output_kind": ("table" if saves_table else "data") if output_path else None,
+        "steps": len(steps),
+        "table_steps": len(table_steps),
         "rows": rows,
         "columns": first.width,
         "seconds": round(elapsed, 3),
         "schema_drift": drift,
         "schema": _schema(first),
         "head": [] if output_path else _head(first, show),
+        "table": text,
+        "table_warning": warning,
     }
     aside = output_path == "-"  # (The rows are on stdout)
     if as_json:
         click.echo(json_text(summary), err=aside)
         return
-    for message in drift:
+    for message in [*drift, *filter(None, [warning])]:
         click.echo(f"  ⚠ {message}", err=True)
     click.echo(
-        f"  ✓ {len(pipeline.active_steps)} step(s) on {target or 'the data it holds'}: "
+        f"  ✓ {_counted(len(steps), len(table_steps))} on {target or 'the data it holds'}: "
         f"{rows:,} rows × {first.width} cols in {elapsed:.2f}s",
         err=aside,
     )
-    if output_path and not aside:
-        click.echo(f"  → {output_path}")
+    _say_output(output_path, saves_table, text, first, show, rows)
+
+
+def _counted(steps: int, table_steps: int) -> str:
+    """"3 step(s)", or with table steps, "3 step(s) and 2 table step(s)"."""
+    return f"{steps} step(s)" + (f" and {table_steps} table step(s)" if table_steps else "")
+
+
+def _say_output(
+    output_path: str | None, saves_table: bool, text: str | None, first, show: int, rows: int
+) -> None:
+    """Say where the result went, or show it: the table drawn in text, or the first rows."""
+    if output_path and output_path != "-":
+        click.echo(f"  → {output_path}" + (" (the table)" if saves_table else ""))
+    elif text is not None:
+        click.echo(text)
+        if rows > first.height:
+            click.echo(f"  (the first {first.height:,} of {rows:,} rows: --show for more)")
     elif not output_path:
         click.echo(_preview(first, show, total=rows))
 
@@ -2138,6 +2233,9 @@ def do_cmd(
     written as in the viewer's command line (:). Run `sweet do TARGET` alone to see
     how each step is written. A pipeline saved with --save replays with `sweet run`.
     Given a dash, -o writes the rows to stdout, and what's said of them to stderr.
+    Table steps (title, label, format, ...) make the data a presentation table,
+    shown in text, or saved with -o (as .html, .docx, .pptx, .rtf, .typ, .tex,
+    .svg, .txt, or .xlsx).
 
     \b
     Examples:
@@ -2145,18 +2243,25 @@ def do_cmd(
         sweet do orders.csv "filter region = 'West' | select region, revenue" -o west.csv
         sweet do orders.csv "dedupe on order_id" --save clean.sweet.yaml
         sweet do orders.csv "filter revenue > 0" -o - --to ndjson | jq .region
+        sweet do orders.csv "aggregate by region: revenue = sum(revenue)" \\
+            "title 'Revenue by region'" "format revenue currency" -o table.docx
     """
     import time
 
     from .core.steps import StepError
-    from .core.text_form import FORMS
+    from .core.text_form import FORMS, TABLE_FORMS
     from .core.workspace import Workspace
 
     if not steps:
         forms = "\n".join(f"  {form}" for form, _ in FORMS.values())
-        raise click.UsageError(f'Give steps to run, like "filter revenue > 0". Steps:\n{forms}')
+        tables = "\n".join(f"  {form}" for form, _ in TABLE_FORMS.values())
+        raise click.UsageError(
+            f'Give steps to run, like "filter revenue > 0". Steps:\n{forms}\n'
+            f"Table steps:\n{tables}"
+        )
     start = time.perf_counter()
     ws = Workspace()
+    text = warning = None
     try:
         stdin = sys.stdin.buffer if target == "-" else None
         sheets = ws.read_sheets(target, format=input_format, lazy=lazy, table=table, stdin=stdin)
@@ -2165,7 +2270,12 @@ def do_cmd(
                 f"{target} has {len(sheets)} tables ({', '.join(sheets)}): pass --table"
             )
         ws.do("\n".join(steps))
-        rows, first = _finish(ws.lazy, output_path, output_format, show)
+        table_steps = ws.table_steps()
+        saves_table = _saves_table(output_path, output_format, table_steps)
+        if saves_table or (table_steps and not output_path):
+            rows, first, text, warning = _finish_table(ws.lazy, table_steps, output_path, show)
+        else:
+            rows, first = _finish(ws.lazy, output_path, output_format, show)
         if save_path:
             ws.save_pipeline(save_path)
     except (StepError, ValueError, FileNotFoundError) as e:
@@ -2174,59 +2284,94 @@ def do_cmd(
     applied = len(ws.pipeline().active_steps)
     aside = output_path == "-"  # (The rows are on stdout)
     if as_json:
+        kind = ("table" if saves_table else "data") if output_path else None
         click.echo(
             json_text(
-                {"target": target, "steps": applied, "rows": rows, "columns": first.width,
-                 "schema": _schema(first), "seconds": round(elapsed, 3), "output": output_path,
-                 "pipeline": save_path, "head": [] if output_path else _head(first, show)}
+                {"target": target, "steps": applied, "table_steps": len(table_steps),
+                 "rows": rows, "columns": first.width, "schema": _schema(first),
+                 "seconds": round(elapsed, 3), "output": output_path, "output_kind": kind,
+                 "pipeline": save_path, "head": [] if output_path else _head(first, show),
+                 "table": text, "table_warning": warning}
             ),
             err=aside,
         )  # fmt: skip
         return
+    if warning:
+        click.echo(f"  ⚠ {warning}", err=True)
     click.echo(
-        f"  ✓ {applied} step(s) on {target}: {rows:,} rows × {first.width} cols "
-        f"in {elapsed:.2f}s",
+        f"  ✓ {_counted(applied, len(table_steps))} on {target}: {rows:,} rows × "
+        f"{first.width} cols in {elapsed:.2f}s",
         err=aside,
     )
     if save_path:
         click.echo(
             f"  ✓ Pipeline saved: {save_path} (replay it with `sweet run {save_path}`)", err=aside
         )
-    if output_path and not aside:
-        click.echo(f"  → {output_path}")
-    elif not output_path:
-        click.echo(_preview(first, show, total=rows))
+    _say_output(output_path, saves_table, text, first, show, rows)
 
 
 @main.command(name="compile")
 @click.argument("pipeline_file", type=click.Path(exists=True, dir_okay=False))
 @click.option(
-    "--to", "target", type=click.Choice(["polars", "sql", "dbt", "marimo"]), default="polars"
+    "--to",
+    "target",
+    type=click.Choice(["polars", "python", "r", "sql", "dbt", "marimo"]),
+    default="polars",
 )
 @click.option("--output", "-o", "output_path", help="Write here instead of printing")
+@click.option(
+    "--save-as",
+    help="For polars, python, and r: the file the script saves (the table, for .html, "
+    ".docx, ...; else the data)",
+)
 @click.option("--source-name", default="raw", help="dbt source name")
 @json_option()
-def compile_pipeline_cmd(pipeline_file: str, target: str, output_path: str | None, source_name: str, as_json: bool):
-    """Export a .sweet.yaml pipeline as a Polars script, DuckDB SQL, a dbt model, or marimo.
+def compile_pipeline_cmd(
+    pipeline_file: str,
+    target: str,
+    output_path: str | None,
+    save_as: str | None,
+    source_name: str,
+    as_json: bool,
+):
+    """Export a .sweet.yaml pipeline as a Polars script, a Python script that makes its
+    table too (with Great Tables), an R script (DuckDB and gt), DuckDB SQL, a dbt
+    model, or marimo.
 
     \b
     Examples:
         sweet compile clean.sweet.yaml --to polars -o clean.py
+        sweet compile report.sweet.yaml --to python --save-as table.html -o report.py
+        sweet compile report.sweet.yaml --to r --save-as table.docx -o report.R
         sweet compile clean.sweet.yaml --to dbt -o models/clean_orders.sql
     """
     from .core.pipeline import Pipeline
     from .core.steps import NotExportable
+    from .core.table_steps import r_save, r_untranslated
 
+    if save_as and target not in ("polars", "python", "r"):
+        raise click.UsageError("--save-as is for --to polars, python, or r")
     pipeline = Pipeline.load(pipeline_file)
     try:
         code = {
-            "polars": pipeline.to_polars_script,
+            "polars": lambda: pipeline.to_polars_script(output=save_as),
+            "python": lambda: pipeline.to_python_script(output=save_as),
+            "r": lambda: pipeline.to_r_script(output=save_as),
             "sql": pipeline.to_sql,
             "dbt": lambda: pipeline.to_dbt(source_name=source_name),
             "marimo": pipeline.to_marimo,
         }[target]()
     except NotExportable as e:
         raise Failed(str(e)) from e
+    untranslated = [s.label for s in r_untranslated(pipeline.table)] if target == "r" else []
+    if untranslated and not as_json:
+        click.echo(
+            f"  ⚠ Not written in R (a comment in the script says so): {', '.join(untranslated)}",
+            err=True,
+        )
+    unsaved = target == "r" and save_as and r_save(save_as, bool(pipeline.active_table))
+    if unsaved and unsaved.startswith("# ") and not as_json:
+        click.echo(f"  ⚠ {unsaved.removeprefix('# ')}", err=True)
     written = []
     if output_path:
         Path(output_path).parent.mkdir(parents=True, exist_ok=True)
@@ -2238,7 +2383,10 @@ def compile_pipeline_cmd(pipeline_file: str, target: str, output_path: str | Non
                 sources.write_text(pipeline.to_dbt_sources(source_name=source_name))
                 written.append(str(sources))
     if as_json:
-        print_json({"to": target, "code": code, "written": written})
+        out = {"to": target, "code": code, "written": written}
+        if target == "r":
+            out["untranslated"] = untranslated
+        print_json(out)
     elif written:
         for path in written:
             click.echo(f"  → {path}")
