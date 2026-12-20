@@ -156,7 +156,7 @@ def save_great_table(
     steps: list[TableStep] | None = None,
 ) -> str:
     """Create and save a great_tables table to a file, as HTML (whatever the file's
-    extension: `sweet.core.table_steps.save_table` saves by extension).
+    extension: `sweet.core.renderers.save_table` saves by extension).
 
     Args:
         df: Polars DataFrame to render.

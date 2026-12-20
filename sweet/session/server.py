@@ -53,6 +53,7 @@ METHODS: dict[str, tuple[str, bool]] = {
     "diff": ("diff", False),
     "export": ("export", False),
     "table": ("table", False),
+    "table_image": ("table_image", False),
     "get_selection": ("get_selection", False),
     "highlight": ("highlight", True),
     "clear_highlights": ("clear_highlights", False),

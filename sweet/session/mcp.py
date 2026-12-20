@@ -35,7 +35,10 @@ from typing import Any
 
 from mcp.server import Server
 from mcp.server.stdio import stdio_server
-from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
+from mcp.types import CallToolResult, ImageContent, ListToolsResult, TextContent, Tool
+
+#: What a tool returns: text, or text and an image (`table`'s PNG)
+Content = list[TextContent | ImageContent]
 
 from ..core.policy import Policy, PolicyError
 from ..core.session import ControlError, Session, SessionError
@@ -205,8 +208,8 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="table",
-        description="The sheet's table as its table steps make it (propose_step's result shows a proposal's), on its first rows (default 20), drawn in text: cheap enough to call after each step. Masked columns stay masked.",
-        inputSchema=_obj({"sheet": SHEET, "rows": INT}),
+        description="The sheet's table as its table steps make it (propose_step's result shows a proposal's), on its first rows (default 20), in text: cheap to call after each step. image: a PNG, as it's published. Masked columns stay masked.",
+        inputSchema=_obj({"sheet": SHEET, "rows": INT, "image": B}),
     ),
     Tool(
         name="steps",
@@ -242,7 +245,7 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="export",
-        description="Write the pipeline (what: pipeline, polars, python, r, sql, dbt, marimo; python and r make the table too), the data (what: data), or the table (what: table, as .html, .docx, .typ, .rtf, .tex, .svg, .pptx, .xlsx, or .txt). data and table are blocked while masks are active.",
+        description="Write the pipeline (what: pipeline, polars, python, r, sql, dbt, marimo; python and r make the table too), the data (what: data), or the table (what: table, as .html, .png, .pdf, .docx, .typ, .rtf, .tex, .svg, .pptx, .xlsx, or .txt). data and table are blocked while masks are active.",
         inputSchema=_obj({"path": S, "what": S, "sheet": SHEET}, ["path"]),
     ),
     Tool(
@@ -325,7 +328,10 @@ PARAM_HELP: dict[str, dict[str, tuple[str, Any]]] = {
         "proposal": ("One proposal's id, to wait for it alone (default: all of yours)", None),
         "timeout": ("The most seconds to wait, up to 300", 60),
     },
-    "table": {"rows": ("How many of the data's first rows the table shows", 20)},
+    "table": {
+        "rows": ("How many of the data's first rows the table shows", 20),
+        "image": ("The table as a PNG, as it's published, rather than in text", False),
+    },
     "steps": {
         "action": ("toggle, remove, move, or replace (default: list the steps)", None),
         "step_id": ("The id of the step to change", None),
@@ -346,8 +352,9 @@ PARAM_HELP: dict[str, dict[str, tuple[str, Any]]] = {
     "export": {
         "path": ("The file to write", None),
         "what": (
-            "data, table, or the pipeline as pipeline, polars, python, r, sql, dbt, or marimo",
-            "data",
+            "data, table, or the pipeline as pipeline, polars, python, r, sql, dbt, or marimo "
+            "(by default, the table for a table's file, like .png or .pdf, else the data)",
+            None,
         ),
     },
     "command": {"id": ("The command's id, like view.sort_ascending", None)},
@@ -511,7 +518,7 @@ class SweetMCP:
             return CallToolResult(content=[TextContent(type="text", text=str(e))], is_error=True)
         return CallToolResult(content=content)
 
-    async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> list[TextContent]:
+    async def call_tool(self, name: str, arguments: dict[str, Any] | None) -> Content:
         args = dict(arguments or {})
         if self.labs and name.startswith("sweet_"):
             return await self._legacy.call_tool(name, args)
@@ -526,21 +533,24 @@ class SweetMCP:
             ValueError,
         ) as e:
             raise RuntimeError(str(e)) from e
-        return [TextContent(type="text", text=text)]
+        return [TextContent(type="text", text=text)] if isinstance(text, str) else text
 
-    async def _run(self, name: str, args: dict[str, Any]) -> str:
+    async def _run(self, name: str, args: dict[str, Any]) -> str | Content:
         if name == "launch_session":
             return await self._launch(args.get("targets") or [])
         if name == "attach":
             status = await self._attach(args.get("name"))
             return f"Attached to session '{status['session']}'.\n" + _json(status)
         found = await self._find_viewer() if self.find_viewer else None
-        text = await self._call(name, args)
+        result = await self._call(name, args)
         if found:
-            text = f"(Attached to the viewer the person opened: session '{found}'.)\n{text}"
-        return text
+            said = f"(Attached to the viewer the person opened: session '{found}'.)\n"
+            if isinstance(result, str):
+                return said + result
+            result[0].text = said + result[0].text
+        return result
 
-    async def _call(self, name: str, args: dict[str, Any]) -> str:
+    async def _call(self, name: str, args: dict[str, Any]) -> str | Content:
         call = self.backend.call
         if name == "steps":
             action = args.pop("action", None)
@@ -587,6 +597,12 @@ class SweetMCP:
             if args.get("rule"):
                 return _json(await call("add_alert", rule=args["rule"], sheet=args.get("sheet")))
             return _json(await call("alerts", sheet=args.get("sheet")))
+        if name == "table" and args.pop("image", False):
+            result = await call("table_image", **args)
+            return [
+                TextContent(type="text", text=_format_table(result)),
+                ImageContent(type="image", data=result["png"], mime_type="image/png"),
+            ]
         if name not in TOOL_METHODS:
             raise ValueError(f"Unknown tool '{name}'")
         result = await call(TOOL_METHODS[name], **args)
@@ -747,16 +763,19 @@ def _format_proposal(r: dict[str, Any]) -> str:
 def _format_table(r: dict[str, Any]) -> str:
     n = r["steps"]
     steps = f"{n} table step{'s' if n != 1 else ''}" if n else "no table steps yet"
-    return f"{r['sheet']}: the table ({steps}), rows 0–{r['rows_shown']}\n{_drawn(r)}"
+    what = f"{r['sheet']}: the table ({steps}), rows 0–{r['rows_shown']}"
+    if r.get("size"):
+        what += ", as a PNG of {} × {} px (as it's published, in light colors)".format(*r["size"])
+    return "\n".join(line for line in (what, _drawn(r)) if line)
 
 
 def _drawn(r: dict[str, Any]) -> str:
-    """A table drawn in text, after what of it is masked (and the table steps it's drawn
-    without, for that)."""
+    """A table drawn in text (if it is: not as a PNG), after what of it is masked (and the
+    table steps it's drawn without, for that)."""
     lines = [f"Masked: {', '.join(r['masked'])}"] if r.get("masked") else []
     if r.get("left_out"):
         lines.append("Drawn without (they don't fit masked values): " + "; ".join(r["left_out"]))
-    return "\n".join([*lines, r["table"]])
+    return "\n".join([*lines, *([r["table"]] if r.get("table") else [])])
 
 
 def _format_play(r: dict[str, Any]) -> str:

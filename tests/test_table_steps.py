@@ -21,8 +21,9 @@ from click.testing import CliRunner
 from sweet import cli
 from sweet.core.bundle import save_bundle
 from sweet.core.pipeline import Pipeline
+from sweet.core.renderers import save_table, table_text
 from sweet.core.session import Session, SessionError
-from sweet.core.steps import NotExportable, Step, StepError
+from sweet.core.steps import Step, StepError
 from sweet.core.table_steps import (
     DATE_STYLES,
     TABLE_ID,
@@ -33,9 +34,7 @@ from sweet.core.table_steps import (
     r_save,
     r_table,
     r_untranslated,
-    save_table,
     sql_condition_r,
-    table_text,
     table_warning,
 )
 from sweet.core.text_form import TABLE_FORMS, parse_step, step_line
@@ -210,15 +209,13 @@ def test_the_table_as_an_office_file(tmp_path, suffix):
 
 def test_what_a_table_cant_be_saved_as(tmp_path):
     table = build_table(SALES, [])
-    with pytest.raises(StepError, match=r"can't save a table as \.png yet: save it as \.svg"):
-        save_table(table, tmp_path / "t.png")
-    with pytest.raises(StepError, match=r"not \.csv"):
+    with pytest.raises(StepError, match=r"\.html, \.htm, \.png, \.pdf, \.docx.*, not \.csv"):
         save_table(table, tmp_path / "t.csv")
 
 
 def test_which_files_are_the_table():
     assert is_table_path("t.docx", False) and is_table_path("t.HTML", False)
-    assert is_table_path("t.png", False)  # (To say it can't be, yet)
+    assert is_table_path("t.png", False) and is_table_path("t.PDF", False)
     assert not is_table_path("t.csv", True) and not is_table_path("t.parquet", True)
     assert is_table_path("t.xlsx", True) and not is_table_path("t.xlsx", False)
 
@@ -306,8 +303,8 @@ def test_the_python_script_makes_a_plain_table_for_a_tables_file(tmp_path, sales
     p = Pipeline(source={"path": str(sales_csv), "format": "csv"})
     script = p.to_python_script(output=str(tmp_path / "t.html"))
     assert "GT(df" in script and 'write_raw_html("' in script and "write_csv" not in script
-    with pytest.raises(NotExportable, match=r"\.png yet: save it as \.svg or \.html"):
-        p.to_python_script(output="t.png")
+    script = p.to_python_script(output="t.png")
+    assert "table.gtsave('t.png')" in script.replace('"', "'") and "gridwell" not in script
 
 
 @pytest.mark.parametrize(
@@ -553,9 +550,35 @@ def test_export_the_table_and_its_scripts(session, tmp_path):
         session.export(str(tmp_path / "u.html"), what="table", author=AGENT)
 
 
-def test_a_table_that_cant_be_saved_says_why(session, tmp_path):
-    with pytest.raises(SessionError, match="can't save a table as .png"):
+def test_export_says_table_or_data_by_the_path(session, tmp_path):
+    """Without `what`, a table's file is the table (an .xlsx only with table steps), as
+    `sweet do -o` says, and any other file the data."""
+    said = []
+    session.subscribe(lambda event, data: said.append((event, data.get("what"))))
+    session.export(str(tmp_path / "d.xlsx"))
+    session.propose_step("title 'People'")
+    session.export(str(tmp_path / "t.html"))
+    session.export(str(tmp_path / "t.xlsx"))
+    session.export(str(tmp_path / "d.csv"))
+    assert "People" in (tmp_path / "t.html").read_text()
+    assert pl.read_excel(tmp_path / "d.xlsx").height == pl.read_csv(tmp_path / "d.csv").height
+    exports = [what for event, what in said if event == "export"]
+    assert exports == ["data", "table", "table", "data"]
+
+
+def test_a_table_that_cant_be_saved_says_why(session, tmp_path, monkeypatch):
+    import nokap
+
+    def no_chrome():
+        raise nokap.ChromeNotFoundError("none")
+
+    monkeypatch.setattr(nokap, "find_chrome", no_chrome)
+    with pytest.raises(SessionError, match="needs Chrome or Chromium.*sweet install-chrome"):
         session.export(str(tmp_path / "t.png"), what="table")
+    with pytest.raises(SessionError, match="needs Chrome or Chromium"):
+        session.export(str(tmp_path / "t.pdf"))  # (A PDF is the table)
+    with pytest.raises(SessionError, match=r"not \.odt"):
+        session.export(str(tmp_path / "t.odt"), what="table")
 
 
 # -----------------------------------------------------------------------------
@@ -626,8 +649,6 @@ def test_do_says_which_table_step_fails(cwd):
     result = sweet("do", "sales.csv", "title 'Sales'", "hide nope")
     assert result.exit_code != 0
     assert "Step 2 of 2 (hide nope): Column(s) not found: nope" in result.output
-    result = sweet("do", "sales.csv", "title 'Sales'", "-o", "t.png")
-    assert result.exit_code != 0 and ".png yet: save it as .svg or .html" in result.output
 
 
 def test_do_without_steps_lists_the_table_forms(cwd):

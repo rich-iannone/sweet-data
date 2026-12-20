@@ -168,7 +168,10 @@ async def main(path: Path) -> None:
                         head = call_head(turn["call"], turn.get("args", {}))
                         show_running(head)
                         result = await client.call_tool(turn["call"], turn.get("args", {}))
-                        text = "\n".join(c.text for c in result.content if c.type == "text")
+                        # (An image, the table as a PNG, say, is shown as Claude Code shows it)
+                        text = "\n".join(
+                            c.text if c.type == "text" else "[Image]" for c in result.content
+                        )
                         show_call(head, text, bool(result.is_error), turn.get("lines", 2))
                     elif "bash" in turn:
                         head = call_head("Bash", turn["bash"])

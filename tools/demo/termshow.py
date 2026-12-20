@@ -6,6 +6,7 @@ The SVG mirrors the player's `renderFrameSvg()` so a still looks like the paused
 
 from __future__ import annotations
 
+import itertools
 import json
 from html import escape
 from typing import Any
@@ -142,14 +143,21 @@ def _f(n: float) -> str:
     return f"{n:.1f}"
 
 
+#: For the clip paths of images in stills, unique on a page of them
+_CLIPS = itertools.count(1)
+
+
 def frame_svg(
     data: dict[str, Any],
     frame: int,
     highlights: list[dict[str, Any]] = (),
     window: tuple[int, int] | None = None,
+    images: list[dict[str, Any]] = (),
 ) -> str:
     """Frame `frame` of a manifest as SVG, with highlight boxes. With `window` (cols, rows),
-    only that much of the canvas: a window smaller than the scene's largest, without the desk."""
+    only that much of the canvas: a window smaller than the scene's largest, without the desk.
+    `images` are PNGs drawn over the frame (as a terminal that shows images shows them), each
+    `{"src", "region", "shown"}`: base64, the cells it's drawn in, and those on top."""
     screen = data["screen"]
     cols, height = window or (data["term"]["cols"], data["term"]["rows"])
     rows = data["frames"][frame]["lines"][:height]
@@ -197,6 +205,19 @@ def frame_svg(
             region["row"] * cell_h,
             region["width"] * cell_w,
             region["height"] * cell_h,
+        )
+
+    for image in images:
+        clip = f"gd-demo-clip-{next(_CLIPS)}"
+        out.append(f'<clipPath id="{clip}">')
+        for region in image["shown"]:
+            x, y, w, h = box(region)
+            out.append(f'<rect x="{_f(x)}" y="{_f(y)}" width="{_f(w)}" height="{_f(h)}"/>')
+        x, y, w, h = box(image["region"])
+        out.append(
+            f'</clipPath><image href="data:image/png;base64,{image["src"]}" x="{_f(x)}" '
+            f'y="{_f(y)}" width="{_f(w)}" height="{_f(h)}" preserveAspectRatio="none" '
+            f'clip-path="url(#{clip})"/>'
         )
 
     for item in highlights:

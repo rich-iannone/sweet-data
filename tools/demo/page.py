@@ -51,6 +51,53 @@ footer { max-width: 1240px; margin: 48px auto 32px; padding: 0 24px; color: #596
   font-size: 12.5px; }
 """
 
+#: The player draws a frame's text: this draws the PNGs on screen over it (the table
+#: panel's table, which the recorder draws in half cells), as frame_svg does for stills
+IMAGES_JS = """
+document.querySelectorAll('script.gd-demo-images').forEach((script) => {
+  const data = JSON.parse(script.textContent);
+  const player = document.getElementById(data.player);
+  const ns = 'http://www.w3.org/2000/svg';
+  const make = (name, attrs) => {
+    const el = document.createElementNS(ns, name);
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    return el;
+  };
+  const screen = data.screen;
+  const w = screen.font_size * 0.6, h = screen.font_size * screen.line_height;
+  const box = (r) => ({x: r.col * w, y: r.row * h, width: r.width * w, height: r.height * h});
+  let clips = 0;
+  const tick = () => {
+    const svg = player && player.querySelector('.gd-tp-svg svg');
+    if (svg) {
+      const time = player.currentTime;
+      let at = null;
+      for (const shot of data.track) if (shot.time <= time) at = shot;
+      const items = at ? at.items : [];
+      const key = JSON.stringify(items);
+      const drawn = svg.querySelector('g.gd-demo-images');
+      if (!drawn || drawn.dataset.key !== key) {
+        if (drawn) drawn.remove();
+        const group = make('g', {class: 'gd-demo-images',
+                                 transform: `translate(${screen.padding},${screen.padding})`});
+        group.dataset.key = key;
+        for (const item of items) {
+          const id = `gd-demo-player-clip-${++clips}`;
+          const clip = make('clipPath', {id});
+          for (const r of item.shown) clip.appendChild(make('rect', box(r)));
+          const image = make('image', {...box(item.region), 'clip-path': `url(#${id})`,
+            href: 'data:image/png;base64,' + data.images[item.image], preserveAspectRatio: 'none'});
+          group.append(clip, image);
+        }
+        svg.appendChild(group);
+      }
+    }
+    requestAnimationFrame(tick);
+  };
+  requestAnimationFrame(tick);
+});
+"""
+
 
 def inline(text: str) -> str:
     """Plain text with `code` and **bold**, as HTML."""
@@ -85,8 +132,23 @@ def _took(step: dict[str, Any]) -> str:
 
 def _shot(data: dict[str, Any], capture: dict[str, Any], step: dict[str, Any]) -> str:
     shot = capture["shots"][step["shot"]]
-    svg = termshow.frame_svg(data, shot["frame"], step["highlights"], tuple(shot["size"]))
+    images = [{**item, "src": capture["images"][item["image"]]} for item in shot.get("images", [])]
+    svg = termshow.frame_svg(data, shot["frame"], step["highlights"], tuple(shot["size"]), images)
     return f'<div class="shot">{svg}</div>'
+
+
+def _image_track(scene_id: str, data: dict[str, Any], capture: dict[str, Any]) -> str:
+    """The PNGs a scene's player shows over its frames (see IMAGES_JS), as of each shot."""
+    if not capture.get("images"):
+        return ""
+    track = [{"time": shot["time"], "items": shot.get("images", [])} for shot in capture["shots"]]
+    images = {
+        "player": f"player-{scene_id}",
+        "screen": data["screen"],
+        "images": capture["images"],
+        "track": track,
+    }
+    return f'<script type="application/json" class="gd-demo-images">{_json_script(images)}</script>'
 
 
 def scene_html(
@@ -106,10 +168,12 @@ def scene_html(
     if scene.get("note"):
         parts.append(f'<p class="note">{inline(scene["note"])}</p>')
     parts.append(
-        f'<termshow-player theme="dark" style="max-width:{width:.0f}px">'
+        f'<termshow-player id="player-{escape(scene["id"])}" theme="dark" '
+        f'style="max-width:{width:.0f}px">'
         f'<script type="application/json" class="gd-tp-manifest">{_json_script(data)}</script>'
         "</termshow-player>"
     )
+    parts.append(_image_track(scene["id"], data, capture))
     if scene.get("compare") and before is None:
         parts.append(f'<p class="missing">No “before” capture from {escape(labels[0])}.</p>')
     parts.append('<div class="stills">')
@@ -175,6 +239,7 @@ def page_html(script: dict[str, Any], sections: list[str], meta: str) -> str:
 Great Docs (MIT). In a player, Space plays and pauses, and [ and ] step through the
 chapters.</footer>
 <script>{js}</script>
+<script>{IMAGES_JS}</script>
 </body>
 </html>
 """

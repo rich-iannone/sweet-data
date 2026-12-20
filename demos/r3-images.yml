@@ -1,0 +1,177 @@
+title: "R3, PR 3: the table as an image, and PNGs and PDFs of it"
+summary: >
+  A table is made into each of its forms by a renderer, from one registry: text, HTML, a
+  PNG or PDF (its HTML drawn in Chrome, with nokap), or a document. In a terminal that shows
+  images (Sixel, or Kitty's graphics), the viewer's table panel shows the table as a PNG of
+  it, as it's published, and `T` then `i` switches between it and the table in text. `w`
+  saves the table as a PNG or a PDF, as `sweet do -o` and an agent's `export` do, and the
+  agent's `table` tool returns the PNG with `image`. Where there's no Chrome or Chromium,
+  `sweet install-chrome` downloads one. Before, the table panel was in text in any terminal,
+  and a PNG or PDF of a table wasn't made yet. The recorder draws an image in half cells,
+  as a terminal without images would: the players and stills show the PNG over them, as a
+  terminal that shows images does.
+base: main
+data: data.py
+
+scenes:
+  - id: panel
+    title: The table panel shows the table as a PNG of it
+    note: >
+      240 sales lines, totaled by region and sorted, with a title, the columns' labels, and
+      the revenue as dollars, in a terminal that shows images. The table panel shows the
+      table drawn in Chrome, as it's published, and `T` then `i` shows it in text.
+    size: [132, 32]
+    open: [sales.csv]
+    images: halfcell
+    compare: true
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue |
+          title 'Revenue by region' | label revenue 'Revenue', sales 'Sales' | format
+          revenue currency USD decimals 0
+        still: false
+      - press: enter
+        caption: >
+          ⏎ adds the three table steps, and the table panel shows the table as a PNG of it,
+          drawn in Chrome as it's published: in its light colors, with its fonts, at about
+          the size of the terminal's text. Before, it was drawn in text, in any terminal
+        highlight:
+          - selector: "#table-image"
+            label: a PNG
+      - press: T
+        compare: false
+        caption: >
+          `T` lists the table steps, and `i` (only where the terminal shows images) switches
+          the table panel between the image and the table in text
+        highlight:
+          - match: "i  image or text"
+      - press: i
+        compare: false
+        caption: >
+          `i` shows the table in text, as before; `T` `i` again shows the image. The palette
+          has it too, as "Table as image or text"
+        highlight:
+          - match: "Revenue by region"
+          - match: "The table panel shows the table in text"
+      - press: T i
+        still: false
+      - press: colon
+        still: false
+      - paste: color revenue palette 'Blues'
+        still: false
+      - press: enter
+        compare: false
+        hold: 3
+        caption: >
+          Each change to the table draws it again, in a thread: the panel shows the table as
+          it was until the new PNG is ready, here with the revenue shaded in blues
+        highlight:
+          - selector: "#table-image"
+
+  - id: save
+    title: "`w` saves the table as a PNG or a PDF"
+    note: >
+      The same totals, as a table with a title and the revenue as dollars. `w` saves it as
+      revenue.png: Chrome draws it in a thread, so the viewer doesn't wait.
+    size: [120, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue |
+          title 'Revenue by region' | format revenue currency USD decimals 0
+        still: false
+      - press: enter
+        still: false
+      - press: escape
+        still: false
+      - press: w
+        caption: >
+          With table steps, `w` offers to save the table as well as the data, and lists .png
+          and .pdf with the documents it saves the table as
+        highlight:
+          - match: "Save data as[^│]*[^│ ]"
+      - type: revenue.png
+        still: false
+      - press: enter
+        wait: 1
+        caption: >
+          ⏎ saves the table as revenue.png, drawn in Chrome as GT's `gtsave` draws it (at
+          twice the size, for sharp text), in a thread. Before, Sweet couldn't save a table
+          as a PNG yet
+        highlight:
+          - selector: Toast
+
+  - id: agent
+    title: An agent sees the table as it's published, and exports it as a PDF
+    note: >
+      An agent, with no viewer open, totals the sales by region as a table. Its `table` tool
+      returns the table as a PNG with `image`, as well as in text, and its `export` saves
+      the table as a PDF.
+    rex: true
+    compare: true
+    files: [sales.csv]
+    panes: [[110, 34]]
+    chat:
+      - say: >-
+          Make sales.csv into a table of revenue by region, in dollars, and let me see how it
+          looks published. Then save it as a PDF.
+      - call: open
+        args: {target: sales.csv}
+        lines: 1
+        pause: 0.8
+      - call: propose_step
+        args: {step: "aggregate by region: revenue = sum(revenue), sales = count()"}
+        lines: 1
+        pause: 0.5
+      - call: propose_step
+        args: {step: "sort -revenue"}
+        lines: 1
+        pause: 0.5
+      - call: propose_step
+        args: {step: "title 'Revenue by region'"}
+        lines: 1
+        pause: 0.5
+      - call: propose_step
+        args: {step: "format revenue currency USD decimals 0"}
+        lines: 1
+        pause: 1
+      - call: table
+        args: {image: true}
+        lines: 4
+        pause: 2
+      - call: export
+        args: {path: revenue.pdf}
+        lines: 2
+        pause: 1
+      - reply: >-
+          Here it is: four regions, sorted by revenue, under the title "Revenue by region",
+          with the revenue in whole dollars. revenue.pdf has the table as it's published.
+        pause: 4
+    steps:
+      - turn: 7
+        settle: 1
+        caption: >
+          With `image`, the `table` tool returns the table as a PNG of it (as it's
+          published), and says its size. Before, there was no `image`: the table was drawn
+          only in text
+        highlight:
+          - match: "as a PNG of[^│]*[^│ ]"
+          - match: "\\[Image\\]"
+      - turn: 8
+        settle: 1
+        caption: >
+          `export` saves the table as a PDF, drawn in Chrome: a .pdf or .png is the table,
+          as `sweet do -o` says, without `what: table`. Before, `export` wrote the data
+          unless told otherwise, and couldn't write it as a PDF
+        highlight:
+          - match: "\\{\"path\":\"revenue\\.pdf\"[^│]*\\}"
+          - match: "Cannot detect format[^│]*[^│ ]"
+      - turn: 9
+        settle: 2
+        hold: 3
+        still: false
