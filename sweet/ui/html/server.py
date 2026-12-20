@@ -37,6 +37,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import polars as pl
 
+from ...core import rule_report
 from ...core.policy import PolicyError
 from ...core.session import Session, SessionError
 from ...core.table_steps import TableStep, build_table
@@ -131,6 +132,12 @@ def _response(
         *(f"{k}: {v}" for k, v in {**SECURITY, **(headers or {})}.items()),
     ]
     return ("\r\n".join(lines) + "\r\n\r\n").encode("latin-1") + data
+
+
+def _kind(change: Any) -> str:
+    """How a `RuleChange` shows: "bad" if it breaks an error rule (or makes one fail more),
+    "warn" if it harms another, "good" if it's for the better."""
+    return "bad" if change.blocks else "warn" if change.harms else "good"
 
 
 def _event(name: str, data: Any) -> bytes:
@@ -429,7 +436,7 @@ class HtmlView:
             if signature != self._signature:
                 self._signature, self._keys = signature, {}
                 self._parts = {"bar": parts.bar(state), "grid": parts.nothing(), "steps": "",
-                               "table": ""}  # fmt: skip
+                               "rules": "", "table": ""}  # fmt: skip
                 self._extra = {"title": "sweet", "cursor": None}
             return
         view = session.view_for(sheet)
@@ -443,10 +450,12 @@ class HtmlView:
             default=str,
             sort_keys=True,
         )
+        rules = [[r.name, r.column, r.check, r.severity] for r in ws.rules(sheet)]
+        rules.append(ws.rules_source(sheet))  # (Rules set change nothing else here)
         columns = state.get("columns") or []
         stats = sum(view.cached_stats(c) is not None for c in columns)
         signature = json.dumps(
-            [state, view.version, stats, basis], default=str, sort_keys=True
+            [state, view.version, stats, basis, rules], default=str, sort_keys=True
         )
         if signature == self._signature:
             return
@@ -454,12 +463,17 @@ class HtmlView:
         at_step = view.at_step if state.get("mode") == "history" else None
         made = {"bar": parts.bar(state, at_step=at_step)}
         made["grid"] = await asyncio.to_thread(self._grid, state, view)
-        key = json.dumps([sheet, basis, at_step, state.get("proposal")], default=str)
+        key = json.dumps([sheet, basis, rules, at_step, state.get("proposal")], default=str)
         if self._keys.get("steps") != key:
             made["steps"] = await asyncio.to_thread(
                 self._steps, steps, table, pending, at_step, state.get("proposal")
             )
             self._keys["steps"] = key
+        mode, rows = state.get("mode"), state.get("total_rows")
+        key = json.dumps([sheet, basis, rules, mode, at_step, id(view.diff), rows], default=str)
+        if self._keys.get("rules") != key:
+            made["rules"] = await asyncio.to_thread(self._rules, sheet, view, state)
+            self._keys["rules"] = key
         key = json.dumps([sheet, basis, state.get("table_panel")], default=str)
         if self._keys.get("table") != key:
             made["table"] = await asyncio.to_thread(
@@ -527,6 +541,7 @@ class HtmlView:
             tabled = isinstance(proposal.step, TableStep)
             item = parts.Shown(proposal.id, proposal.step.label, proposal.author, tabled)
             item.note = str(getattr(proposal.step, "note", "") or "")
+            item.rules = [(c.text(), _kind(c)) for c in proposal.guard or []]
             if not tabled and diffs < DIFFS:
                 diffs += 1
                 try:
@@ -536,6 +551,43 @@ class HtmlView:
                     item.error = f"It can't be applied: {e}"
             shown.append(item)
         return parts.steps(steps, table, shown, at_step=at_step, previewing=previewing)
+
+    def _rules(self, sheet: str, view: Any, state: dict[str, Any]) -> str:
+        """The rules part, as the rules panel shows them: checked on the data in view (as a
+        preview leaves it, with what it does to them, or as of a step), or "" for a sheet
+        without rules (in a thread)."""
+        ws = self.session.workspace
+        rules = ws.rules(sheet)
+        if not rules:
+            return ""
+        frame, notes = None, []
+        preview = state.get("mode") == "preview" and view.diff is not None
+        if preview:
+            frame = view.base
+            notes.append("As the change previewed leaves the data")
+        elif state.get("mode") == "history" and view.at_step is not None:
+            frame = view.base
+            notes.append(f"As of step {view.at_step}")
+        source = ws.rules_source(sheet)
+        if source:
+            notes.append(f"From {Path(source).name}")
+        if ws._sheet(sheet).is_lazy:
+            notes.append(f"Checked on the first {ws.RULE_ROWS:,} rows")
+        title, changes, note = "Rules", None, " · ".join(notes)
+        try:
+            if preview:  # (A proposal's says; the person's is worked out, as the viewer does)
+                at = state.get("proposal")
+                proposal = next((p for p in ws.pending(sheet) if p.id == at), None)
+                found = ws.rule_changes(frame, sheet_name=sheet) if at is None else (
+                    proposal.guard or [] if proposal is not None else []
+                )  # fmt: skip
+                changes = [(c.text(), _kind(c)) for c in found]
+            title = rule_report.title(rules, ws.check_rules(sheet, frame=frame))
+            report = ws.rule_report(sheet, frame=frame)
+            return parts.rules(title, parts.gt_html(report), changes=changes, note=note)
+        except Exception as e:  # (The data's error: a step's, say)
+            error = f"The rules can't be checked: {e}"
+            return parts.rules(title, changes=changes, error=error, note=note)
 
     def _table(self, sheet: str, panel: str, table: list[TableStep], pending: list[Any]) -> str:
         """The table part, as the table panel shows the table (in a thread)."""
