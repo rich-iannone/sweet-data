@@ -20,6 +20,7 @@ Every method takes `author`: "human" for the person at the keyboard, or
 from __future__ import annotations
 
 import asyncio
+import base64
 import re
 import uuid
 from collections.abc import Callable
@@ -42,7 +43,8 @@ from .policy import (
     references_any,
 )
 from .steps import Step, StepError, frame_schema, parse_dtype, sql_expr
-from .table_steps import TableStep, any_step, build_table, table_text
+from .renderers import png_size, render, table_text
+from .table_steps import TableStep, any_step, build_table
 from .text_form import parse_step, split_steps, step_line
 from .view import ROW_ID, TableView
 from .alerts import Alert, AlertMonitor, rule_from_dict
@@ -867,15 +869,16 @@ class Session:
             raise _step_error(step, e, author, line=line) from e
         frame = ws.stacked_frame(name) if stacked else ws._workbook.sheets[name].frame
         steps = [*(ws.stacked_table(name) if stacked else ws.table_steps(name)), step]
-        out = self._table_text(frame, steps, name, author)
+        out = self._table_text(frame, steps, name, author)[1]
         return {"effect": "changes how the table looks, not the data", **out}
 
     def _table_text(
         self, frame: Any, steps: list[TableStep], name: str, author: str, rows: int = 20
-    ) -> dict[str, Any]:
-        """The table `steps` make of `frame`'s first `rows`, drawn in text; for agents,
-        with masked values masked (and the labels of the steps on masked columns, under
-        `left_out`, when the table is drawn without them)."""
+    ) -> tuple[Any, dict[str, Any]]:
+        """The table `steps` make of `frame`'s first `rows` (a GT table), and what's said of
+        it: the table drawn in text; for agents, with masked values masked (and the labels
+        of the steps on masked columns, under `left_out`, when the table is drawn without
+        them)."""
         head = frame.head(rows)
         head = head.collect() if isinstance(head, pl.LazyFrame) else head
         out: dict[str, Any] = {}
@@ -896,7 +899,8 @@ class Session:
         error: Exception | None = None
         for attempt in tries:
             try:
-                out["table"] = table_text(build_table(head, attempt))
+                table = build_table(head, attempt)
+                out["table"] = table_text(table)  # (Which is where a step that can't fails)
                 break
             except (StepError, ValueError) as e:
                 error = error or e
@@ -905,7 +909,7 @@ class Session:
         if attempt is not steps:
             out["left_out"] = [s.label for s in steps if s.enabled and s not in attempt]
         out["rows_shown"] = head.height
-        return out
+        return table, out
 
     def table(
         self, sheet: str | None = None, *, rows: int = 20, author: str = "human"
@@ -918,8 +922,35 @@ class Session:
         name = self._sheet_name(sheet)
         steps = self.workspace.table_steps(name)
         frame = self.workspace._workbook.sheets[name].frame
-        out = self._table_text(frame, steps, name, author, rows)
+        out = self._table_text(frame, steps, name, author, rows)[1]
         return {"sheet": name, **out, "steps": len(steps)}
+
+    async def table_image(
+        self, sheet: str | None = None, *, rows: int = 20, author: str = "human"
+    ) -> dict[str, Any]:
+        """The sheet's table (its first `rows`) as a PNG, as `author` may see it: `png`
+        (base64) and its `size` (width and height, in pixels), with what `table` says but
+        the drawing. It's drawn in Chrome, in a thread, so the viewer doesn't wait.
+
+        Raises:
+            SessionError: If the table can't be made, or drawn (there's no Chrome, say).
+        """
+        name = self._sheet_name(sheet)
+        steps = self.workspace.table_steps(name)
+        frame = self.workspace._workbook.sheets[name].frame
+        table, out = self._table_text(frame, steps, name, author, rows)
+        del out["table"]
+        try:
+            png = await asyncio.to_thread(render, table, "png")
+        except StepError as e:
+            raise SessionError(str(e)) from e
+        return {
+            "sheet": name,
+            **out,
+            "steps": len(steps),
+            "png": base64.b64encode(png).decode("ascii"),
+            "size": list(png_size(png)),
+        }
 
     def _check_unmasking(self, step: Step, policy: Policy, sheet: str) -> None:
         """Refuse an agent's step that would show masked values outside their columns: a
@@ -1184,7 +1215,7 @@ class Session:
 
                 write_file(df, path)
             else:
-                from .table_steps import save_table
+                from .renderers import save_table
 
                 try:
                     save_table(self.workspace.build_table(name), path)
