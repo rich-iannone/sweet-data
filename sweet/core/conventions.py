@@ -246,24 +246,69 @@ def validate(
                     severity="error",
                 ))
 
-    # --- Quality: banned_values ---
+    # --- Types: by the columns' names ---
+    violations += _check_types(df, conventions.types, sheet_name)
+
+    # --- Quality: banned_values (in any case: "N/A" bans n/a) ---
     if conventions.quality.banned_values:
-        banned = set(conventions.quality.banned_values)
+        banned = {v.lower() for v in conventions.quality.banned_values}
         for col in df.columns:
             if df[col].dtype == pl.Utf8:
-                values = set(df[col].drop_nulls().to_list())
-                found = values & banned
+                values = df[col].drop_nulls().unique().to_list()
+                found = {v for v in values if v.lower() in banned}
                 if found:
                     violations.append(Violation(
                         rule="quality.banned_values",
                         message=(
                             f"Column '{col}' contains banned value(s): "
-                            f"{sorted(found)}"
+                            f"{', '.join(repr(v) for v in sorted(found))}"
                         ),
                         column=col,
                         sheet=sheet_name,
                     ))
 
+    return violations
+
+
+# The columns each `types:` entry is about, by name (camelCase read as snake_case)
+TYPE_COLUMNS = {
+    "ids": re.compile(r"(?:^|_)id$"),
+    "dates": re.compile(r"(?:^|_)(?:date|day|dob)$|_on$"),
+    "money": re.compile(
+        r"(?:^|_)(?:amount|price|cost|revenue|total|balance|fee|salary|cents)$"
+    ),
+}
+
+
+def _check_types(df: pl.DataFrame, types: TypeConventions, sheet_name: str) -> list[Violation]:
+    from .rules import types_named
+
+    violations: list[Violation] = []
+    for kind, pattern in TYPE_COLUMNS.items():
+        expected = getattr(types, kind)
+        if not expected:
+            continue
+        allowed = types_named(expected)
+        if allowed is None:
+            violations.append(Violation(
+                rule=f"types.{kind}",
+                message=(
+                    f"types.{kind} is {expected!r}, which isn't a type: use a Polars type "
+                    "such as pl.Int64, or a kind such as string or date"
+                ),
+                sheet=sheet_name,
+                severity="error",
+            ))
+            continue
+        for col, dtype in df.schema.items():
+            snake = re.sub(r"(?<=[a-z0-9])(?=[A-Z])", "_", col).lower()
+            if pattern.search(snake) and not any(dtype == t for t in allowed):
+                violations.append(Violation(
+                    rule=f"types.{kind}",
+                    message=f"Column '{col}' is {dtype}, and {kind} should be {expected}",
+                    column=col,
+                    sheet=sheet_name,
+                ))
     return violations
 
 
@@ -278,12 +323,15 @@ def generate_default_yaml() -> str:
     return """\
 # Sweet Team Conventions
 # Place this file at .sweet/conventions.yaml in your project root.
-# Sweet will validate data against these rules.
+# Sweet will validate data against these rules. Banned values match in any case.
 
 naming:
   columns: snake_case
   sheets: snake_case
 
+# The type for each kind of column, found by name: ids are id or end in _id; dates are date,
+# day, or dob, or end in _date, _day, or _on; money is amount, price, cost, revenue, total,
+# balance, fee, salary, or cents, or ends in one of them (as order_total)
 types:
   dates: pl.Date
   money: pl.Int64
