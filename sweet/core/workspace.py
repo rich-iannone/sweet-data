@@ -834,11 +834,16 @@ class Workspace:
             ConnectionError: If a remote source is unreachable.
         """
         from .connectors import detect_source_type, load_source
+        from .sources import GLOB_CHARS, is_database
 
         source_str = str(source)
         source_type = detect_source_type(source_str)
+        globbed = GLOB_CHARS & set(source_str) and not Path(source_str).exists()
 
-        if source_type == "file":
+        if (source_type == "file" and globbed) or is_database(source_str):
+            # (As `read` and the CLI open them: files as one table, a database by a table)
+            self._load_opened(source_str, name=name, format=format, table=table, query=query)
+        elif source_type == "file":
             # Preserve original file-loading path for local files
             path = Path(source_str)
             if not path.exists():
@@ -895,6 +900,37 @@ class Workspace:
             )
 
         return self
+
+    def _load_opened(
+        self,
+        target: str,
+        *,
+        name: str | None,
+        format: str | None,
+        table: str | None,
+        query: str | None,
+    ) -> None:
+        """`load` a glob, or a database's table (or query), into memory, as a new sheet."""
+        from dataclasses import replace
+
+        from .sources import open_sources
+
+        # (Lazily at first, so a database's tables aren't read just to count them)
+        opened = open_sources(target, format=format, lazy=True, table=table, query=query)
+        if len(opened) > 1:
+            opened[0].database.close()
+            listed = ", ".join(o.name for o in opened)
+            raise ValueError(
+                f"{target} has {len(opened)} tables ({listed}): pass table= (or read() "
+                "opens a sheet for each)"
+            )
+        (one,) = opened
+        frame = one.frame.collect() if one.lazy else one.frame
+        if one.database is not None:
+            one.database.close()  # (Until it's queried again)
+        added = self._add_opened(replace(one, frame=frame), name)
+        if self._workbook.current_sheet_name is None:
+            self._workbook.set_current_sheet(added)  # (As the first sheet loaded is)
 
     def read(
         self,
@@ -1251,9 +1287,11 @@ class Workspace:
         applied = 0
         try:
             for line in lines:
+                step = None
                 sheet = self._require_active_sheet()
                 schema = frame_schema(sheet.frame) if sheet.has_data() else None
-                self.apply_step(parse_step(line, schema), author=author)
+                step = parse_step(line, schema)
+                self.apply_step(step, author=author)
                 applied += 1
         except ValueError as e:
             for _ in range(applied):
@@ -1262,7 +1300,8 @@ class Workspace:
                 del self._redo_stack[-applied:]  # (Undone, so they were never done)
             if len(lines) > 1:
                 where = f"Step {applied + 1} of {len(lines)} ({lines[applied]})"
-                raise StepError(f"{where}: {e}") from e
+                why = str(e).removeprefix(f"Step '{step.label}' failed: ") if step else e
+                raise StepError(f"{where}: {why}") from e
             raise StepError(str(e)) from e
         return self
 
@@ -1360,7 +1399,8 @@ class Workspace:
 
         Returns a per-column summary including types, missingness, uniqueness,
         descriptive statistics (mean, median, std, quartiles, min, max),
-        and sample values.
+        and sample values. A text column's statistics are of its values' lengths: it
+        says so with `"stats_of": "length"`.
 
         Returns:
             Dictionary with keys: name, shape, columns (list of per-column dicts).
@@ -1385,6 +1425,9 @@ class Workspace:
         for col in raw.get("columns", []):
             col_info: dict[str, Any] = {k: v for k, v in col.items() if k != "statistics"}
             col_info.update(col.get("statistics") or {})
+            dtype = sheet.df.schema.get(col_info.get("colname", ""))
+            if dtype == pl.String and "mean" in col_info:
+                col_info["stats_of"] = "length"  # (DataScan's statistics of text)
             columns.append(col_info)
 
         return {
@@ -1571,25 +1614,17 @@ class Workspace:
         """
         import re
 
+        from sweet.core.policy import PII_NAME_ENDINGS, pii_name_kind
+
         sheet = self._require_active_sheet()
 
         if sheet.df is None:
             raise ValueError("No data loaded in active sheet")
 
-        # Name-based indicators (high confidence from name alone)
-        name_indicators: dict[str, re.Pattern[str]] = {
-            "ssn": re.compile(r"(ssn|social.?security)", re.IGNORECASE),
-            "credit_card": re.compile(r"(credit.?card|card.?num|cc.?num)", re.IGNORECASE),
-            "phone": re.compile(r"(phone|mobile|cell|fax|tel)", re.IGNORECASE),
-            "email": re.compile(r"(e.?mail)", re.IGNORECASE),
-            "address": re.compile(r"(address|street|city|zip|postal)", re.IGNORECASE),
-            "name": re.compile(
-                r"(first.?name|last.?name|full.?name|surname|given.?name)", re.IGNORECASE
-            ),
-            "date_of_birth": re.compile(r"(birth.?date|dob|date.?of.?birth)", re.IGNORECASE),
-            "passport": re.compile(r"(passport)", re.IGNORECASE),
-            "ip_address": re.compile(r"(ip.?addr|ip$)", re.IGNORECASE),
-            "salary": re.compile(r"(salary|income|wage|compensation)", re.IGNORECASE),
+        # Name-based (from the name's words: see pii_name_kind), with pay as well
+        endings = {
+            **PII_NAME_ENDINGS,
+            "salary": ["salary", "income", "wage", "wages", "compensation"],
         }
 
         # Value-based patterns (ordered: more specific first)
@@ -1605,11 +1640,7 @@ class Workspace:
 
         for col_name in sheet.df.columns:
             # Check column name
-            name_match = None
-            for pii_type, pattern in name_indicators.items():
-                if pattern.search(col_name):
-                    name_match = pii_type
-                    break
+            name_match = pii_name_kind(col_name, endings)
 
             # Check values for string columns
             value_match = None
@@ -1982,13 +2013,14 @@ class Workspace:
             detected = col_info["detected_type"]
             col_name = col_info["column"]
 
-            # Build the Polars expression for the cast
+            # Build the Polars expression for the cast. (A value that doesn't parse, as `n/a`
+            # in numbers, becomes null: a guess can be right for most values, not all)
             expr_map = {
-                "iso_date": f"pl.col('{col_name}').str.to_date('%Y-%m-%d')",
-                "iso_datetime": f"pl.col('{col_name}').str.to_datetime()",
-                "us_date": f"pl.col('{col_name}').str.to_date('%m/%d/%Y')",
-                "integer": f"pl.col('{col_name}').cast(pl.Int64)",
-                "float": f"pl.col('{col_name}').cast(pl.Float64)",
+                "iso_date": f"pl.col('{col_name}').str.to_date('%Y-%m-%d', strict=False)",
+                "iso_datetime": f"pl.col('{col_name}').str.to_datetime(strict=False)",
+                "us_date": f"pl.col('{col_name}').str.to_date('%m/%d/%Y', strict=False)",
+                "integer": f"pl.col('{col_name}').cast(pl.Int64, strict=False)",
+                "float": f"pl.col('{col_name}').cast(pl.Float64, strict=False)",
                 "boolean": (
                     f"pl.col('{col_name}').str.to_lowercase()"
                     f".is_in(['true', 'yes', '1']).alias('{col_name}')"
@@ -3020,6 +3052,19 @@ class Workspace:
 
             self._version_store = VersionStore()
         return self._version_store
+
+    def keep_commits(self, folder: str | Path) -> "Workspace":
+        """Keep commits in a folder, so they last between runs (`sweet commit` keeps a
+        file's in `.sweet/commits/<name>/` beside it). Commits already there are read back,
+        for `version_log`, `diff`, and `checkout`.
+
+        Returns:
+            self (for method chaining).
+        """
+        from .versioning import VersionStore
+
+        self._version_store = VersionStore(folder)
+        return self
 
     def _get_pattern_store(self) -> Any:
         """Lazy-load the PatternStore."""
