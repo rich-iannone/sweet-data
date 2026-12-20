@@ -44,6 +44,10 @@ figure.still { margin: 0; padding: 14px; background: #fff; border: 1px solid #dc
   text-transform: uppercase; }
 .tag.before { color: #8a6d1d; }
 .tag.after { color: #1a7f37; }
+.tag.terminal { color: #59636e; }
+.tag.browser { color: #0b57d0; }
+img.browser { display: block; max-width: 100%; height: auto; border: 1px solid #dcdce2;
+  border-radius: 6px; }
 figcaption { margin-top: 10px; max-width: 820px; }
 figcaption .n { color: #59636e; font-variant-numeric: tabular-nums; margin-right: 6px; }
 .missing { color: #8a6d1d; font-size: 13px; }
@@ -151,6 +155,23 @@ def _image_track(scene_id: str, data: dict[str, Any], capture: dict[str, Any]) -
     return f'<script type="application/json" class="gd-demo-images">{_json_script(images)}</script>'
 
 
+def _browser(capture: dict[str, Any], step: dict[str, Any], body: str) -> str:
+    """A still's terminal (`body`) beside the HTML view's page, for a `browser` step."""
+    browser = step.get("browser")
+    if not browser:
+        return body
+    clicked = " · after a click" if browser.get("clicked") else ""
+    src = "data:image/png;base64," + capture["browsers"][browser["image"]]
+    return (
+        '<div class="pair">'
+        f'<div><p class="tag terminal">Terminal</p>{body}</div>'
+        f'<div><p class="tag browser">Browser · the HTML view{clicked}</p>'
+        f'<img class="browser" src="{src}" width="{browser["width"]}" '
+        'alt="The HTML view\'s page"></div>'
+        "</div>"
+    )
+
+
 def scene_html(
     n: int,
     scene: dict[str, Any],
@@ -198,6 +219,7 @@ def scene_html(
             body = f'<p class="tag after">{_took(step).removeprefix(" · ")}</p>{after_html}'
         else:
             body = after_html
+        body = _browser(capture, step, body)
         caption = (
             f'<span class="n">{n}.{k}</span>{_keys(step["keys"])}{inline(step["caption"] or "")}'
         )
