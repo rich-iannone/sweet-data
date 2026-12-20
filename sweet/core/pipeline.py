@@ -28,6 +28,16 @@ Example file::
 A step is written as its line (see `sweet.core.text_form`) where one says it exactly, with
 any `params` the line doesn't say beside it, and otherwise by its `kind` and `params`.
 (Version 1 files have no lines, so a pipeline without any is still written as version 1.)
+
+A pipeline can also say how its data is shown as a table: its `table:` steps (see
+`sweet.core.table_steps`), written as the data steps are, make a Great Tables table of the
+data steps' result. (A file with a table is version 3.)
+
+    table:
+      - do: title 'Orders' subtitle 'Paid, by region'
+        id: 2e9c0a41
+      - do: format revenue currency USD
+        id: 7a1f3b5d
 """
 
 from __future__ import annotations
@@ -42,8 +52,17 @@ from . import databases
 from .create import inline_code, inline_sql, is_inline, read_inline
 from .io import READERS, format_for_path, read_file
 from .steps import STEP_TYPES, NotExportable, Step, StepError, q
+from .table_steps import (
+    LATER_SUFFIXES,
+    TableStep,
+    is_table_path,
+    python_table,
+    r_raw,
+    r_string,
+    r_table,
+)
 
-PIPELINE_VERSION = 2
+PIPELINE_VERSION = 3
 PIPELINE_SUFFIX = ".sweet.yaml"
 
 
@@ -62,6 +81,8 @@ class Pipeline:
         schema: Optional input schema ({column: dtype name}), used for SQL
             rendering and for detecting input drift.
         requires: Plugins the pipeline depends on ({name: version spec}).
+        table: Table steps, which make a table of the steps' result (disabled ones are
+            skipped).
     """
 
     steps: list[Step] = field(default_factory=list)
@@ -69,10 +90,15 @@ class Pipeline:
     name: str | None = None
     schema: dict[str, str] | None = None
     requires: dict[str, str] = field(default_factory=dict)
+    table: list[TableStep] = field(default_factory=list)
 
     @property
     def active_steps(self) -> list[Step]:
         return [s for s in self.steps if s.enabled]
+
+    @property
+    def active_table(self) -> list[TableStep]:
+        return [s for s in self.table if s.enabled]
 
     # -- execution -------------------------------------------------------------
 
@@ -103,14 +129,46 @@ class Pipeline:
                 df = step.apply(df)
         return df
 
+    def build_table(self, df: pl.DataFrame | None = None) -> Any:
+        """The pipeline's table: the steps' result (on `df`, or the source), made a GT
+        table by the table steps."""
+        from .table_steps import build_table
+
+        return build_table(self.run(df), self.table)
+
     # -- export ----------------------------------------------------------------
 
     def to_polars_script(self, *, output: str | None = None) -> str:
-        """Render a standalone Python script that reproduces the pipeline."""
+        """Render a standalone Python script that reproduces the pipeline's data (and
+        saves it at `output`)."""
+        return self._python_script(output, table=False)
+
+    def to_python_script(self, *, output: str | None = None) -> str:
+        """Render a standalone Python script that makes the pipeline's data and then, if
+        it has table steps, its table, with Great Tables. `output` is where the script
+        saves the table, if it's a table's file (.html, .docx, ...), or else the data.
+        With no table steps it's the Polars script."""
+        return self._python_script(output, table=True)
+
+    def _python_script(self, output: str | None, *, table: bool) -> str:
         steps = self.active_steps
+        table_steps = self.active_table if table else []
+        # (A table's file is the table, with table steps or without, as in `sweet do -o`)
+        saves_table = table and bool(output) and is_table_path(output, bool(table_steps))
+        if saves_table and Path(output).suffix.lower() in LATER_SUFFIXES:
+            raise NotExportable(
+                f"Sweet can't save a table as {Path(output).suffix.lower()} yet: save it as "
+                ".svg or .html, or compile to R, whose gt can"
+            )
         imports, load = self._load_code("df")
         if any(s.kind == "sql" for s in steps):
             imports.append("import duckdb")
+        table_imports, table_lines = (
+            python_table(table_steps, output if saves_table else None)
+            if table_steps or saves_table
+            else ([], [])
+        )
+        imports += table_imports
         lines = ["import polars as pl", *sorted(set(imports)), ""]
 
         if load:
@@ -128,11 +186,51 @@ class Pipeline:
             lines += [f"# {step.note}"] if step.note else []
             lines.append(step.to_polars_statements())
 
-        if output:
+        if output and not saves_table:
             from .io import WRITERS
 
             lines.append("")
             lines.append(WRITERS.get(format_for_path(output, WRITERS)).code(output))
+        if table_lines:
+            lines += ["", "# The table", *table_lines]
+        return "\n".join(lines) + "\n"
+
+    def to_r_script(self, *, output: str | None = None) -> str:
+        """Render an R script that makes the pipeline's data with DuckDB (running the
+        pipeline's SQL) and its table with gt, saving the table at `output` if given.
+        A table step Sweet can't write in R is a comment saying so (see
+        `sweet.core.table_steps.r_untranslated`).
+
+        Raises:
+            NotExportable: If the data can't be made in DuckDB: a step has no SQL, or the
+                source is a database server or a file DuckDB doesn't read.
+        """
+        source = self.source or {}
+        fmt = source.get("format")
+        if databases.is_database_source(source) and fmt in databases.SERVERS:
+            raise NotExportable(
+                f"The R script reads its data with DuckDB, which it can't from a {fmt} server: "
+                "export the pipeline's SQL and run it there"
+            )
+        if not is_inline(self.source) and self._sql_source_ref() == q("input"):
+            what = f"a {fmt} source" if fmt else "a pipeline without a source"
+            raise NotExportable(f"The R script reads its data with DuckDB, which can't read {what}")
+        sql = self.to_sql()
+        connect = "dbConnect(duckdb())"
+        if fmt == "duckdb":
+            connect = f"dbConnect(duckdb(), dbdir = {r_string(source['path'])}, read_only = TRUE)"
+        lines = [
+            f"# Made by Sweet from pipeline '{self.name}'" if self.name else "# Made by Sweet",
+            "library(DBI)",
+            "library(duckdb)",
+            "library(gt)",
+            "",
+            f"con <- {connect}",
+            f"df <- dbGetQuery(con, {r_raw(sql)})",
+            "dbDisconnect(con, shutdown = TRUE)",
+            "",
+            *r_table(self.table, output),
+        ]
         return "\n".join(lines) + "\n"
 
     def _sql_ctes(
@@ -320,7 +418,8 @@ class Pipeline:
 
     def to_dict(self) -> dict[str, Any]:
         steps = [_step_dict(s) for s in self.steps]
-        d: dict[str, Any] = {"version": PIPELINE_VERSION if any("do" in s for s in steps) else 1}
+        version = 3 if self.table else 2 if any("do" in s for s in steps) else 1
+        d: dict[str, Any] = {"version": version}
         if self.name:
             d["name"] = self.name
         if self.requires:
@@ -330,6 +429,8 @@ class Pipeline:
         if self.schema:
             d["schema"] = dict(self.schema)
         d["steps"] = steps
+        if self.table:
+            d["table"] = [_step_dict(s) for s in self.table]
         return d
 
     @classmethod
@@ -340,12 +441,16 @@ class Pipeline:
                 f"Pipeline file version {version} is newer than this Sweet supports "
                 f"({PIPELINE_VERSION}). Upgrade Sweet to run it."
             )
+        table = d.get("table") or []
+        if not isinstance(table, list):
+            raise StepError("A pipeline's table: is a list of table steps")
         return cls(
             steps=[Step.from_dict(s) for s in d.get("steps") or []],
             source=d.get("source"),
             name=d.get("name"),
             schema=d.get("schema"),
             requires=dict(d.get("requires") or {}),
+            table=[TableStep.from_dict(s) for s in table],
         )
 
     def to_yaml(self) -> str:
@@ -373,7 +478,7 @@ class Pipeline:
         return cls.from_yaml(Path(path).read_text())
 
 
-def _step_dict(step: Step) -> dict[str, Any]:
+def _step_dict(step: Step | TableStep) -> dict[str, Any]:
     """A step as the pipeline file writes it: its line (and the params the line doesn't
     say), if a line says it exactly; else its kind and params."""
     from .text_form import exact_line
