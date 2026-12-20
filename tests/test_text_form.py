@@ -10,10 +10,12 @@ from polars.testing import assert_frame_equal
 from sweet import cli
 from sweet.core.pipeline import Pipeline
 from sweet.core.steps import Step, StepError
+from sweet.core.table_steps import TableStep
 from sweet.core.text_form import (
     EXTRAS,
     FORMS,
     KEYWORDS,
+    TABLE_FORMS,
     complete,
     exact_line,
     parse_step,
@@ -44,9 +46,27 @@ def test_every_example_reads_and_writes_back(verb):
     assert canonical(verb, again.params) == canonical(verb, step.params)
 
 
+@pytest.mark.parametrize("verb", list(TABLE_FORMS))
+def test_every_table_example_reads_and_writes_back(verb):
+    form, example = TABLE_FORMS[verb]
+    assert form.startswith(verb) and example.startswith(verb)
+    columns = [*COLUMNS, "units", "growth", "quarter"]
+    step = parse_step(example, columns)
+    assert isinstance(step, TableStep) and step.kind == verb
+    step.validate()
+    line = step_line(step)
+    assert line is not None
+    again = parse_step(line, columns)
+    assert canonical(verb, again.params) == canonical(verb, step.params)
+
+
+def test_data_and_table_verbs_are_apart():
+    assert not set(FORMS) & set(TABLE_FORMS)
+
+
 def test_every_verb_with_words_has_keywords_and_every_extra_is_a_verb():
-    assert set(KEYWORDS) <= set(FORMS)
-    assert set(EXTRAS) <= set(FORMS)
+    assert set(KEYWORDS) <= set(FORMS) | set(TABLE_FORMS)
+    assert set(EXTRAS) <= set(FORMS) | set(TABLE_FORMS)
 
 
 @pytest.mark.parametrize(
@@ -268,7 +288,7 @@ def test_split_steps(text, steps):
     ("text", "columns", "completed", "choices", "start"),
     [
         ("fil", [], "filter", ["filter", "fill"], 0),
-        ("  so", [], "  sort", ["sort"], 2),
+        ("  so", [], "  sort", ["sort", "source"], 2),  # (A table step's verb too)
         ("sort re", ["region", "revenue"], "sort region", ["region", "revenue"], 5),
         ('sort "un', ["unit price", "Units"], 'sort "unit price"', ['"unit price"'], 5),
         ("filter revenue > 0 | sort Un", ["unit price", "Units"],
@@ -290,11 +310,13 @@ def test_complete(text, columns, completed, choices, start):
 
 
 def test_complete_says_the_form():
-    assert complete("").choices == list(FORMS) and complete("").form is None
+    assert complete("").choices == list(FORMS) + list(TABLE_FORMS)
+    assert complete("").form is None
     assert complete("fil").form is None  # (Two verbs fit)
     assert complete("filt").form == FORMS["filter"][0]
     assert complete("sort ").form == FORMS["sort"][0]
     assert complete("sort x de", ["x"]).form == FORMS["sort"][0]
+    assert complete("stri").form == TABLE_FORMS["stripe"][0]
 
 
 # -- where lines are taken ------------------------------------------------------------
