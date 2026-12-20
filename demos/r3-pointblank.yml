@@ -1,0 +1,188 @@
+title: "R3, PR 5: rules in the viewer, and Pointblank's report of them"
+summary: >
+  The viewer checks a sheet against data quality rules, the YAML file `sweet validate`
+  reads: `sweet FILE --rules RULES.yaml`, or Ctrl+P › Load rules…. The rules panel (`V`) says
+  which rules hold on the data in view, and, in a terminal that shows images, shows them as
+  Pointblank's report, drawn in Chrome. A preview says what its change does to the rules, in
+  the top bar and the panel; accepting one that breaks an error rule (or makes one fail on
+  more rows) asks first. An agent's step that breaks one waits for the person, even in auto
+  mode, and the agent hears why; a proposal's toast and its line in the steps panel say what
+  it does to the rules. The HTML view has the report too. Before (main), the viewer had no
+  rules: `sweet validate` checked a file from the shell, and `V` did nothing.
+base: main
+data: data.py
+
+scenes:
+  - id: panel
+    title: "Load rules…, the rules panel, and a preview that breaks one"
+    note: >
+      30 sign-ups, two of them pasted twice, with teams named on their first row only, and
+      checks.yaml: four rules, the last a warning. Load rules… checks the sheet against
+      them; then a dedupe fixes one rule, and a cast breaks another.
+    size: [124, 32]
+    open: [signups.parquet]
+    files: [checks.yaml]
+    steps:
+      - press: ctrl+p
+        still: false
+      - type: rules
+        caption: >
+          The palette's new commands: **Load rules…** checks the sheet against a rules file,
+          as `sweet validate` does, **Toggle rules panel** is `V`, and **Rules as report or
+          text** switches the panel's report to text and back. Before, none of them was
+          there
+        highlight:
+          - match: "Load rules…"
+          - match: "Toggle rules panel"
+          - match: "Rules as report or text"
+      - press: backspace backspace backspace backspace backspace
+        still: false
+      - type: load rules
+        still: false
+      - press: enter
+        still: false
+      - type: checks.yaml
+        still: false
+      - press: enter
+        caption: >
+          The rules panel opens beside the grid: 2 of the 4 rules fail. Each says how many
+          rows fail it, a few of their values (the ids pasted twice), and its check, where
+          its name doesn't say it. The team rule is a warning, in yellow
+        highlight:
+          - selector: RulesPanel
+            label: the rules panel
+      - press: D
+        still: false
+      - press: enter
+        caption: >
+          A preview (`D` removes the rows pasted twice) says what it does to the rules: in
+          the top bar, after the keys, and in the panel, which checks the rules as the
+          preview leaves the data. It fixes the error rule, and the team rule fails on 2
+          fewer rows
+        highlight:
+          - match: "✓ fixes signup ids are unique, and 1 more"
+          - selector: "#rules-change"
+      - press: a
+        caption: >
+          `a` accepts it at once: it breaks no error rule. The panel checks the rules again
+          on the data: 1 of 4 fails
+        highlight:
+          - selector: "#rules-title"
+      - press: right right right right
+        still: false
+      - press: C
+        still: false
+      - press: tab tab space
+        still: false
+      - press: ctrl+s
+        caption: >
+          Changing seats to numbers, not strictly, turns its `n/a` into a null. The top bar
+          says, in red, that the change breaks an error rule, and the panel says which,
+          and that `a` asks before it accepts it
+        highlight:
+          - match: "✗ breaks every sign-up has seats"
+          - selector: "#rules-change"
+      - press: a
+        caption: >
+          `a` asks first, listing the rules it breaks. `Esc` goes back to the preview, and
+          `Accept` (or Enter) accepts it anyway. Before, `a` accepted any preview at once
+        highlight:
+          - selector: ConfirmScreen
+            label: asks first
+      - press: escape r
+        still: false
+
+  - id: agent
+    title: An agent's step that breaks a rule waits for the person
+    note: >
+      The viewer started with `--rules checks.yaml`, the agent in auto mode (`M`). Its step
+      to read `n/a` as no seats would break the seats rule, so it's a proposal, for the
+      person to decide.
+    size: [124, 32]
+    open: [signups.parquet]
+    rules: checks.yaml
+    steps:
+      - press: M
+        still: false
+      - agent:
+          - propose_step:
+              step: "mutate seats = NULLIF(seats, 'n/a')"
+              note: "n/a isn't a number of seats"
+        caption: >
+          In auto mode the agent's steps apply as it makes them, but this one breaks an error
+          rule, so it waits for the person. Its toast says what it does to the rules, under
+          it, in red. (The agent hears that it waits, and why.) Before, it applied, with
+          nothing said
+        highlight:
+          - match: "✗ breaks every sign-up has seats"
+      - press: t
+        caption: >
+          The steps panel says it too, on the proposal's line
+        highlight:
+          - match: "✗ breaks every sign-up has seats"
+      - press: a
+        caption: >
+          `a` on the proposal asks first, as it does for a change of the person's
+        highlight:
+          - selector: ConfirmScreen
+            label: asks first
+
+  - id: report
+    title: The rules as Pointblank's report
+    note: >
+      In a terminal that shows images, the rules panel shows the rules as Pointblank's
+      report of them, drawn in Chrome (here, headless), as a preview leaves the data.
+    size: [140, 36]
+    open: [signups.parquet]
+    rules: checks.yaml
+    images: halfcell
+    steps:
+      - wait: 1
+        caption: >
+          The rules panel shows Pointblank's report: a row for each rule, with the rows it
+          checked, how many passed and failed, and the threshold each reached (the error
+          rule's E, the warning's W). Its title says how many fail
+        highlight:
+          - selector: "#rules-image"
+            label: Pointblank's report, a PNG
+      - press: D
+        still: false
+      - press: enter
+        caption: >
+          With a preview, the report is of the data as the preview leaves it, and what the
+          change does to the rules is over it
+        highlight:
+          - selector: "#rules-change"
+      - press: escape ctrl+p
+        still: false
+      - type: rules as
+        still: false
+      - press: enter
+        caption: >
+          **Rules as report or text** shows them in text, and again as the report
+        highlight:
+          - selector: RulesPanel
+
+  - id: html
+    title: The rules in the HTML view
+    note: >
+      The HTML view (`B`) shows the rules as the panel does: their Pointblank report, and
+      what a preview does to them. A proposal waiting says what it does to them, in the
+      steps.
+    size: [124, 32]
+    open: [signups.parquet]
+    rules: checks.yaml
+    steps:
+      - agent:
+          - propose_step: {step: "filter seats != 'n/a'", note: "One sign-up has no seats"}
+        still: false
+      - press: B
+        browser: {size: [1100, 860]}
+        caption: >
+          The page has a rules part, under the steps: the rules' Pointblank report in its own
+          colors (wider than the column, it scrolls sideways, as the table part does), its
+          title saying how many fail. The agent's proposal says what it does to them (it
+          removes the row whose seats are `n/a`, and the team rule fails on 1 fewer row).
+          Before, the page had no rules
+        highlight:
+          - match: "Opened the HTML view in the browser"
