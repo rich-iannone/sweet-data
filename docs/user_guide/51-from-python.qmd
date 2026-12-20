@@ -39,14 +39,16 @@ shape: (6, 3)
 
 ## Loading data
 
-`load` opens a file, a URL (`https://`, `s3://`, and the like), or a table in a database, by
-the database's URL, as a new sheet named for it. `load_df` makes a sheet from a Polars
-DataFrame you have already:
+`load` opens a file, a glob of files (as one table, as `sweet peek` reads them), a URL
+(`https://`, `s3://`, and the like), or a table in a database, by its file or its URL, as a new
+sheet named for it. A database with more than one table needs `table=` (or `query=`, for a
+SELECT in its own SQL). `load_df` makes a sheet from a Polars DataFrame you have already:
 
 ```python
 ws.load("https://example.com/fares.parquet", name="remote")
-# A database by its URL: duckdb:///, sqlite:///, postgres://, or mysql://
-ws.load("duckdb:///shop.duckdb", table="orders")
+ws.load("fares-2026-*.csv", name="year")
+# A database by its file, or its URL: duckdb:///, sqlite:///, postgres://, or mysql://
+ws.load("shop.duckdb", table="orders")
 ws.load_df(df, name="sample")
 ```
 
