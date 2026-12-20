@@ -192,12 +192,12 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="query",
-        description="Read-only SQL over open sheets (each table is named after its sheet). Results are capped; nothing changes.",
+        description="Read-only SQL over open sheets (each table is named after its sheet). Results are capped.",
         inputSchema=_obj({"sql": S, "limit": INT}, ["sql"]),
     ),
     Tool(
         name="propose_step",
-        description="Change the data, or its table, by adding a step. In 'propose' mode the person sees its preview and accepts or rejects it (wait returns the decision). Proposals stack: each builds on the ones still pending, so you can propose several in a row. In 'auto' mode (where a headless session, with no viewer, starts) it applies. Returns a preview of the effect. note is one line for the person about why, shown with the step and saved with it in the pipeline file. "
+        description="Change the data, or its table, by adding a step. In 'propose' mode the person sees its preview and accepts or rejects it (wait returns the decision). Proposals stack: each builds on those pending. In 'auto' mode (where a headless session starts) it applies, unless it breaks one of the data's error rules: then it waits for the person. Returns a preview of its effect, on the rules too. note is a line for the person on why, shown with the step and saved in the pipeline file. "
         + STEP_HELP,
         inputSchema=_obj({"step": STEP, "sheet": SHEET, "note": S}, ["step"]),
     ),
@@ -744,13 +744,16 @@ def _format_proposal(r: dict[str, Any]) -> str:
     if r["status"] == "proposed":
         under = r.get("stacked_on", 0)
         stack = f", on top of {under} pending proposal{'s' if under != 1 else ''}" if under else ""
+        decides = f". {r['held']}" if r.get("held") else "; the person will accept or reject it."
         head = (
-            f"Proposed{_said(r)} (id {r['proposal']}{stack}); the person will accept or reject "
-            "it. Propose more, or call wait for the decision."
+            f"Proposed{_said(r)} (id {r['proposal']}{stack}){decides} Propose more, or call "
+            "wait for the decision."
         )
     else:
         head = f"Applied{_said(r)} (step {r['step']})."
     text = f"{head}\nEffect: {preview.get('effect') or preview.get('summary', '')}"
+    if r.get("rules"):
+        text += "\nRules: " + "; ".join(r["rules"])
     if preview.get("samples"):
         text += "\nExamples: " + _json(preview["samples"])
     if preview.get("table"):
