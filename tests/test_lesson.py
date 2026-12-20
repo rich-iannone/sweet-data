@@ -313,8 +313,29 @@ async def test_leaving_a_lesson_partway(lesson, monkeypatch):
         await pilot.press("space", "escape")
         state = app.screen_state()
         assert state["mode"] == "live" and state["steps"] == ["dedupe on email keep last"]
+        assert [n.message for n in app._notifications][-1] == (  # (It said "after 1 of 3 steps")
+            "Left the lesson after step 1 of 3: the sheet keeps it"
+            " · u undoes it, and p saves it as a pipeline"
+        )
         await pilot.press("u")
         assert app.screen_state()["steps"] == []
+
+
+@pytest.mark.parametrize(
+    "keys,said",
+    [
+        ([], "Left the lesson before step 1 of 3"),
+        (["space"] * 2, "Left the lesson after step 2 of 3: the sheet keeps the 2 steps"
+         " · u undoes one, and p saves them as a pipeline"),
+    ],
+)
+async def test_leaving_a_lesson_says_what_the_sheet_keeps(lesson, monkeypatch, keys, said):
+    monkeypatch.chdir(lesson.parent)
+    app = ViewerApp([], lesson=(Pipeline.load(lesson), str(lesson), None), session=None)
+    async with app.run_test(size=SIZE) as pilot:
+        await pilot.pause()
+        await pilot.press(*keys, "escape")
+        assert [n.message for n in app._notifications][-1] == said
 
 
 async def test_a_lesson_step_that_fails(lesson, tmp_path):
