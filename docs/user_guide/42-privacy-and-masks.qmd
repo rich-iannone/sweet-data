@@ -31,9 +31,11 @@ sweet contacts.csv --mask-pii
 ```
 
 Personal data, here, means columns whose values look like emails, phone numbers, card numbers,
-Social Security numbers, or IP addresses, or whose names say what they hold (`first_name`,
-`address`, `dob`, `passport`, and the like). A mask applies to a column of its name on every
-sheet.
+Social Security numbers, or IP addresses, or whose names say what they hold (`name`,
+`first_name`, `customer`, `ship_address`, `dob`, `passport`, and the like). A name says it in
+its last words, so `phone_no` is a phone, but `hotel_id` and `zip_count` aren't, and a `name`
+is a person's alone or after a word for one (`customer_name`), not a `product_name`. A mask
+applies to a column of its name on every sheet.
 
 ## What the agent reads
 
@@ -89,6 +91,22 @@ masks:
 `mode` is the agent's mode, to begin with (see [Agents in your view](40-agents-in-your-view.qmd)),
 `mask_pii: true` masks what looks like personal data, and `masks` names columns, each with its
 method.
+
+If the file has a mistake in it (a method Sweet doesn't know, say), the viewer won't open, and it
+says what's wrong, rather than opening without the masks:
+
+```text
+Error: Can't read /work/.sweet/policy.yaml: Unknown mask method 'scramble'. Choose from: redact,
+hash, partial, null. The viewer won't open without its masks: fix the file, or move it aside
+```
+
+With a policy file, a session also keeps an audit log beside it, in `.sweet/audit.jsonl`: a line
+for each thing done (a sheet opened, a step, a proposal and its answer, an undo, an agent
+connecting), with who did it and when. Each line carries the hash of the one before, so a line
+that's changed, or taken out of the middle, shows. Each session's lines carry its own `chain` id,
+so several sessions can share the file. A step is written as it was given, values and all, so
+leave the log out of what you commit (add `.sweet/audit.jsonl` to `.gitignore`) unless you mean to
+share it. Without a policy file, the log is kept in memory, for the session.
 
 ## What an agent can change
 
