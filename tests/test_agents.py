@@ -295,6 +295,36 @@ class TestBuiltinSteps:
         assert "1 duplicate" in msg
         assert ws.df.height == 2
 
+    def test_remove_duplicates_keeps_the_order(self):
+        """It used to reorder the rows it kept."""
+        from sweet.agents.pipeline import _step_remove_all_duplicates
+
+        for remove in (BUILTIN_STEPS["remove_duplicates"], _step_remove_all_duplicates):
+            ws = Workspace()
+            ws.load_df(pl.DataFrame({"id": [3, 1, 2, 1, 0] * 20}))
+            remove(ws)
+            assert ws.df["id"].to_list() == [3, 1, 2, 0]
+
+    def test_a_guessed_cast_makes_what_doesnt_parse_null(self):
+        """`n/a` in a column of numbers used to fail the step, with no message."""
+        ws = Workspace()
+        ws.load_df(pl.DataFrame({"seats": [str(i) for i in range(30)] + ["n/a", "n/a"]}))
+        msg = BUILTIN_STEPS["detect_and_cast_types"](ws)
+        assert msg == (
+            "Cast 1 column(s): seats. 2 value(s) in seats didn't parse, and are now null: 'n/a'"
+        )
+        assert ws.df["seats"].dtype == pl.Int64 and ws.df["seats"].null_count() == 2
+
+    def test_null_like_text_counts_as_missing(self):
+        """So standardizing it to null isn't read as making the data worse."""
+        ws = Workspace()
+        ws.load_df(pl.DataFrame({"a": ["x", "n/a", "y", "z"], "b": [1, 2, 3, 4]}))
+        agent = DataAgent(ws)
+        assert agent._measure_quality() == 0.5  # (a, and the rows, have something missing)
+        result = agent.run_steps(["standardize_nulls", "detect_and_cast_types"])
+        assert result.success and result.n_rolled_back == 0
+        assert agent._measure_quality() == 0.5
+
     def test_trim_whitespace(self):
         """trim_whitespace strips string columns."""
         ws = Workspace()
