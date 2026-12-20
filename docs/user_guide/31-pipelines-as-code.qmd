@@ -9,8 +9,8 @@ tags: [Pipelines, Code]
 
 Every step Sweet makes is code, and the steps panel shows it as you go. `sweet compile` writes a
 whole pipeline out as code to run without Sweet: a Polars script, a DuckDB SQL query, a dbt
-model, or a marimo notebook. What you worked out by looking at the data becomes code that's
-easy to read, to review, and to schedule.
+model, a marimo notebook, or a Python or R script that makes its table too. What you worked out
+by looking at the data becomes code that's easy to read, to review, and to schedule.
 
 {{< termshow file="assets/termshow/cli-pipelines.termshow.json" autoplay="false" loop="true" poster="20.3" >}}
 
@@ -150,6 +150,22 @@ def _(df_0, pl):
     df_1
     return (df_1,)
 ```
+
+## A script that makes the table
+
+For a pipeline with [table steps](27-tables.qmd), `--to python` writes a script that makes the
+data with Polars and then the table with Great Tables, and `--to r` one that makes the data with
+DuckDB and the table with R's gt. `--save-as` says what the script saves at the end: the table,
+for a table's file (`.html`, `.docx`, and the others), or else the data. `--to polars` takes it
+too, for the data:
+
+```bash
+sweet compile report.sweet.yaml --to python --save-as table.docx -o report.py
+sweet compile report.sweet.yaml --to r --save-as table.docx -o report.R
+sweet compile west.sweet.yaml --to polars --save-as west.parquet -o west.py
+```
+
+[Tables](27-tables.qmd) shows the scripts, and the few table steps the R script can't write.
 
 ## From a database, or data of its own
 
