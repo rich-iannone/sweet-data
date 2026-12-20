@@ -33,11 +33,58 @@ Table steps go on the command line (`:`) like any step, and a line can have both
 aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue | title 'Revenue by region' | label revenue 'Revenue', sales 'Sales' | format revenue currency USD decimals 0
 ```
 
-The steps change the data, and the table steps are added to the table, which Sweet says:
+The steps change the data, and the table steps make the table, which the table panel shows
+beside the grid, drawn in text, of the data's first 20 rows:
 
 ```text
-Added 3 table steps: t lists them, and ⏎ on one shows the table
+Table · 3 table steps
+T on a column adds a table step ·
+t lists them · every row (4)
+
+Revenue by region
+┌────────────┬────────────┬────────────┐
+│ region     │    Revenue │      Sales │
+├────────────┼────────────┼────────────┤
+│ West       │    $33,960 │         60 │
+│ East       │    $33,900 │         60 │
+│ South      │    $33,840 │         60 │
+│ North      │    $33,120 │         60 │
+└────────────┴────────────┴────────────┘
 ```
+
+The panel follows the table: each table step you add, toggle, or remove (and each step that
+changes the data) draws it again. It's as wide as the table, up to 100 columns, and a cell
+too wide for it is cut short with `…`. In a window too narrow for it beside the grid, it opens
+over the grid, and `Esc` closes it.
+
+### A table step for a column
+
+`T` on a column lists the table steps for it, along the bottom of the screen. A key writes the
+step's line on the command line, with the column in it and the cursor where the rest goes, and
+the line under it says how the step is written; finish it, and `Enter` adds it. With columns
+selected, the step is for all of them (`format revenue, sales `). On `revenue`:
+
+| Key | Table step | Written |
+|-----|------------|---------|
+| `l` | label | `label revenue '█'` |
+| `f` | format | `format revenue █` |
+| `a` | align | `align revenue █` |
+| `s` | style | `style revenue █` |
+| `c` | color | `color revenue █` |
+| `m` | missing | `missing revenue as '█'` |
+| `w` | width | `width revenue █` |
+| `h` | hide | `hide revenue` |
+| `p` | place | `place revenue █` |
+| `o` | spanner over | `spanner '█' over revenue` |
+| `n` | footnote | `footnote '█' on revenue` |
+| `r` | stub (row names) | `stub revenue` |
+| `g` | group by | `group by revenue` |
+| `t` | title | `title '█'` |
+| `T` | show or hide the table | |
+
+`█` is where the cursor is. `Esc`, or any other key, closes the list.
+
+### In the steps panel
 
 The steps panel (`t`) lists the table steps after the steps, under **Table**, numbered `T1`,
 `T2`, and so on, each with its Great Tables call:
@@ -59,22 +106,9 @@ Table
    .fmt_currency(columns=["revenue"], currency="USD", decimals=0)
 ```
 
-`Enter` on a table step shows the table as it is with the table steps up to there, drawn in
-text, of the data's first 20 rows. On `T3`, it's titled "The table (3 table steps)":
-
-```text
-Revenue by region
-┌────────────┬────────────┬────────────┐
-│ region     │    Revenue │      Sales │
-├────────────┼────────────┼────────────┤
-│ West       │    $33,960 │         60 │
-│ East       │    $33,900 │         60 │
-│ South      │    $33,840 │         60 │
-│ North      │    $33,120 │         60 │
-└────────────┴────────────┴────────────┘
-
-Esc close · every row (4)
-```
+`Enter` on a table step shows the table as it is with the table steps up to there. On `T2`, the
+table panel is titled "Table as of T2 (of 3 table steps)", and the revenue isn't in dollars yet.
+`Esc` goes back to the table with all of them.
 
 `Space` turns a table step off or on, `x` removes it, `K` and `J` move it earlier and later
 (among the table steps), and `e` edits its line. `u` undoes each of these, as it does a step.
@@ -292,13 +326,20 @@ the data only, as before.
 
 An agent proposes a table step as it does a step, as a line (`propose_step`), and its preview is
 the table, drawn in text, rather than a diff of the data. In the steps panel, a proposed table
-step is numbered as the table step it would be, `◐ T4`, and `Enter` on it shows the table with
-it, where `a` accepts it and `r` rejects it. Proposals apply in order, steps and table steps
-alike. See [Proposals](41-proposals.qmd).
+step is numbered as the table step it would be, `◐ T4`. `Enter` on it previews it: the table
+panel shows the table with it, titled "Proposed: ..." (with the agent's name), and the header
+says PREVIEW. `a` accepts it, `r` rejects it, and `Esc` goes back to the table without it.
+Proposals apply in order, steps and table steps alike. See [Proposals](41-proposals.qmd).
 
-`steps` lists the table steps too, and `export` saves the table (`what: table`) or a script
-that makes it (`what: python` or `what: r`). With masks on, an agent sees the masked columns'
-values masked in the table, as it does in the data, and can't save the table at all. See
+The agent's `table` tool draws the table as its table steps make it, the agent's and yours, of
+the data's first 20 rows (or `rows`), as the panel does. It's quick enough to call after each
+step. `steps` lists the table steps too, as `T1`, `T2`, and so on, and `export` saves the table
+(`what: table`) or a script that makes it (`what: python` or `what: r`).
+
+With masks on, an agent sees the masked columns' values masked in the table, as it does in the
+data, and can't save the table at all. A table step that doesn't fit the masked values (a
+number format on a masked number, which the agent sees as `•••`) is left out of the agent's
+table, which says so. You see the table as it is. See
 [Privacy and masks](42-privacy-and-masks.qmd).
 
 ## From Python

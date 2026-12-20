@@ -55,8 +55,8 @@ STEP_INTRO = (
 STEP_EXAMPLES = ("sort", "cast", "aggregate", "pivot", "unpivot")
 #: What follows the forms and examples, paragraph by paragraph
 STEP_NOTES = (
-    "What the parts mean: sort's -col (or col desc) is descending. cast's numbers in text "
-    'reads the number in text like "$1,234.50", and or null makes a value that doesn\'t fit '
+    "sort's -col (or col desc) is descending. cast's numbers in text reads the number in "
+    'text like "$1,234.50", and or null makes a value that doesn\'t fit '
     "null (else it's an error). fill down|up gives each null the value above|below it, and "
     "in order of fills in that row order without moving rows. replace cells matches whole "
     "values (read as each column's type), and in regex, $1 in the new text is the first "
@@ -79,9 +79,9 @@ STEP_NOTES = (
     "also say what no line does: mutate {column, sql | expr, position? (0-based, for a new "
     "column)}; filter {sql | expr}; sql {query, table? (the input's name, default df)}; expr "
     "is a Polars expression, like pl.col(\"revenue\") > 0.",
-    "Every step exports to Polars. All but cell edits and polars export to SQL (and dbt) "
-    "too, except steps written with expr, joins and concats of a file that isn't CSV, "
-    "Parquet, or JSON, and steps after a pivot that need its columns.",
+    "Every step exports to Polars, and to SQL (and dbt) but for cell edits, polars and expr "
+    "steps, joins and concats of a file not CSV, Parquet, or JSON, and steps after a pivot "
+    "that need its columns.",
 )
 #: Table steps, introduced (their forms follow) and then explained
 TABLE_INTRO = (
@@ -94,8 +94,7 @@ TABLE_NOTES = (
     "locale apply to the whole table. format's unscaled is for percentages already out of "
     "100; a palette is a list of colors (or one named palette, like 'viridis'), over the "
     "domain (default: the data's range). gt is Great Tables methods on gt, for what no line "
-    "says (gt.tab_options(...), say). export what=table saves the table (.html, .docx, "
-    ".typ, .rtf, .tex, .svg, .pptx, .xlsx, .txt), and what=python or r a script that makes it.",
+    "says (gt.tab_options(...), say).",
 )
 STEP_HELP = " ".join(
     (
@@ -131,7 +130,9 @@ STEP_HELP_FOR_READERS = "\n\n".join(
 
 
 def _obj(properties: dict[str, Any], required: list[str] | None = None) -> dict[str, Any]:
-    return {"type": "object", "properties": properties, "required": required or []}
+    # (No "required" when nothing is: every character here is in each agent's context)
+    schema: dict[str, Any] = {"type": "object", "properties": properties}
+    return schema | {"required": required} if required else schema
 
 
 S, INT, B = {"type": "string"}, {"type": "integer"}, {"type": "boolean"}
@@ -193,7 +194,7 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="propose_step",
-        description="Change data by adding a step. In 'propose' mode the person sees a diff and accepts or rejects it (wait returns the decision). Proposals stack: each is previewed on top of the ones still pending, so you can propose several in a row, each building on the last. In 'auto' mode (where a headless session, with no viewer, starts) it applies. Returns a preview of the effect. note is one line for the person about why: it shows with the step's diff (under its caption, in a demonstration) and is saved with the step in the pipeline file. "
+        description="Change the data, or its table, by adding a step. In 'propose' mode the person sees its preview and accepts or rejects it (wait returns the decision). Proposals stack: each builds on the ones still pending, so you can propose several in a row. In 'auto' mode (where a headless session, with no viewer, starts) it applies. Returns a preview of the effect. note is one line for the person about why, shown with the step and saved with it in the pipeline file. "
         + STEP_HELP,
         inputSchema=_obj({"step": STEP, "sheet": SHEET, "note": S}, ["step"]),
     ),
@@ -201,6 +202,11 @@ TOOLS: list[Tool] = [
         name="wait",
         description="Wait until the person has accepted or rejected your pending proposals (or the one with id proposal), up to timeout seconds (default 60, at most 300). Returns each decision (accepted, rejected, or dropped: a change before it made it fail) and what's still pending.",
         inputSchema=_obj({"proposal": S, "timeout": {"type": "number"}}),
+    ),
+    Tool(
+        name="table",
+        description="The sheet's table as its table steps make it (propose_step's result shows a proposal's), on its first rows (default 20), drawn in text: cheap enough to call after each step. Masked columns stay masked.",
+        inputSchema=_obj({"sheet": SHEET, "rows": INT}),
     ),
     Tool(
         name="steps",
@@ -236,7 +242,7 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="export",
-        description="Write the pipeline (what: pipeline, polars, python, r, sql, dbt, marimo), the data (what: data), or the table its table steps make (what: table, as the path's suffix says). data and table are blocked while masks are active.",
+        description="Write the pipeline (what: pipeline, polars, python, r, sql, dbt, marimo; python and r make the table too), the data (what: data), or the table (what: table, as .html, .docx, .typ, .rtf, .tex, .svg, .pptx, .xlsx, or .txt). data and table are blocked while masks are active.",
         inputSchema=_obj({"path": S, "what": S, "sheet": SHEET}, ["path"]),
     ),
     Tool(
@@ -319,6 +325,7 @@ PARAM_HELP: dict[str, dict[str, tuple[str, Any]]] = {
         "proposal": ("One proposal's id, to wait for it alone (default: all of yours)", None),
         "timeout": ("The most seconds to wait, up to 300", 60),
     },
+    "table": {"rows": ("How many of the data's first rows the table shows", 20)},
     "steps": {
         "action": ("toggle, remove, move, or replace (default: list the steps)", None),
         "step_id": ("The id of the step to change", None),
@@ -417,6 +424,7 @@ TOOL_METHODS = {
     "diff": "diff",
     "get_selection": "get_selection",
     "export": "export",
+    "table": "table",
     "screen": "screen",
     "command": "command",
     "set_policy": "set_policy",
@@ -592,6 +600,8 @@ class SweetMCP:
             return _format_profile(result)
         if name == "propose_step":
             return _format_proposal(result)
+        if name == "table":
+            return _format_table(result)
         if name == "get_selection":
             return result.get("markdown") or "Nothing is selected."
         if name == "screen":
@@ -695,11 +705,16 @@ def _format_profile(r: dict[str, Any]) -> str:
 
 def _format_steps(r: dict[str, Any]) -> str:
     lines = [f"{r['sheet']} steps:"]
-    for n, s in enumerate(r["steps"], 1):
+    numbered = [(str(n), s) for n, s in enumerate(r["steps"], 1)]
+    numbered += [(f"T{n}", s) for n, s in enumerate(r.get("table", []), 1)]
+    for n, s in numbered:
         mark = "" if s.get("enabled", True) else " (disabled)"
         lines.append(f"{n}. [{s['id']}] {s['label']}{mark} — {s['author']}")
     for p in r.get("proposals", []):
-        lines.append(f"proposed [{p['id']}] {p['label']} — {p['author']} (waiting for the person)")
+        stage = "table step " if p.get("stage") == "table" else ""
+        lines.append(
+            f"proposed {stage}[{p['id']}] {p['label']} — {p['author']} (waiting for the person)"
+        )
     return "\n".join(lines) if len(lines) > 1 else f"{r['sheet']}: no steps yet"
 
 
@@ -722,9 +737,26 @@ def _format_proposal(r: dict[str, Any]) -> str:
     text = f"{head}\nEffect: {preview.get('effect') or preview.get('summary', '')}"
     if preview.get("samples"):
         text += "\nExamples: " + _json(preview["samples"])
+    if preview.get("table"):
+        text += "\n" + _drawn(preview)
     if r.get("note"):
         text += f"\n{r['note']}"
     return text
+
+
+def _format_table(r: dict[str, Any]) -> str:
+    n = r["steps"]
+    steps = f"{n} table step{'s' if n != 1 else ''}" if n else "no table steps yet"
+    return f"{r['sheet']}: the table ({steps}), rows 0–{r['rows_shown']}\n{_drawn(r)}"
+
+
+def _drawn(r: dict[str, Any]) -> str:
+    """A table drawn in text, after what of it is masked (and the table steps it's drawn
+    without, for that)."""
+    lines = [f"Masked: {', '.join(r['masked'])}"] if r.get("masked") else []
+    if r.get("left_out"):
+        lines.append("Drawn without (they don't fit masked values): " + "; ".join(r["left_out"]))
+    return "\n".join([*lines, r["table"]])
 
 
 def _format_play(r: dict[str, Any]) -> str:

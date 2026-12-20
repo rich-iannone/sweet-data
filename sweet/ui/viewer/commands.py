@@ -14,7 +14,8 @@ from typing import TYPE_CHECKING
 
 from textual.binding import Binding
 from textual.command import DiscoveryHit, Hit, Hits, Provider
-from textual.markup import escape
+
+from .markup import escape
 
 if TYPE_CHECKING:
     from .app import ViewerApp
@@ -72,8 +73,10 @@ COMMANDS: tuple[Command, ...] = (
     Command("panel.inspector", "Toggle column inspector", "toggle_inspector", "i", "Show statistics for the current column", True),
     Command("panel.overview", "Dataset overview", "overview", "o", "Summary of every column", True),
     Command("panel.steps", "Toggle steps panel", "toggle_steps", "t", "Show, edit, and time-travel through steps", True),
+    Command("panel.table", "Toggle table panel", "toggle_table", None, "Show the table the table steps make, drawn in text (T, then T)"),
     Command("step.new", "New step…", "new_step", "n", "Write a filter, column, SQL, or Polars step (with preview)", True),
     Command("step.line", "Command line…", "command_line", "colon", "Write steps as lines, like filter revenue > 0 (Tab completes verbs and columns)", True, ":"),
+    Command("table.column", "Table step…", "table_menu", "T", "A table step for the column (or the selected columns): a label, a format, a style, ..."),
     Command("preview.accept", "Accept preview", "accept", "a", "Apply the previewed change, or else the oldest proposal waiting"),
     Command("preview.reject", "Reject preview", "reject", "r", "Discard the previewed change, or else the oldest proposal waiting"),
     Command("preview.next_change", "Next change", "next_change", "N", "In a preview, jump to the next changed row"),

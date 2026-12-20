@@ -75,6 +75,10 @@ The fares came in as text.
 `a`. `r` rejects it, and `Esc` goes back to the data, leaving it to wait. In the steps panel, `a`
 and `r` decide the highlighted proposal without a preview.
 
+A table step's proposal, numbered `◐ T1` and so on, changes the table rather than the data, so
+its preview is the table with it, in the table panel beside the grid. `a`, `r`, and `Esc` work
+as they do for a diff. See [Tables](27-tables.qmd).
+
 ## One on top of another
 
 Each proposal is checked, and previewed, on top of the ones before it. The filter above works only

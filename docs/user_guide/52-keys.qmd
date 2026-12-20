@@ -37,6 +37,7 @@ See [Moving around](12-moving-around.qmd).
 | `i` | Show or hide the inspector, for the column under the cursor |
 | `o` | The overview, of every column |
 | `t` | Show or hide the steps panel |
+| `T`, then `T` | Show or hide the table panel, with the table the table steps make |
 | `s`, `S` | Sort by the column, ascending or descending (again to stop) |
 | `c` | Clear the sort |
 | `/` | Find values in the sheet (or the selected columns) |
@@ -68,6 +69,25 @@ Each change is a step (see [Editing in steps](20-editing-in-steps.qmd)). Some ap
 | `D` | Remove duplicate rows | previewed |
 | `n` | A new step, written in SQL or Polars | previewed |
 | `:` | Steps written as lines, or a row number to go to | at once |
+| `T` | A table step for the column (or the selected columns), chosen from a list | at once |
+:::
+
+## After `T`
+
+Each key writes its table step on the command line, for the column under the cursor (or the
+selected columns), with the cursor where the rest goes. See [Tables](27-tables.qmd).
+
+::: {.sw-keys}
+| Key | Table step | Key | Table step |
+|-----|------------|-----|------------|
+| `l` | A label for the column | `h` | Hide the columns |
+| `f` | A format: number, currency, percent, date | `p` | Place the columns first, last, or after one |
+| `a` | Align left, center, or right | `o` | A spanner over the columns |
+| `s` | A style: bold, italic, a color, a fill | `n` | A footnote on the columns |
+| `c` | Color the cells by their values | `r` | The stub: the column as the rows' names |
+| `m` | What missing values show as | `g` | Group the rows by the column |
+| `w` | The column's width | `t` | The table's title |
+| `T` | Show or hide the table panel | `Esc` | Close the list |
 :::
 
 ## Previews and history
@@ -78,7 +98,7 @@ Each change is a step (see [Editing in steps](20-editing-in-steps.qmd)). Some ap
 | `a` | Accept the preview, or else the oldest proposal waiting |
 | `r` | Reject the preview, or else the oldest proposal waiting |
 | `N` | In a preview, go to the next row it changes |
-| `Esc` | Leave a preview, or the data as it was at an earlier step |
+| `Esc` | Leave a preview, the data as it was at an earlier step, or the table as of a table step |
 | `u` | Undo the last change |
 | `U` | Redo it |
 :::
@@ -142,7 +162,7 @@ See [Live data](50-live-data.qmd).
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `Enter` | Show the data as it was after the step (or preview a proposal) |
+| `Enter` | Show the data as it was after the step, or the table as of a table step (or preview a proposal) |
 | `Space` | Turn the step off, or on again |
 | `x`, `Delete`, or `Backspace` | Remove the step |
 | `K`, `J` (or `Shift+↑`, `Shift+↓`) | Move the step earlier, or later |

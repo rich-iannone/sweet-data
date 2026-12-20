@@ -506,6 +506,40 @@ def test_an_agents_table_proposal(session):
     assert [s["label"] for s in session.steps()["table"]] == ["title 'People'"]
 
 
+async def test_the_table_tool(session):
+    """MCP's `table` draws the table its table steps make, masked; `steps` lists them as T1,
+    T2, ..., and a table step's proposal comes back with the table."""
+    from sweet.session.mcp import LocalBackend, SweetMCP
+
+    mcp = SweetMCP(LocalBackend(session, AGENT))
+
+    async def call(name, **args):
+        return (await mcp.call_tool(name, args))[0].text
+
+    assert (await call("table")).startswith("people: the table (no table steps yet), rows 0–3")
+    session.propose_step("title 'People'")
+    session.propose_step("format amount currency USD")
+    session.set_policy(mask="ssn", mode="propose")
+    table = await call("table", rows=2)
+    assert table.startswith("people: the table (2 table steps), rows 0–2\nMasked: ssn\n")
+    assert "People" in table and "$10.00" in table and "Cy" not in table
+    assert not any(v in table for v in SSNS)
+    proposal = await call("propose_step", step="label amount 'Amount'")
+    assert proposal.startswith("Proposed: label amount 'Amount'")
+    assert "Effect: changes how the table looks, not the data\nMasked: ssn\n" in proposal
+    assert "Amount" in proposal and not any(v in proposal for v in SSNS)
+    steps = await call("steps")
+    assert "\nT1. [" in steps and "] title 'People' — human" in steps
+    assert "\nT2. [" in steps and "proposed table step [" in steps
+    # With a number masked as text, its format doesn't fit: the table is drawn without it
+    session.set_policy(mask="amount")
+    table = await call("table")
+    assert "Masked: amount, ssn\nDrawn without (they don't fit masked values): " in table
+    assert "format amount currency USD" in table and "$10.00" not in table
+    screen = await call("screen")
+    assert not any(v in screen for v in SSNS)
+
+
 def test_export_the_table_and_its_scripts(session, tmp_path):
     session.propose_step("title 'People'")
     session.export(str(tmp_path / "t.html"), what="table")
