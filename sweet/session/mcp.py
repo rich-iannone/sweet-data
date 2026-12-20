@@ -39,7 +39,7 @@ from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
 from ..core.policy import Policy, PolicyError
 from ..core.session import ControlError, Session, SessionError
-from ..core.text_form import FORMS
+from ..core.text_form import FORMS, TABLE_FORMS
 from .client import RemoteError, SessionClient
 from .launch import NAMES, LaunchError, open_pane, viewer_command
 from .registry import find_session, list_sessions
@@ -83,6 +83,20 @@ STEP_NOTES = (
     "too, except steps written with expr, joins and concats of a file that isn't CSV, "
     "Parquet, or JSON, and steps after a pivot that need its columns.",
 )
+#: Table steps, introduced (their forms follow) and then explained
+TABLE_INTRO = (
+    "Table steps say how the data is shown as a table (with Great Tables), and leave the "
+    "data as it is: each previews as the table, drawn in text. Their forms:"
+)
+TABLE_EXAMPLES = ("format", "color", "style")
+TABLE_NOTES = (
+    "Table steps apply in order, after the data steps, to their result. stub, group, and "
+    "locale apply to the whole table. format's unscaled is for percentages already out of "
+    "100; a palette is a list of colors (or one named palette, like 'viridis'), over the "
+    "domain (default: the data's range). gt is Great Tables methods on gt, for what no line "
+    "says (gt.tab_options(...), say). export what=table saves the table (.html, .docx, "
+    ".typ, .rtf, .tex, .svg, .pptx, .xlsx, .txt), and what=python or r a script that makes it.",
+)
 STEP_HELP = " ".join(
     (
         STEP_INTRO,
@@ -91,6 +105,12 @@ STEP_HELP = " ".join(
         + "; ".join(FORMS[kind][1] for kind in STEP_EXAMPLES)
         + ".",
         *STEP_NOTES,
+        TABLE_INTRO,
+        "; ".join(form for form, _ in TABLE_FORMS.values())
+        + ". Examples: "
+        + "; ".join(TABLE_FORMS[kind][1] for kind in TABLE_EXAMPLES)
+        + ".",
+        *TABLE_NOTES,
     )
 )
 #: STEP_HELP as the docs site's reference shows it: its forms and examples listed, as code
@@ -101,6 +121,11 @@ STEP_HELP_FOR_READERS = "\n\n".join(
         "Examples:",
         "\n".join(f"- `{FORMS[kind][1]}`" for kind in STEP_EXAMPLES),
         *STEP_NOTES,
+        TABLE_INTRO,
+        "\n".join(f"- `{form}`" for form, _ in TABLE_FORMS.values()),
+        "Examples:",
+        "\n".join(f"- `{TABLE_FORMS[kind][1]}`" for kind in TABLE_EXAMPLES),
+        *TABLE_NOTES,
     )
 )
 
@@ -179,7 +204,7 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="steps",
-        description="List a sheet's steps and pending proposals. With action (toggle/remove/move/replace) and step_id, change an existing step ('auto' mode only).",
+        description="List a sheet's steps, its table steps, and pending proposals. With action (toggle/remove/move/replace) and step_id, change an existing step or table step ('auto' mode only); move's index counts within its own list.",
         inputSchema=_obj(
             {"sheet": SHEET, "action": S, "step_id": S, "index": INT, "step": STEP}
         ),
@@ -211,7 +236,7 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="export",
-        description="Write the pipeline (what: pipeline, polars, sql, dbt, marimo) or the data (what: data; blocked while masks are active).",
+        description="Write the pipeline (what: pipeline, polars, python, r, sql, dbt, marimo), the data (what: data), or the table its table steps make (what: table, as the path's suffix says). data and table are blocked while masks are active.",
         inputSchema=_obj({"path": S, "what": S, "sheet": SHEET}, ["path"]),
     ),
     Tool(
@@ -313,7 +338,10 @@ PARAM_HELP: dict[str, dict[str, tuple[str, Any]]] = {
     },
     "export": {
         "path": ("The file to write", None),
-        "what": ("data, or the pipeline as pipeline, polars, sql, dbt, or marimo", "data"),
+        "what": (
+            "data, table, or the pipeline as pipeline, polars, python, r, sql, dbt, or marimo",
+            "data",
+        ),
     },
     "command": {"id": ("The command's id, like view.sort_ascending", None)},
     "set_policy": {
