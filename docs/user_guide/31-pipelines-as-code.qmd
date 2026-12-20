@@ -51,7 +51,8 @@ df = df.filter(pl.sql_expr("region = 'West'"))
 df = df.group_by(["month"]).agg([pl.sql_expr("sum(revenue)").alias("revenue")]).sort(["month"], nulls_last=True)
 ```
 
-Each step is a comment with its line, then its code, and at the end `df` holds the result.
+Each step is a comment with its line (and its note, if it has one), then its code, and at the
+end `df` holds the result.
 Polars is the usual target (`--to polars` can be left out), and every step can be written as
 Polars.
 
@@ -77,8 +78,10 @@ values as the steps do in Sweet, in the same order.
 A few steps have no SQL form: edits to cells, inserted and deleted rows, which go by the rows'
 places; and Polars steps, and filters and columns written in Polars. `sweet compile` says which,
 and for those, compile to Polars instead. Some steps need to know the data's columns to be
-written as SQL (a `dedupe` of whole rows, say), which a pipeline that Sweet saved has in its
-`schema`.
+written as SQL (a `split` or a `combine`, whose new columns go where the old ones were, say),
+which a pipeline that Sweet saved has in its `schema`.
+
+A step's `note:` goes above its code as a comment, in each of them.
 
 ## A dbt model
 
