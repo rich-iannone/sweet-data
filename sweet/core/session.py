@@ -50,6 +50,8 @@ from .workspace import Workspace
 
 EventListener = Callable[[str, dict[str, Any]], None]
 
+AUDIT_FILE = "audit.jsonl"  # (Beside .sweet/policy.yaml)
+
 
 class SessionError(Exception):
     """A request couldn't be carried out."""
@@ -97,6 +99,8 @@ class Session:
     ) -> None:
         self.workspace = workspace or Workspace()
         self.policy = policy or Policy()
+        if self.policy.path is not None:  # (A project with a policy keeps its audit log)
+            self.workspace.audit.keep(self.policy.path.parent / AUDIT_FILE)
         self.ui = ui
         self.name = name
         self.highlights: dict[str, Highlight] = {}
