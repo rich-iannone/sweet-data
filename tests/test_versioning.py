@@ -331,3 +331,57 @@ class TestWorkspaceVersioning:
         ws = Workspace()
         with pytest.raises(ValueError):
             ws.commit("no data")
+
+
+# ---------------------------------------------------------------------------
+# Commits kept in a folder
+# ---------------------------------------------------------------------------
+
+
+class TestKeptCommits:
+    def test_commits_last_between_stores(self, tmp_path):
+        store = VersionStore(tmp_path / "commits")
+        first = store.commit(SAMPLE_DF, "data", "first")
+        store.commit(MODIFIED_DF, "data", "second")
+        again = VersionStore(tmp_path / "commits")
+        assert [c.message for c in again.log()] == ["second", "first"]
+        assert again.log()[0].parent_id == first.id
+        assert again.checkout(first.id).equals(SAMPLE_DF)
+        assert again.log()[0].shape == (4, 3) and again.log()[0].schema["id"] == "Int64"
+
+    def test_the_same_data_is_kept_once(self, tmp_path):
+        store = VersionStore(tmp_path)
+        store.commit(SAMPLE_DF, "data", "one")
+        store.commit(SAMPLE_DF.clone(), "data", "two")
+        assert len(list(tmp_path.glob("*.parquet"))) == 1
+        assert len(VersionStore(tmp_path).log()) == 2
+
+    def test_the_hash_is_the_same_from_run_to_run(self):
+        from sweet.core.versioning import _hash_dataframe
+
+        assert _hash_dataframe(SAMPLE_DF) == _hash_dataframe(SAMPLE_DF.clone())
+        assert _hash_dataframe(SAMPLE_DF) != _hash_dataframe(MODIFIED_DF)
+        nested = pl.DataFrame({"x": [[1, 2], [3]]})
+        assert _hash_dataframe(nested) == _hash_dataframe(nested.clone())
+
+    def test_a_broken_log_says_where(self, tmp_path):
+        (tmp_path / "log.jsonl").write_text('{"id": "x"}\n')
+        with pytest.raises(ValueError, match="line 1, isn't a commit"):
+            VersionStore(tmp_path)
+
+    def test_commits_beside_a_file(self, tmp_path):
+        from sweet.core.versioning import commits_beside
+
+        assert commits_beside(tmp_path / "sales.csv") == tmp_path / ".sweet" / "commits" / "sales.csv"
+
+    def test_a_workspace_keeps_them(self, tmp_path):
+        from sweet.core.workspace import Workspace
+
+        ws = Workspace()
+        ws.load_df(SAMPLE_DF, name="data")
+        ws.keep_commits(tmp_path).commit("baseline")
+        ws2 = Workspace()
+        ws2.load_df(MODIFIED_DF, name="data")
+        ws2.keep_commits(tmp_path)
+        assert [e["message"] for e in ws2.version_log()] == ["baseline"]
+        assert ws2.diff()["rows_modified"] == 1
