@@ -113,8 +113,8 @@ shell, in an agent's proposal, and in Python.
 
 Open your data in one pane and your agent (Claude Code, Cursor, or any MCP client) in
 another, or ask the agent to open it beside itself. `sweet mcp` attaches it to the viewer
-you're looking at, so you see each row it reads and each cell it points at, and nothing it
-suggests touches your data until you accept it.
+you're looking at, so you see the rows and cells it points at, each with its note, and nothing
+it suggests touches your data until you accept it.
 
 ```{=html}
 <div class="sw-screen" data-src="assets/termshow/agent-review.termshow.json"></div>
@@ -162,14 +162,15 @@ update as they arrive, and your steps apply to the new rows as well. `Space` fre
 and catches up again, and `A` adds an alert, a SQL condition every new row should meet.
 
 ```{=html}
-<div class="sw-screen" data-src="assets/termshow/live.termshow.json" data-poster="23.6"></div>
+<div class="sw-screen" data-src="assets/termshow/live.termshow.json" data-poster="21.5"></div>
 ```
 
 [Live data →](user_guide/50-live-data.qmd){.sw-more}
 
 ## Pipelines, and the shell {.sw-heading data-eyebrow="Shell"}
 
-Press `p` and the steps become a `.sweet.yaml` file, each one the line you'd write at `:`. Run
+Press `p` and the steps become a `.sweet.yaml` file, each one the line you'd write at `:` (but
+a cell you typed over, which has none). Run
 it again on new data, turn it into Polars, SQL, a dbt model, or a marimo notebook, or check
 what it changed, with no viewer at all.
 
