@@ -1,0 +1,148 @@
+title: "R4, PR 1: frequency and pivot sheets"
+summary: >
+  `#` on a column makes a frequency sheet: its values, how many rows have each, and what
+  percent of the rows that is, the most common first (or, with columns selected, each
+  combination of their values). `W` opens the pivot builder, which makes a pivot sheet: a row
+  for each value of some columns, a column for each value of another, and the rows counted (or
+  a column's values combined) in the cells. Each is a branch of the sheet it came from, with a
+  `count` or `pivot` step on the end, and it knows that sheet: `f` on one of its rows (or a
+  pivot's cell) filters the sheet it came from to the rows behind it, and `!` to all the
+  others. A second filter from the same sheet takes the place of the first, so looking at one
+  value and then another doesn't pile up filters. `count` is a step of its own too, for the
+  command line and pipelines, and agents in auto mode get `sheet.count` and `sheet.pivot`.
+  Before, `#` and `W` did nothing.
+base: main
+data: data.py
+
+scenes:
+  - id: count
+    title: "`#` on a column: a frequency sheet"
+    note: >
+      400 support tickets. On the kind column, `#` counts its values, in a new sheet, and `f`
+      on one of them goes back to the tickets, filtered to it.
+    size: [110, 30]
+    open: [tickets.csv]
+    compare: true
+    steps:
+      - press: right right right
+        still: false
+      - press: number_sign
+        caption: >
+          `#` on kind makes the sheet tickets_kind_count: each kind, how many tickets have it,
+          and what percent that is, the most common first. The top bar says where it came
+          from. Before, `#` did nothing
+        highlight:
+          - match: "tickets_kind_count"
+          - match: "from tickets · f or ! filters tickets"
+      - press: down
+        still: false
+      - press: f
+        compare: false
+        caption: >
+          `f` on shipping goes back to tickets, filtered to its 81 tickets by a new step,
+          which `u` undoes. The frequency sheet stays as it was
+        highlight:
+          - match: "filter kind = 'shipping'"
+          - match: "81 rows"
+
+  - id: rows
+    title: Selected rows, and one filter at a time
+    note: >
+      The same frequency sheet. With rows selected, `!` filters the tickets to all the other
+      kinds, and the filter takes the place of the one `f` made before.
+    size: [110, 30]
+    open: [tickets.csv]
+    steps:
+      - press: right right right number_sign down f
+        still: false
+      - press: right_square_bracket
+        caption: >
+          `]` goes back to the frequency sheet, which still has every kind on it; the
+          filter is a step of tickets
+        highlight:
+          - match: "tickets_kind_count"
+      - press: down down down shift+down
+        caption: >
+          Shift+↓ selects the refund and bug rows
+        highlight:
+          - match: "refund"
+          - match: "bug"
+      - press: exclamation_mark
+        caption: >
+          `!` filters the tickets to all the other kinds. It takes the place of the shipping
+          filter, rather than adding to it, so there's one step: 321 tickets, not none
+        highlight:
+          - match: "filter kind not in \\('refund', 'bug'\\)"
+          - match: "321 rows"
+          - match: "1 step"
+      - press: u t
+        caption: >
+          `u` undoes it, and the shipping filter is back, as the steps panel (`t`) shows
+        highlight:
+          - match: "filter kind = 'shipping'"
+          - match: "81 rows"
+
+  - id: columns
+    title: Counting combinations
+    note: >
+      With two columns selected, `#` counts each combination of their values, and `f` filters
+      on both.
+    size: [110, 30]
+    open: [tickets.csv]
+    compare: true
+    steps:
+      - press: right right right shift+right
+        still: false
+      - press: number_sign
+        caption: >
+          `#` with kind and priority selected counts each kind and priority together, in
+          tickets_kind_priority_count. Before, `#` did nothing
+        highlight:
+          - match: "tickets_kind_priority_count"
+      - press: f
+        compare: false
+        caption: >
+          `f` on the first row filters the tickets on both columns: the 69 normal login
+          tickets
+        highlight:
+          - match: "filter kind = 'login' and priority ="
+          - match: "69 rows"
+
+  - id: pivot
+    title: "`W`: the pivot builder, and a pivot sheet"
+    note: >
+      With kind and priority selected, `W` on priority opens the pivot builder, with a row
+      for each kind and a column for each priority. It makes the pivot sheet, and `f` on a
+      cell goes back to the tickets counted there.
+    size: [110, 32]
+    open: [tickets.csv]
+    compare: true
+    steps:
+      - press: right right right shift+right
+        still: false
+      - press: W
+        caption: >
+          `W` opens the pivot builder: a row for each kind (the other column selected), a
+          column for each priority (the cursor's), and the rows counted in the cells. The line
+          under the lists is the step it makes. Before, `W` did nothing
+        highlight:
+          - match: "Pivot tickets into a new sheet"
+          - match: "pivot kind by priority: count\\(\\)"
+      - press: ctrl+s
+        compare: false
+        caption: >
+          Ctrl+S makes the sheet tickets_priority_pivot: the tickets of each kind, counted by
+          priority. The eight with no priority are left out
+        highlight:
+          - match: "tickets_priority_pivot"
+          - match: "billing"
+      - press: right right right right
+        still: false
+      - press: f
+        compare: false
+        caption: >
+          `f` on billing's urgent cell filters the tickets by its row and its column: the four
+          tickets counted there
+        highlight:
+          - match: "filter kind = 'billing' and priority ="
+          - match: "4 rows"
