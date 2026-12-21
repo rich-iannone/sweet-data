@@ -67,6 +67,10 @@ A step can also have a `note:`, which says why it's there; `enabled: false`, for
 turned off; and `author:`, for a step an agent made. Each `id` names its step, and a file you
 write by hand can leave them out.
 
+A pipeline with a plugin's steps (or of a file a plugin reads) has `requires:`: the plugin's
+package, and the versions of it the pipeline needs. A Sweet without it says what to install
+(see [Plugins](53-plugins.qmd#pipelines-that-need-a-plugin)).
+
 A pipeline can keep two more things of the sheet's: its table steps, under `table:` (see
 [Tables](27-tables.qmd)), and its plot, under `plot:`, for `sweet run` to draw again (see
 [Plots](18-plots.qmd)). A file with table steps is version 3, and one with a plot version 4.
