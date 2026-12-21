@@ -70,7 +70,7 @@ from .commands import COMMANDS, COMMANDS_BY_ID, SweetCommands, bindings
 from .data_view import DataView, format_value, short_type
 from .find import FindBar
 from .footer import Footer
-from .forms import CastForm, DedupeForm, FillForm, suggest_cast, suggest_type
+from .forms import CastForm, DedupeForm, FillForm, PivotForm, suggest_cast, suggest_type
 from .markup import escape
 from .panels import (
     ConfirmScreen,
@@ -160,7 +160,8 @@ class ViewerApp(App):
          "column.drop", "history.undo", "history.redo", "step.new", "row.insert_below",
          "row.insert_above", "row.delete", "row.dedupe", "column.add", "column.rename",
          "column.cast", "column.fill", "column.move_left", "column.move_right",
-         "column.move_first", "column.move_last", "sheet.new", "step.line"}
+         "column.move_first", "column.move_last", "sheet.new", "sheet.count", "sheet.pivot",
+         "step.line"}
     )  # fmt: skip
     #: Rows a key deletes, sets, clears, copies, or pastes at most (more is a job for a
     #: step, or for saving the data)
@@ -655,6 +656,9 @@ class ViewerApp(App):
         if view is None:
             return
         where = _source_where(self.workspace._sources.get(view.sheet, {}), view.sheet)
+        source = self.workspace.derived_from(view.sheet)
+        if source is not None:  # (A frequency or pivot sheet)
+            where = f"from {source} · f or ! filters {source}"
         rows = view.known_row_count
         shape = f"{rows:,}" if rows is not None else "counting…"
         mode = "lazy" if view.is_lazy else "in memory"
@@ -967,6 +971,9 @@ class ViewerApp(App):
         row = self.grid.current_row()
         if self.view is None or column is None or row is None:
             return
+        if self.workspace.derived_from(self.view.sheet) is not None:
+            self._drill_down(exclude)  # (A frequency or pivot sheet filters its sheet)
+            return
         self._filter_on(column, row.get(column), exclude=exclude)
 
     def _filter_on(self, column: str, value: Any, *, exclude: bool = False) -> None:
@@ -980,6 +987,104 @@ class ViewerApp(App):
 
     def on_inspector_filter_requested(self, event: Inspector.FilterRequested) -> None:
         self._filter_on(event.column, event.value)
+
+    # -- frequency and pivot sheets ----------------------------------------------------
+
+    def action_count_values(self) -> None:
+        """A frequency sheet: the values of the column (or of the selected columns, each
+        combination), and how many rows have each."""
+        view = self.view
+        if view is None or self.grid.current_column is None or not self._require_live():
+            return
+        columns = self._selected_columns()
+        named = "_".join(columns) if len(columns) <= 2 else "values"
+        made = self._derive(Step("count", {"columns": columns}), f"{view.sheet}_{named}_count")
+        if made is not None:
+            counted = columns[0] if len(columns) == 1 else f"{len(columns)} columns"
+            self.notify(
+                f"[b]{escape(made)}[/b]: the values of {escape(counted)}, counted · f or ! "
+                f"on a row filters {escape(view.sheet)} by it",
+                timeout=8,
+            )
+
+    def action_pivot(self) -> None:
+        """The pivot builder, which makes a pivot sheet."""
+        view = self.view
+        column = self.grid.current_column
+        if view is None or column is None or not self._require_live():
+            return
+        rows = [c for c in self._selected_columns() if c != column]
+        source = view.sheet
+
+        def make(step: Step) -> str | None:
+            # (Made here, so a pivot that fails says why in the form)
+            return self.workspace.derive_sheet(
+                step, sheet_name=source, name=f"{source}_{step.params['on']}_pivot"
+            )
+
+        def done(result: tuple[Step, str] | None) -> None:
+            if result is None:
+                return
+            self._show_derived(result[1])
+            self.notify(
+                f"[b]{escape(result[1])}[/b]: {escape(result[0].label)} · f or ! on a cell "
+                f"filters {escape(source)} by its row (and column)",
+                timeout=8,
+            )
+
+        columns = list(self.grid.columns)
+        self.push_screen(PivotForm(source, columns, make, on=column, rows=rows), done)
+
+    def _derive(self, step: Step, name: str) -> str | None:
+        """Make a sheet of what `step` makes of this one (see `Workspace.derive_sheet`) and
+        show it; its name, or None if the step fails (saying why)."""
+        try:
+            made = self.workspace.derive_sheet(step, sheet_name=self.view.sheet, name=name)
+        except (StepError, ValueError) as e:
+            self.notify(str(e), severity="error", timeout=8)
+            return None
+        self._show_derived(made)
+        return made
+
+    def _show_derived(self, name: str) -> None:
+        self._saved[name] = ()  # (Its steps are saved nowhere yet)
+        self._add_sheet_view(name)
+        self.grid.focus()
+
+    def _drill_down(self, exclude: bool) -> None:
+        """f (or !) on a frequency or pivot sheet: filter the sheet it came from to the rows
+        behind the row under the cursor, or the selected rows (or to all the others)."""
+        if not self._require_live():
+            return
+        sheet = self.view.sheet
+        source = self.workspace.derived_from(sheet)
+        target = self.views.get(source)
+        if target is None:
+            return
+        if target.at_step is not None:
+            self.notify(f"{source} shows an earlier step: Esc there goes back to its live data")
+            return
+        grid = self.grid
+        r0, r1, _, _ = grid.selection
+        count = min(r1 + 1, grid.total_rows) - r0
+        if count > self.MAX_ROWS:
+            self.notify(
+                f"That's {count:,} rows; filter {source} by at most {self.MAX_ROWS:,} at once",
+                severity="warning",
+            )
+            return
+        rows = self.view.fetch(r0, count).to_dicts()
+        try:
+            step = self.workspace.drill_down(
+                sheet, rows, column=grid.current_column, exclude=exclude
+            )
+        except (StepError, ValueError) as e:
+            self.notify(str(e), severity="error", timeout=8)
+            return
+        target.invalidate()
+        self.show_sheet(source)
+        self.grid.move_cursor(row=0)
+        self.notify(f"[b]{escape(source)}[/b]: {escape(step.label)} · u undoes it")
 
     # -- editing cells, rows, and columns ----------------------------------------------
 
