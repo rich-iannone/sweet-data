@@ -17,10 +17,15 @@ A plugin that fails to load is left out, and why is kept: `sweet plugins list` a
 before it failed is taken back. A plugin says which Sweets it works with as a dependency of
 its package (`sweet-data>=0.31`): one that needs another Sweet isn't imported.
 `SWEET_PLUGINS=0` loads none.
+
+Some plugins come with Sweet (`BUILTINS`, in `sweet.builtins`): they're written with the
+same API, load first (with `SWEET_PLUGINS=0`, too), and a pipeline that uses one needs only
+Sweet.
 """
 
 from __future__ import annotations
 
+import importlib
 import os
 import re
 import sys
@@ -38,10 +43,17 @@ from .steps import StepError
 #: The entry point group plugins are found by
 GROUP = "sweet.plugins"
 
+#: The plugins that come with Sweet: {name: module}
+BUILTINS = {
+    "huggingface": "sweet.builtins.huggingface",
+    "kaggle": "sweet.builtins.kaggle",
+}
+
 #: What each registry's things are called in a plugin's list (by the registry's kind)
 WHAT = {
     "step type": "steps",
     "reader": "readers",
+    "source": "sources",
     "writer": "writers",
     "exporter": "exporters",
     "panel": "panels",
@@ -72,6 +84,7 @@ class Plugin:
         error: Why it failed to load.
         where: The file and line in the plugin it failed at.
         hint: What to do about it.
+        builtin: Whether it comes with Sweet (`BUILTINS`).
     """
 
     name: str
@@ -82,6 +95,7 @@ class Plugin:
     error: str = ""
     where: str = ""
     hint: str = ""
+    builtin: bool = False
 
     @property
     def loaded(self) -> bool:
@@ -107,6 +121,8 @@ class Plugin:
             "state": self.state,
             "adds": self.adds(),
         }
+        if self.builtin:
+            d["builtin"] = True
         for key in ("error", "where", "hint"):
             if getattr(self, key):
                 d[key] = getattr(self, key)
@@ -127,7 +143,8 @@ def entry_points() -> list[metadata.EntryPoint]:
 
 
 def load() -> list[Plugin]:
-    """Load the installed plugins, once: what each registers as it's imported is its.
+    """Load Sweet's own plugins and the installed ones, once: what each registers as it's
+    imported is its.
 
     A registry's first read calls this, so it needn't be called; it returns the plugins,
     loaded or not.
@@ -141,6 +158,8 @@ def load() -> list[Plugin]:
         _BUSY = True
         try:
             _PLUGINS.clear()
+            for name, module in BUILTINS.items():
+                _PLUGINS[name] = _load_builtin(name, module)
             for ep in entry_points():
                 plugin = _plugin(ep)
                 if plugin.name in _PLUGINS:
@@ -177,7 +196,9 @@ def owner_of(module: str) -> str | None:
     one loading, else (outside Sweet) the module's package. None for Sweet's own."""
     top = module.partition(".")[0]
     if top == "sweet":
-        return registry.loading
+        # (One of Sweet's plugins is its, even imported before the plugins load)
+        builtin = next((n for n, m in BUILTINS.items() if m == module), None)
+        return builtin or registry.loading
     try:
         eps = entry_points()
     except Exception:
@@ -190,10 +211,10 @@ def owner_of(module: str) -> str | None:
 
 def reset() -> None:
     """Take back what the plugins registered, and forget them (and their modules), so the
-    next registry read finds and loads them again. (For tests.)"""
+    next registry read finds and loads them again (Sweet's own are reloaded). (For tests.)"""
     global _EPS
     with _LOCK:
-        names = set(_PLUGINS) | {ep.name for ep in _EPS or []}
+        names = set(_PLUGINS) | {ep.name for ep in _EPS or []} | set(BUILTINS)
         for reg in list(registry.REGISTRIES):
             for name in names:
                 reg.unregister_owner(name)
@@ -220,6 +241,29 @@ def _plugin(ep: metadata.EntryPoint) -> Plugin:
         dist=dist.metadata["Name"] if dist is not None else None,
         version=dist.version if dist is not None else None,
     )
+
+
+def _load_builtin(name: str, module: str) -> Plugin:
+    from sweet import __version__
+
+    plugin = Plugin(name, module, "sweet-data", __version__, state="loaded", builtin=True)
+    registry.loading = name
+    try:
+        imported = sys.modules.get(module)
+        if imported is None:
+            importlib.import_module(module)
+        elif not any(name in reg._owners.values() for reg in registry.REGISTRIES):
+            importlib.reload(imported)  # (What it registered was taken back by `reset`)
+    except Exception as e:
+        for reg in list(registry.REGISTRIES):
+            reg.unregister_owner(name)
+        plugin.state = "failed"
+        plugin.error = _first_line(e)
+        plugin.where = _where(e)
+        plugin.hint = "It's a bug in Sweet: please report it"
+    finally:
+        registry.loading = None
+    return plugin
 
 
 def _load_one(ep: metadata.EntryPoint, plugin: Plugin) -> None:
@@ -371,13 +415,15 @@ def requires_of(kinds: list[str], formats: list[str]) -> dict[str, str]:
     versions installed as the least they need ({package: ">=version"})."""
     from .io import READERS
     from .steps import STEP_TYPES
+    from .table_sets import SOURCES
 
     load()
     out: dict[str, str] = {}
-    owners = [STEP_TYPES.owner(k) for k in kinds] + [READERS.owner(f) for f in formats]
+    owners = [STEP_TYPES.owner(k) for k in kinds]
+    owners += [SOURCES.owner(f) if f in SOURCES else READERS.owner(f) for f in formats]
     for owner in owners:
         plugin = _PLUGINS.get(owner or "")
-        if plugin and plugin.dist and plugin.version:
+        if plugin and plugin.dist and plugin.version and not plugin.builtin:
             out[plugin.dist] = f">={plugin.version}"
     return out
 
@@ -479,13 +525,24 @@ def check(plugin: Plugin) -> Checkup:
     from .steps import STEP_TYPES, StepType
 
     found = Checkup(plugin)
-    ep = next((e for e in entry_points() if e.name == plugin.name), None)
+    ep = None
+    if not plugin.builtin:
+        ep = next((e for e in entry_points() if e.name == plugin.name), None)
     dist = getattr(ep, "dist", None)
     for req in _requirements(dist):
         if not _installed(req.name):
             found.problems.append(
                 f"It needs {req.name}{req.specifier}, which isn't installed "
                 f"(pip install {_quote(str(req.name) + str(req.specifier))})"
+            )
+    if plugin.builtin and plugin.loaded:
+        # (What one of Sweet's plugins needs, Sweet has as an extra)
+        module = sys.modules.get(plugin.target)
+        missing = [n for n in getattr(module, "NEEDS", ()) if not _installed(n)]
+        if missing:
+            found.notes.append(
+                f"It needs {', '.join(missing)}, which isn't installed: pip install "
+                f"'sweet-data[{module.EXTRA}]'"
             )
     if plugin.state == "off":
         found.notes.append("Plugins are off (SWEET_PLUGINS=0)")
@@ -504,7 +561,7 @@ def check(plugin: Plugin) -> Checkup:
     if not adds:
         found.problems.append(
             f"It adds nothing: importing {plugin.target} registered no step type, reader, "
-            "writer, exporter, panel, or stream source (with sweet.plugin's decorators)"
+            "source, writer, exporter, panel, or stream source (with sweet.plugin's decorators)"
         )
     for kind in adds.get("steps", []):
         step_type = STEP_TYPES.get(kind)
