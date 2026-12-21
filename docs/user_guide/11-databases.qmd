@@ -70,6 +70,18 @@ ORDER BY orders DESC
 
 A pipeline saved from that sheet remembers the query, so `sweet run` runs it again.
 
+## Mock clinical studies
+
+A mock clinical study, made by trialforge (an extra, `sweet-data[trialforge]`), opens as a
+database does, with a sheet for each of its datasets, ADaM first, then SDTM:
+
+```bash
+sweet 'trialforge://parallel_continuous?seed=1'
+```
+
+**Query database…** runs DuckDB's SQL over its datasets. See
+[Clinical tables](28-clinical-tables.qmd), which makes the study's demographics table.
+
 ## In the shell
 
 The commands that read files read databases too. Name the table with `--table`:
