@@ -41,6 +41,7 @@ See [Moving around](12-moving-around.qmd).
 | `V` | Show or hide the rules panel: which of the sheet's data quality rules hold, and what a preview does to them |
 | `P` | Plot the column (or the two selected columns): a histogram, a scatter plot, or a line chart |
 | `P`, then `P` | Show or hide the plot panel, with the sheet's plot |
+| `I` | Show or hide a plugin's panel (choosing which, if plugins add more than one) |
 | `B` | Open the HTML view: the sheet, its steps, its table, and its plot in your browser, following the viewer |
 | `s`, `S` | Sort by the column, ascending or descending (again to stop) |
 | `c` | Clear the sort |
