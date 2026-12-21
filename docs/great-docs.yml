@@ -69,13 +69,13 @@ cli:
   sections:
     - title: Looking at data
       desc: Print a table, its profile, or a query's result, with no viewer.
-      contents: [peek, profile, describe, query, scan, correlations]
+      contents: [peek, profile, describe, query, correlations]
     - title: Changing data
       desc: Run steps on a file and write the result, or make a table from scratch.
-      contents: [do, new, transform, augment, impute, export, load]
+      contents: [do, new, transform, export, load]
     - title: Pipelines
       desc: Replay a `.sweet.yaml` pipeline, play it as a lesson, or turn it into code.
-      contents: [run, compile, demo, codegen, generate, recipe]
+      contents: [run, compile, demo, codegen, generate]
     - title: Checks and comparisons
       desc: >-
         Diff two tables, check one against rules, and find types, personal data, and outliers.
@@ -84,23 +84,17 @@ cli:
         - diff
         - validate
         - infer-contract
-        - conventions
         - detect-types
         - suggest-casts
-        - semantic-types
         - detect-pii
         - detect-outliers
-        - anomalies
         - suggest
-    - title: Joins
-      desc: Find how several tables relate, and join them.
-      contents: [relationships, discover-joins, auto-join]
     - title: Agents and sessions
-      desc: The MCP server agents connect through, the viewers they attach to, and what they remember.
-      contents: [mcp, sessions, serve, memory, nl, nl-pipeline, pipeline]
+      desc: The MCP server agents connect through, and the viewers they attach to.
+      contents: [mcp, sessions]
     - title: Sharing and history
-      desc: Bundles of data and steps to share, snapshots, tables (and the Chrome that draws their PNGs), and synthetic data.
-      contents: [share, open, commit, log, gt, install-chrome, synthesize]
+      desc: Bundles of data and steps to share, snapshots, and tables (and the Chrome that draws their PNGs).
+      contents: [share, open, commit, log, gt, install-chrome]
     - title: Plugins
       desc: See the installed plugins, check them (and what a pipeline needs of them), and start one.
       contents: [plugins]
@@ -190,8 +184,8 @@ reference:
     package: sweet.plugin
     desc: >-
       What a plugin imports (`from sweet import plugin`) to add steps, readers, writers,
-      sources of tables, `sweet compile` targets, viewer panels, and stream sources. See the
-      Plugins guide.
+      sources of tables, `sweet compile` targets, viewer panels, stream sources, and
+      subcommands. See the Plugins guide.
     contents:
       - step_type
       - StepType
@@ -204,6 +198,7 @@ reference:
       - PanelView
       - stream_source
       - StreamSource
+      - command
       - sql_name
       - StepError
       - NotExportable
@@ -273,7 +268,6 @@ nav_icons:
     "First-party plugins": package
     # Reference sections that no guide page shares
     "Changing data": pencil
-    "Joins": merge
     "Agents and sessions": bot
     "Sharing and history": share-2
     "Sessions": plug
