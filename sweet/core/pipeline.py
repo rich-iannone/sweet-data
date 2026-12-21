@@ -4,7 +4,8 @@ A pipeline is what a Sweet session *means*: where the data came from and every
 step applied to it. It can be saved (``pipeline.sweet.yaml``), replayed on new
 data, and exported as a Polars script or a DuckDB SQL query. A sheet made in Sweet
 (`sweet new`, say) has no file behind it, so its pipeline keeps its data as the source
-(see `sweet.core.create`).
+(see `sweet.core.create`). A sheet a SQL query made of other sheets has the query as its
+source, with their pipelines (see `sweet.core.queries`).
 
 Example file::
 
@@ -48,7 +49,7 @@ from typing import Any
 
 import polars as pl
 
-from . import databases, studies
+from . import databases, queries, studies
 from .create import inline_code, inline_sql, is_inline, read_inline
 from .io import READERS, format_for_path, read_file
 from .steps import STEP_TYPES, NotExportable, Step, StepError, q
@@ -103,9 +104,13 @@ class Pipeline:
 
     # -- execution -------------------------------------------------------------
 
-    def load_source(self) -> pl.DataFrame:
+    def load_source(self, *, beside: str | Path | None = None) -> pl.DataFrame:
+        """The pipeline's input, read from its source. (The files a query's sheets read are
+        looked for `beside` a file, if they're missing here.)"""
         if is_inline(self.source):
             return read_inline(self.source, self.schema)
+        if queries.is_query(self.source):
+            return queries.read(self.source, beside=beside)
         if databases.is_database_source(self.source):
             try:
                 return databases.read_source(self.source)
@@ -152,36 +157,17 @@ class Pipeline:
         return self._python_script(output, table=True)
 
     def _python_script(self, output: str | None, *, table: bool) -> str:
-        steps = self._code_steps()
         table_steps = self.active_table if table else []
         # (A table's file is the table, with table steps or without, as in `sweet do -o`)
         saves_table = table and bool(output) and is_table_path(output, bool(table_steps))
-        imports, load = self._load_code("df")
-        if any(s.kind in DUCKDB_STEPS for s in steps):
-            imports.append("import duckdb")
+        imports, code = self._data_code()
         table_imports, table_lines = (
             python_table(table_steps, output if saves_table else None)
             if table_steps or saves_table
             else ([], [])
         )
         imports += table_imports
-        lines = ["import polars as pl", *sorted(set(imports)), ""]
-
-        if load:
-            lines += load
-        elif self.source and "path" in self.source:
-            path = self.source["path"]
-            fmt = self.source.get("format") or format_for_path(path)
-            lines.append(f"df = {READERS.get(fmt).code(path)}")
-        else:
-            lines.append("df = ...  # input DataFrame")
-
-        for i, step in enumerate(steps, 1):
-            lines.append("")
-            lines.append(f"# Step {i}: {step.label}")
-            lines += [f"# {step.note}"] if step.note else []
-            lines.append(step.to_polars_statements())
-
+        lines = ["import polars as pl", *sorted(set(imports)), "", *code]
         if output and not saves_table:
             from .io import WRITERS
 
@@ -208,7 +194,7 @@ class Pipeline:
                 f"The R script reads its data with DuckDB, which it can't from a {fmt} server: "
                 "export the pipeline's SQL and run it there"
             )
-        if not is_inline(self.source) and self._sql_source_ref() == q("input"):
+        if not queries.loads_itself(self.source) and self._sql_source_ref() == q("input"):
             what = f"a {fmt} source" if fmt else "a pipeline without a source"
             raise NotExportable(f"The R script reads its data with DuckDB, which can't read {what}")
         sql = self.to_sql()
@@ -307,16 +293,25 @@ class Pipeline:
         Raises:
             NotExportable: If any active step has no SQL rendering.
         """
-        if source_ref is None and is_inline(self.source):
-            ctes, last = self._sql_ctes(source_query=inline_sql(self.source, self.schema))
+        if source_ref is None:
+            ctes, last = self._sql_ctes(source_query=self._source_sql())
         else:
-            ctes, last = self._sql_ctes(source_ref or self._sql_source_ref())
+            ctes, last = self._sql_ctes(source_ref)
         notes = ["", *(step.note for step in self.active_steps)]  # (The source has none)
         body = ",\n  ".join(
             (f"-- {note}\n  " if note else "") + f"{q(name)} AS ({query})"
             for (name, query), note in zip(ctes, notes)
         )
         return f"WITH\n  {body}\nSELECT * FROM {q(last)}"
+
+    def _source_sql(self) -> str:
+        """The query of the pipeline's source alone: reading its file (or making the data it
+        keeps, or running its query of other sheets)."""
+        if is_inline(self.source):
+            return inline_sql(self.source, self.schema)
+        if queries.is_query(self.source):
+            return queries.to_sql(self.source)
+        return f"SELECT * FROM {self._sql_source_ref()}"
 
     def to_dbt(self, *, source_name: str = "raw", table: str | None = None) -> str:
         """Render the pipeline as a dbt model (SQL over ``{{ source(...) }}``).
@@ -400,11 +395,33 @@ class Pipeline:
         out += ["", 'if __name__ == "__main__":', "    app.run()", ""]
         return "\n".join(out)
 
+    def _data_code(self, *, sheet: str | None = None) -> tuple[list[str], list[str]]:
+        """(imports, statements) making the pipeline's data as `df`: reading its source, then
+        each active step. (`sheet` names the sheet it makes, in the steps' comments.)"""
+        steps = self._code_steps()
+        imports, lines = self._load_code("df")
+        if any(s.kind in DUCKDB_STEPS for s in steps):
+            imports.append("import duckdb")
+        if not lines and self.source and "path" in self.source:
+            path = self.source["path"]
+            fmt = self.source.get("format") or format_for_path(path)
+            lines = [f"df = {READERS.get(fmt).code(path)}"]
+        elif not lines:
+            lines = ["df = ...  # input DataFrame"]
+        for i, step in enumerate(steps, 1):
+            which = f"{sheet}, step" if sheet else "Step"
+            lines += ["", f"# {which} {i}: {step.label}"]
+            lines += [f"# {step.note}"] if step.note else []
+            lines.append(step.to_polars_statements())
+        return imports, lines
+
     def _load_code(self, var: str) -> tuple[list[str], list[str]]:
         """(imports, statements) reading a database source (or making the data a pipeline
-        keeps) into `var`; empty for files."""
+        keeps, or running its query of other sheets) into `var`; empty for files."""
         if is_inline(self.source):
             return inline_code(self.source, self.schema, var)
+        if queries.is_query(self.source):
+            return queries.load_code(self.source, var)
         if not databases.is_database_source(self.source):
             return [], []
         return databases.load_code(self.source, var)
