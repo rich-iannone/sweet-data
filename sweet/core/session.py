@@ -150,6 +150,8 @@ class Session:
             if view is not None:
                 view.invalidate()
             self._forget_rows(sheet)
+        if event == "load" and sheet and "query" in (details.get("metadata") or {}):
+            self._taint_query(sheet, details["metadata"])
         if event in ("accept", "reject", "drop", "step", "table"):
             for loop, wake in list(self._waiters):
                 try:
@@ -252,6 +254,25 @@ class Session:
             added = self._mask_new_pii(self.policy, sheet.lf, base_columns)
             if added:
                 self.emit("policy", policy=self.policy.to_dict(), reason="pii", columns=added)
+
+    def _taint_query(self, sheet_name: str, metadata: dict[str, Any]) -> None:
+        """Mask all of a query's sheet's columns if the query mentions a masked column of a
+        sheet it read, as for a `sql` step (anything it makes could carry masked values)."""
+        sheets = self.workspace._workbook.sheets
+        if not self.policy.active or sheet_name not in sheets:
+            return
+        before: list[str] = []
+        pii: dict[str, str] = {}
+        for name in metadata.get("sheets") or []:
+            if name in sheets and sheets[name].frame is not None:
+                names = frame_schema(sheets[name].frame).names()
+                before += [c for c in names if c not in before and not is_internal(c)]
+                pii.update(self.pii(name))
+        after = frame_schema(sheets[sheet_name].frame).names()
+        step = Step("sql", {"query": metadata.get("query") or ""})
+        added = self.policy.propagate(step, before, after, pii)
+        if added:
+            self.emit("policy", policy=self.policy.to_dict(), reason="derived", columns=added)
 
     def _mask_new_pii(self, policy: Policy, frame: Any, before: list[str]) -> list[str]:
         """While PII masking is on, mask the columns of `frame` that aren't in `before` (a
@@ -1288,6 +1309,15 @@ class Session:
                     raise PolicyError(
                         "This sheet was made in Sweet, so its pipeline holds its data: while "
                         "masks are active, only the dbt export (which doesn't) is allowed"
+                    )
+            if is_agent(author) and what != "dbt" and self.policy.active:
+                from .queries import is_query, keeps_data
+
+                if is_query(pipeline.source) and keeps_data(pipeline.source):
+                    raise PolicyError(
+                        "This sheet's query read sheets made in Sweet, so its pipeline holds "
+                        "their data: while masks are active, only the dbt export (which "
+                        "doesn't) is allowed"
                     )
             text = {
                 "pipeline": pipeline.to_yaml,

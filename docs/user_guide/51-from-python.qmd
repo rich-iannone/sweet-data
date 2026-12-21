@@ -97,8 +97,19 @@ Some steps have methods of their own, too:
 | `select("trip", "fare")` | A `select` step, keeping those columns |
 | `sort("fare", descending=True)` | A `sort` step |
 | `filter("pl.col('fare') > 20")` | A `filter` step, from a Polars expression |
-| `query("select trip, fare + tip as total from fares")` | A step of SQL, on the sheet (by its name) |
+| `query("select trip, fare + tip as total from fares")` | A step of SQL, on the sheet (by its name), or a new sheet, for a query of other sheets |
 | `transform("df.with_columns(pl.col('fare').round(0))")` | A step of Polars code, on `df` |
+
+`query` reads any of the open sheets, each as a table named after it. A query that reads only
+the active sheet is a step of that sheet, and any other makes a new sheet, as `Q` does in the
+viewer (see [SQL over the sheets](17-sql-over-the-sheets.qmd)). `query_sheets` always makes a
+new sheet and returns its name, and `sheets_read` says which sheets a query reads:
+
+```python
+ws = Workspace().load("fares.csv").load("zones.csv")
+ws.sheets_read("select * from fares join zones using (zone)")  # ['fares', 'zones']
+ws.query_sheets("select zone, count(*) as trips from fares group by zone")  # 'query'
+```
 
 `steps()` lists a sheet's steps, each with its `label`, `author`, `note`, and whether it's
 `enabled`. `undo()` and `redo()` work as `u` and `U` do in the viewer.

@@ -314,6 +314,18 @@ def tickets(path: Path, n: int = 400) -> None:
     pl.DataFrame(rows).write_csv(path)
 
 
+def teams(path: Path) -> None:
+    """The support teams of `tickets`: each one's lead, and the hours it means to close a
+    ticket in."""
+    pl.DataFrame(
+        {
+            "team": ["Lisbon", "Porto", "Braga"],
+            "lead": ["Inês Costa", "Rui Matos", "Ana Lopes"],
+            "target_hours": [12, 10, 14],
+        }
+    ).write_csv(path)
+
+
 def stores(path: Path) -> None:
     """Revenue by store, a column per quarter, as a spreadsheet keeps it; each store is a
     city and a branch."""
@@ -365,6 +377,7 @@ FILES = {
     "policy-typo.yaml": policy_typo,
     "stores.csv": stores,
     "tickets.csv": tickets,
+    "teams.csv": teams,
     "contacts.csv": evals_dataset("contacts_pii.csv"),
     "orders.csv": evals_dataset("orders.csv"),
     "customers.csv": evals_dataset("customers.csv"),

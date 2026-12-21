@@ -74,6 +74,9 @@ See the [`sweet new` reference](../reference/cli/new.qmd) for every option.
   [The steps panel](22-steps-panel.qmd).
 - **A query.** **Query database…** in the command palette runs SQL in the database a sheet came
   from, and opens the rows as a new sheet. See [Databases](11-databases.qmd).
+- **SQL over the sheets.** `Q` runs a DuckDB query over the open sheets. One that joins two
+  sheets, say, opens its rows as a new sheet, whose pipeline replays the query. See
+  [SQL over the sheets](17-sql-over-the-sheets.qmd).
 - **Another file.** `Ctrl+O` opens a file as another sheet.
 - **An agent.** An agent working with you can make a sheet of its own results. See
   [Agents in your view](40-agents-in-your-view.qmd).

@@ -1830,11 +1830,13 @@ class SqlStep(StepType):
     def apply(self, df, params):
         import duckdb
 
+        from .queries import rows_of
+
         table = params.get("table") or "df"
         conn = duckdb.connect()
         try:
             conn.register(table, df.to_arrow())
-            return pl.from_arrow(conn.sql(params["query"]).to_arrow_table())
+            return pl.from_arrow(rows_of(conn, params["query"]).to_arrow_table())
         except duckdb.CatalogException as e:
             found = re.search(r"Table with name (\S+) does not exist", str(e))
             if found and found.group(1) != table:
@@ -1850,8 +1852,10 @@ class SqlStep(StepType):
         return f"duckdb.connect().register({table}, df).sql({json.dumps(params['query'])}).pl()"
 
     def to_sql(self, params, input_ref, columns):
+        from .queries import with_tables
+
         table = params.get("table") or "df"
-        return f"WITH {q(table)} AS (SELECT * FROM {input_ref}) {params['query']}"
+        return with_tables([(table, f"SELECT * FROM {input_ref}")], params["query"])
 
     def describe(self, params):
         return f"SQL: {params['query']}"

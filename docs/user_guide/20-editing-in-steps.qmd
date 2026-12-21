@@ -94,7 +94,8 @@ revenue > 500 AND region IN ('North', 'West')
 pl.col("revenue") * 1.2
 ```
 
-A SQL step is a whole query, in DuckDB's SQL, with the data as `df`:
+A SQL step is a whole query, in DuckDB's SQL, with the data as `df` (or, for a query written in
+the SQL editor, `Q`, by the sheet's name: see [SQL over the sheets](17-sql-over-the-sheets.qmd)):
 
 ```sql
 SELECT region, rep, sum(revenue) AS total

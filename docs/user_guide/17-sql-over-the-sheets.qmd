@@ -1,0 +1,188 @@
+---
+title: "SQL over the sheets"
+guide-section: "Looking at data"
+bread-crumbs: false
+tags: [Viewer, Sheets, Code]
+---
+
+# SQL over the sheets
+
+`Q` opens the SQL editor, for a query in DuckDB's SQL over all the open sheets. Each sheet is a
+table named after it, so a query can join one sheet to another, or summarize one in a way that
+no single step does. A query that reads only the sheet you're on is a `sql` step of that sheet.
+Any other query makes a new sheet of its rows, and that sheet's pipeline replays the query from
+the files the sheets came from.
+
+The examples here use the 400 support tickets from
+[Frequency and pivot sheets](16-frequency-and-pivot-sheets.qmd), each with a `team`. They also
+use a second sheet, `teams`, with each team's `lead` and the `target_hours` it aims to close a
+ticket in:
+
+```text
+team     lead         target_hours
+Lisbon   Inês Costa             12
+Porto    Rui Matos              10
+Braga    Ana Lopes              14
+```
+
+## The editor
+
+The editor starts with `select * from tickets`, for the sheet you're on. The line above the
+query lists the sheets, which are the tables it can read:
+`The sheets are tables: tickets, teams`. A sheet whose name isn't a plain word, or is a word of
+SQL's own, such as `order`, is quoted, as in `"my sheet"`.
+
+The line under the query says what running it makes, and it changes as you type:
+`Reads tickets: runs as a sql step of tickets`, or `Reads tickets and teams: makes a new sheet`.
+`Ctrl+S` (or **Run**) runs the query, and `Esc` closes the editor without running anything. A
+query that fails says why under the query, and the editor stays open for you to fix it:
+
+```text
+There's no sheet ticket (the sheets are tickets, teams)
+```
+
+## Completion
+
+`Tab` completes the word before the cursor, and the line under the query shows the choices, as
+in `Tab: teams`. Pressing `Tab` again puts in the next choice, and then the next, in turn. The
+choices depend on where the cursor is:
+
+- **After `from` or `join`**, or a comma between tables: the sheets.
+- **After a sheet's name or alias and a dot**, as in `t.`: that sheet's columns.
+- **Anywhere else**: the columns of the sheets the query reads, then the sheets, then SQL's
+  keywords and functions, such as `group by`, `left join`, and `median`. Before the query names
+  a sheet, the columns are those of the sheet you're on.
+
+A choice has to start with what you've typed, in any case. A keyword is put in the case you
+type it in, so `GR` completes to `GROUP BY`. A column whose name isn't a plain word is quoted.
+Nothing completes inside a string or a comment.
+
+## A step of the sheet
+
+A query that reads only the sheet you're on is a step of that sheet. On `tickets`, this query
+summarizes the tickets by kind:
+
+```sql
+select kind, count(*) as tickets, median(hours) as median_hours
+from tickets
+group by all
+order by tickets desc
+```
+
+Running it changes `tickets` to its rows:
+
+```text
+kind       tickets   median_hours
+login          148            8.8
+shipping        81          11.65
+billing         74            9.8
+refund          55           12.0
+bug             24           17.6
+other           18           12.9
+```
+
+It's a `sql` step like any other, so `u` undoes it, the steps panel (`t`) shows it, and the
+sheet's pipeline keeps it. A `sql` step written on the command line reads the data as `df`. A
+step from the editor reads it by the sheet's name instead, as the query does. See
+[Editing in steps](20-editing-in-steps.qmd).
+
+## A new sheet
+
+Any other query makes a new sheet of its rows: one that reads another sheet, or more than one,
+or none at all. The new sheet is called `query` (or `query_2`, and so on, if that's taken), and
+the sheets it read stay as they are. From `tickets`, this query counts the tickets each team
+took longer than its target to close:
+
+```sql
+select team, lead, count(*) as tickets,
+  count(*) filter (where hours > target_hours) as late
+from tickets join teams using (team)
+group by all
+order by late desc
+```
+
+It makes this sheet:
+
+```text
+team     lead         tickets   late
+Porto    Rui Matos        147     72
+Lisbon   Inês Costa       129     49
+Braga    Ana Lopes        124     42
+```
+
+The top bar says where the sheet came from: `SQL on tickets, teams`. A query of one sheet, run
+from another, makes a new sheet too. So to make a new sheet from a query of `tickets` alone,
+run the query from `teams` (`]` goes to the next sheet).
+
+The new sheet isn't a step, so `u` doesn't take it away, just as it doesn't for a file you open.
+
+## Several statements
+
+A query can have several statements, separated by `;`. For example, it can create a table to
+read from later in the query. The last statement has to make rows (a `SELECT`, a `PIVOT`, and
+so on), and those are the query's rows. A table that the query creates lasts only while the
+query runs.
+
+## Pipelines
+
+A new sheet's pipeline has the query as its source, and with it the pipeline of each sheet the
+query read: where that sheet's data came from, and its steps. So `p` saves a pipeline that
+replays: it reads the sheets' files again, makes each sheet with its steps, and then runs the
+query. Leaving out the columns' types, it looks like this:
+
+```yaml
+name: query
+source:
+  sql: |-
+    select team, lead, count(*) as tickets,
+      count(*) filter (where hours > target_hours) as late
+    from tickets join teams using (team)
+    group by all
+    order by late desc
+  sheets:
+    tickets:
+      source:
+        path: tickets.csv
+        format: csv
+      steps: []
+    teams:
+      source:
+        path: teams.csv
+        format: csv
+      steps: []
+steps: []
+```
+
+`sweet run` replays it like any other pipeline, as do lessons. A relative path that isn't in
+the working directory is looked for beside the pipeline file. A sheet that you made in Sweet
+keeps its data in its pipeline (see [New sheets](25-new-sheets.qmd)), so a query that read one
+keeps that data too.
+
+`sweet compile` turns the pipeline into code in the usual ways (see
+[Pipelines as code](31-pipelines-as-code.qmd)):
+
+- **`--to sql`** writes one DuckDB query, with each sheet a `WITH` part of it. This works only
+  if DuckDB can read each sheet's file, so it can't be used for a sheet read from Excel.
+- **`--to polars`**, **`--to python`**, and **`--to marimo`** make each sheet with Polars,
+  register it in DuckDB under its name, and then run the query.
+- **`--to r`** runs the SQL query in DuckDB, from R.
+
+## Masks
+
+While masks are on, a new sheet from a query that names a masked column has all of its columns
+masked from agents, since anything it makes could carry the masked values. A `sql` step works
+the same way. And if a query read a sheet that was made in Sweet, its pipeline keeps that
+sheet's data, so while masks are on, an agent can export the pipeline only as a dbt model. See
+[Privacy and masks](42-privacy-and-masks.qmd).
+
+## Other ways in
+
+- **Query database…** in the command palette is for a sheet read from a database: it runs SQL
+  in that database, rather than in DuckDB over the open sheets. See [Databases](11-databases.qmd).
+- **`sweet query`** runs a DuckDB query on a file, from the shell. See
+  [In the shell](32-in-the-shell.qmd).
+- **From Python**, `Workspace.query` does what `Ctrl+S` does: it makes a step or a new sheet.
+  `query_sheets` always makes a new sheet and returns its name, and `sheets_read` says which
+  sheets a query reads. See [From Python](51-from-python.qmd).
+- **An agent** in auto mode can open the editor for you with the viewer's `sheet.sql` command.
+  See [Agents in your view](40-agents-in-your-view.qmd).

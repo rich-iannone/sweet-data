@@ -28,6 +28,7 @@ from .create import is_inline
 from .databases import is_database_source
 from .diff import TableDiff, diff_step
 from .pipeline import Pipeline
+from .queries import describe, is_query, loads_itself
 from .steps import Step, StepError
 
 
@@ -71,8 +72,8 @@ def load_input(
     from .sources import is_database, open_source
 
     source = pipeline.source or {}
-    if input is None and is_inline(source):
-        return pipeline.load_source()
+    if input is None and loads_itself(source):
+        return pipeline.load_source(beside=lesson)
     target = input or source_path(pipeline, lesson)
     if target is None:
         raise StepError("The lesson has no data to start from: give it some with --input")
@@ -111,6 +112,8 @@ def where(pipeline: Pipeline, input: str | None = None) -> str:
     source = pipeline.source or {}
     if is_inline(source):
         return "the data it keeps"
+    if is_query(source):
+        return describe(source)
     path = source.get("path") or source.get("uri")
     if not path:
         return "data given with --input"

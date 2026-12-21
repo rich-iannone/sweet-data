@@ -40,10 +40,12 @@ from ...core.clipboard import (
 from ...core import lesson as lessons
 from ...core.create import is_inline
 from ...core.databases import SERVERS, database_format, is_database_source, redact
-from ...core.diff import STATUS, TableDiff
+from ...core.diff import STATUS, TableDiff, is_internal
 from ...core.find import count_matches, match_expr, next_match
 from ...core.io import write_file
 from ...core.pipeline import PIPELINE_SUFFIX, Pipeline
+from ...core.queries import describe as describe_query
+from ...core.queries import is_query, loads_itself
 from ...core.steps import (
     Step,
     StepError,
@@ -91,6 +93,7 @@ from .rules_panel import (
     rules_title,
     summary_markup,
 )
+from .sql_editor import SqlEditor, sheets_listed
 from .steps_panel import ComposerScreen, StepsPanel
 
 #: The actions of registry commands (without arguments)
@@ -161,7 +164,7 @@ class ViewerApp(App):
          "row.insert_above", "row.delete", "row.dedupe", "column.add", "column.rename",
          "column.cast", "column.fill", "column.move_left", "column.move_right",
          "column.move_first", "column.move_last", "sheet.new", "sheet.count", "sheet.pivot",
-         "step.line"}
+         "sheet.sql", "step.line"}
     )  # fmt: skip
     #: Rows a key deletes, sets, clears, copies, or pastes at most (more is a job for a
     #: step, or for saving the data)
@@ -1045,6 +1048,53 @@ class ViewerApp(App):
             return None
         self._show_derived(made)
         return made
+
+    # -- the SQL editor -----------------------------------------------------------------
+
+    def action_sql_editor(self) -> None:
+        """The SQL editor: a DuckDB query over the open sheets, which runs as a step of this
+        sheet if it reads only this one, and makes a new sheet otherwise."""
+        view = self.view
+        if view is None or not self._require_live():
+            return
+        sheet = view.sheet
+        sheets = self.workspace._workbook.sheets
+        tables = {
+            name: [c for c in frame_schema(sheets[name].frame).names() if not is_internal(c)]
+            for name in self.workspace.sheet_names
+            if sheets[name].frame is not None
+        }
+
+        def describe(sql: str) -> str:
+            read = self.workspace.sheets_read(sql)
+            if read == [sheet]:
+                return f"Reads {sheet}: runs as a sql step of {sheet}"
+            what = f"Reads {sheets_listed(read)}" if read else "Reads no sheet"
+            return f"{what}: makes a new sheet"
+
+        def run(sql: str) -> str:
+            # (Run here, so a query that fails says why in the editor)
+            self.workspace.query(sql)
+            made = self.workspace.current_sheet_name
+            return made if made != sheet else ""
+
+        def done(made: str | None) -> None:
+            if made is None:
+                return
+            if made:
+                self._show_derived(made)
+                read = self.workspace.pipeline(made).source or {}
+                self.notify(
+                    f"[b]{escape(made)}[/b]: the rows of the query, as a new sheet · "
+                    f"{escape(describe_query(read))}",
+                    timeout=8,
+                )
+                return
+            self.view.invalidate()
+            self._data_changed()
+            self.notify(f"[b]{escape(sheet)}[/b]: the query, as a sql step · u undoes it")
+
+        self.push_screen(SqlEditor(sheet, tables, describe, run), done)
 
     def _show_derived(self, name: str) -> None:
         self._saved[name] = ()  # (Its steps are saved nowhere yet)
@@ -2911,12 +2961,13 @@ class ViewerApp(App):
             return "The lesson has no steps to play"
         name = lessons.title(pipeline, path)
         source = pipeline.source or {}
-        if input is None and is_inline(source):
+        if input is None and loads_itself(source):
             try:
-                frame = pipeline.load_source()
+                frame = pipeline.load_source(beside=path)
             except (StepError, ValueError) as e:
                 return f"Couldn't read the lesson's data: {e}"
-            sheet = self.workspace.make_sheet(frame, name)
+            kept = source if is_query(source) else None  # (A query's sheet keeps its query)
+            sheet = self.workspace.make_sheet(frame, name, source=kept)
             self._add_sheet_view(sheet)
         else:
             target = input or lessons.source_path(pipeline, path)
@@ -3578,10 +3629,15 @@ def _source_where(
     """Where a sheet's data came from, to show: its file or URI (shortened to `limit`).
 
     With `detail`, a database's table, or the query (on a line of its own), or that the
-    sheet was made in Sweet (so its pipeline holds its rows).
+    sheet was made in Sweet (so its pipeline holds its rows). A query of other sheets is
+    the sheets it read (and, with `detail`, the query).
     """
     if detail and is_inline(source):
         return "made in Sweet"
+    if is_query(source):
+        where = describe_query(source)
+        where = where if len(where) <= limit else where[: limit - 1] + "…"
+        return where + (f"\n   {' '.join(source['sql'].split())}" if detail else "")
     where = _short_path(source.get("path") or source.get("uri") or sheet, limit)
     if not is_database_source(source):
         return where

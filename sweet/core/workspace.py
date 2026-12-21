@@ -1498,16 +1498,19 @@ class Workspace:
 
         return self
 
-    def make_sheet(self, df: pl.DataFrame, name: str = "untitled") -> str:
+    def make_sheet(
+        self, df: pl.DataFrame, name: str = "untitled", *, source: dict[str, Any] | None = None
+    ) -> str:
         """Add `df`, made in Sweet rather than read from somewhere, as a new sheet, and make
         it current. Returns its name: `name`, or `name_2` (and so on) if that's taken.
 
-        Its pipeline keeps the data as its source (if it's small enough), so it replays.
+        Its pipeline keeps the data as its source (if it's small enough), so it replays, or
+        has `source` (that of a query of other sheets, say), if given.
         """
         from .create import inline_source
 
         name = self._unique_sheet_name(name)
-        self.load_df(df, name=name, source=inline_source(df))
+        self.load_df(df, name=name, source=source or inline_source(df))
         self._workbook.set_current_sheet(name)
         return name
 
@@ -1534,10 +1537,12 @@ class Workspace:
         """
         return self.apply_step(Step("polars", {"code": expr}, description=description))
 
-    def query(self, sql: str) -> "Workspace":
-        """Run a SQL query against the active sheet's data via DuckDB.
+    def query(self, sql: str, *, author: str | None = None) -> "Workspace":
+        """Run a DuckDB query over the open sheets, each a table named after its sheet.
 
-        The active sheet's DataFrame is registered as a table named after the sheet.
+        A query that reads only the active sheet is a `sql` step of it. Any other (one
+        that joins two sheets, say, or reads none) makes a new sheet of its rows, which
+        becomes active (see `query_sheets`).
 
         Args:
             sql: SQL query string.
@@ -1546,11 +1551,58 @@ class Workspace:
             self (for method chaining).
 
         Raises:
-            ValueError: If no sheet is active or no data is loaded.
-            ImportError: If duckdb is not available.
+            StepError: If the query fails.
         """
-        sheet = self._require_active_sheet()
-        return self.apply_step(Step("sql", {"query": sql, "table": sheet.name}))
+        from .queries import clean
+
+        name = self.current_sheet_name
+        if name is not None and self.sheets_read(sql) == [name]:
+            return self.apply_step(Step("sql", {"query": clean(sql), "table": name}), author=author)
+        self.query_sheets(sql, author=author)
+        return self
+
+    def sheets_read(self, sql: str) -> list[str]:
+        """The open sheets a DuckDB query reads, in order (each is a table named after its
+        sheet, matched without regard to case)."""
+        from .queries import sheets_read
+
+        return sheets_read(sql, self.sheet_names)
+
+    def query_sheets(self, sql: str, *, name: str = "query", author: str | None = None) -> str:
+        """Run a DuckDB query over the open sheets, each a table named after its sheet, and
+        open its rows as a new sheet, which becomes active.
+
+        The new sheet's pipeline has the query as its source, with the pipelines of the
+        sheets it read, so it replays (see `sweet.core.queries`).
+
+        Returns:
+            The new sheet's name: `name`, made unique.
+
+        Raises:
+            StepError: If the query fails (no sheet is made).
+        """
+        from .queries import query_source, run
+
+        read = self.sheets_read(sql)
+        frames = {}
+        for sheet_name in read:
+            frames[sheet_name] = self._workbook.sheets[sheet_name].frame
+            if frames[sheet_name] is None:
+                raise StepError(f"The sheet {sheet_name} has no data")
+        df = run(sql, frames, sheets=self.sheet_names)
+        source = query_source(sql, {n: self.pipeline(n) for n in read})
+        new = self._unique_sheet_name(name)
+        self._workbook.add_sheet(new, df)
+        self._sources[new] = {**source, "schema": {c: str(t) for c, t in df.schema.items()}}
+        self._workbook.set_current_sheet(new)
+        self._record_operation(
+            kind=OperationKind.LOAD,
+            sheet=new,
+            metadata={"query": source["sql"], "sheets": read},
+            output_hash=compute_dataframe_hash(df),
+            author=author or "human",
+        )
+        return new
 
     def filter(self, condition: str) -> "Workspace":
         """Filter rows by a condition expression.
