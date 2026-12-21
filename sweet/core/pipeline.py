@@ -39,6 +39,14 @@ data steps' result. (A file with a table is version 3.)
         id: 2e9c0a41
       - do: format revenue currency USD
         id: 7a1f3b5d
+
+And it can say how its data is plotted: its `plot:`, a histogram, a scatter plot, or a line
+chart of the result's columns (see `sweet.core.plots`). (A file with a plot is version 4.)
+
+    plot:
+      kind: scatter
+      x: Temp
+      y: Ozone
 """
 
 from __future__ import annotations
@@ -52,6 +60,7 @@ import polars as pl
 from . import databases, queries, studies
 from .create import inline_code, inline_sql, is_inline, read_inline
 from .io import READERS, format_for_path, read_file
+from .plots import Figure, Plot, figure
 from .steps import STEP_TYPES, NotExportable, Step, StepError, q
 from .table_steps import (
     TableStep,
@@ -62,7 +71,7 @@ from .table_steps import (
     r_table,
 )
 
-PIPELINE_VERSION = 3
+PIPELINE_VERSION = 4
 PIPELINE_SUFFIX = ".sweet.yaml"
 #: The steps whose Polars code runs DuckDB
 DUCKDB_STEPS = ("sql", "tabulate")
@@ -85,6 +94,7 @@ class Pipeline:
         requires: Plugins the pipeline depends on ({name: version spec}).
         table: Table steps, which make a table of the steps' result (disabled ones are
             skipped).
+        plot: How the steps' result is plotted, if it is.
     """
 
     steps: list[Step] = field(default_factory=list)
@@ -93,6 +103,7 @@ class Pipeline:
     schema: dict[str, str] | None = None
     requires: dict[str, str] = field(default_factory=dict)
     table: list[TableStep] = field(default_factory=list)
+    plot: Plot | None = None
 
     @property
     def active_steps(self) -> list[Step]:
@@ -141,6 +152,17 @@ class Pipeline:
         from .table_steps import build_table
 
         return build_table(self.run(df), self.table)
+
+    def build_plot(self, df: pl.DataFrame | None = None) -> Figure:
+        """The pipeline's plot of the steps' result (on `df`, or the source), as a figure to
+        draw (see `sweet.core.plots`).
+
+        Raises:
+            StepError: If it has no plot, or the plot's columns aren't in the result.
+        """
+        if self.plot is None:
+            raise StepError("The pipeline has no plot")
+        return figure(self.plot, self.run(df))
 
     # -- export ----------------------------------------------------------------
 
@@ -454,7 +476,9 @@ class Pipeline:
 
     def to_dict(self) -> dict[str, Any]:
         steps = [_step_dict(s) for s in self.steps]
-        version = 3 if self.table else 2 if any("do" in s for s in steps) else 1
+        version = (
+            4 if self.plot else 3 if self.table else 2 if any("do" in s for s in steps) else 1
+        )
         d: dict[str, Any] = {"version": version}
         if self.name:
             d["name"] = self.name
@@ -467,6 +491,8 @@ class Pipeline:
         d["steps"] = steps
         if self.table:
             d["table"] = [_step_dict(s) for s in self.table]
+        if self.plot:
+            d["plot"] = self.plot.to_dict()
         return d
 
     @classmethod
@@ -487,6 +513,7 @@ class Pipeline:
             schema=d.get("schema"),
             requires=dict(d.get("requires") or {}),
             table=[TableStep.from_dict(s) for s in table],
+            plot=Plot.from_dict(d["plot"]) if d.get("plot") is not None else None,
         )
 
     def to_yaml(self) -> str:

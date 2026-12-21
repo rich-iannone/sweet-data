@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400" font-family='Helvetica, Arial, "Liberation Sans", sans-serif' role="img" aria-label="Histogram of ozone">
+<title>Histogram of ozone</title>
+<rect width="640" height="400" fill="#ffffff"/>
+<text x="47" y="28" font-size="15" font-weight="bold" fill="#1f2328">Histogram of ozone</text>
+<line x1="47" y1="335" x2="616" y2="335" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="47" y1="289.44" x2="616" y2="289.44" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="47" y1="243.89" x2="616" y2="243.89" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="47" y1="198.33" x2="616" y2="198.33" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="47" y1="152.78" x2="616" y2="152.78" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="47" y1="107.22" x2="616" y2="107.22" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="47" y1="61.67" x2="616" y2="61.67" stroke="#e6e9ed" stroke-width="1"/>
+<rect x="47.5" y="243.89" width="80.29" height="91.11" fill="#4c78a8"/>
+<rect x="128.79" y="61.67" width="80.29" height="273.33" fill="#4c78a8"/>
+<rect x="210.07" y="221.11" width="80.29" height="113.89" fill="#4c78a8"/>
+<rect x="291.36" y="198.33" width="80.29" height="136.67" fill="#4c78a8"/>
+<rect x="372.64" y="152.78" width="80.29" height="182.22" fill="#4c78a8"/>
+<rect x="453.93" y="152.78" width="80.29" height="182.22" fill="#4c78a8"/>
+<rect x="535.21" y="84.44" width="80.29" height="250.56" fill="#4c78a8"/>
+<line x1="47" y1="335" x2="616" y2="335" stroke="#8c959f" stroke-width="1"/>
+<line x1="47" y1="48" x2="47" y2="335" stroke="#8c959f" stroke-width="1"/>
+<line x1="57.16" y1="335" x2="57.16" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="57.16" y="352" font-size="11" fill="#57606a" text-anchor="middle">10</text>
+<line x1="184.17" y1="335" x2="184.17" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="184.17" y="352" font-size="11" fill="#57606a" text-anchor="middle">20</text>
+<line x1="311.18" y1="335" x2="311.18" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="311.18" y="352" font-size="11" fill="#57606a" text-anchor="middle">30</text>
+<line x1="438.19" y1="335" x2="438.19" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="438.19" y="352" font-size="11" fill="#57606a" text-anchor="middle">40</text>
+<line x1="565.2" y1="335" x2="565.2" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="565.2" y="352" font-size="11" fill="#57606a" text-anchor="middle">50</text>
+<line x1="43" y1="335" x2="47" y2="335" stroke="#8c959f" stroke-width="1"/>
+<text x="40" y="339" font-size="11" fill="#57606a" text-anchor="end">0</text>
+<line x1="43" y1="289.44" x2="47" y2="289.44" stroke="#8c959f" stroke-width="1"/>
+<text x="40" y="293.44" font-size="11" fill="#57606a" text-anchor="end">2</text>
+<line x1="43" y1="243.89" x2="47" y2="243.89" stroke="#8c959f" stroke-width="1"/>
+<text x="40" y="247.89" font-size="11" fill="#57606a" text-anchor="end">4</text>
+<line x1="43" y1="198.33" x2="47" y2="198.33" stroke="#8c959f" stroke-width="1"/>
+<text x="40" y="202.33" font-size="11" fill="#57606a" text-anchor="end">6</text>
+<line x1="43" y1="152.78" x2="47" y2="152.78" stroke="#8c959f" stroke-width="1"/>
+<text x="40" y="156.78" font-size="11" fill="#57606a" text-anchor="end">8</text>
+<line x1="43" y1="107.22" x2="47" y2="107.22" stroke="#8c959f" stroke-width="1"/>
+<text x="40" y="111.22" font-size="11" fill="#57606a" text-anchor="end">10</text>
+<line x1="43" y1="61.67" x2="47" y2="61.67" stroke="#8c959f" stroke-width="1"/>
+<text x="40" y="65.67" font-size="11" fill="#57606a" text-anchor="end">12</text>
+<text x="331.5" y="373" font-size="12" fill="#1f2328" text-anchor="middle">ozone</text>
+<text transform="translate(16 191.5) rotate(-90)" font-size="12" fill="#1f2328" text-anchor="middle">rows</text>
+<text x="47" y="388" font-size="11" fill="#57606a">6 rows missing a value are left out</text>
+</svg>

@@ -1,5 +1,5 @@
-"""Viewer panels: the column inspector, the dataset overview, the table, a menu of keys,
-prompts, and confirmations."""
+"""Viewer panels: the column inspector, the dataset overview, the table, the plot, a menu of
+keys, a column to pick, prompts, and confirmations."""
 
 from __future__ import annotations
 
@@ -323,6 +323,147 @@ class TablePanel(VerticalScroll):
     def on_resize(self) -> None:
         if self._table is not None and self.scrollable_content_region.width != self._room:
             self._draw()
+
+
+class PlotPanel(VerticalScroll):
+    """The sheet's plot beside the grid: a histogram, a scatter plot, or a line chart of its
+    columns (`sweet.core.plots`). The app works out the figure (`show`), and the panel draws
+    it to fit: in braille, or, in a terminal that shows images, as a PNG of it (its SVG, drawn
+    in a browser), as it's saved."""
+
+    #: Preferred and smallest widths beside the grid (the app sizes the panel)
+    WIDTH = 64
+    MIN_WIDTH = 36
+    #: Columns the border, the padding, and a scrollbar take
+    CHROME = 5
+
+    DEFAULT_CSS = """
+    PlotPanel {
+        width: 64;
+        border-left: tall $panel-lighten-1;
+        padding: 0 1;
+        background: $panel;
+    }
+    PlotPanel.hidden { display: none; }
+    PlotPanel.-drawer { dock: right; border-left: none; }
+    PlotPanel #plot-title {
+        text-style: bold; color: $accent; text-wrap: nowrap; text-overflow: ellipsis;
+    }
+    PlotPanel #plot-note { color: $text-muted; margin-bottom: 1; }
+    PlotPanel #plot-text { width: auto; text-wrap: nowrap; }
+    PlotPanel #plot-text.-error { width: 1fr; color: $error; text-wrap: wrap; }
+    """
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self.figure: Any = None  # The figure shown (a `plots.Figure`), if there's one
+        self._png: bytes | None = None  # It as a PNG, when it's shown as one
+        self._room = (0, 0)  # Content width and height it was last drawn at
+
+    def compose(self) -> ComposeResult:
+        yield Static("Plot", id="plot-title", markup=False)
+        yield KeyHints([], id="plot-note")
+        yield Static("", id="plot-text")
+
+    @property
+    def shows_image(self) -> bool:
+        """Whether the plot's shown as a PNG (else it's in braille)."""
+        return self._png is not None
+
+    def show(
+        self,
+        title: str,
+        hints: list[str],
+        fig: Any = None,
+        error: str = "",
+        png: bytes | None = None,
+    ) -> None:
+        """Show `title` and `hints` over `fig` (as `png`, its PNG, if given), or else over
+        `error` (nothing, with none)."""
+        self.figure, self._png = fig, png if fig is not None else None
+        self.query_one("#plot-title", Static).update(title)
+        self.query_one("#plot-note", KeyHints).set_hints(hints)
+        text = self.query_one("#plot-text", Static)
+        text.set_class(fig is None, "-error")
+        if fig is None:
+            self._show_image(0)
+            text.update(Text(error))
+            return
+        self._draw()
+
+    def _draw(self) -> None:
+        from ...core.plots import braille
+
+        region = self.scrollable_content_region
+        self._room = (region.width, region.height)
+        width = region.width or self.WIDTH - self.CHROME
+        if self._png is not None:
+            self._show_image(width)
+            return
+        self._show_image(0)
+        # (About a third as tall as it's wide, which is about as tall as wide on screen, but
+        # no taller than the panel, less its title and hints)
+        height = max(10, min(round(width * 0.32), (region.height or 24) - 4))
+        drawn = Text(braille(self.figure, width, height))
+        drawn.stylize("bold", 0, len(self.figure.title))
+        drawn.highlight_regex("[⠁-⣿]+", self.app.current_theme.accent or "cyan")
+        self.query_one("#plot-text", Static).update(drawn)
+
+    def _show_image(self, room: int) -> None:
+        """Show the PNG, to fit in `room` columns, in place of the text (0: the text)."""
+        from .images import show_png
+
+        self.query_one("#plot-text", Static).display = not room
+        show_png(self, self._png, room, "plot-image")
+
+    def on_resize(self) -> None:
+        region = self.scrollable_content_region
+        if self.figure is not None and (region.width, region.height) != self._room:
+            self._draw()
+
+
+class ColumnPicker(ModalScreen[str | None]):
+    """A column to pick, from a list over the bottom of the screen (what a plot is against,
+    say): ⏎ picks the one highlighted, and Esc closes it. A choice's value may be "" (the
+    rows, say), so None is no choice."""
+
+    BINDINGS = [Binding("escape", "dismiss(None)", "Close")]
+
+    DEFAULT_CSS = """
+    ColumnPicker { align: center bottom; background: $background 0%; }
+    ColumnPicker > Vertical {
+        width: 100%; height: auto; padding: 0 1;
+        background: $panel; border-top: tall $accent;
+    }
+    ColumnPicker #picker-title {
+        text-style: bold; color: $accent; text-wrap: nowrap; text-overflow: ellipsis;
+    }
+    ColumnPicker OptionList {
+        height: auto; max-height: 12; border: none; padding: 0; background: $panel;
+    }
+    """
+
+    def __init__(self, title: str, choices: list[tuple[str, str, str]]) -> None:
+        """`choices` are (value, name, what it is): a column's name, say, and its type."""
+        super().__init__()
+        self._title = title
+        self._choices = choices
+
+    def compose(self) -> ComposeResult:
+        with Vertical():
+            yield Static(self._title, id="picker-title", markup=False)
+            yield OptionList(
+                *(Option(Text.assemble((name, "bold"), "  ", (what, "dim")))
+                  for _, name, what in self._choices),
+                id="picker-choices",
+            )  # fmt: skip
+
+    def on_mount(self) -> None:
+        self.query_one(OptionList).focus()
+
+    def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
+        event.stop()
+        self.dismiss(self._choices[event.option_index][0])
 
 
 class KeyMenu(ModalScreen[str | None]):

@@ -1470,6 +1470,10 @@ class Session:
             state["visible_markdown"], _ = _markdown(window, 6000)
         else:
             state.pop("visible_window", None)
+        if is_agent(author) and state.get("plot_text") and state.get("sheet"):
+            plot = self.workspace.plot(state["sheet"])
+            if plot is not None and set(plot.columns) & set(self.masked_columns(state["sheet"])):
+                state["plot_text"] = "(The plot is of a column masked from agents)"
         state["highlights"] = [asdict(h) for h in self.highlights.values()]
         state["narration"] = self.narration
         state["control"] = self.control

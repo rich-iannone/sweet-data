@@ -39,7 +39,9 @@ See [Moving around](12-moving-around.qmd).
 | `t` | Show or hide the steps panel |
 | `T`, then `T` | Show or hide the table panel, with the table the table steps make |
 | `V` | Show or hide the rules panel: which of the sheet's data quality rules hold, and what a preview does to them |
-| `B` | Open the HTML view: the sheet, its steps, and its table in your browser, following the viewer |
+| `P` | Plot the column (or the two selected columns): a histogram, a scatter plot, or a line chart |
+| `P`, then `P` | Show or hide the plot panel, with the sheet's plot |
+| `B` | Open the HTML view: the sheet, its steps, its table, and its plot in your browser, following the viewer |
 | `s`, `S` | Sort by the column, ascending or descending (again to stop) |
 | `c` | Clear the sort |
 | `/` | Find values in the sheet (or the selected columns) |
@@ -47,7 +49,22 @@ See [Moving around](12-moving-around.qmd).
 
 A sort is a way of looking, not a step: it changes nothing. See
 [Inspector and overview](13-inspector-and-overview.qmd),
-[The HTML view](15-html-view.qmd), and [Find and replace](24-find-and-replace.qmd).
+[The HTML view](15-html-view.qmd), [Plots](18-plots.qmd), and
+[Find and replace](24-find-and-replace.qmd).
+
+## After `P`
+
+Each key plots the column under the cursor (or the two selected columns), and the plot panel
+opens to show it. `u` undoes it. See [Plots](18-plots.qmd).
+
+::: {.sw-keys}
+| Key | Does | Key | Does |
+|-----|------|-----|------|
+| `h` | A histogram of the column | `P` | Show or hide the plot panel |
+| `b` | A histogram, in so many bins | `i` | The plot as an image or in braille (where the terminal shows images) |
+| `s` | A scatter plot, against a column chosen from a list | `x` | Remove the plot |
+| `l` | A line chart, over a column chosen from a list (or the rows) | `Esc` | Close the list |
+:::
 
 ## Frequency and pivot sheets, and SQL
 

@@ -10,12 +10,12 @@ tags: [Viewer, Browser]
 `B` opens the sheet in your browser, as a page that follows the viewer. Move the cursor, sort,
 switch sheets, or apply a step, and the page changes with it. Click a cell there, and the
 viewer's cursor goes to it. It's a second screen on the same session: a wider grid, the steps
-and the proposals beside it, the rules the data is checked against, and the table your table
-steps make, as it will be published.
+and the proposals beside it, the rules the data is checked against, the table your table
+steps make, as it will be published, and the sheet's plot.
 
 ## What it shows
 
-The page has four parts:
+The page has five parts:
 
 - **The grid.** The rows on the viewer's screen and the ones after them (50 rows at least), with
   the cursor, the selection, and the highlights agents have left (hover over one for its
@@ -34,6 +34,8 @@ The page has four parts:
   makes it for publishing. It's the table panel's table (see [Tables](27-tables.qmd)): as of
   a table step when the panel shows one, or with a proposed table step when you're previewing
   it.
+- **The plot.** The sheet's plot, if it has one, as SVG: the plot panel's plot, drawn again
+  as the data changes, and as `sweet run` saves it (see [Plots](18-plots.qmd)).
 
 The bar at the top names the sheets (click one to go to it), says where the cursor is and how
 the sheet is sorted, and says when the viewer is previewing a step, showing an earlier one, or

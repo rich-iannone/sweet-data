@@ -38,6 +38,7 @@ from urllib.parse import parse_qs, urlsplit
 import polars as pl
 
 from ...core import rule_report
+from ...core.plots import svg
 from ...core.policy import PolicyError
 from ...core.session import Session, SessionError
 from ...core.table_steps import TableStep, build_table
@@ -436,7 +437,7 @@ class HtmlView:
             if signature != self._signature:
                 self._signature, self._keys = signature, {}
                 self._parts = {"bar": parts.bar(state), "grid": parts.nothing(), "steps": "",
-                               "rules": "", "table": ""}  # fmt: skip
+                               "rules": "", "table": "", "plot": ""}  # fmt: skip
                 self._extra = {"title": "sweet", "cursor": None}
             return
         view = session.view_for(sheet)
@@ -452,10 +453,12 @@ class HtmlView:
         )
         rules = [[r.name, r.column, r.check, r.severity] for r in ws.rules(sheet)]
         rules.append(ws.rules_source(sheet))  # (Rules set change nothing else here)
+        plot = ws.plot(sheet)
+        plot = plot.to_dict() if plot is not None else None
         columns = state.get("columns") or []
         stats = sum(view.cached_stats(c) is not None for c in columns)
         signature = json.dumps(
-            [state, view.version, stats, basis, rules], default=str, sort_keys=True
+            [state, view.version, stats, basis, rules, plot], default=str, sort_keys=True
         )
         if signature == self._signature:
             return
@@ -480,6 +483,10 @@ class HtmlView:
                 self._table, sheet, state.get("table_panel") or "", table, pending
             )
             self._keys["table"] = key
+        key = json.dumps([sheet, plot, basis, view.version], default=str)
+        if self._keys.get("plot") != key:
+            made["plot"] = await asyncio.to_thread(self._plot, sheet)
+            self._keys["plot"] = key
         self._parts.update(made)
         cursor = state.get("cursor") or {}
         self._extra = {
@@ -615,3 +622,13 @@ class HtmlView:
             return parts.table(title, parts.gt_html(made), note=note)
         except Exception as e:  # (A step's error, or the data's)
             return parts.table(title, error=f"The table can't be made: {e}")
+
+    def _plot(self, sheet: str) -> str:
+        """The plot part, the sheet's plot as its SVG (in a thread)."""
+        ws = self.session.workspace
+        if ws.plot(sheet) is None:
+            return ""
+        try:
+            return parts.plot(svg(ws.build_plot(sheet)))
+        except Exception as e:  # (Its column has gone, say, or no row has a value of it)
+            return parts.plot(error=f"The plot can't be drawn: {e}")

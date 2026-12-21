@@ -1,0 +1,233 @@
+---
+title: "Plots"
+guide-section: "Looking at data"
+bread-crumbs: false
+tags: [Viewer, Pipelines]
+---
+
+# Plots
+
+`P` plots the column under the cursor, or the two selected columns: a histogram, a scatter
+plot, or a line chart. A sheet has one plot, or none. The plot panel shows it beside the grid,
+and draws it again when a step changes the data. The sheet's pipeline keeps the plot, so
+`sweet run` draws it again too. A plot looks the same wherever it's drawn: in braille in the
+terminal, as a PNG in a terminal that shows images, and as SVG in the HTML view and in a file.
+
+The examples here use R's `airquality`: a reading a day of New York's air, from May to
+September 1973, with a `Date` and the day's `Ozone`, `Solar_R`, `Wind`, and `Temp`. `Ozone` is
+missing on 37 days.
+
+## The plot menu
+
+`P` lists the plots for the column under the cursor, along the bottom of the screen:
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `h` | A histogram of the column |
+| `b` | A histogram of the column, in so many bins (from 1 to 100) |
+| `s` | A scatter plot of the column against another, chosen from a list |
+| `l` | A line chart of the column over another, chosen from a list |
+| `P` | Show or hide the plot panel |
+| `i` | The plot as an image or in braille (where the terminal shows images) |
+| `x` | Remove the plot |
+:::
+
+The list for `s` has the sheet's other columns of numbers and dates. The list for `l` has the
+date columns first, then **the rows**, for a line over the rows in order, and then the number
+columns.
+
+With two columns selected (`Shift` and an arrow), `s` plots the second against the first, and
+`l` plots the second over the first. If just one of the two is a date, the line is over the
+date, whichever comes first. A plot is of one column or two, so with three selected, `P` only
+says so, and offers `P` and `x`.
+
+Making a plot, changing it, and removing it are each a change that `u` undoes, as a step is.
+None of them changes the data, though, so the plot isn't in the steps panel.
+
+### What can be plotted
+
+A plot is of numbers, dates, or datetimes. On a column of anything else, `P` says why it can't
+plot it, and what might help, as for a column of text called `station`:
+
+```text
+A plot is of numbers or dates, and station is text (# counts its values, and C changes its type)
+```
+
+A column of dates read from a CSV file is often text: `C` makes it dates. Then `P` can plot
+it.
+
+## The three kinds
+
+- **A histogram** counts the rows in bins of the same width. By default, it has as many bins
+  as Sturges' rule gives (the log, base 2, of the number of values, plus one), and a column
+  of whole numbers or dates has a whole number of values to a bin. `b` asks how many bins
+  instead: the prompt starts with the plot's bins, if it's a histogram of that column already.
+- **A scatter plot** has a point for each row, at its two values.
+- **A line chart** joins the values of one column, in the order of the other. Where rows
+  share a value of that other column, the line goes through the mean of theirs, and the axis
+  says so: `mean Temp`. A line over the rows goes through each row's value in turn.
+
+A row missing a value of a plotted column is left out, and a note under the plot says how
+many were. Of more than 5,000 points, a scatter plot or a line chart draws one in so many, and
+says that too.
+
+Dates and times get round ticks: days, weeks (from a Monday), months, or years, whichever fit,
+with the year where it's new. This is a line chart of `Temp` over `Date`:
+
+```text
+Line chart of Temp over Date
+Temp
+   │                                              ⢠⢀
+   │                ⡀                             ⢸⠏⡆⣀
+90 ┤               ⢠⢿         ⡸⢣ ⡆        ⢀⢼      ⡇ ⠋⢸
+   │               ⡾⠘⡄        ⡇⠸⣀⡇ ⣄ ⡀⡜⡄ ⡀⡎ ⣇     ⡇  ⢸
+   │             ⢸⢰⠁ ⡇     ⢠⢺⠦⠇ ⣿⢸⡸⢸⢠⢻⠃⢇ ⡏  ⢸    ⢠⠃   ⡇    ⢀
+80 ┤           ⣧ ⢸⡟  ⢇    ⢠⡜⠈   ⣿⠸⠃⢸⡇  ⠈⠉   ⠈⢆⢀  ⡜    ⠸⡀⣇  ⢸ ⡇
+   │           ⡿⢣⡸    ⡇⢠⠢⢤⢿⠃    ⡏  ⢸⠁         ⠻⠋⣦⠃     ⢳⠹⡆⡇⣼⢀⡇⢰⡄
+   │⢠⡇  ⣇   ⡆ ⢰⠁⢸⡇    ⢸⡇  ⠘     ⠃  ⠈            ⡟      ⠘ ⣷⢣⡟⣼⡇⡜⢇
+70 ┤⡜⡇ ⢸⢸⡀ ⡀⡇ ⢸  ⡇    ⠸⡇                                 ⠉⢸⡇⣿⡇⡇⢸
+   │⠁⡇⣦⡸⠘⡇⣰⣇⣿ ⢸  ⠁     ⡇                                  ⠈ ⡏⢣⠃
+   │ ⡇⣿⡇ ⢱⣿⢻⣿⡀⡸                                             ⠁⠘
+60 ┤ ⢻⠘⠁ ⠸⢸ ⠃⢣⡇
+   │ ⠘    ⠈  ⠈⠁
+   └┬───────────┬───────────┬───────────┬───────────┬───────────
+May 1973       Jun         Jul         Aug         Sep
+                                Date
+```
+
+## The plot panel
+
+The plot panel opens beside the grid when you make a plot, and `P` then `P` hides it or shows
+it again. Its title says what it shows: **Plot**, or **No plot yet**, for a sheet without one.
+The panel follows the sheet: each step that changes the data draws the plot again, and on
+another sheet, it shows that sheet's plot. In a window too narrow for it beside the grid, it
+opens over the grid, and `Esc` closes it.
+
+The plot is drawn in braille, to fit the panel: each character is two dots wide and four tall,
+on axes drawn with lines. This is a histogram of `Ozone`:
+
+```text
+Histogram of Ozone
+rows
+40 ┤⣤⣤⣤⣤⣤⣤⣤
+   │⣿⣿⣿⣿⣿⣿⣿
+   │⣿⣿⣿⣿⣿⣿⣿
+30 ┤⣿⣿⣿⣿⣿⣿⣿⢰⣶⣶⣶⣶⣶⣶⡆
+   │⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇
+   │⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇
+20 ┤⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇
+   │⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇⣀⣀⣀⣀⣀⣀⣀⢀⣀⣀⣀⣀⣀⣀⡀
+   │⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇
+10 ┤⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇⣀⣀⣀⣀⣀⣀⣀
+   │⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇⣿⣿⣿⣿⣿⣿⣿⢠⣤⣤⣤⣤⣤⣤⡄
+ 0 ┤⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇⣿⣿⣿⣿⣿⣿⣿⢸⣿⣿⣿⣿⣿⣿⡇⣤⣤⣤⣤⣤⣤⣤⢠⣤⣤⣤⣤⣤⣤⡄
+   └───────┬──────┬──────┬──────┬──────┬──────┬──────┬──────┬───
+          20     40     60     80     100    120    140    160
+                               Ozone
+37 rows missing a value are left out
+```
+
+A plot that can't be drawn says why in its place, as when a step drops a column it's of:
+`There's no column Ozone to plot`. Put the column back (`u` undoes the step), or plot another.
+
+### As an image
+
+In a terminal that shows images, the plot panel shows the plot as a PNG of it: its SVG, drawn
+in Chrome, on white, as it's saved. That's the same terminal, and the same `SWEET_IMAGES`, as
+for the table panel's image (see [Tables](27-tables.qmd#as-an-image)). `P` then `i` switches
+the panel between the image and braille (as does **Plot as image or text** in the palette).
+
+The image takes a moment to draw, so the panel shows the plot in braille until it's ready.
+Without Chrome or Chromium, the plot stays in braille, and the viewer says so once.
+
+## In the HTML view
+
+The HTML view (`B`) shows the sheet's plot beside the grid, under the steps and the table, as
+SVG, and draws it again as the data changes, as the panel does. A plot that can't be drawn
+says why there too. See [The HTML view](15-html-view.qmd).
+
+## Pipelines
+
+`p` saves the plot with the sheet's pipeline, under `plot:`, and the toast says so:
+`Saved 0 step(s) and the plot to airquality.sweet.yaml`. The plot is the kind and the columns,
+not what it drew, so it's drawn again from the data each time:
+
+```yaml
+version: 4
+name: airquality
+source:
+  path: airquality.parquet
+  format: parquet
+steps: []
+plot:
+  kind: scatter
+  x: Temp
+  y: Ozone
+```
+
+A histogram has just an `x`, and its `bins` if you set them. A line chart over the rows has
+just a `y`. A file with a plot is version 4, and a Sweet older than this one won't run it. A
+sheet derived from another (a frequency sheet, say) doesn't take its plot, since its columns
+are others; a branch of the sheet does. Until you save it, a plot you made is among the
+changes that `q` asks about.
+
+`sweet run` replays the pipeline, and then draws its plot in braille, to fit the terminal:
+
+```bash
+sweet run ozone.sweet.yaml
+```
+
+`-o` saves the plot as a file, in the form its extension says:
+
+```bash
+sweet run ozone.sweet.yaml -o ozone.png   # or .svg, .pdf, .html, or .txt (in braille)
+```
+
+```text
+  ✓ 0 step(s) on airquality.parquet: 153 rows × 5 cols in 0.01s
+  → ozone.png (the plot)
+```
+
+An SVG or HTML file is written in Python. A PNG (at twice the SVG's size, 1280 × 800) or a
+PDF is drawn in Chrome or Chromium, as a table's is (see
+[Tables](27-tables.qmd#pngs-pdfs-and-chrome)). Any other extension, or `--to`, writes the
+data, as it would without a plot. A pipeline with table steps saves its table with `-o`;
+`--plot` says `-o` is the plot's instead (so another extension is an error), and `--plot`
+without `-o` draws just the plot.
+`--json` has the plot (`plot`), what `-o` saved (`output_kind`: `plot`, `table`, or `data`),
+and, with no `-o`, the plot in braille (`plot_text`). See
+[In the shell](32-in-the-shell.qmd).
+
+## From Python
+
+`Workspace.set_plot` gives a sheet a plot (and `None` removes it), `plot` says what it is, and
+`build_plot` works out what's drawn of it, its figure. The figure is drawn by
+`sweet.core.plots` in braille or SVG, and as a PNG or a PDF by `sweet.core.renderers`:
+
+```python
+from sweet import Workspace
+from sweet.core.plots import Plot, braille, svg
+from sweet.core.renderers import save_plot
+
+ws = Workspace().load("airquality.parquet")
+ws.set_plot(Plot("histogram", "Ozone", bins=12))
+fig = ws.build_plot()
+print(braille(fig, width=72, height=20))
+save_plot(fig, "ozone.png")  # Or .svg, .pdf, .html, or .txt
+```
+
+See [From Python](51-from-python.qmd).
+
+## Agents
+
+An agent that reads the screen sees what the plot panel shows: what's plotted
+(`plot_panel`), whether it's an image or text (`plot_panel_shows`), and the plot in braille
+(`plot_text`). While masks are on, an agent doesn't see a plot of a masked column in braille,
+just that it's of one (see [Privacy and masks](42-privacy-and-masks.qmd)).
+
+The plot menu is yours alone, but an agent in auto mode can make a plot with the viewer's
+`plot.histogram`, `plot.bins`, `plot.scatter`, and `plot.line` commands, for the column under
+the cursor. `plot.bins` asks you how many bins, and a scatter plot or a line chart opens its
+list for you to choose from. `plot.remove` removes the plot. See
+[Agents in your view](40-agents-in-your-view.qmd).

@@ -193,10 +193,10 @@ def _message(error: Exception) -> str:
 
 def query_source(sql: str, pipelines: Mapping[str, Pipeline]) -> dict[str, Any]:
     """A query sheet's source: the query, and the pipeline of each sheet it read (without
-    their names or tables)."""
+    their names, tables, or plots)."""
     sheets = {}
     for name, pipeline in pipelines.items():
-        d = replace(pipeline, name=None, table=[]).to_dict()
+        d = replace(pipeline, name=None, table=[], plot=None).to_dict()
         d.pop("version", None)  # (The file's says it)
         sheets[name] = d
     return {"sql": clean(sql), "sheets": sheets}

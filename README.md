@@ -271,6 +271,7 @@ print(ws.pipeline().to_sql())         # One DuckDB query, step by step
 | **Inspector and overview** | `i` for one column's distribution and statistics, `o` for every column at once |
 | **Frequency and pivot sheets** | `#` for a sheet of a column's values and their counts, `W` to build a pivot sheet; `f` on either filters the sheet it came from |
 | **SQL over the sheets** | `Q` for a DuckDB query over all the open sheets, with completion of the sheets, their columns, and SQL's keywords: a step of the sheet, or a join of sheets as a new one that replays |
+| **Plots** | `P` for a histogram, a scatter plot, or a line chart: in braille, as an image in terminals that show them, and as SVG in the HTML view; kept in the pipeline, for `sweet run -o plot.png` |
 | **Editing** | Cells, blocks of cells, rows, and columns, each a step you can undo; new sheets from scratch (`sweet new`) |
 | **Previews** | Casts, fills, dedupes, replacements, and SQL or Polars steps show what they'd change first |
 | **Find and replace** | Text, whole cells, or a regular expression, in the sheet or the selected columns |

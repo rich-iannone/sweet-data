@@ -127,6 +127,25 @@ def _finish_table(frame, steps: list, output_path: str | None, show: int):
     return rows, first, text, table_warning(rows)
 
 
+def _saves_plot(output_path: str | None, output_format: str | None) -> bool:
+    """Whether -o is a plot's file (.png, .svg, .pdf, .html, or .txt). --to says it's the
+    data."""
+    from .core.renderers import is_plot_path
+
+    if not output_path or output_path == "-" or output_format:
+        return False
+    return is_plot_path(output_path)
+
+
+def _plot_text(figure) -> str:
+    """A plot drawn in braille, to fit the terminal."""
+    from .core.plots import braille
+    from .core.text_table import output_width
+
+    width = min(output_width(), 100)
+    return braille(figure, width=width, height=min(max(round(width * 0.3), 12), 30))
+
+
 def _write_output(df, output_path: str, output_format: str | None) -> None:
     """Write `df` to `output_path` (its format from its extension, or `output_format`), or for
     "-" to stdout, as CSV unless `output_format` says otherwise."""
@@ -2018,6 +2037,13 @@ def _last_commit(file: str):
 @click.option("--max-rows", type=int, help="With --follow: stop after this many input rows")
 @click.option("--duration", type=float, help="With --follow: stop after this many seconds")
 @click.option("--append", is_flag=True, help="With --follow: add to the output, not replace it")
+@click.option(
+    "--plot",
+    "plot_only",
+    is_flag=True,
+    help="The pipeline's plot: -o saves it (.png, .svg, .pdf, .html, or .txt) even with table "
+    "steps, or else it's drawn alone",
+)
 def run(
     target: str,
     steps: tuple[str, ...],
@@ -2033,13 +2059,16 @@ def run(
     max_rows: int | None,
     duration: float | None,
     append: bool,
+    plot_only: bool,
 ):
     """Replay a .sweet.yaml pipeline, or run agent steps on a data file.
 
     A pipeline replays on its own source, or on new data with --input. Given a
     dash, -o writes the rows to stdout, and what's said of them to stderr. A
     pipeline with table steps shows its table, or saves it with -o (as .html,
-    .png, .pdf, .docx, .pptx, .rtf, .typ, .tex, .svg, .txt, or .xlsx). With
+    .png, .pdf, .docx, .pptx, .rtf, .typ, .tex, .svg, .txt, or .xlsx). One with
+    a plot draws it in braille, or saves it with -o (as .png, .svg, .pdf, .html,
+    or .txt; with table steps too, --plot says -o is the plot's). With
     --follow, it runs continuously on a stream (row-by-row steps only),
     replacing what an earlier run wrote unless you pass --append. The agent
     steps are detect_and_cast_types, remove_duplicates, standardize_nulls,
@@ -2053,6 +2082,8 @@ def run(
         sweet run clean.sweet.yaml -i orders_2026.csv -o clean_2026.parquet
         # Rebuild its table from new data
         sweet run report.sweet.yaml -i sales_2027.csv -o table.docx
+        # Draw its plot again, as a PNG
+        sweet run ozone.sweet.yaml -o ozone.png
         # Run it continuously on a stream
         sweet run clean.sweet.yaml --follow -i events.ndjson -o clean.ndjson
         tail -f app.log | sweet run parse.sweet.yaml --follow -i - -o parsed.parquet
@@ -2067,12 +2098,14 @@ def run(
     if steps:
         raise click.UsageError("Agent steps can't be combined with a pipeline file")
     if follow:
+        if plot_only:
+            raise click.UsageError("--plot isn't for --follow: run without it to draw the plot")
         if output_format:
             raise click.UsageError("--to isn't for --follow: a stream's format is -o's extension")
         output_path = None if output_path == "-" else output_path  # (NDJSON to stdout)
         _follow_pipeline(target, input_path, output_path, as_json, max_rows, duration, append)
         return
-    _replay_pipeline(target, input_path, output_path, as_json, show, output_format, lazy)
+    _replay_pipeline(target, input_path, output_path, as_json, show, output_format, lazy, plot_only)
 
 
 def _follow_pipeline(
@@ -2132,17 +2165,31 @@ def _replay_pipeline(
     show: int,
     output_format: str | None = None,
     lazy: bool | None = None,
+    plot_only: bool = False,
 ) -> None:
     import time
 
     from .core.lesson import source_path
     from .core.pipeline import Pipeline
+    from .core.plots import figure
     from .core.queries import loads_itself
+    from .core.renderers import plot_suffixes, save_plot
     from .core.sources import is_database, open_source
     from .core.steps import StepError
 
     start = time.perf_counter()
     pipeline = Pipeline.load(pipeline_file)
+    plot = pipeline.plot
+    saves_plot = plot is not None and _saves_plot(output_path, output_format)
+    if plot_only:
+        if plot is None:
+            raise click.UsageError("The pipeline has no plot (P in the viewer gives a sheet one)")
+        if output_path and not saves_plot:
+            raise click.UsageError(
+                f"A plot is saved as {', '.join(plot_suffixes())}, not {output_path}"
+            )
+    elif pipeline.active_table:
+        saves_plot = False  # (-o is the table's, without --plot)
     source = pipeline.source or {}
     # (A sheet made in Sweet keeps its data in the pipeline, and a query's sheet the
     # pipelines of the sheets it read)
@@ -2186,10 +2233,19 @@ def _replay_pipeline(
         why = str(e).removeprefix(f"Step '{step.label}' failed: ")
         raise Failed(f"Step {n} of {len(steps)} ({step.label}): {why}") from e
     table_steps = pipeline.active_table
-    saves_table = _saves_table(output_path, output_format, table_steps)
-    text = warning = None
+    saves_table = not saves_plot and _saves_table(output_path, output_format, table_steps)
+    text = warning = plot_text = None
     try:
-        if saves_table or (table_steps and not output_path):
+        if saves_plot or (plot is not None and not output_path):
+            frame = frame.collect(engine="streaming") if hasattr(frame, "collect") else frame
+            drawn = figure(plot, frame)
+            if saves_plot:
+                save_plot(drawn, output_path)
+            else:
+                plot_text = _plot_text(drawn)
+        if saves_plot or (plot_only and not output_path):
+            rows, first = frame.height, frame.head(show)
+        elif saves_table or (table_steps and not output_path):
             rows, first, text, warning = _finish_table(frame, table_steps, output_path, show)
         else:
             rows, first = _finish(frame, output_path, output_format, show)
@@ -2203,9 +2259,12 @@ def _replay_pipeline(
         "pipeline": pipeline_file,
         "input": target,
         "output": output_path,
-        "output_kind": ("table" if saves_table else "data") if output_path else None,
+        "output_kind": (
+            ("plot" if saves_plot else "table" if saves_table else "data") if output_path else None
+        ),
         "steps": len(steps),
         "table_steps": len(table_steps),
+        "plot": plot.to_dict() if plot else None,
         "rows": rows,
         "columns": first.width,
         "seconds": round(elapsed, 3),
@@ -2214,6 +2273,7 @@ def _replay_pipeline(
         "head": [] if output_path else _head(first, show),
         "table": text,
         "table_warning": warning,
+        "plot_text": plot_text,
     }
     aside = output_path == "-"  # (The rows are on stdout)
     if as_json:
@@ -2226,7 +2286,13 @@ def _replay_pipeline(
         f"{rows:,} rows × {first.width} cols in {elapsed:.2f}s",
         err=aside,
     )
-    _say_output(output_path, saves_table, text, first, show, rows)
+    if saves_plot:
+        click.echo(f"  → {output_path} (the plot)")
+        return
+    if not plot_only:
+        _say_output(output_path, saves_table, text, first, show, rows)
+    if plot_text is not None:
+        click.echo(plot_text)
 
 
 def _counted(steps: int, table_steps: int) -> str:

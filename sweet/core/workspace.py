@@ -21,6 +21,7 @@ import polars as pl
 
 from .journal import Journal
 from .pipeline import Pipeline
+from .plots import Figure, Plot, check_plot, figure
 from .rules import Rule, RuleChange, Violation
 from .steps import (
     NotExportable,
@@ -73,6 +74,7 @@ class OperationKind(str, Enum):
     AUGMENT = "augment"
     RECIPE = "recipe"
     TABLE = "table"
+    PLOT = "plot"
 
 
 @dataclass
@@ -96,6 +98,8 @@ class Operation:
         table_snapshot: The sheet's table steps before the operation, for a change to
             them (they're the operation's undo; the data stays as it is).
         redo_table: The table steps after it, kept once undone (for redo).
+        plot_snapshot: The sheet's plot before a change to it (a PLOT operation's undo).
+        redo_plot: The plot after it, kept once undone (for redo).
     """
 
     id: str
@@ -115,6 +119,8 @@ class Operation:
     redo_steps: list[TransformStep] | None = field(default=None, repr=False)
     table_snapshot: list[TableStep] | None = field(default=None, repr=False)
     redo_table: list[TableStep] | None = field(default=None, repr=False)
+    plot_snapshot: Plot | None = field(default=None, repr=False)
+    redo_plot: Plot | None = field(default=None, repr=False)
 
 
 @dataclass
@@ -411,6 +417,60 @@ class Workspace:
             raise ValueError("No data loaded in the sheet")
         frame = sheet.frame if rows is None else sheet.frame.head(rows)
         return build_table(frame, sheet.table_steps)
+
+    def set_plot(
+        self,
+        plot: Plot | dict[str, Any] | None,
+        *,
+        sheet_name: str | None = None,
+        author: str = "human",
+    ) -> "Workspace":
+        """Give a sheet (default: active) a plot (a `Plot`, or its mapping), in place of any
+        it has, or with None, take its plot away: journaled, so it's undone as a step is.
+
+        Raises:
+            StepError: If the plot isn't one, or its columns aren't the sheet's numbers or
+                dates.
+        """
+        sheet = self._sheet(sheet_name)
+        if not sheet.has_data():
+            raise ValueError("No data loaded in the sheet")
+        if plot is not None and not isinstance(plot, Plot):
+            plot = Plot.from_dict(plot)
+        if plot is not None:
+            check_plot(plot, frame_schema(sheet.frame))
+        if plot == sheet.plot:
+            return self
+        before, sheet.plot = sheet.plot, plot
+        self._record_operation(
+            kind=OperationKind.PLOT,
+            sheet=sheet.name,
+            metadata={
+                "description": plot.describe() if plot else f"no plot (was {before.describe()})",
+                "plot": plot.to_dict() if plot else None,
+            },
+            author=author,
+            plot_snapshot=before,
+        )
+        return self
+
+    def plot(self, sheet_name: str | None = None) -> Plot | None:
+        """The sheet's plot, if it has one."""
+        return self._sheet(sheet_name).plot
+
+    def build_plot(self, sheet_name: str | None = None) -> Figure:
+        """The sheet's plot of its data, as a figure to draw (see `sweet.core.plots`).
+
+        Raises:
+            StepError: If the sheet has no plot, or it doesn't fit the data now (its column
+                was dropped, say).
+        """
+        sheet = self._sheet(sheet_name)
+        if sheet.plot is None:
+            raise StepError("The sheet has no plot")
+        if not sheet.has_data():
+            raise ValueError("No data loaded in the sheet")
+        return figure(sheet.plot, sheet.frame)
 
     def table_preview(
         self,
@@ -736,6 +796,7 @@ class Workspace:
         )
         branch.frame = frame
         branch.table_steps = _copies(sheet.table_steps)
+        branch.plot = sheet.plot
         self._workbook.sheets[name] = branch
         sheet.branches[name] = branch
         self._workbook.set_current_sheet(name)
@@ -786,6 +847,7 @@ class Workspace:
         name = self._unique_sheet_name(name or f"{source.name}_{step.kind}")
         self.branch_at(name, len(self.steps(source.name)), sheet_name=source.name)
         self._workbook.sheets[name].table_steps = []  # (The sheet's table isn't this one's)
+        self._workbook.sheets[name].plot = None  # (Nor its plot)
         self._rules.pop(name, None)  # (Nor are its rules, for other columns)
         self.apply_step(step, author=author, result=result)
         self._derived[name] = {"from": source.name, "step": step.id, "keys": keys, "spread": spread}
@@ -1119,6 +1181,7 @@ class Workspace:
             name=name,
             schema=source.get("schema") if source else None,
             table=_copies(sheet.table_steps),
+            plot=sheet.plot,
         )
 
     def save_pipeline(self, path: str | Path, sheet_name: str | None = None) -> Path:
@@ -2588,6 +2651,8 @@ class Workspace:
                 ws._workbook.sheets[name].table_steps = [
                     TableStep.from_dict(d) for d in bundle["tables"][name]
                 ]
+            if name in bundle["plots"]:
+                ws._workbook.sheets[name].plot = Plot.from_dict(bundle["plots"][name])
 
         # Restore current sheet
         current = bundle["manifest"].get("current_sheet")
@@ -3358,10 +3423,12 @@ class Workspace:
         """
         for i in range(len(self._journal) - 1, -1, -1):
             op = self._journal[i]
-            if op.snapshot is None and op.table_snapshot is None:
+            if op.snapshot is None and op.table_snapshot is None and op.kind != OperationKind.PLOT:
                 continue
             sheet = self._workbook.sheets.get(op.sheet)
-            if sheet is not None and op.table_snapshot is not None:
+            if sheet is not None and op.kind == OperationKind.PLOT:
+                op.redo_plot, sheet.plot = sheet.plot, op.plot_snapshot
+            elif sheet is not None and op.table_snapshot is not None:
                 # A change to the table: the data stays as it is
                 op.redo_table, sheet.table_steps = sheet.table_steps, list(op.table_snapshot)
             elif sheet is not None:
@@ -3403,9 +3470,12 @@ class Workspace:
             raise ValueError(f"Sheet '{op.sheet}' has no data")
         self._redo_stack.pop()
 
-        if op.kind == OperationKind.TABLE:
-            op.table_snapshot, sheet.table_steps = sheet.table_steps, list(op.redo_table or [])
-            op.redo_table = None
+        if op.kind in (OperationKind.TABLE, OperationKind.PLOT):
+            if op.kind == OperationKind.PLOT:
+                op.plot_snapshot, sheet.plot, op.redo_plot = sheet.plot, op.redo_plot, None
+            else:
+                op.table_snapshot, sheet.table_steps = sheet.table_steps, list(op.redo_table or [])
+                op.redo_table = None
             op.timestamp = datetime.now(timezone.utc)
             self._journal.append(op)
             self._audit("redo", op.sheet, {"operation": op.id, "step": op.step})
@@ -3433,7 +3503,10 @@ class Workspace:
     def can_undo(self) -> bool:
         """Whether there are operations that can be undone."""
         return any(
-            op.snapshot is not None or op.table_snapshot is not None for op in self._journal
+            op.snapshot is not None
+            or op.table_snapshot is not None
+            or op.kind == OperationKind.PLOT
+            for op in self._journal
         )
 
     @property
@@ -4202,9 +4275,11 @@ class Workspace:
         transform_step: TransformStep | None = None,
         steps_snapshot: list[TransformStep] | None = None,
         table_snapshot: list[TableStep] | None = None,
+        plot_snapshot: Plot | None = None,
     ) -> Operation:
         """Record an operation in the undo journal and the audit log, then notify listeners.
-        (`table_snapshot` is the sheet's table steps before a change to them.)"""
+        (`table_snapshot` is the sheet's table steps before a change to them, and
+        `plot_snapshot` its plot before a PLOT operation.)"""
         op = Operation(
             id=str(uuid.uuid4()),
             timestamp=datetime.now(timezone.utc),
@@ -4220,6 +4295,7 @@ class Workspace:
             transform_step=transform_step,
             steps_snapshot=steps_snapshot,
             table_snapshot=table_snapshot,
+            plot_snapshot=plot_snapshot,
         )
         self._journal.append(op)
         if snapshot is not None and step is None and steps_snapshot is None:
@@ -4228,7 +4304,7 @@ class Workspace:
             if target is not None:
                 target.base = None
         # Any new data change invalidates the redo stack (standard undo/redo behavior)
-        if snapshot is not None or table_snapshot is not None:
+        if snapshot is not None or table_snapshot is not None or kind == OperationKind.PLOT:
             self._redo_stack.clear()
 
         payload: dict[str, Any] = {"operation": op.id, "metadata": op.metadata}
@@ -4238,9 +4314,12 @@ class Workspace:
             payload["step"] = step
         if input_hash or output_hash:
             payload["input_hash"], payload["output_hash"] = input_hash, output_hash
-        action = (
-            "table" if table_snapshot is not None else "step" if step is not None else kind.value
-        )
+        if kind == OperationKind.PLOT:
+            action = "plot"
+        elif table_snapshot is not None:
+            action = "table"
+        else:
+            action = "step" if step is not None else kind.value
         self._audit(action, sheet, payload, author=author)
         return op
 

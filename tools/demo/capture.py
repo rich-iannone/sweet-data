@@ -7,7 +7,7 @@ A capture is plain data (it crosses a process boundary for "before" captures):
 
 Each shot's `lines` are rows in Termshow's version 2 form, `[bg_spans, text_spans]`, with
 `bg_spans` as `[col, len, color]` and `text_spans` as `[col, text, color, classes?]`. Its
-`images` are the PNGs on screen (the table panel's table), each `{"image", "region",
+`images` are the PNGs on screen (the table panel's table, say), each `{"image", "region",
 "shown"}`: an index into the capture's `images` (base64 PNGs), where it is, and the
 regions of it that aren't covered (by a toast, say). A step with a `browser` still has its
 index in the capture's `browsers` (base64 PNGs of the HTML view's page, from headless Chrome).
@@ -219,8 +219,9 @@ def _widget_region(app: Any, selector: str) -> dict[str, int] | None:
     return None
 
 
-#: The widgets that show a PNG: the table panel's table, and the rules panel's report
-IMAGES = "#table-image, #rules-image"
+#: The widgets that show a PNG: the table panel's table, the rules panel's report, and the
+#: plot panel's plot
+IMAGES = "#table-image, #rules-image, #plot-image"
 
 
 def _images(app: Any, pngs: dict[str, int]) -> list[dict[str, Any]]:

@@ -1,0 +1,106 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="640" height="400" viewBox="0 0 640 400" font-family='Helvetica, Arial, "Liberation Sans", sans-serif' role="img" aria-label="Scatter plot of ozone against temp">
+<title>Scatter plot of ozone against temp</title>
+<rect width="640" height="400" fill="#ffffff"/>
+<text x="47" y="28" font-size="15" font-weight="bold" fill="#1f2328">Scatter plot of ozone against temp</text>
+<line x1="47" y1="317.3" x2="616" y2="317.3" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="47" y1="259.06" x2="616" y2="259.06" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="47" y1="200.82" x2="616" y2="200.82" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="47" y1="142.58" x2="616" y2="142.58" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="47" y1="84.34" x2="616" y2="84.34" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="103.11" y1="48" x2="103.11" y2="335" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="163.61" y1="48" x2="163.61" y2="335" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="224.11" y1="48" x2="224.11" y2="335" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="284.61" y1="48" x2="284.61" y2="335" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="345.11" y1="48" x2="345.11" y2="335" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="405.61" y1="48" x2="405.61" y2="335" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="466.11" y1="48" x2="466.11" y2="335" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="526.61" y1="48" x2="526.61" y2="335" stroke="#e6e9ed" stroke-width="1"/>
+<line x1="587.11" y1="48" x2="587.11" y2="335" stroke="#e6e9ed" stroke-width="1"/>
+<circle cx="284.61" cy="229.94" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="375.36" cy="162.96" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="463.09" cy="97.15" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="429.81" cy="142.58" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="463.09" cy="132.1" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="529.64" cy="77.35" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="590.14" cy="77.35" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="520.56" cy="87.25" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="562.91" cy="95.99" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="478.21" cy="113.46" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="505.44" cy="77.35" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="523.59" cy="97.15" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="417.71" cy="125.11" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="426.79" cy="149.57" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="320.91" cy="206.64" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="326.96" cy="180.43" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="215.04" cy="263.72" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="227.14" cy="234.6" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="124.29" cy="260.22" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="148.49" cy="277.69" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="178.74" cy="240.42" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="97.06" cy="308.56" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="145.46" cy="261.97" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="81.94" cy="321.95" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="218.06" cy="261.97" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="175.71" cy="259.06" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="257.39" cy="196.16" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="224.11" cy="241.59" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="314.86" cy="174.61" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="405.61" cy="160.05" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="375.36" cy="151.32" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="463.09" cy="137.92" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="423.76" cy="133.84" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="502.41" cy="125.11" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="514.51" cy="72.69" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="568.96" cy="75.61" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="493.34" cy="89" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="532.66" cy="98.9" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="562.91" cy="61.05" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="463.09" cy="137.92" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="481.24" cy="106.47" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="372.34" cy="188.01" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="381.41" cy="160.05" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="387.46" cy="133.84" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="278.56" cy="192.08" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="169.66" cy="273.62" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="184.79" cy="242.75" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="205.96" cy="261.97" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="112.19" cy="283.52" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="148.49" cy="295.16" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="72.86" cy="308.56" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="124.29" cy="260.22" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="187.81" cy="259.06" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<circle cx="133.36" cy="261.97" r="2.5" fill="#4c78a8" fill-opacity="0.65"/>
+<line x1="47" y1="335" x2="616" y2="335" stroke="#8c959f" stroke-width="1"/>
+<line x1="47" y1="48" x2="47" y2="335" stroke="#8c959f" stroke-width="1"/>
+<line x1="103.11" y1="335" x2="103.11" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="103.11" y="352" font-size="11" fill="#57606a" text-anchor="middle">12</text>
+<line x1="163.61" y1="335" x2="163.61" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="163.61" y="352" font-size="11" fill="#57606a" text-anchor="middle">14</text>
+<line x1="224.11" y1="335" x2="224.11" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="224.11" y="352" font-size="11" fill="#57606a" text-anchor="middle">16</text>
+<line x1="284.61" y1="335" x2="284.61" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="284.61" y="352" font-size="11" fill="#57606a" text-anchor="middle">18</text>
+<line x1="345.11" y1="335" x2="345.11" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="345.11" y="352" font-size="11" fill="#57606a" text-anchor="middle">20</text>
+<line x1="405.61" y1="335" x2="405.61" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="405.61" y="352" font-size="11" fill="#57606a" text-anchor="middle">22</text>
+<line x1="466.11" y1="335" x2="466.11" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="466.11" y="352" font-size="11" fill="#57606a" text-anchor="middle">24</text>
+<line x1="526.61" y1="335" x2="526.61" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="526.61" y="352" font-size="11" fill="#57606a" text-anchor="middle">26</text>
+<line x1="587.11" y1="335" x2="587.11" y2="339" stroke="#8c959f" stroke-width="1"/>
+<text x="587.11" y="352" font-size="11" fill="#57606a" text-anchor="middle">28</text>
+<line x1="43" y1="317.3" x2="47" y2="317.3" stroke="#8c959f" stroke-width="1"/>
+<text x="40" y="321.3" font-size="11" fill="#57606a" text-anchor="end">10</text>
+<line x1="43" y1="259.06" x2="47" y2="259.06" stroke="#8c959f" stroke-width="1"/>
+<text x="40" y="263.06" font-size="11" fill="#57606a" text-anchor="end">20</text>
+<line x1="43" y1="200.82" x2="47" y2="200.82" stroke="#8c959f" stroke-width="1"/>
+<text x="40" y="204.82" font-size="11" fill="#57606a" text-anchor="end">30</text>
+<line x1="43" y1="142.58" x2="47" y2="142.58" stroke="#8c959f" stroke-width="1"/>
+<text x="40" y="146.58" font-size="11" fill="#57606a" text-anchor="end">40</text>
+<line x1="43" y1="84.34" x2="47" y2="84.34" stroke="#8c959f" stroke-width="1"/>
+<text x="40" y="88.34" font-size="11" fill="#57606a" text-anchor="end">50</text>
+<text x="331.5" y="373" font-size="12" fill="#1f2328" text-anchor="middle">temp</text>
+<text transform="translate(16 191.5) rotate(-90)" font-size="12" fill="#1f2328" text-anchor="middle">ozone</text>
+<text x="47" y="388" font-size="11" fill="#57606a">6 rows missing a value are left out</text>
+</svg>
