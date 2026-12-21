@@ -190,11 +190,13 @@ reference:
     package: sweet.plugin
     desc: >-
       What a plugin imports (`from sweet import plugin`) to add steps, readers, writers,
-      `sweet compile` targets, viewer panels, and stream sources. See the Plugins guide.
+      sources of tables, `sweet compile` targets, viewer panels, and stream sources. See the
+      Plugins guide.
     contents:
       - step_type
       - StepType
       - reader
+      - source
       - writer
       - exporter
       - panel
@@ -268,6 +270,7 @@ nav_icons:
     "From Python": code
     "Keys": keyboard
     "Plugins": puzzle
+    "First-party plugins": package
     # Reference sections that no guide page shares
     "Changing data": pencil
     "Joins": merge
