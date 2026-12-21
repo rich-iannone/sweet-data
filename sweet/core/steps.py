@@ -252,12 +252,16 @@ class StepType:
         lazy: Whether `apply` works on a LazyFrame (otherwise the frame is collected first).
         columns_from_data: Whether the result's columns come from the data's values (a
             pivot's do), so an empty frame can't tell what they'll be.
+        makes_sheet: Whether the result is a table of its own (a model's results, say),
+            rather than the data changed: the viewer's command line makes it a new sheet,
+            as `#` makes a sheet of a column's counts, and leaves the sheet as it was.
     """
 
     kind: ClassVar[str] = ""
     stateful: ClassVar[bool] = False
     lazy: ClassVar[bool] = True
     columns_from_data: ClassVar[bool] = False
+    makes_sheet: ClassVar[bool] = False
     required: ClassVar[tuple[str, ...]] = ()
     options: ClassVar[tuple[str, ...]] = ()
     column_params: ClassVar[tuple[str, ...]] = ()
