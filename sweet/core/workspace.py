@@ -69,10 +69,6 @@ class OperationKind(str, Enum):
     ADD_SHEET = "add_sheet"
     REMOVE_SHEET = "remove_sheet"
     EXPORT = "export"
-    SYNTHESIZE = "synthesize"
-    IMPUTE = "impute"
-    AUGMENT = "augment"
-    RECIPE = "recipe"
     TABLE = "table"
     PLOT = "plot"
 
@@ -178,8 +174,6 @@ class Workspace:
         self._journal: list[Operation] = []
         self._redo_stack: list[Operation] = []
         self._version_store: Any = None  # Lazy-loaded VersionStore
-        self._pattern_store: Any = None  # Lazy-loaded PatternStore
-        self._learning_enabled: bool = True  # Track usage patterns
         self.audit = Journal()  # Append-only, hash-chained record of everything
         self._listeners: list[Listener] = []
         self._sources: dict[str, dict[str, Any]] = {}  # sheet -> source description
@@ -343,22 +337,6 @@ class Workspace:
             step=step_dict,
             transform_step=transform_step,
         )
-
-        if self._learning_enabled and step.kind not in ("sql", "manual"):
-            try:
-                from .patterns import observe_transform
-
-                before = (
-                    snapshot.collect_schema()
-                    if isinstance(snapshot, pl.LazyFrame)
-                    else snapshot.schema
-                )
-                schema = {col: str(dtype) for col, dtype in before.items()}
-                observe_transform(
-                    self._get_pattern_store(), op_expr, schema, description=step.description
-                )
-            except Exception:
-                pass  # Learning is best-effort, never block transforms
 
         return self
 
@@ -614,8 +592,8 @@ class Workspace:
         """Apply `steps` to the sheet's base data; returns (frame, transform steps)."""
         if sheet.base is None:
             raise ValueError(
-                f"Sheet '{sheet.name}' has changes that aren't steps (e.g. imputation or a "
-                "checkout), so its steps can't be replayed or edited."
+                f"Sheet '{sheet.name}' has changes that aren't steps (e.g. a checkout), "
+                "so its steps can't be replayed or edited."
             )
         frame = sheet.base
         records = []
@@ -1033,8 +1011,8 @@ class Workspace:
     DECIDED_KEPT = 200
     #: Audit actions that change a sheet's data, after which its proposals are checked again
     _RECHECK = frozenset(
-        {"step", "transform", "amend", "undo", "redo", "reject", "schema_change", "impute"}
-        | {"synthesize", "augment", "recipe", "load", "table"}
+        {"step", "transform", "amend", "undo", "redo", "reject", "schema_change", "load"}
+        | {"table"}
     )
 
     @property
@@ -1860,48 +1838,6 @@ class Workspace:
             "null_counts": {col: sheet.df[col].null_count() for col in sheet.df.columns},
         }
 
-    def scan(self) -> dict[str, Any]:
-        """Deep statistical profile of the active sheet via Pointblank DataScan.
-
-        Returns a per-column summary including types, missingness, uniqueness,
-        descriptive statistics (mean, median, std, quartiles, min, max),
-        and sample values. A text column's statistics are of its values' lengths: it
-        says so with `"stats_of": "length"`.
-
-        Returns:
-            Dictionary with keys: name, shape, columns (list of per-column dicts).
-
-        Raises:
-            ValueError: If no sheet is active or no data loaded.
-        """
-        import json as json_mod
-
-        from pointblank import DataScan
-
-        sheet = self._require_active_sheet()
-
-        if sheet.df is None:
-            raise ValueError("No data loaded in active sheet")
-
-        ds = DataScan(sheet.df, tbl_name=sheet.name)
-        raw = json_mod.loads(ds.to_json())
-
-        # Flatten each column's nested statistics into one dict per column
-        columns = []
-        for col in raw.get("columns", []):
-            col_info: dict[str, Any] = {k: v for k, v in col.items() if k != "statistics"}
-            col_info.update(col.get("statistics") or {})
-            dtype = sheet.df.schema.get(col_info.get("colname", ""))
-            if dtype == pl.String and "mean" in col_info:
-                col_info["stats_of"] = "length"  # (DataScan's statistics of text)
-            columns.append(col_info)
-
-        return {
-            "name": sheet.name,
-            "shape": sheet.df.shape,
-            "columns": columns,
-        }
-
     def validate(
         self,
         *,
@@ -2145,122 +2081,6 @@ class Workspace:
             "pii_columns": pii_columns,
             "has_pii": len(pii_columns) > 0,
         }
-
-    # -------------------------------------------------------------------------
-    # Relationship / Join-Key Detection
-    # -------------------------------------------------------------------------
-
-    def detect_relationships(self) -> dict[str, Any]:
-        """Detect potential join keys across sheets in the workspace.
-
-        Analyzes column names, types, and cardinality to find columns that
-        likely represent foreign-key relationships between sheets.
-
-        Returns:
-            Dictionary with keys: relationships (list of dicts with
-            sheet_a, column_a, sheet_b, column_b, relationship_type, confidence).
-
-        Raises:
-            ValueError: If fewer than 2 sheets are loaded.
-        """
-        sheets = self._workbook.get_sheet_names()
-
-        if len(sheets) < 2:
-            raise ValueError("Need at least 2 sheets to detect relationships")
-
-        relationships: list[dict[str, Any]] = []
-
-        # Collect column metadata per sheet
-        sheet_cols: dict[str, dict[str, dict[str, Any]]] = {}
-        for sheet_name in sheets:
-            sheet = self._workbook.sheets[sheet_name]
-            if sheet.df is None or sheet.df.height == 0:
-                continue
-            cols_info: dict[str, dict[str, Any]] = {}
-            for col_name in sheet.df.columns:
-                col = sheet.df[col_name]
-                cols_info[col_name] = {
-                    "dtype": col.dtype,
-                    "n_unique": col.n_unique(),
-                    "null_pct": col.null_count() / sheet.df.height,
-                    "is_unique": col.n_unique() == sheet.df.height,
-                }
-            sheet_cols[sheet_name] = cols_info
-
-        sheet_names_list = list(sheet_cols.keys())
-
-        # Compare pairs of sheets
-        for i, sheet_a in enumerate(sheet_names_list):
-            for sheet_b in sheet_names_list[i + 1 :]:
-                cols_a = sheet_cols[sheet_a]
-                cols_b = sheet_cols[sheet_b]
-
-                for col_a_name, col_a_info in cols_a.items():
-                    for col_b_name, col_b_info in cols_b.items():
-                        # Must be same base dtype
-                        if col_a_info["dtype"] != col_b_info["dtype"]:
-                            continue
-
-                        confidence = 0.0
-
-                        # Name similarity (exact match or common FK patterns)
-                        if col_a_name == col_b_name:
-                            confidence += 0.4
-                        elif col_a_name.endswith("_id") and col_a_name[:-3] in sheet_b.lower():
-                            confidence += 0.5
-                        elif col_b_name.endswith("_id") and col_b_name[:-3] in sheet_a.lower():
-                            confidence += 0.5
-                        elif col_a_name in col_b_name or col_b_name in col_a_name:
-                            confidence += 0.2
-
-                        if confidence == 0.0:
-                            continue
-
-                        # One side is unique (potential PK)
-                        if col_a_info["is_unique"] or col_b_info["is_unique"]:
-                            confidence += 0.3
-
-                        # Low null percentage
-                        if col_a_info["null_pct"] < 0.05 and col_b_info["null_pct"] < 0.05:
-                            confidence += 0.1
-
-                        # Value overlap check (sample-based)
-                        if confidence >= 0.4:
-                            df_a = self._workbook.sheets[sheet_a].df
-                            df_b = self._workbook.sheets[sheet_b].df
-                            if df_a is not None and df_b is not None:
-                                vals_a = set(df_a[col_a_name].drop_nulls().head(200).to_list())
-                                vals_b = set(df_b[col_b_name].drop_nulls().head(200).to_list())
-                                if vals_a and vals_b:
-                                    overlap = len(vals_a & vals_b) / min(len(vals_a), len(vals_b))
-                                    confidence += overlap * 0.3
-
-                        if confidence >= 0.5:
-                            # Determine relationship type
-                            if col_a_info["is_unique"] and col_b_info["is_unique"]:
-                                rel_type = "one-to-one"
-                            elif col_a_info["is_unique"]:
-                                rel_type = "one-to-many"
-                            elif col_b_info["is_unique"]:
-                                rel_type = "many-to-one"
-                            else:
-                                rel_type = "many-to-many"
-
-                            relationships.append(
-                                {
-                                    "sheet_a": sheet_a,
-                                    "column_a": col_a_name,
-                                    "sheet_b": sheet_b,
-                                    "column_b": col_b_name,
-                                    "relationship_type": rel_type,
-                                    "confidence": round(min(confidence, 1.0), 3),
-                                }
-                            )
-
-        # Sort by confidence descending
-        relationships.sort(key=lambda r: r["confidence"], reverse=True)
-
-        return {"relationships": relationships}
 
     # -------------------------------------------------------------------------
     # Schema Contracts
@@ -2555,52 +2375,6 @@ class Workspace:
         suggestions = suggest_transforms(sheet.df, max_suggestions=max_suggestions)
         return [s.to_dict() for s in suggestions]
 
-    def learned_suggestions(self, *, min_count: int | None = None) -> list[dict[str, Any]]:
-        """Get suggestions based on learned usage patterns.
-
-        Returns recommendations from patterns that have been observed
-        multiple times across previous transforms.
-
-        Args:
-            min_count: Minimum observation count to include. Defaults to 3.
-
-        Returns:
-            List of suggestion dicts with: kind, trigger, action, count, confidence, source.
-
-        Raises:
-            ValueError: If no active sheet or no data loaded.
-        """
-        sheet = self._require_active_sheet()
-        if sheet.df is None:
-            raise ValueError("No data loaded in the active sheet.")
-
-        columns = {col: str(dtype) for col, dtype in sheet.df.schema.items()}
-        store = self._get_pattern_store()
-        return store.suggestions_for(columns, min_count=min_count)
-
-    def patterns_summary(self) -> dict[str, Any]:
-        """Get a summary of learned usage patterns.
-
-        Returns:
-            Dict with total_patterns, actionable_patterns, kinds breakdown,
-            and top patterns.
-        """
-        store = self._get_pattern_store()
-        return store.summary()
-
-    def forget_patterns(self, *, kind: str | None = None, trigger: str | None = None) -> int:
-        """Remove learned patterns.
-
-        Args:
-            kind: Remove only this kind. None = all.
-            trigger: Remove only this trigger. None = all.
-
-        Returns:
-            Number of patterns removed.
-        """
-        store = self._get_pattern_store()
-        return store.forget(kind=kind, trigger=trigger)
-
     # -------------------------------------------------------------------------
     # Bundle (Shareable Workspaces)
     # -------------------------------------------------------------------------
@@ -2701,165 +2475,6 @@ class Workspace:
         from .bundle import inspect_bundle
 
         return inspect_bundle(path)
-
-    # -------------------------------------------------------------------------
-    # Semantic Column Understanding
-    # -------------------------------------------------------------------------
-
-    def semantic_types(self, *, min_confidence: float = 0.0) -> list[dict[str, Any]]:
-        """Infer semantic types for all columns in the active sheet.
-
-        Uses column name patterns and content analysis to determine what
-        each column represents (identifier, email, currency, etc.).
-
-        Args:
-            min_confidence: Only include results with confidence >= this value.
-
-        Returns:
-            List of dicts with keys: column, semantic_type, confidence, reasoning.
-        """
-        self._require_active_sheet()
-        from .semantics import infer_semantic_types
-
-        results = infer_semantic_types(self.df)
-        out = [
-            {
-                "column": r.column,
-                "semantic_type": r.semantic_type.value,
-                "confidence": r.confidence,
-                "reasoning": r.reasoning,
-            }
-            for r in results
-            if r.confidence >= min_confidence
-        ]
-        return out
-
-    def discover_joins(
-        self, *, min_confidence: float = 0.6, min_overlap: float = 0.3
-    ) -> list[dict[str, Any]]:
-        """Discover potential join relationships across loaded sheets.
-
-        Compares columns with matching semantic types and measures value
-        overlap to suggest joins.
-
-        Args:
-            min_confidence: Minimum semantic confidence for columns to consider.
-            min_overlap: Minimum Jaccard overlap to suggest a join.
-
-        Returns:
-            List of dicts with keys: left_sheet, left_column, right_sheet,
-            right_column, semantic_type, confidence, overlap_ratio, description.
-        """
-        from .semantics import discover_joins
-
-        sheets = {
-            name: sheet.df
-            for name, sheet in self._workbook.sheets.items()
-            if sheet.df is not None
-        }
-        if len(sheets) < 2:
-            return []
-
-        results = discover_joins(
-            sheets, min_confidence=min_confidence, min_overlap=min_overlap
-        )
-        return [
-            {
-                "left_sheet": r.left_sheet,
-                "left_column": r.left_column,
-                "right_sheet": r.right_sheet,
-                "right_column": r.right_column,
-                "semantic_type": r.semantic_type.value,
-                "confidence": round(r.confidence, 3),
-                "overlap_ratio": round(r.overlap_ratio, 3),
-                "description": r.description,
-            }
-            for r in results
-        ]
-
-    # -------------------------------------------------------------------------
-    # Data Synthesis & Augmentation
-    # -------------------------------------------------------------------------
-
-    def synthesize(self, rows: int = 1000, *, seed: int | None = None) -> "Workspace":
-        """Generate synthetic data matching the active sheet's schema and profile.
-
-        Creates a new sheet named ``<current>_synthetic`` with realistic
-        fake data that mirrors the distributions of the original.
-
-        Args:
-            rows: Number of rows to generate.
-            seed: Random seed for reproducibility.
-
-        Returns:
-            Self (with the new synthetic sheet active).
-        """
-        self._require_active_sheet()
-        from .synthesis import synthesize
-
-        synthetic_df = synthesize(self.df, rows=rows, seed=seed)
-        source_name = self.current_sheet_name
-        new_name = f"{source_name}_synthetic"
-        self.load_df(synthetic_df, name=new_name)
-        self.switch(new_name)
-        self._record_operation(
-            OperationKind.SYNTHESIZE, new_name,
-            metadata={"rows": rows, "seed": seed, "source": source_name},
-        )
-        return self
-
-    def impute(self, column: str, *, method: str = "median") -> "Workspace":
-        """Fill null values in a column using the specified strategy.
-
-        Args:
-            column: Column name to impute.
-            method: One of "mean", "median", "mode", "forward",
-                "backward", "zero", "interpolate".
-
-        Returns:
-            Self (with imputed data in the active sheet).
-        """
-        self._require_active_sheet()
-        from .synthesis import impute
-
-        snapshot = self.df
-        new_df = impute(self.df, column, method=method)
-        self.current_sheet.df = new_df
-        self._record_operation(
-            OperationKind.IMPUTE, self.current_sheet_name,
-            metadata={"column": column, "method": method},
-            snapshot=snapshot,
-        )
-        return self
-
-    def augment(self, kind: str) -> "Workspace":
-        """Add a derived column to the active sheet.
-
-        Args:
-            kind: Augmentation type — "fill_rate", "row_hash", or
-                "row_number".
-
-        Returns:
-            Self (with the new column added).
-        """
-        self._require_active_sheet()
-        from .synthesis import augment_fill_rate, augment_row_hash, augment_row_number
-
-        snapshot = self.df
-        if kind == "fill_rate":
-            self.current_sheet.df = augment_fill_rate(self.df)
-        elif kind == "row_hash":
-            self.current_sheet.df = augment_row_hash(self.df)
-        elif kind == "row_number":
-            self.current_sheet.df = augment_row_number(self.df)
-        else:
-            raise ValueError(f"Unknown augmentation kind '{kind}'. Valid: fill_rate, row_hash, row_number")
-        self._record_operation(
-            OperationKind.AUGMENT, self.current_sheet_name,
-            metadata={"kind": kind},
-            snapshot=snapshot,
-        )
-        return self
 
     # -------------------------------------------------------------------------
     # Correlation Analysis
@@ -3434,7 +3049,7 @@ class Workspace:
         """Undo the most recent operation that changed data.
 
         Any journaled operation with a snapshot can be undone (transforms, SQL,
-        checkouts, imputation, recipes...). Loads, exports, and sheet switches
+        checkouts, manual edits...). Loads, exports, and sheet switches
         are skipped.
 
         Returns:
@@ -3560,14 +3175,6 @@ class Workspace:
 
         self._version_store = VersionStore(folder)
         return self
-
-    def _get_pattern_store(self) -> Any:
-        """Lazy-load the PatternStore."""
-        if self._pattern_store is None:
-            from .patterns import PatternStore
-
-            self._pattern_store = PatternStore()
-        return self._pattern_store
 
     def commit(self, message: str) -> dict[str, Any]:
         """Create a versioned snapshot of the current sheet's data.
@@ -3723,273 +3330,6 @@ class Workspace:
             "shape_right": result.shape_right,
             "sample_changes": result.sample_changes,
         }
-
-    # -------------------------------------------------------------------------
-    # Team Conventions
-    # -------------------------------------------------------------------------
-
-    def load_conventions(self, path: str | Path | None = None) -> "Workspace":
-        """Load team conventions from a YAML file.
-
-        If no path is given, searches for ``.sweet/conventions.yaml``
-        walking up from the current directory.
-
-        Args:
-            path: Explicit path to conventions YAML, or None to auto-discover.
-
-        Returns:
-            Self (conventions are stored for subsequent validation).
-
-        Raises:
-            FileNotFoundError: If no conventions file is found.
-        """
-        from .conventions import find_conventions_file, load_conventions
-
-        if path is None:
-            found = find_conventions_file()
-            if found is None:
-                raise FileNotFoundError(
-                    "No .sweet/conventions.yaml found. "
-                    "Use 'sweet conventions init' to create one."
-                )
-            path = found
-
-        self._conventions = load_conventions(path)
-        return self
-
-    def check_conventions(self, *, sheet_name: str | None = None) -> list[dict[str, Any]]:
-        """Validate the active sheet against loaded conventions.
-
-        Args:
-            sheet_name: Override sheet name for validation (defaults to current).
-
-        Returns:
-            List of violation dicts with keys: rule, message, column, sheet, severity.
-
-        Raises:
-            ValueError: If no conventions have been loaded.
-        """
-        self._require_active_sheet()
-
-        conventions = getattr(self, "_conventions", None)
-        if conventions is None:
-            raise ValueError(
-                "No conventions loaded. Call load_conventions() first."
-            )
-
-        from .conventions import validate
-
-        name = sheet_name or self.current_sheet_name or ""
-        violations = validate(self.df, conventions, sheet_name=name)
-        return [
-            {
-                "rule": v.rule,
-                "message": v.message,
-                "column": v.column,
-                "sheet": v.sheet,
-                "severity": v.severity,
-            }
-            for v in violations
-        ]
-
-    # -------------------------------------------------------------------------
-    # Natural Language Transforms
-    # -------------------------------------------------------------------------
-
-    def nl_transform(self, text: str) -> "Workspace":
-        """Apply a transformation described in natural language.
-
-        Translates the text into a Polars expression and applies it
-        to the active sheet. Raises ValueError if the text cannot be
-        translated.
-
-        Args:
-            text: Natural language description of the operation.
-
-        Returns:
-            Self (with the transform applied).
-
-        Raises:
-            ValueError: If the text cannot be translated to an expression.
-        """
-        self._require_active_sheet()
-        from .nl_translate import translate
-
-        result = translate(text)
-        if result is None:
-            raise ValueError(
-                f"Could not translate to a Polars expression: {text!r}"
-            )
-        self.transform(result.expression, description=text)
-        return self
-
-    def nl_translate(self, text: str) -> dict[str, Any] | None:
-        """Translate natural language to a Polars expression without applying it.
-
-        Useful for previewing what would be executed.
-
-        Args:
-            text: Natural language description of the operation.
-
-        Returns:
-            Dict with keys: expression, description, confidence, operation.
-            None if no translation is possible.
-        """
-        from .nl_translate import translate
-
-        result = translate(text)
-        if result is None:
-            return None
-        return {
-            "expression": result.expression,
-            "description": result.description,
-            "confidence": result.confidence,
-            "operation": result.operation,
-        }
-
-    def nl_pipeline(self, text: str) -> "Workspace":
-        """Apply multiple transformations described in natural language.
-
-        Splits on 'then', ';', or numbered steps and applies each in order.
-
-        Args:
-            text: Natural language with one or more operations.
-
-        Returns:
-            Self (with all translatable transforms applied).
-
-        Raises:
-            ValueError: If no operations could be translated.
-        """
-        self._require_active_sheet()
-        from .nl_translate import translate_multi
-
-        results = translate_multi(text)
-        if not results:
-            raise ValueError(
-                f"Could not translate any operations from: {text!r}"
-            )
-        for r in results:
-            self.transform(r.expression, description=r.description)
-        return self
-
-    # -------------------------------------------------------------------------
-    # Anomaly Explanation
-    # -------------------------------------------------------------------------
-
-    def explain_anomalies(
-        self,
-        *,
-        z_threshold: float = 3.0,
-        iqr_factor: float = 1.5,
-        null_cluster_threshold: float = 0.10,
-    ) -> list[dict[str, Any]]:
-        """Detect and explain anomalies in the active sheet.
-
-        Returns a list of anomaly dicts with keys: column, kind, severity,
-        description, rows, values, stats, explanation.
-        """
-        self._require_active_sheet()
-        from .anomalies import explain_anomalies
-
-        results = explain_anomalies(
-            self.df,
-            z_threshold=z_threshold,
-            iqr_factor=iqr_factor,
-            null_cluster_threshold=null_cluster_threshold,
-        )
-        return [a.to_dict() for a in results]
-
-    # -------------------------------------------------------------------------
-    # Cross-Dataset Intelligence
-    # -------------------------------------------------------------------------
-
-    def discover_relationships(
-        self,
-        *,
-        min_match_rate: float = 0.5,
-    ) -> list[dict[str, Any]]:
-        """Discover relationships between columns across all loaded sheets.
-
-        Returns a list of relationship dicts sorted by confidence.
-        """
-        from .relationships import discover_relationships
-
-        sheets = {name: sheet.df for name, sheet in self._workbook.sheets.items()}
-        results = discover_relationships(sheets, min_match_rate=min_match_rate)
-        return [r.to_dict() for r in results]
-
-    def suggest_joins(self, *, min_match_rate: float = 0.5) -> list[dict[str, Any]]:
-        """Suggest join operations based on discovered relationships.
-
-        Returns a list of join suggestion dicts sorted by confidence.
-        """
-        from .relationships import suggest_joins
-
-        sheets = {name: sheet.df for name, sheet in self._workbook.sheets.items()}
-        results = suggest_joins(sheets, min_match_rate=min_match_rate)
-        return [s.to_dict() for s in results]
-
-    def auto_join(
-        self,
-        left_sheet: str,
-        right_sheet: str,
-        *,
-        min_match_rate: float = 0.5,
-        join_type: str | None = None,
-        target_name: str | None = None,
-    ) -> "Workspace":
-        """Automatically join two sheets by discovering the best join key.
-
-        Creates a new sheet with the join result.
-
-        Args:
-            left_sheet: Name of the left sheet.
-            right_sheet: Name of the right sheet.
-            min_match_rate: Minimum overlap fraction for key discovery.
-            join_type: Override join type ("inner", "left").
-            target_name: Name for the resulting sheet (default: left_right_joined).
-
-        Returns:
-            Self (with new joined sheet as active).
-
-        Raises:
-            ValueError: If sheets not found or no join key discovered.
-        """
-        if left_sheet not in self._workbook.sheets:
-            raise ValueError(f"Sheet not found: {left_sheet!r}")
-        if right_sheet not in self._workbook.sheets:
-            raise ValueError(f"Sheet not found: {right_sheet!r}")
-
-        from .relationships import auto_join
-
-        left_df = self._workbook.sheets[left_sheet].df
-        right_df = self._workbook.sheets[right_sheet].df
-
-        result_df, suggestion = auto_join(
-            left_df,
-            right_df,
-            left_name=left_sheet,
-            right_name=right_sheet,
-            min_match_rate=min_match_rate,
-            join_type=join_type,
-        )
-
-        name = target_name or f"{left_sheet}_{right_sheet}_joined"
-        self.load_df(result_df, name=name)
-        self.switch(name)
-        self._record_operation(
-            OperationKind.TRANSFORM,
-            name,
-            metadata={
-                "action": "auto_join",
-                "left": left_sheet,
-                "right": right_sheet,
-                "join_keys": suggestion.join_keys if suggestion else [],
-                "join_type": suggestion.join_type if suggestion else "unknown",
-            },
-        )
-        return self
 
     # -------------------------------------------------------------------------
     # Data Quality Rules
@@ -4192,84 +3532,6 @@ class Workspace:
                 continue
             proposal.guard = compare(rules, before, after)
             frame, before = after_frame, after
-
-    # -------------------------------------------------------------------------
-    # Recipes
-    # -------------------------------------------------------------------------
-
-    def run_recipe(
-        self,
-        recipe_name_or_path: str,
-        params: dict | None = None,
-        *,
-        stop_on_error: bool = True,
-    ) -> dict:
-        """Execute a recipe against the active sheet.
-
-        Parameters
-        ----------
-        recipe_name_or_path
-            Name of a built-in recipe, or path to a YAML recipe file.
-        params
-            Parameter overrides for the recipe.
-        stop_on_error
-            If True, stop at the first failing step.
-
-        Returns
-        -------
-        dict
-            Recipe execution result summary.
-        """
-        from .recipes import BUILTIN_RECIPES, execute_recipe, load_recipe
-
-        sheet = self._require_active_sheet()
-
-        # Resolve recipe
-        if recipe_name_or_path in BUILTIN_RECIPES:
-            recipe = BUILTIN_RECIPES[recipe_name_or_path]
-        else:
-            recipe = load_recipe(recipe_name_or_path)
-
-        # Execute
-        new_df, result = execute_recipe(
-            sheet.df, recipe, params, stop_on_error=stop_on_error
-        )
-
-        # Apply result to active sheet
-        snapshot = sheet.df if result.success else None
-        if result.success:
-            sheet.df = new_df
-
-        self._record_operation(
-            OperationKind.RECIPE,
-            sheet.name,
-            metadata={
-                "recipe": recipe.name,
-                "params": params or {},
-                "success": result.success,
-                "steps_completed": result.steps_completed,
-                "total_steps": result.total_steps,
-            },
-            snapshot=snapshot,
-        )
-        return result.to_dict()
-
-    def list_recipes(self, recipe_dir: str | None = None) -> list[dict]:
-        """List available recipes.
-
-        Parameters
-        ----------
-        recipe_dir
-            Optional directory to scan for user recipe YAML files.
-
-        Returns
-        -------
-        list[dict]
-            List of recipe summaries.
-        """
-        from .recipes import list_recipes
-
-        return list_recipes(include_builtin=True, recipe_dir=recipe_dir)
 
     # -------------------------------------------------------------------------
     # Private Helpers
