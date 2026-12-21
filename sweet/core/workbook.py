@@ -29,6 +29,7 @@ class Sheet:
         lf: The data as a LazyFrame (the plan for lazy sheets; `df.lazy()` otherwise)
         transform_steps: List of transformations applied to this sheet
         table_steps: How the sheet's data is shown as a table (`TableStep`s)
+        plot: How the sheet's data is plotted (a `Plot`), if it is
         extra_cells: Additional computed cells (e.g., {"profit": "revenue - cost"})
         branches: Dictionary of branched sheets
         parent: Reference to parent sheet (if this is a branch)
@@ -53,6 +54,7 @@ class Sheet:
         self._lf = lf if df is None else None
         self.transform_steps = transform_steps if transform_steps is not None else []
         self.table_steps: list = []
+        self.plot = None
         self.extra_cells = extra_cells if extra_cells is not None else {}
         self.branches = branches if branches is not None else {}
         self.parent = parent
@@ -196,6 +198,7 @@ class Sheet:
         )
 
         new_sheet.table_steps = copy.deepcopy(self.table_steps)
+        new_sheet.plot = self.plot  # (A plot is frozen: they can share it)
 
         # Add to branches
         self.branches[name] = new_sheet
