@@ -42,13 +42,13 @@ data steps' result. (A file with a table is version 3.)
 
 from __future__ import annotations
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
 
 import polars as pl
 
-from . import databases
+from . import databases, studies
 from .create import inline_code, inline_sql, is_inline, read_inline
 from .io import READERS, format_for_path, read_file
 from .steps import STEP_TYPES, NotExportable, Step, StepError, q
@@ -63,6 +63,8 @@ from .table_steps import (
 
 PIPELINE_VERSION = 3
 PIPELINE_SUFFIX = ".sweet.yaml"
+#: The steps whose Polars code runs DuckDB
+DUCKDB_STEPS = ("sql", "tabulate")
 
 
 @dataclass
@@ -150,12 +152,12 @@ class Pipeline:
         return self._python_script(output, table=True)
 
     def _python_script(self, output: str | None, *, table: bool) -> str:
-        steps = self.active_steps
+        steps = self._code_steps()
         table_steps = self.active_table if table else []
         # (A table's file is the table, with table steps or without, as in `sweet do -o`)
         saves_table = table and bool(output) and is_table_path(output, bool(table_steps))
         imports, load = self._load_code("df")
-        if any(s.kind == "sql" for s in steps):
+        if any(s.kind in DUCKDB_STEPS for s in steps):
             imports.append("import duckdb")
         table_imports, table_lines = (
             python_table(table_steps, output if saves_table else None)
@@ -213,6 +215,8 @@ class Pipeline:
         connect = "dbConnect(duckdb())"
         if fmt == "duckdb":
             connect = f"dbConnect(duckdb(), dbdir = {r_string(source['path'])}, read_only = TRUE)"
+        # (A mock study is made in R, and its datasets registered in DuckDB by name)
+        study = studies.r_code(source) if fmt == "trialforge" else []
         lines = [
             f"# Made by Sweet from pipeline '{self.name}'" if self.name else "# Made by Sweet",
             "library(DBI)",
@@ -220,6 +224,7 @@ class Pipeline:
             "library(gt)",
             "",
             f"con <- {connect}",
+            *study,
             f"df <- dbGetQuery(con, {r_raw(sql)})",
             "dbDisconnect(con, shutdown = TRUE)",
             "",
@@ -240,7 +245,7 @@ class Pipeline:
         ctes = [("source", source_query or f"SELECT * FROM {source_ref}")]
         prev = q("source")
         problems = []
-        for i, (step, columns) in enumerate(zip(self.active_steps, inputs), 1):
+        for i, (step, columns) in enumerate(zip(self._code_steps(), inputs), 1):
             try:
                 ctes.append((f"step_{i}", step.to_sql(prev, columns)))
             except NotExportable as e:
@@ -254,11 +259,16 @@ class Pipeline:
         """Each step's input columns (None where they aren't known: with no source schema,
         after a step that fails on it, or after a pivot, whose columns are its data's
         values). A step that's switched off sees the input of the step after it."""
+        return [columns for columns, _ in self._inputs()]
+
+    def _inputs(self) -> list[tuple[list[str] | None, pl.Schema | None]]:
+        """Each step's input columns (see `input_columns`) and, where they're known, its
+        input's types."""
         columns = list(self.schema) if self.schema else None
         sample = self._empty_input()
         inputs = []
         for step in self.steps:
-            inputs.append(columns)
+            inputs.append((columns, sample.schema if sample is not None else None))
             if not step.enabled:
                 continue
             if step.kind in STEP_TYPES and step.type.columns_from_data:
@@ -270,6 +280,21 @@ class Pipeline:
             except StepError:
                 sample, columns = None, None
         return inputs
+
+    def _code_steps(self) -> list[Step]:
+        """The active steps, for their code: a tabulate with its input's types, where the
+        source's schema says them (else the types it recorded)."""
+        steps = []
+        for step, (_, schema) in zip(self.steps, self._inputs()):
+            if not step.enabled:
+                continue
+            columns = step.params.get("columns") if step.kind == "tabulate" else None
+            columns = [columns] if isinstance(columns, str) else columns
+            if schema is not None and columns and all(c in schema for c in columns):
+                dtypes = {c: str(schema[c]) for c in columns}
+                step = replace(step, params={**step.params, "dtypes": dtypes})
+            steps.append(step)
+        return steps
 
     def to_sql(self, *, source_ref: str | None = None) -> str:
         """Render the pipeline as a single DuckDB query built from CTEs.
@@ -337,9 +362,9 @@ class Pipeline:
         Each step produces its own frame (`df_1`, `df_2`, ...), because marimo
         cells can't redefine each other's variables.
         """
-        steps = self.active_steps
+        steps = self._code_steps()
         extra, load_lines = self._load_code("df_0")
-        uses_duckdb = any(s.kind == "sql" for s in steps) or "import duckdb" in extra
+        uses_duckdb = any(s.kind in DUCKDB_STEPS for s in steps) or "import duckdb" in extra
         imports = ["import polars as pl"] + (["import duckdb"] if uses_duckdb else [])
         imports += [i for i in extra if i != "import duckdb"]
         modules = ", ".join(["pl"] + (["duckdb"] if uses_duckdb else []))
