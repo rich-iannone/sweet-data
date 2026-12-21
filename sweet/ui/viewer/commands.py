@@ -59,6 +59,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("filter.exclude", "Exclude this value", "filter_value(True)", "exclamation_mark", "Remove rows equal to the value under the cursor (on a frequency or pivot sheet, in its sheet)", key_display="!"),
     Command("sheet.count", "Count values", "count_values", "number_sign", "A frequency sheet: the column's values (or the selected columns'), and how many rows have each", key_display="#"),
     Command("sheet.pivot", "Pivot…", "pivot", "W", "A pivot sheet: a row for each value of some columns, a column for each of another's"),
+    Command("sheet.sql", "SQL…", "sql_editor", "Q", "Query the open sheets in DuckDB SQL: a step of this sheet, if the query reads only it, or else a new sheet"),
     Command("column.drop", "Drop column", "drop_column", "d", "Remove the column under the cursor (or the selected columns)"),
     Command("row.insert_below", "Insert row below", "insert_row(True)", "plus", "Add an empty row below the cursor", key_display="+"),
     Command("row.insert_above", "Insert row above", "insert_row(False)", "O", "Add an empty row above the cursor"),
