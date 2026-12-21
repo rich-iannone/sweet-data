@@ -10,11 +10,12 @@ tags: [Viewer, Browser]
 `B` opens the sheet in your browser, as a page that follows the viewer. Move the cursor, sort,
 switch sheets, or apply a step, and the page changes with it. Click a cell there, and the
 viewer's cursor goes to it. It's a second screen on the same session: a wider grid, the steps
-and the proposals beside it, and the table your table steps make, as it will be published.
+and the proposals beside it, the rules the data is checked against, and the table your table
+steps make, as it will be published.
 
 ## What it shows
 
-The page has three parts:
+The page has four parts:
 
 - **The grid.** The rows on the viewer's screen and the ones after them (50 rows at least), with
   the cursor, the selection, and the highlights agents have left (hover over one for its
@@ -22,8 +23,13 @@ The page has three parts:
   values. A bar beside a row's number marks the rows on the viewer's screen. A sheet of more
   than 60 columns shows the 60 around the cursor's.
 - **The steps.** The sheet's steps, its table steps, and the proposals waiting for you. Each
-  data proposal comes with what it would do and a few of the rows it changes, as a diff. The
-  one in the viewer's preview is marked.
+  data proposal comes with what it would do and a few of the rows it changes, as a diff, and
+  what it would do to the rules, if there are any. The one in the viewer's preview is marked.
+- **The rules.** The data quality rules the sheet is checked against, if it is, as
+  Pointblank's report of them, and its title says how many fail. It's the rules panel's
+  report (see [Checks and comparisons](33-checks.qmd#rules-in-the-viewer)): of the data in
+  view, and, when you're previewing a change, of the data as it leaves it, with what it does
+  to the rules.
 - **The table.** The table your table steps make, from the first 20 rows, as Great Tables
   makes it for publishing. It's the table panel's table (see [Tables](27-tables.qmd)): as of
   a table step when the panel shows one, or with a proposed table step when you're previewing
