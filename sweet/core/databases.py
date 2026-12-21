@@ -25,7 +25,9 @@ Examples of targets::
     mysql://user:password@host:3306/shop
 
 A mock clinical study (``trialforge://parallel_continuous?seed=1``) opens as a database
-of its datasets, too; see `sweet.core.studies`.
+of its datasets, too; see `sweet.core.studies`. So do the tables a plugin reads from a file
+or a URL (a graph's nodes and edges, a Hugging Face dataset's splits); see
+`sweet.core.table_sets`.
 """
 
 from __future__ import annotations
@@ -80,18 +82,28 @@ _WHOLE = "{pl.Decimal(38, 0): pl.Int128}"  # (The same, as code)
 
 
 def database_format(target: str) -> str | None:
-    """The kind of database `target` is ("duckdb", "sqlite", "postgres", or "mysql").
+    """The kind of database `target` is ("duckdb", "sqlite", "postgres", or "mysql"), or
+    the format of the tables a plugin reads it as (see `sweet.core.table_sets`).
 
     A connection string's scheme says which; for a file, its first bytes do (so a `.db`
     file can be either kind), or else its extension. None if `target` isn't a database.
     """
+    from .table_sets import format_of
+
     if "://" in target:
-        return SCHEMES.get(target.split("://", 1)[0].lower())
+        return SCHEMES.get(target.split("://", 1)[0].lower()) or format_of(target)
     path = Path(target).expanduser()
     suffix = path.suffix.lower()
     if suffix not in EXTENSIONS:
-        return None
+        return format_of(target)
     return _sniff(path) or EXTENSIONS[suffix] or "sqlite"
+
+
+def is_format(fmt: str | None) -> bool:
+    """Whether `fmt` (a source's "format") is a kind of database, or a plugin's tables'."""
+    from .table_sets import is_format as tables_format
+
+    return fmt in FORMATS or tables_format(fmt)
 
 
 def _sniff(path: Path) -> str | None:
@@ -121,7 +133,7 @@ def connect(target: str, format: str | None = None) -> Database:
         ValueError: If `target` isn't a database, or it can't be opened.
     """
     format = format or database_format(target)
-    if format not in FORMATS:
+    if not is_format(format):
         raise ValueError(f"{redact(target)} isn't a database")
     if format == "sqlite":
         return SQLite(target, format)
@@ -129,6 +141,10 @@ def connect(target: str, format: str | None = None) -> Database:
         from .studies import Study
 
         return Study(target, format)
+    if format not in FORMATS:
+        from .table_sets import TableSet
+
+        return TableSet(target, format)
     return DuckDB(target, format)
 
 
@@ -541,7 +557,7 @@ def _text(value: Any) -> str:
 
 
 def is_database_source(source: dict[str, Any] | None) -> bool:
-    return bool(source) and source.get("format") in FORMATS
+    return bool(source) and is_format(source.get("format"))
 
 
 def read_source(source: dict[str, Any], *, lazy: bool = False) -> pl.DataFrame | pl.LazyFrame:
@@ -568,6 +584,10 @@ def load_code(source: dict[str, Any], var: str = "df") -> tuple[list[str], list[
         from .studies import load_code as study_code
 
         return study_code(source, var)
+    if fmt not in FORMATS:
+        from .table_sets import load_code as tables_code
+
+        return tables_code(source, var)
     sql = source.get("query") or f"SELECT * FROM {_ref(source)}"
     if fmt == "sqlite":
         path = source["path"]
@@ -592,9 +612,12 @@ def sql_ref(source: dict[str, Any]) -> str | None:
     """A DuckDB SQL relation for a database source, or None if DuckDB can't name it.
 
     A DuckDB or server table is named as it is in its database (run the SQL there), as is a
-    study's dataset; a SQLite table is read with DuckDB's `sqlite_scan`.
+    study's dataset; a SQLite table is read with DuckDB's `sqlite_scan`. (DuckDB can't name
+    a plugin's tables.)
     """
     fmt = source["format"]
+    if fmt not in FORMATS:
+        return None
     if source.get("query") is not None:
         return f"(\n{source['query']}\n)" if fmt != "sqlite" else None
     if fmt == "sqlite":
