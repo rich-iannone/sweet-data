@@ -3,6 +3,7 @@
 import asyncio
 import json
 import shutil
+import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -617,11 +618,9 @@ class TestMCP:
     async def test_tool_surface_is_slim(self, mcp):
         tools = await mcp.list_tools()
         assert len(tools) <= 25
-        from sweet import mcp as legacy
-
-        legacy_tools = await legacy.list_tools()
         size = len(json.dumps([t.model_dump() for t in tools]))
-        legacy_size = len(json.dumps([t.model_dump() for t in legacy_tools]))
+        # (The older tool set's 70, now the sweet-labs plugin's: `sweet mcp --labs`)
+        legacy_size = 36_116
         assert size < legacy_size / 2  # Far less context per session
 
     async def test_tools(self, mcp, session, tmp_path):
@@ -704,12 +703,12 @@ class TestMCP:
         with pytest.raises(RuntimeError, match="propose"):
             await self.call(mcp, "undo")
 
-    async def test_labs_adds_legacy_tools(self, session):
-        labs = SweetMCP(LocalBackend(session, AGENT), labs=True)
-        names = [t.name for t in await labs.list_tools()]
-        assert "sweet_scan" in names and "view" in names
-        result = await labs.call_tool("sweet_sheets", {})
-        assert "people" in result[0].text  # Shares the session's workspace
+    async def test_labs_needs_the_plugin(self, session, monkeypatch):
+        """The older tool set is the sweet-labs plugin's (its tests try it)."""
+        monkeypatch.setitem(sys.modules, "sweet_labs", None)  # (Not installed)
+        with pytest.raises(RuntimeError, match="isn't installed: pip install sweet-labs"):
+            SweetMCP(LocalBackend(session, AGENT), labs=True)
+        assert SweetMCP(LocalBackend(session, AGENT)).labs is False
 
 
 class TestHeadless:
@@ -1027,3 +1026,11 @@ def test_mcp_mode_flag(monkeypatch):
     assert seen["mode"] == "read-only" and seen["headless"]
     assert CliRunner().invoke(main, ["mcp"]).exit_code == 0 and seen["mode"] is None
     assert CliRunner().invoke(main, ["mcp", "--mode", "yolo"]).exit_code == 2
+    monkeypatch.setitem(sys.modules, "sweet_labs", None)  # (Not installed)
+    seen.clear()
+    result = CliRunner().invoke(main, ["mcp", "--headless", "--labs"])
+    assert result.exit_code == 2 and not seen
+    assert result.output == (
+        "Error: --labs is the older tool set of the sweet-labs plugin, which isn't installed: "
+        "pip install sweet-labs\n"
+    )

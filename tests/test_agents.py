@@ -297,13 +297,10 @@ class TestBuiltinSteps:
 
     def test_remove_duplicates_keeps_the_order(self):
         """It used to reorder the rows it kept."""
-        from sweet.agents.pipeline import _step_remove_all_duplicates
-
-        for remove in (BUILTIN_STEPS["remove_duplicates"], _step_remove_all_duplicates):
-            ws = Workspace()
-            ws.load_df(pl.DataFrame({"id": [3, 1, 2, 1, 0] * 20}))
-            remove(ws)
-            assert ws.df["id"].to_list() == [3, 1, 2, 0]
+        ws = Workspace()
+        ws.load_df(pl.DataFrame({"id": [3, 1, 2, 1, 0] * 20}))
+        BUILTIN_STEPS["remove_duplicates"](ws)
+        assert ws.df["id"].to_list() == [3, 1, 2, 0]
 
     def test_a_guessed_cast_makes_what_doesnt_parse_null(self):
         """`n/a` in a column of numbers used to fail the step, with no message."""
