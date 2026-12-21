@@ -863,6 +863,28 @@ class Workspace:
         on = any(s.id == origin["step"] and s.enabled for s in self.steps(name))
         return origin["from"] if on else None
 
+    def linked_sheets(self, sheet_name: str | None = None) -> dict[str, str]:
+        """The sheets of the other tables of the file, URL, or database a sheet's table is
+        from (a graph's edges, for a sheet of its nodes): {table: sheet}, each the first
+        sheet of it (not one `derive_sheet` made). Empty for a sheet of a table alone."""
+        name = sheet_name or self.current_sheet_name
+        source = self._sources.get(name or "") or {}
+        where = source.get("path") or source.get("uri")
+        if where is None or source.get("table") is None:
+            return {}
+        out: dict[str, str] = {}
+        for other in self._workbook.sheets:
+            theirs = self._sources.get(other) or {}
+            if other == name or other in self._derived:
+                continue
+            if (theirs.get("path") or theirs.get("uri")) != where:
+                continue
+            table = theirs.get("table")
+            if theirs.get("format") == source.get("format") and table is not None:
+                if table != source["table"]:
+                    out.setdefault(table, other)
+        return out
+
     def drill_down(
         self,
         sheet_name: str,
