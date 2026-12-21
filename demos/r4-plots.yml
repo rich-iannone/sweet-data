@@ -1,0 +1,253 @@
+title: "R4, PR 3: plots"
+summary: >
+  `P` plots the column under the cursor, or the two selected columns: `h` a histogram, `b` a
+  histogram in so many bins, `s` a scatter plot against a column chosen from a list, and `l` a
+  line chart over one (a date, the rows in order, or a number). A sheet has one plot, or none,
+  and `u` undoes each change to it. The plot panel shows it beside the grid and draws it again
+  as the data changes: in braille, or, in a terminal that shows images, as a PNG of its SVG,
+  drawn in Chrome (`P` then `i` switches). The HTML view shows the plot as SVG. `p` saves the
+  plot in the sheet's pipeline (version 4), and `sweet run` draws it again, in braille or with
+  `-o` as a PNG, SVG, PDF, HTML, or text file: each is drawn from the one figure, so the plot
+  looks the same in each. A column that isn't numbers or dates says why it can't be plotted.
+  Before, `P` did nothing. The recorder draws an image in half cells, as a terminal without
+  images would: the players and stills show the PNG over them, as a terminal that shows
+  images does.
+base: main
+data: data.py
+
+scenes:
+  - id: histogram
+    title: "`P` on a column: a histogram"
+    note: >
+      R's airquality: a reading a day of New York's air, from May to September 1973. Ozone is
+      missing on 37 days. On Ozone, `P` lists the plots, and `h` draws a histogram.
+    size: [120, 32]
+    open: [airquality.parquet]
+    compare: true
+    steps:
+      - press: right
+        still: false
+      - press: P
+        caption: >
+          `P` on Ozone lists its plots along the bottom: a histogram, one in so many bins, a
+          scatter plot, and a line chart, and `P` again shows or hides the plot panel. Before,
+          `P` did nothing
+        highlight:
+          - match: "Plot Ozone"
+      - press: h
+        compare: false
+        caption: >
+          `h` draws a histogram of Ozone in the plot panel, in braille, in bins of a whole
+          number of whole numbers. The 37 days without a reading are left out, and the note
+          under the plot says so. The toast says `u` undoes it
+        highlight:
+          - PlotPanel
+          - match: "37 rows missing a value are left out"
+          - match: "A histogram of Ozone · u undoes it"
+      - press: P b
+        compare: false
+        caption: >
+          `P` then `b` asks how many bins the histogram has, from 1 to 100
+        highlight:
+          - match: "A histogram of Ozone, in how many bins\\? \\(1 to 100\\)"
+      - type: "6"
+        still: false
+      - press: enter
+        compare: false
+        caption: >
+          Six bins, of the same width. The plot is a change of its own, like a step, though
+          it changes no data, so it isn't in the steps panel
+        highlight:
+          - PlotPanel
+          - match: "A histogram of Ozone in 6 bins · u undoes it"
+      - press: u u
+        compare: false
+        caption: >
+          `u` takes the six bins back, and `u` again the histogram: the panel says there's no
+          plot yet, and how to make one
+        highlight:
+          - match: "No plot yet"
+          - match: "P on a column \\(or two\\) plots it"
+
+  - id: scatter
+    title: A scatter plot, against a column from a list
+    note: >
+      The same readings. On Ozone, `P` then `s` lists the other columns of numbers and dates to
+      plot it against.
+    size: [120, 32]
+    open: [airquality.parquet]
+    steps:
+      - press: right P s
+        caption: >
+          `s` lists the columns Ozone can be plotted against, each with its type
+        highlight:
+          - match: "A scatter plot of Ozone against…"
+      - press: down down down
+        still: false
+      - press: enter
+        caption: >
+          Temp: a point for each day that has both. The ticks are round numbers, and the
+          axes are a little wider than the values, so no point is on an edge
+        highlight:
+          - PlotPanel
+          - match: "A scatter plot of Ozone against Temp · u undoes it"
+
+  - id: line
+    title: A line chart over the dates
+    note: >
+      On Temp, `P` then `l` lists what the line can be over: the dates first, then the rows
+      in order, then the other numbers.
+    size: [120, 32]
+    open: [airquality.parquet]
+    steps:
+      - press: end P l
+        caption: >
+          `l` lists the date column first, then the rows, for a line over the rows in order,
+          then the numbers
+        highlight:
+          - match: "A line chart of Temp over…"
+          - match: "the rows"
+      - press: enter
+        caption: >
+          Temp over Date. A date axis has round ticks, here a month apart, with the year on
+          the first
+        highlight:
+          - PlotPanel
+          - match: "May 1973"
+
+  - id: two
+    title: Two selected columns
+    note: >
+      With Wind and Temp selected, `P` offers a scatter plot of the second against the first,
+      or a line chart of it over the first.
+    size: [120, 32]
+    open: [airquality.parquet]
+    steps:
+      - press: end shift+left
+        still: false
+      - press: P
+        caption: >
+          `P` on two columns names them in its title, and its keys say which way round each
+          plot is
+        highlight:
+          - match: "Plot Wind and Temp"
+          - match: "scatter plot of Temp against Wind"
+      - press: s
+        caption: >
+          `s` plots Temp against Wind at once, with no list to choose from
+        highlight:
+          - PlotPanel
+
+  - id: image
+    title: The plot as an image
+    note: >
+      In a terminal that shows images, the plot panel shows the plot as a PNG of its SVG,
+      drawn in Chrome, and `P` then `i` switches it to braille and back.
+    size: [120, 32]
+    open: [airquality.parquet]
+    images: halfcell
+    steps:
+      - press: end P l
+        still: false
+      - press: enter
+        hold: 3
+        caption: >
+          The line chart as a PNG, on white, as it's saved: the same figure as the braille,
+          drawn as SVG. Until the image is ready, the panel shows the plot in braille
+        highlight:
+          - selector: "#plot-image"
+            label: a PNG
+      - press: P
+        caption: >
+          Where the terminal shows images, the list has `i`, for the image or braille
+        highlight:
+          - match: "i +image or braille"
+      - press: i
+        caption: >
+          `i` shows the plot in braille; `P` `i` again shows the image. The palette has it
+          too, as "Plot as image or text"
+        highlight:
+          - PlotPanel
+          - match: "The plot panel shows the plot in braille"
+
+  - id: html
+    title: The HTML view shows the plot as SVG
+    note: >
+      With a scatter plot of Ozone against Temp, `B` opens the HTML view, and its plot follows
+      the data as a step filters it.
+    size: [120, 32]
+    open: [airquality.parquet]
+    steps:
+      - press: right P s down down down enter
+        still: false
+      - press: B
+        browser: {size: [1280, 900]}
+        caption: >
+          The HTML view shows the sheet's plot beside the grid, as SVG: the same figure the
+          panel draws in braille, and a PNG is drawn from
+        highlight:
+          - match: "Opened the HTML view in the browser.*"
+      - press: colon
+        still: false
+      - type: "filter Date >= DATE '1973-07-01'"
+        still: false
+      - press: enter
+        browser: {size: [1280, 900]}
+        caption: >
+          A filter to July on: the panel and the page both draw the plot again, of the 92 days
+          left (the note says how many of them are missing a reading)
+        highlight:
+          - PlotPanel
+          - match: "filter Date >= DATE '1973-07-01'"
+
+  - id: pipeline
+    title: The plot is saved in the pipeline
+    note: >
+      `p` saves the plot with the sheet's steps, and `sweet run` draws it again: in braille,
+      or as a PNG, SVG, PDF, HTML, or text file with `-o`. A plot not saved yet is among the
+      changes `q` asks about.
+    size: [120, 32]
+    open: [airquality.parquet]
+    steps:
+      - press: right P h
+        still: false
+      - press: p
+        still: false
+      - press: enter
+        caption: >
+          `p` saves the pipeline, and the toast says it has the plot: a `plot:` with its kind
+          and column, which makes the file version 4
+        highlight:
+          - match: "Saved 0 step\\(s\\) and the plot to"
+      - press: P s down down down enter
+        still: false
+      - press: q
+        caption: >
+          A scatter plot in its place isn't saved yet, so `q` asks first, and says so
+        highlight:
+          - match: "airquality · the plot not saved"
+
+  - id: text
+    title: A column that can't be plotted says why
+    note: >
+      400 support tickets, read from CSV, where the date each was opened is text. `P` on it
+      says why it can't plot it, and what might help.
+    size: [120, 32]
+    open: [tickets.csv]
+    steps:
+      - press: right P
+        caption: >
+          A plot is of numbers or dates, and opened is text, so `P` says so, and that `#`
+          counts its values and `C` changes its type
+        highlight:
+          - match: "A plot is of numbers or dates, and opened is text"
+      - press: C enter a
+        still: false
+      - press: P h
+        caption: >
+          After `C` makes opened dates (its list of types starts on Date, since the values
+          look like dates; Enter previews, and `a` accepts), `P` `h` plots them: a histogram
+          of the dates, in bins of a whole number of days, with a tick at each month
+        highlight:
+          - PlotPanel
+          - match: "Jul 2026"
