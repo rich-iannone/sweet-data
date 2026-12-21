@@ -84,6 +84,10 @@ highlight, and every change you propose, as a diff they accept or reject.
   `image: true`: it returns a PNG of it, drawn in Chrome, in place of the text. That takes
   a moment (a third of a second, or seconds for the first), so do it once the table steps
   are in, not after each one. Without Chrome, it says to run `sweet install-chrome`.
+- For a summary table like a clinical study's demographics, `tabulate` the columns by
+  group first (`"tabulate AGE 'Age (years)', SEX 'Sex' by TRT01P total"`), then
+  `"stub statistic"` and `"group by variable"`. `open` a `trialforge://` mock study (like
+  `trialforge://parallel_continuous?seed=1`, `table: ADSL`) to try it.
 - `export` saves the table (as `.pdf`, `.png`, `.docx`, `.html`, `.rtf`, `.typ`, and so on,
   from the path's suffix; not while columns are masked): a table's file is the table, or
   say `what: table`. `what: python` or `r` saves a script that makes it.
