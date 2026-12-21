@@ -223,6 +223,7 @@ nav_icons:
     "The HTML view": globe
     "Frequency and pivot sheets": chart-bar-decreasing
     "SQL over the sheets": square-code
+    "Plots": chart-scatter
     "Editing in steps": square-pen
     "Steps as lines": terminal
     "The steps panel": list-ordered
