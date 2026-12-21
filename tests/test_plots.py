@@ -290,14 +290,22 @@ def test_svg_golden(name):
     golden(f"{name}.svg", drawn + "\n")
 
 
-def marks(png: bytes, cell: int = 20) -> list[str]:
-    """Where a PNG's marks are (its bars, its points, or its line: what's blue in it), in
-    cells `cell` pixels square: "#" for one with some of them, "." for one without."""
+def marks(png: bytes, frame: tuple[int, int, int, int], cell: int = 20) -> list[str]:
+    """Where a PNG's marks are (its bars, its points, or its line: what's blue in it, in the
+    `frame` of its axes, scaled to it), in cells `cell` pixels square: "#" for one with some
+    of them, "." for one without. Outside the frame is text, whose edges a browser can draw
+    in color (as Chrome does on Linux, a pixel's red, green, and blue a little apart), so
+    some of it would be blue enough to count."""
     from PIL import Image, ImageChops
 
     red, _, blue = Image.open(io.BytesIO(png)).convert("RGB").split()
     blue = ImageChops.subtract(blue, red).point(lambda v: 255 if v > 40 else 0)
     width, height = blue.size
+    scale = width / plots.SVG_WIDTH
+    left, top, right, bottom = (round(v * scale) for v in frame)
+    inside = Image.new("L", blue.size, 0)
+    inside.paste(255, (left - 2, top - 2, right + 2, bottom + 2))  # (And a line's width)
+    blue = ImageChops.multiply(blue, inside)
     cells = blue.resize((width // cell, height // cell), Image.Resampling.BOX)
     # (A cell's mean is 255 times the share of it that's blue: 1%, here)
     rows = [
@@ -319,11 +327,12 @@ def _near(rows: list[str], y: int, x: int) -> bool:
 @pytest.mark.parametrize("name", list(PLOTS))
 def test_png_golden(name):
     """The PNG (the SVG drawn in Chrome, at twice its size) is golden where its marks are:
-    a browser draws text in its own fonts, so the test is of where the bars, the points, or
-    the line are, to within a cell of 20 pixels."""
-    png = render(figure(PLOTS[name], weather()), "png")
+    a browser draws text in its own fonts, and its own way, so the test is of where the
+    bars, the points, or the line are, between the axes, to within a cell of 20 pixels."""
+    fig = figure(PLOTS[name], weather())
+    png = render(fig, "png")
     assert png.startswith(b"\x89PNG") and png_size(png) == (1280, 800)
-    found = marks(png)
+    found = marks(png, plots._frame(fig))
     path = GOLDEN / f"{name}.png.txt"
     if UPDATE:
         golden(path.name, "\n".join(found) + "\n")
