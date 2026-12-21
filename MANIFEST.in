@@ -4,3 +4,6 @@ prune assets
 
 # The docs site (it's built from the repository)
 prune docs
+
+# The first-party plugins (each is a package of its own)
+prune plugins
