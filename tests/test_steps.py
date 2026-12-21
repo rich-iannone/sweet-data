@@ -19,6 +19,7 @@ from sweet.core.steps import (
     eval_polars_expr,
     float_literals,
     parse_dtype,
+    rows_filter_step,
     step_type,
     typed_value,
 )
@@ -83,7 +84,7 @@ class TestRegistry:
             "filter", "sort", "select", "drop", "rename", "move", "cast", "fill",
             "mutate", "edit_cell", "insert_row", "delete_rows", "dedupe", "polars", "sql",
             "replace", "edit_cells", "aggregate", "pivot", "unpivot", "split", "combine", "bin",
-            "slice", "sample", "concat",
+            "slice", "sample", "concat", "count",
         ]:  # fmt: skip
             assert kind in STEP_TYPES
 
@@ -691,6 +692,9 @@ def sales():
 
 
 VERB_CASES = [
+    Step("count", {"columns": ["region"]}),
+    Step("count", {"columns": ["region", "month"]}),
+    Step("count", {"columns": "week"}),
     Step("aggregate", {"by": "region", "aggs": {"total": "sum(revenue)", "orders": "count()"}}),
     Step("aggregate", {"aggs": {"total": "sum(revenue)", "n": "count(*)", "avg": "avg(age)"}}),
     Step("aggregate", {"by": ["region", "month"], "aggs": {"months": "count(DISTINCT q1)"}}),
@@ -767,6 +771,32 @@ class TestReshaping:
         ]:
             with pytest.raises(StepError, match=error):
                 Step("aggregate", params).apply(sales)
+
+    def test_count(self, sales):
+        step = Step("count", {"columns": ["region"]})
+        out = step.apply(sales)
+        # (The most common first; the same counts in order of their values, nulls last)
+        assert out.columns == ["region", "count", "percent"]
+        assert out.drop("percent").rows() == [("East", 3), ("West", 2), (None, 1)]
+        assert out["percent"].to_list() == pytest.approx([50, 100 / 3, 100 / 6])
+        assert out.schema["count"] == pl.Int64
+        assert step.label == "count region"
+        assert step.type.describe(step.params) == "Count the values of region"
+        assert step.stateful
+        both = Step("count", {"columns": ["month", "region"]}).apply(sales)
+        assert both.drop("percent").rows()[:2] == [("jan", "East", 2), ("feb", "East", 1)]
+        assert both["count"].sum() == sales.height
+        # Counting a column named count, the counts are count_2 (and so on)
+        named = sales.rename({"region": "count", "month": "percent"})
+        out = Step("count", {"columns": ["count", "percent"]}).apply(named)
+        assert out.columns == ["count", "percent", "count_2", "percent_2"]
+        check_everywhere(Step("count", {"columns": ["count"]}), named)
+        for params, error in [
+            ({"columns": []}, "needs the columns to count"),
+            ({"columns": ["nope"]}, "not found: nope"),
+        ]:
+            with pytest.raises(StepError, match=error):
+                Step("count", params).apply(sales)
 
     def test_pivot(self, sales):
         step = Step("pivot", {"index": "region", "on": "month", "values": "revenue", "agg": "sum"})
@@ -1021,6 +1051,61 @@ class TestReshaping:
         assert expected.columns == ["k", "250", "750", "g", "i"]
         assert expected.height == 194 and expected["i"].null_count() == 0
         assert_frame_equal(result, expected, check_dtypes=False)
+
+
+ROWS_TO_MATCH = [
+    [{"region": "East"}],
+    [{"region": None}],
+    [{"region": "East"}, {"region": "West"}],
+    [{"region": "East"}, {"region": None}],
+    [{"region": "East", "month": "jan"}],
+    [{"region": None, "month": "feb"}, {"region": "West", "month": None}],
+    [{"region": "East"}, {"month": "feb"}],
+    [{"week": 10}, {"week": 2}],
+    [{"region": "West"}, {"region": "West"}, {"region": None}],
+]
+
+
+@pytest.mark.parametrize("rows", ROWS_TO_MATCH, ids=str)
+@pytest.mark.parametrize("exclude", [False, True])
+def test_rows_filter_step(rows, exclude, sales):
+    """The rows matching one of `rows` (a column's null matching null), or all the others,
+    in Polars and DuckDB both."""
+    step = rows_filter_step(rows, dict(sales.schema), exclude=exclude)
+
+    def matches(row):
+        return any(all(row[c] == v for c, v in match.items()) for match in rows)
+
+    expected = [r for r in sales.rows(named=True) if matches(r) != exclude]
+    assert step.apply(sales).rows(named=True) == expected
+    conn = duckdb.connect()
+    conn.register("input", sales.to_arrow())
+    assert conn.sql(step.to_sql('"input"', sales.columns)).pl().rows(named=True) == expected
+
+
+def test_rows_filter_step_lines(sales):
+    dtypes = dict(sales.schema)
+    lines = [
+        ([{"region": "East"}], False, "filter region = 'East'"),
+        ([{"region": "East"}], True, "filter region != 'East' or region is null"),
+        ([{"region": "East"}, {"region": "West"}], False, "filter region in ('East', 'West')"),
+        ([{"region": "East"}, {"region": None}], True, "filter region != 'East'"),
+        ([{"region": "East"}, {"region": None}], False, "filter region = 'East' or region is null"),
+        ([{"region": "East"}, {"region": "East"}], False, "filter region = 'East'"),
+        ([{"region": "East", "week": 2}], False, "filter region = 'East' and week = 2"),
+        (
+            [{"region": "East", "week": 2}],
+            True,
+            "filter region is distinct from 'East' or week is distinct from 2",
+        ),
+    ]
+    for rows, exclude, line in lines:
+        assert rows_filter_step(rows, dtypes, exclude=exclude).label == line
+    with pytest.raises(StepError, match="no values to filter on"):
+        rows_filter_step([], dtypes)
+    lists = {"tags": pl.List(pl.String)}
+    with pytest.raises(StepError, match="several List"):
+        rows_filter_step([{"tags": ["a"]}, {"tags": ["b"]}], lists)
 
 
 class TestStepBehavior:

@@ -1,9 +1,10 @@
-"""Forms for steps that change values: change type (cast), fill nulls, and dedupe.
+"""Forms for steps that change values: change type (cast), fill nulls, and dedupe; and the
+pivot builder, which makes a new sheet.
 
 Each form builds a step from a few choices and previews it before closing, so a step
 that fails (a strict cast meeting text it can't read, say) shows its error in the form.
 The form returns the step and its preview (a `TableDiff`), which the app shows to be
-accepted or rejected.
+accepted or rejected. (The pivot builder's "preview" makes the sheet, and is its name.)
 """
 
 from __future__ import annotations
@@ -33,6 +34,7 @@ from textual.widgets import (
 from textual.widgets.option_list import Option
 
 from ...core.steps import Step, StepError, cast_expr, dtype_name, number_text, typed_value
+from ...core.text_form import parse_step, step_line
 from .data_view import short_type
 
 #: Types a column can be changed to, with what each holds
@@ -432,11 +434,105 @@ class DedupeForm(StepForm):
         return Step("dedupe", params)
 
 
+class PivotForm(StepForm):
+    """Pivot the sheet into a new sheet: a row for each value of some columns, a column for
+    each value of another, and in each cell the values of a third that land there, combined
+    (or the rows that do, counted)."""
+
+    SUBMIT = "Make sheet"
+
+    DEFAULT_CSS = """
+    PivotForm #pivot-lists { height: auto; }
+    PivotForm #pivot-lists > Vertical { width: 1fr; height: auto; margin-right: 1; }
+    PivotForm #pivot-lists Label { text-style: bold; }
+    PivotForm #pivot-line { margin-top: 1; color: $text-muted; }
+    """
+
+    #: How the values landing in a cell can combine (the first is the default)
+    AGGS = ("sum", "mean", "min", "max", "median", "count", "first", "last")
+
+    def __init__(
+        self,
+        sheet: str,
+        columns: list[str],
+        make: Callable[[Step], Any],
+        *,
+        on: str,
+        rows: list[str] | None = None,
+    ) -> None:
+        """`on` is the column whose values start as the columns (the cursor's), and `rows`
+        those whose values start as the rows (the other selected columns)."""
+        super().__init__(f"Pivot {sheet} into a new sheet", make)
+        self._sheet = sheet
+        self._columns = columns
+        self._on = on
+        self._rows = rows or []
+
+    def fields(self) -> ComposeResult:
+        yield Label(f"{self._sheet} stays as it is", classes="hint")
+        yield Label("A row for each value of (blank: of all the other columns)", classes="section")
+        rows = step_line(Step("select", {"columns": self._rows})) if self._rows else ""
+        yield Input(
+            rows.removeprefix("select "),
+            placeholder="columns, like region, year",
+            id="pivot-rows",
+            compact=True,
+        )
+        with Horizontal(id="pivot-lists", classes="section"):
+            with Vertical():
+                yield Label("A column for each")
+                yield OptionList(*map(Text, self._columns), id="pivot-on")
+            with Vertical():
+                yield Label("Cells from")
+                rows_counted = Option(Text("(the rows: count)", "italic"))
+                yield OptionList(rows_counted, *map(Text, self._columns), id="pivot-values")
+            with Vertical():
+                yield Label("Combined by")
+                yield OptionList(*self.AGGS, id="pivot-agg")
+        yield Static("", id="pivot-line")
+
+    def on_mount(self) -> None:
+        self.query_one("#pivot-on", OptionList).highlighted = self._columns.index(self._on)
+        self._show_line()
+
+    @on(Input.Changed)
+    @on(OptionList.OptionHighlighted)
+    def _show_line(self) -> None:
+        """The step as a line, as it's made now (or what's wrong with it)."""
+        counting = self.query_one("#pivot-values", OptionList).highlighted in (0, None)
+        self.query_one("#pivot-agg", OptionList).disabled = counting
+        line = self.query_one("#pivot-line", Static)
+        try:
+            step = self.build()
+            step.validate()
+            line.update(Text(step_line(step) or ""))
+        except StepError as e:
+            line.update(Text(str(e).strip().splitlines()[0]))
+
+    def _picked(self, which: str) -> int:
+        options = self.query_one(f"#pivot-{which}", OptionList)
+        return options.highlighted if options.highlighted is not None else 0
+
+    def build(self) -> Step:
+        params: dict[str, Any] = {"on": self._columns[self._picked("on")]}
+        values = self._picked("values")
+        agg = "count" if values == 0 else self.AGGS[self._picked("agg")]
+        if values:
+            params["values"] = self._columns[values - 1]
+        if agg != "first":
+            params["agg"] = agg
+        rows = self.query_one("#pivot-rows", Input).value.strip()
+        if rows:
+            params["index"] = parse_step(f"select {rows}", self._columns).params["columns"]
+        return Step("pivot", params)
+
+
 __all__ = [
     "CAST_TYPES",
     "CastForm",
     "DedupeForm",
     "FillForm",
+    "PivotForm",
     "StepForm",
     "suggest_cast",
     "suggest_numbers",

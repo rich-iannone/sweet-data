@@ -49,6 +49,19 @@ A sort is a way of looking, not a step: it changes nothing. See
 [Inspector and overview](13-inspector-and-overview.qmd),
 [The HTML view](15-html-view.qmd), and [Find and replace](24-find-and-replace.qmd).
 
+## Frequency and pivot sheets
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `#` | A frequency sheet: the column's values (or the selected columns'), and how many rows have each |
+| `W` | The pivot builder, for a pivot sheet: a row for each value of some columns, and a column for each value of another |
+| `f`, `!` | On either sheet: keep, or drop, the rows behind the row (or the cell) in the sheet it came from |
+:::
+
+The sheet you start from stays as it is. See
+[Frequency and pivot sheets](16-frequency-and-pivot-sheets.qmd).
+
 ## Editing
 
 Each change is a step (see [Editing in steps](20-editing-in-steps.qmd)). Some apply at once, and
@@ -186,7 +199,7 @@ See [The steps panel](22-steps-panel.qmd).
 | `↑` | Find: go to the match before |
 | `Tab` | Find: go to the options, then the replacement. At `:`: complete a verb or a column |
 | `↑`, `↓` | At `:`: an earlier line, or a later one |
-| `Ctrl+S` | In a form (like `n`'s): preview the step |
+| `Ctrl+S` | In a form (like `n`'s): preview the step (in the pivot builder, make the sheet) |
 | `Esc` | Close the find bar, the command line, or a form |
 :::
 

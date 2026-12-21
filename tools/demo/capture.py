@@ -59,6 +59,7 @@ KEY_LABELS = {
     "home": "Home", "end": "End", "plus": "+", "minus": "-", "equals_sign": "=",
     "less_than_sign": "<", "greater_than_sign": ">", "exclamation_mark": "!", "slash": "/",
     "delete": "Del", "left_square_bracket": "[", "right_square_bracket": "]",
+    "number_sign": "#",
 }  # fmt: skip
 
 

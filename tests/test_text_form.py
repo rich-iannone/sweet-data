@@ -118,6 +118,8 @@ def test_every_verb_with_words_has_keywords_and_every_extra_is_a_verb():
         ("aggregate by = count()", "aggregate", {"aggs": {"by": "count()"}}),  # (Named "by")
         ("aggregate by region, month: n = count(), top = max(revenue, cost)", "aggregate",
          {"aggs": {"n": "count()", "top": "max(revenue, cost)"}, "by": ["region", "month"]}),
+        ("count region", "count", {"columns": ["region"]}),
+        ('count Region, "unit price"', "count", {"columns": ["region", "unit price"]}),
         ("pivot by month: count()", "pivot", {"on": "month", "agg": "count"}),
         ("pivot region by month: revenue", "pivot",
          {"on": "month", "values": "revenue", "index": ["region"]}),
@@ -192,6 +194,7 @@ def test_a_schema_records_the_types_the_forms_record():
         ("sample 0.1", "Write a share of the rows as a percent, like: sample 10%"),
         ("join x.csv", 'After "join x.csv": expected "on"'),
         ("select", 'After "select": expected a column. Write it like: select order_id'),
+        ("count", 'After "count": expected a column. Write it like: count region, month'),
     ],
 )  # fmt: skip
 def test_errors_say_what_was_expected(line, error):

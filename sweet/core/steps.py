@@ -1901,18 +1901,7 @@ def value_filter_step(
     if value is None:
         return Step("filter", {"sql": f"{col} is not null" if exclude else f"{col} is null"})
 
-    literal: str | None = None
-    if isinstance(value, float) and not math.isfinite(value):
-        literal = f"'{value}'::double"  # (NaN equals itself, in Polars and DuckDB)
-    elif isinstance(value, bool):
-        literal = "true" if value else "false"
-    elif isinstance(value, (int, float, str)):
-        literal = sql_literal(value)
-    elif dtype == pl.Date:
-        literal = f"DATE '{value.isoformat()}'"
-    elif isinstance(dtype, pl.Datetime) and dtype.time_zone is None:
-        literal = f"TIMESTAMP '{value.isoformat(sep=' ')}'"
-
+    literal = _value_literal(value, dtype)
     if literal is not None:
         sql = f"{col} != {literal} or {col} is null" if exclude else f"{col} = {literal}"
         return Step("filter", {"sql": sql})
@@ -1927,6 +1916,79 @@ def value_filter_step(
         )
         return Step("filter", {"expr": expr}, description=_value_label(column, value, exclude))
     raise StepError(f"Can't filter on {type(value).__name__} values")
+
+
+def _value_literal(value: Any, dtype: pl.DataType) -> str | None:
+    """`value` as an exact SQL literal (for Polars and DuckDB both), if it has one."""
+    if isinstance(value, float) and not math.isfinite(value):
+        return f"'{value}'::double"  # (NaN equals itself, in Polars and DuckDB)
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, (int, float, str)):
+        return sql_literal(value)
+    if dtype == pl.Date:
+        return f"DATE '{value.isoformat()}'"
+    if isinstance(dtype, pl.Datetime) and dtype.time_zone is None:
+        return f"TIMESTAMP '{value.isoformat(sep=' ')}'"
+    return None
+
+
+def rows_filter_step(
+    rows: list[dict[str, Any]], dtypes: dict[str, pl.DataType], *, exclude: bool = False
+) -> Step:
+    """A `filter` step keeping (or excluding) the rows that match one of `rows`: a row
+    matches where each of its columns equals the value given (null matching null).
+
+    One value is `value_filter_step`'s; more are a SQL expression, such as
+    `region in ('East', 'West')` or `(region = 'East' and month = 3) or ...`. Excluding
+    keeps the rows with nulls that don't match.
+
+    Raises:
+        StepError: For values with no SQL literal (lists, structs, zoned datetimes, ...),
+            unless there's just the one.
+    """
+    if not rows or not all(rows):
+        raise StepError("There are no values to filter on")
+    if len(rows) == 1 and len(rows[0]) == 1:
+        [(column, value)] = rows[0].items()
+        return value_filter_step(column, value, dtypes[column], exclude=exclude)
+
+    def lit(column: str, value: Any) -> str:
+        text = _value_literal(value, dtypes[column])
+        if text is None:
+            raise StepError(f"Can't filter on several {dtype_name(dtypes[column])} values")
+        return text
+
+    columns = list(rows[0])
+    if len(columns) == 1 and all(list(row) == columns for row in rows):
+        col, values = sql_name(columns[0]), [row[columns[0]] for row in rows]
+        literals = list(dict.fromkeys(lit(columns[0], v) for v in values if v is not None))
+        nulls, listed = None in values, ", ".join(literals)
+        if exclude:
+            sql = f"{col} != {listed}" if len(literals) == 1 else f"{col} not in ({listed})"
+            sql += "" if nulls else f" or {col} is null"
+            return Step("filter", {"sql": sql if listed else f"{col} is not null"})
+        sql = f"{col} = {listed}" if len(literals) == 1 else f"{col} in ({listed})"
+        sql = (sql if listed else "") + (f" or {col} is null" if nulls else "")
+        return Step("filter", {"sql": sql.removeprefix(" or ")})
+
+    def match(row: dict[str, Any]) -> str:
+        if exclude:  # (The row differs from it somewhere)
+            parts = [
+                f"{sql_name(c)} is not null" if v is None
+                else f"{sql_name(c)} is distinct from {lit(c, v)}"
+                for c, v in row.items()
+            ]  # fmt: skip
+            joined = " or ".join(parts)
+        else:
+            parts = [
+                f"{sql_name(c)} is null" if v is None else f"{sql_name(c)} = {lit(c, v)}"
+                for c, v in row.items()
+            ]
+            joined = " and ".join(parts)
+        return f"({joined})" if len(parts) > 1 and len(rows) > 1 else joined
+
+    return Step("filter", {"sql": (" and " if exclude else " or ").join(map(match, rows))})
 
 
 def _value_label(column: str, value: Any, exclude: bool) -> str:
@@ -2269,6 +2331,70 @@ def _check_aggregates(df: Frame, aggs: dict[str, str], exprs: list[pl.Expr]) -> 
             )
 
 
+def count_names(columns: list[str]) -> tuple[str, str]:
+    """The names of a `count` step's two new columns: `count` and `percent`, or `count_2`
+    (and so on) where a column counted has the name."""
+
+    def free(base: str) -> str:
+        name, n = base, 2
+        while name in columns:
+            name, n = f"{base}_{n}", n + 1
+        return name
+
+    return free("count"), free("percent")
+
+
+@step_type("count")
+class CountStep(StepType):
+    """Count the rows with each value of some columns: a frequency table. Params: `columns`.
+
+    The result has a row for each value (each combination, for several columns), nulls
+    too: the columns, then `count` (the rows with it) and `percent` (their share of all the
+    rows, out of 100). The most common come first, and rows with the same count are in
+    order of their values (nulls last).
+    """
+
+    stateful = True
+    required = ("columns",)
+
+    def validate(self, params):
+        super().validate(params)
+        if not _list_param(params, "columns"):
+            raise StepError("'count' needs the columns to count the values of")
+
+    def apply(self, df, params):
+        columns = _list_param(params, "columns")
+        _require_columns(df, columns)
+        n, share = count_names(columns)
+        counts = df.group_by(columns).agg(pl.len().cast(pl.Int64).alias(n))
+        return counts.with_columns((pl.col(n) * 100 / pl.col(n).sum()).alias(share)).sort(
+            [n, *columns], descending=[True] + [False] * len(columns), nulls_last=True
+        )
+
+    def to_polars(self, params):
+        columns = _list_param(params, "columns")
+        n, share = (json.dumps(name) for name in count_names(columns))
+        return (
+            f"df.group_by({_cols_py(columns)}).agg(pl.len().cast(pl.Int64).alias({n}))"
+            f".with_columns((pl.col({n}) * 100 / pl.col({n}).sum()).alias({share}))"
+            f".sort([{n}, *{_cols_py(columns)}], "
+            f"descending=[True] + [False] * {len(columns)}, nulls_last=True)"
+        )
+
+    def to_sql(self, params, input_ref, columns):
+        names = _list_param(params, "columns")
+        n, share = (q(name) for name in count_names(names))
+        cols = ", ".join(q(c) for c in names)
+        order = ", ".join(f"{q(c)} NULLS LAST" for c in names)
+        return (
+            f"SELECT {cols}, count(*) AS {n}, count(*) * 100e0 / sum(count(*)) OVER () "
+            f"AS {share} FROM {input_ref} GROUP BY {cols} ORDER BY {n} DESC, {order}"
+        )
+
+    def describe(self, params):
+        return f"Count the values of {_names(_list_param(params, 'columns'))}"
+
+
 #: How a pivot can combine the values that land in one cell
 PIVOT_AGGS = ("first", "last", "sum", "mean", "avg", "min", "max", "median", "count")
 
@@ -2413,6 +2539,18 @@ class PivotStep(StepType):
         rows = f" {', '.join(index)}" if index else ""
         values = params.get("values")
         return f"Pivot{rows} by {params['on']}: {params.get('agg') or 'first'}({values or ''})"
+
+
+def drill_keys(step: Step, names: list[str]) -> tuple[list[str], str | None] | None:
+    """What a sheet made by a `count` or `pivot` step (on data with the columns `names`)
+    says of the rows it came from: the columns whose values each of its rows has (those
+    counted, or the pivot's index), and the column whose values became its columns (the
+    pivot's `on`). None for other steps."""
+    if step.kind == "count":
+        return _list_param(step.params, "columns"), None
+    if step.kind == "pivot":
+        return _pivot_index(step.params, names), step.params["on"]
+    return None
 
 
 def _unpivot_into(params: dict[str, Any]) -> tuple[str, str]:

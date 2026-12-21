@@ -71,6 +71,7 @@ FORMS: dict[str, tuple[str, str]] = {
         "aggregate [by cols:] name = <aggregate>, ...",
         "aggregate by region: total = sum(revenue), orders = count()",
     ),
+    "count": ("count cols", "count region, month"),
     "pivot": ("pivot [row cols] by col: agg(col)", "pivot region by month: sum(revenue)"),
     "tabulate": (
         "tabulate col ['label'], ... [by col] [total] [decimals n]",
@@ -216,6 +217,7 @@ _LISTS: dict[str, tuple[str, ...]] = {
     "sort": ("columns",), "select": ("columns",), "drop": ("columns",), "move": ("columns",),
     "fill": ("columns", "order_by"), "replace": ("columns",), "dedupe": ("columns",),
     "aggregate": ("by",), "window_agg": ("by",), "pivot": ("index",), "tabulate": ("columns",),
+    "count": ("columns",),
     "unpivot": ("columns", "index"), "combine": ("columns",), "split": ("into",),
     "join": ("on",),
     # (Table steps)
@@ -1135,9 +1137,9 @@ _READERS: dict[str, Callable[[_Reader], dict[str, Any]]] = {
     "filter": _read_filter, "sort": _read_sort, "select": _read_columns,
     "drop": _read_columns, "rename": _read_rename, "move": _read_move, "cast": _read_cast,
     "fill": _read_fill, "replace": _read_replace, "mutate": _read_mutate,
-    "dedupe": _read_dedupe, "aggregate": _read_aggregate, "pivot": _read_pivot,
-    "tabulate": _read_tabulate, "unpivot": _read_unpivot, "split": _read_split,
-    "combine": _read_combine,
+    "dedupe": _read_dedupe, "aggregate": _read_aggregate, "count": _read_columns,
+    "pivot": _read_pivot, "tabulate": _read_tabulate, "unpivot": _read_unpivot,
+    "split": _read_split, "combine": _read_combine,
     "bin": _read_bin, "slice": _read_slice, "sample": _read_sample, "join": _read_join,
     "concat": _read_concat, "window_agg": _read_window_agg, "sql": _read_sql,
     "polars": _read_polars,
@@ -1316,6 +1318,10 @@ def _write_select(p: dict[str, Any]) -> str:
 
 def _write_drop(p: dict[str, Any]) -> str:
     return f"drop {_names(p['columns'])}"
+
+
+def _write_count(p: dict[str, Any]) -> str:
+    return f"count {_names(p['columns'])}"
 
 
 def _write_rename(p: dict[str, Any]) -> str:
@@ -1666,9 +1672,9 @@ _WRITERS: dict[str, Callable[[dict[str, Any]], str]] = {
     "filter": _write_filter, "sort": _write_sort, "select": _write_select,
     "drop": _write_drop, "rename": _write_rename, "move": _write_move, "cast": _write_cast,
     "fill": _write_fill, "replace": _write_replace, "mutate": _write_mutate,
-    "dedupe": _write_dedupe, "aggregate": _write_aggregate, "pivot": _write_pivot,
-    "tabulate": _write_tabulate, "unpivot": _write_unpivot, "split": _write_split,
-    "combine": _write_combine,
+    "dedupe": _write_dedupe, "aggregate": _write_aggregate, "count": _write_count,
+    "pivot": _write_pivot, "tabulate": _write_tabulate, "unpivot": _write_unpivot,
+    "split": _write_split, "combine": _write_combine,
     "bin": _write_bin, "slice": _write_slice, "sample": _write_sample, "join": _write_join,
     "concat": _write_concat, "window_agg": _write_window_agg, "sql": _write_sql,
     "polars": _write_polars,

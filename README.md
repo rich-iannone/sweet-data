@@ -222,7 +222,7 @@ sweet peek shop.duckdb --table orders --budget 500
 
 There's more for scripts and CI: `sweet profile`, `sweet validate` (exiting 1 when a rule with the severity `error` fails), `sweet detect-pii`, `sweet gt` for a [Great Tables](https://posit-dev.github.io/great-tables/) HTML table, and others in `sweet --help`.
 
-Steps can summarize and reshape, too: `aggregate`, `pivot` and `unpivot`, `split` and `combine` columns, `bin` numbers into ranges, `slice` and `sample` rows, and `concat` another file's rows below. Like the others, they compile to Polars and to SQL, and agents can use them. These two make a table of revenue with a row for each region and a column for each month:
+Steps can summarize and reshape, too: `aggregate`, `count`, `pivot` and `unpivot`, `split` and `combine` columns, `bin` numbers into ranges, `slice` and `sample` rows, and `concat` another file's rows below. Like the others, they compile to Polars and to SQL, and agents can use them. These two make a table of revenue with a row for each region and a column for each month:
 
 ```yaml
 steps:
@@ -269,6 +269,7 @@ print(ws.pipeline().to_sql())         # One DuckDB query, step by step
 | **Big data** | Lazy scans with Polars, so huge and remote data opens at once; statistics over every row fill in the background |
 | **Column headers** | Each column's type, share of nulls, and a sparkline of its values |
 | **Inspector and overview** | `i` for one column's distribution and statistics, `o` for every column at once |
+| **Frequency and pivot sheets** | `#` for a sheet of a column's values and their counts, `W` to build a pivot sheet; `f` on either filters the sheet it came from |
 | **Editing** | Cells, blocks of cells, rows, and columns, each a step you can undo; new sheets from scratch (`sweet new`) |
 | **Previews** | Casts, fills, dedupes, replacements, and SQL or Polars steps show what they'd change first |
 | **Find and replace** | Text, whole cells, or a regular expression, in the sheet or the selected columns |

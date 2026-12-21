@@ -1,5 +1,6 @@
 """Tables for demo scripts: `FILES` maps a file name to a function that writes it."""
 
+import random
 import shutil
 import sqlite3
 from datetime import date, timedelta
@@ -288,6 +289,31 @@ def policy_typo(path: Path) -> None:
     path.write_text("masks:\n  email: scramble\n")
 
 
+def tickets(path: Path, n: int = 400) -> None:
+    """Support tickets over the second half of 2026, some kinds far more common than others:
+    each has a priority (or none yet), a team, and the hours it took to close (null while
+    it's open)."""
+    rng = random.Random(16)
+    kinds = {"login": 34, "billing": 22, "shipping": 18, "refund": 12, "bug": 9, "other": 5}
+    priorities = {"low": 28, "normal": 45, "high": 18, "urgent": 6, None: 3}
+    rows = []
+    for i in range(n):
+        opened = date(2026, 7, 1) + timedelta(days=rng.randrange(184))
+        closed = rng.random() > 0.12
+        rows.append(
+            {
+                "ticket_id": 7001 + i,
+                "opened": opened,
+                "month": opened.strftime("%Y-%m"),
+                "kind": rng.choices(list(kinds), list(kinds.values()))[0],
+                "priority": rng.choices(list(priorities), list(priorities.values()))[0],
+                "team": rng.choice(["Lisbon", "Porto", "Braga"]),
+                "hours": round(rng.lognormvariate(2.4, 0.8), 1) if closed else None,
+            }
+        )
+    pl.DataFrame(rows).write_csv(path)
+
+
 def stores(path: Path) -> None:
     """Revenue by store, a column per quarter, as a spreadsheet keeps it; each store is a
     city and a branch."""
@@ -338,6 +364,7 @@ FILES = {
     "guests.csv": guests,
     "policy-typo.yaml": policy_typo,
     "stores.csv": stores,
+    "tickets.csv": tickets,
     "contacts.csv": evals_dataset("contacts_pii.csv"),
     "orders.csv": evals_dataset("orders.csv"),
     "customers.csv": evals_dataset("customers.csv"),
