@@ -1,10 +1,10 @@
 """The HTML view's page: hand-written HTML, CSS, and a little JavaScript, with no build step.
 
 The page is a frame for the parts the server sends (`parts.py`): the bar, the grid, the
-steps, the rules, and the table. It opens a stream of server-sent events at `/events`, puts each
-part it's sent in its place, and posts a click on a cell, a column, or a sheet's tab to
-`/goto`. The server's Content-Security-Policy runs `/sweet.js` and nothing else, so a
-script in a cell's value (or in a table) is only text.
+steps, the rules, the table, and the plot. It opens a stream of server-sent events at
+`/events`, puts each part it's sent in its place, and posts a click on a cell, a column, or
+a sheet's tab to `/goto`. The server's Content-Security-Policy runs `/sweet.js` and nothing
+else, so a script in a cell's value (or in a table) is only text.
 """
 
 from __future__ import annotations
@@ -177,6 +177,10 @@ li.rule.good { color: var(--added); }
   background: #fff; color: #333; border-radius: 6px; padding: 4px 8px; overflow: auto;
   border: 1px solid var(--line);
 }
+.plot-card {
+  background: #fff; border-radius: 6px; padding: 4px; border: 1px solid var(--line);
+}
+.plot-card svg { display: block; width: 100%; height: auto; }
 """
 
 #: The page's script: the stream of parts, and clicks that move the viewer's cursor
@@ -213,7 +217,7 @@ JS = """
       });
     }
     if (update.title) document.title = update.title;
-    const asides = ['steps', 'rules', 'table'].map((id) => document.getElementById(id));
+    const asides = ['steps', 'rules', 'table', 'plot'].map((id) => document.getElementById(id));
     main.classList.toggle('solo', asides.every((el) => !el.innerHTML));
     const at = JSON.stringify(update.cursor || null);
     if (at !== cursor) {
@@ -299,7 +303,7 @@ def page(token: str) -> str:
 <main class="solo">
 <section id="grid"></section>
 <aside><section id="steps"></section><section id="rules"></section><section id="table"></section>
-</aside>
+<section id="plot"></section></aside>
 </main>
 </body>
 </html>
