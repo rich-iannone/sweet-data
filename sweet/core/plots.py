@@ -607,12 +607,17 @@ INK, MUTED, GRID, AXIS, MARK = "#1f2328", "#57606a", "#e6e9ed", "#8c959f", "#4c7
 _CHAR = 6.4
 
 
+def _frame(fig: Figure) -> tuple[int, int, int, int]:
+    """Where the figure's plot is in its SVG, between its axes: their left, top, right, and
+    bottom, in CSS pixels (the title, the ticks' labels, and the notes are outside it)."""
+    gutter = max((len(label) for _, label in fig.y.ticks), default=1) * _CHAR
+    return round(34 + gutter), 48, SVG_WIDTH - 24, SVG_HEIGHT - 50 - 15 * len(fig.notes)
+
+
 def svg(fig: Figure) -> str:
     """The figure as SVG, 640 × 400 CSS pixels, on white (as it's published)."""
     width, height = SVG_WIDTH, SVG_HEIGHT
-    gutter = max((len(label) for _, label in fig.y.ticks), default=1) * _CHAR
-    x0, x1 = round(34 + gutter), width - 24
-    y0, y1 = 48, height - 50 - 15 * len(fig.notes)
+    x0, y0, x1, y1 = _frame(fig)
 
     def X(value: float) -> float:
         return x0 + fig.x.at(value) * (x1 - x0)
