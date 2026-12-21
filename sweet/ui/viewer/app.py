@@ -44,6 +44,7 @@ from ...core.diff import STATUS, TableDiff, is_internal
 from ...core.find import count_matches, match_expr, next_match
 from ...core.io import write_file
 from ...core.pipeline import PIPELINE_SUFFIX, Pipeline
+from ...core.plots import MAX_BINS, Plot, check_plot, plottable
 from ...core.queries import describe as describe_query
 from ...core.queries import is_query, loads_itself
 from ...core.steps import (
@@ -75,10 +76,12 @@ from .footer import Footer
 from .forms import CastForm, DedupeForm, FillForm, PivotForm, suggest_cast, suggest_type
 from .markup import escape
 from .panels import (
+    ColumnPicker,
     ConfirmScreen,
     Inspector,
     KeyMenu,
     OverviewScreen,
+    PlotPanel,
     PromptScreen,
     QuitScreen,
     TablePanel,
@@ -155,7 +158,7 @@ class ViewerApp(App):
         {"preview.accept", "preview.reject", "agent.mode", "agent.stop", "policy.mask_column",
          "policy.mask_pii", "demo.resume", "app.quit", "file.open", "file.database",
          "file.query", "file.save", "edit.copy", "edit.paste", "table.column", "view.html",
-         "file.rules"}
+         "file.rules", "plot.menu"}
     )  # fmt: skip
     #: Commands that change data (agents need 'auto' mode)
     DATA_COMMANDS = frozenset(
@@ -164,7 +167,8 @@ class ViewerApp(App):
          "row.insert_above", "row.delete", "row.dedupe", "column.add", "column.rename",
          "column.cast", "column.fill", "column.move_left", "column.move_right",
          "column.move_first", "column.move_last", "sheet.new", "sheet.count", "sheet.pivot",
-         "sheet.sql", "step.line"}
+         "sheet.sql", "step.line", "plot.histogram", "plot.bins", "plot.scatter", "plot.line",
+         "plot.remove"}
     )  # fmt: skip
     #: Rows a key deletes, sets, clears, copies, or pastes at most (more is a job for a
     #: step, or for saving the data)
@@ -246,6 +250,14 @@ class ViewerApp(App):
         # for `T i`, or a problem making one (there's no Chrome, say), which `T i` tries again
         self._table_as_image = True
         self._image_problem: str | None = None
+        # The plot panel shows the plot as an image (where the terminal shows them) but for
+        # `P i`, a count of the plots drawn (to drop one drawn for what's no longer shown),
+        # what the last was drawn of (to draw it again only once that changes), and it in
+        # braille, as the screen's state gives it
+        self._plot_as_image = True
+        self._plot_generation = 0
+        self._plot_basis: tuple[Any, ...] | None = None
+        self._plot_text = ""
         # What the change previewed (the person's own) does to the sheet's rules (a
         # proposal's says itself), a count of the checks made of them for the rules panel
         # (to drop one made for what's no longer shown), and whether it shows their report
@@ -298,6 +310,7 @@ class ViewerApp(App):
                 id="empty",
             )
             yield TablePanel(id="table", classes="hidden")
+            yield PlotPanel(id="plot", classes="hidden")
             yield RulesPanel(id="rules", classes="hidden")
             yield Inspector(id="inspector", classes="hidden")
         yield FindBar(id="find", classes="hidden")
@@ -321,6 +334,10 @@ class ViewerApp(App):
     @property
     def table_panel(self) -> TablePanel:
         return self.query_one("#table", TablePanel)
+
+    @property
+    def plot_panel(self) -> PlotPanel:
+        return self.query_one("#plot", PlotPanel)
 
     @property
     def rules_panel(self) -> RulesPanel:
@@ -407,11 +424,7 @@ class ViewerApp(App):
         first close until they do; if one alone doesn't, it covers the grid as a drawer.
         """
         width = width or self.size.width
-        panels = [
-            p
-            for p in (self.steps_panel, self.table_panel, self.rules_panel, self.inspector)
-            if not p.has_class("hidden")
-        ]
+        panels = [p for p in self._side_panels() if not p.has_class("hidden")]
         room = width - self.GRID_MIN_WIDTH
         opened = {panel: n for n, panel in enumerate(self._opened)}
         while len(panels) > 1 and room < sum(p.MIN_WIDTH for p in panels):
@@ -429,6 +442,11 @@ class ViewerApp(App):
             extra = min(panel.WIDTH - panel.MIN_WIDTH, spare // (len(panels) - i))
             spare -= extra
             panel.styles.width = panel.MIN_WIDTH + extra
+
+    def _side_panels(self) -> tuple[Widget, ...]:
+        return (
+            self.steps_panel, self.table_panel, self.plot_panel, self.rules_panel, self.inspector
+        )
 
     def _toggle_panel(self, panel: Widget) -> bool:
         """Open or close a side panel; True if it's now open."""
@@ -452,7 +470,7 @@ class ViewerApp(App):
 
     def _close_drawer(self) -> bool:
         """Close a side panel that covers the grid; True if there was one."""
-        for panel in (self.steps_panel, self.table_panel, self.rules_panel, self.inspector):
+        for panel in self._side_panels():
             if panel.has_class("-drawer") and not panel.has_class("hidden"):
                 self._close_panel(panel)
                 return True
@@ -2069,18 +2087,32 @@ class ViewerApp(App):
         self._mark_saved(self.view.sheet, "pipeline")
         manual = sum(1 for s in pipeline.steps if s.kind == "manual")
         note = f" ({manual} manual edit(s) can't be replayed)" if manual else ""
-        table = f" and {len(pipeline.table)} table step(s)" if pipeline.table else ""
-        self.notify(f"Saved {len(pipeline.steps)} step(s){table} to {path}{note}")
+        kept = [f"{len(pipeline.steps)} step(s)"]
+        kept += [f"{len(pipeline.table)} table step(s)"] if pipeline.table else []
+        kept += ["the plot"] if pipeline.plot else []
+        self.notify(f"Saved {_listed(kept)} to {path}{note}")
 
     # -- quitting ------------------------------------------------------------------------
 
-    def _saved_as(self, name: str, *, table: bool = True) -> tuple[str, ...]:
-        """A sheet's steps (and table steps), to compare with what it had when last saved."""
+    def _saved_as(self, name: str, *, table: bool = True, plot: bool = True) -> tuple[str, ...]:
+        """A sheet's steps (and table steps, and its plot, last), to compare with what it
+        had when last saved."""
         steps = [*self.workspace.steps(name), *(self.workspace.table_steps(name) if table else [])]
-        return tuple(repr(s.to_dict()) for s in steps)
+        drawn = self.workspace.plot(name) if plot else None
+        plotted = (f"{self.PLOTTED}{drawn.to_dict()!r}",) if drawn is not None else ()
+        return tuple(repr(s.to_dict()) for s in steps) + plotted
 
-    #: The exports that keep the table steps (besides the data's)
+    #: The exports that keep the table steps (besides the data's), and the plot
     KEEPS_TABLE = ("pipeline", "python", "r")
+    KEEPS_PLOT = ("pipeline",)
+    #: What a plot is, in what `_saved_as` gives (a step is a mapping, as "{...}")
+    PLOTTED = "plot: "
+
+    def _plot_apart(self, saved: tuple[str, ...]) -> tuple[tuple[str, ...], str | None]:
+        """What `_saved_as` gives, as the steps, and the plot (None: there's none)."""
+        if saved and saved[-1].startswith(self.PLOTTED):
+            return saved[:-1], saved[-1]
+        return saved, None
 
     def _mark_saved(self, name: str | None, what: str) -> None:
         """Note that sheet `name` was saved, as "data" or as code (a pipeline, say). Code
@@ -2092,7 +2124,9 @@ class ViewerApp(App):
             replays = all(s.kind != "manual" for s in self.workspace.steps(name))
             if not self.workspace._sources.get(name) or not replays:
                 return
-        self._saved[name] = self._saved_as(name, table=what in self.KEEPS_TABLE)
+        self._saved[name] = self._saved_as(
+            name, table=what in self.KEEPS_TABLE, plot=what in self.KEEPS_PLOT
+        )
 
     def _unsaved(self) -> list[str]:
         """What quitting would lose: a line for each sheet changed since it was saved."""
@@ -2101,11 +2135,15 @@ class ViewerApp(App):
             saved, now = self._saved.get(name, ()), self._saved_as(name)
             if saved is None:
                 lines.append(f"[b]{escape(name)}[/b] · never saved")
-            elif now[: len(saved)] != saved:
+                continue
+            (saved, saved_plot), (now, plot) = self._plot_apart(saved), self._plot_apart(now)
+            if now[: len(saved)] != saved:
                 lines.append(f"[b]{escape(name)}[/b] · changed since it was saved")
             elif len(now) > len(saved):
                 steps = _plural(len(now) - len(saved), "step")
                 lines.append(f"[b]{escape(name)}[/b] · {steps} not saved")
+            elif plot is not None and plot != saved_plot:
+                lines.append(f"[b]{escape(name)}[/b] · the plot not saved")
         return lines
 
     async def action_quit(self) -> None:
@@ -2134,9 +2172,10 @@ class ViewerApp(App):
     # -- steps, previews, and time travel ----------------------------------------------
 
     def _update_steps_panel(self) -> None:
-        """Show the sheet's steps in the steps panel, its table in the table panel, and
-        its rules in the rules panel (each if it's open)."""
+        """Show the sheet's steps in the steps panel, its table in the table panel, its plot
+        in the plot panel, and its rules in the rules panel (each if it's open)."""
         self._update_table_panel()
+        self._update_plot_panel()
         self._update_rules_panel()
         panel = self.steps_panel
         view = self.view
@@ -2541,6 +2580,271 @@ class ViewerApp(App):
             self._update_topbar()
 
         self.push_screen(PromptScreen(f"Edit table step: {step.label}", line), done)
+
+    # -- the plot panel ---------------------------------------------------------------
+
+    #: The plot in braille as the screen's state gives it (to an agent, say): its width and
+    #: its height
+    PLOT_TEXT = (60, 16)
+    #: The P menu's plots, by key: (the kind, what it is of one column, and of two)
+    PLOT_MENU = {
+        "h": ("histogram", "histogram", None),
+        "b": ("bins", "histogram in so many bins…", None),
+        "s": ("scatter", "scatter plot against…", "scatter plot of {y} against {x}"),
+        "l": ("line", "line chart over…", "line chart of {y} over {x}"),
+    }
+
+    def action_plot_menu(self) -> None:
+        """Choose a plot of the column under the cursor (or of the two selected columns): a
+        histogram, a scatter plot, or a line chart, which the plot panel shows."""
+        view, column = self.view, self.grid.current_column
+        if view is None or column is None:
+            return
+        columns, schema = self._selected_columns(), self._plot_schema()
+        problem = self._unplottable(columns, schema)
+        plotted = self.workspace.plot(view.sheet) is not None
+        if problem and not plotted:
+            self.notify(escape(problem), severity="warning", timeout=8)
+            return
+        keys = []
+        if not problem:
+            scales = plottable(schema)
+            x, y = self._plot_axes("line", columns, scales) if len(columns) == 2 else ("", "")
+            for key, (kind, one, two) in self.PLOT_MENU.items():
+                if len(columns) == 1 and (kind != "scatter" or len(scales) > 1):
+                    keys.append((key, one))
+                elif len(columns) == 2 and two:
+                    first, second = (columns if kind == "scatter" else (x, y))
+                    keys.append((key, two.format(x=first, y=second)))
+        keys.append(("P", "show or hide the plot"))
+        keys += [("i", "image or braille")] if self.images else []
+        keys += [("x", "remove the plot")] if plotted else []
+        title = f"Plot {' and '.join(columns)}" if not problem else f"Plot · {problem}"
+
+        def done(key: str | None) -> None:
+            if key == "P":
+                self.action_toggle_plot()
+            elif key == "i":
+                self.action_plot_image()
+            elif key == "x":
+                self.action_remove_plot()
+            elif key in self.PLOT_MENU:
+                self.action_plot(self.PLOT_MENU[key][0])
+
+        self.push_screen(KeyMenu(title, keys), done)
+
+    def _plot_schema(self) -> dict[str, pl.DataType]:
+        """The sheet's columns (but Sweet's own) and their types, as a plot sees them."""
+        frame = self.workspace._sheet(self.view.sheet).frame
+        return {c: t for c, t in frame_schema(frame).items() if not is_internal(c)}
+
+    def _unplottable(self, columns: list[str], schema: dict[str, pl.DataType]) -> str:
+        """Why `columns` can't be plotted ("" if they can)."""
+        if len(columns) > 2:
+            return f"A plot is of one column or two, not {len(columns)}: select fewer"
+        for column in columns:
+            try:
+                check_plot(Plot("histogram", column), schema)
+            except StepError as e:
+                return f"{e} (# counts its values, and C changes its type)"
+        return ""
+
+    def _plot_axes(
+        self, kind: str, columns: list[str], scales: dict[str, str]
+    ) -> tuple[str, str]:
+        """The x and y of a plot of two columns: in order for a scatter plot, and for a line
+        chart, the line is over the one of dates (if one is), or else the first."""
+        if kind == "line":
+            dated = [c for c in columns if scales[c] != "number"]
+            if len(dated) == 1:
+                return dated[0], next(c for c in columns if c != dated[0])
+        return columns[0], columns[1]
+
+    def action_plot(self, kind: str) -> None:
+        """Plot the column under the cursor (or the two selected columns) in the plot panel:
+        as a "histogram" (or in so many "bins", asked for), a "scatter" plot, or a "line"
+        chart (of one column, asking what it's against, or over)."""
+        view, column = self.view, self.grid.current_column
+        if view is None or column is None or not self._require_live():
+            return
+        columns, schema = self._selected_columns(), self._plot_schema()
+        if kind in ("histogram", "bins"):
+            columns = [column]  # (A histogram is of one)
+        problem = self._unplottable(columns, schema)
+        if problem:
+            self.notify(escape(problem), severity="warning", timeout=8)
+            return
+        scales = plottable(schema)
+        if kind == "histogram":
+            self._set_plot(Plot("histogram", column))
+        elif kind == "bins":
+            self._ask_bins(column)
+        elif len(columns) == 2:
+            self._set_plot(Plot(kind, *self._plot_axes(kind, columns, scales)))
+        else:
+            self._pick_plot(kind, column, scales, schema)
+
+    def _ask_bins(self, column: str) -> None:
+        """A histogram of `column`, in as many bins as the person says."""
+        plot = self.workspace.plot(self.view.sheet)
+        bins = plot.bins if plot is not None and plot.x == column and plot.bins else ""
+
+        def done(text: str | None) -> None:
+            text = (text or "").strip()
+            if not text:
+                return
+            try:
+                bins = int(text) if re.fullmatch(r"[+-]?\d+", text) else text
+                self._set_plot(Plot("histogram", column, bins=bins))
+            except StepError as e:
+                self.notify(escape(str(e)), severity="error", timeout=8)
+
+        prompt = f"A histogram of {escape(column)}, in how many bins? (1 to {MAX_BINS})"
+        self.push_screen(PromptScreen(prompt, str(bins)), done)
+
+    def _pick_plot(
+        self, kind: str, column: str, scales: dict[str, str], schema: dict[str, pl.DataType]
+    ) -> None:
+        """A scatter plot of `column` against another (picked), or a line chart of it over
+        one (or over the rows)."""
+        others = [c for c in scales if c != column]
+        if kind == "scatter" and not others:
+            self.notify(
+                f"There's no other column of numbers or dates to plot {escape(column)} against",
+                severity="warning",
+            )
+            return
+        choices = [(c, c, short_type(schema[c])) for c in others]
+        if kind == "line":  # (Over a date first, or the rows, and then over a number)
+            dated = [choice for choice in choices if scales[choice[0]] != "number"]
+            numbers = [choice for choice in choices if scales[choice[0]] == "number"]
+            choices = [*dated, ("", "the rows", "in order"), *numbers]
+        what = "scatter plot of {} against…" if kind == "scatter" else "line chart of {} over…"
+
+        def done(x: str | None) -> None:
+            if x is not None:
+                self._set_plot(Plot(kind, x or None, column))
+
+        self.push_screen(ColumnPicker(f"A {what.format(column)}", choices), done)
+
+    def _set_plot(self, plot: Plot | None) -> None:
+        """Give the sheet `plot` (None: take its plot away), and show it in the plot panel."""
+        try:
+            self.workspace.set_plot(plot, sheet_name=self.view.sheet)
+        except (StepError, ValueError) as e:
+            self.notify(escape(str(e)), severity="error", timeout=8)
+            return
+        if plot is None:
+            self.notify("Removed the plot · u undoes it")
+        else:
+            what = plot.describe()
+            self.notify(f"{escape(what[0].upper() + what[1:])} · u undoes it")
+            if self.plot_panel.has_class("hidden"):
+                self._toggle_panel(self.plot_panel)
+        self._update_plot_panel()
+
+    def action_remove_plot(self) -> None:
+        view = self.view
+        if view is None or not self._require_live():
+            return
+        if self.workspace.plot(view.sheet) is None:
+            self.notify(f"{escape(view.sheet)} has no plot to remove")
+            return
+        self._set_plot(None)
+
+    def action_toggle_plot(self) -> None:
+        if self._toggle_panel(self.plot_panel):
+            self._update_plot_panel()
+
+    def _plot_image(self) -> bool:
+        """Whether the plot panel shows the plot as an image (else it's in braille)."""
+        return bool(self.images) and self._plot_as_image and self._image_problem is None
+
+    def action_plot_image(self) -> None:
+        """Show the plot as an image (a PNG of it, as it's saved) or in braille, in the plot
+        panel, opening it if it isn't."""
+        if not self.images:
+            self.notify(
+                "This terminal doesn't show images, so the plot is in braille "
+                "(SWEET_IMAGES=sixel or tgp says it does)",
+                severity="warning",
+            )
+            return
+        image = not self._plot_image()
+        self._plot_as_image, self._image_problem = image, None
+        self.notify(f"The plot panel shows the plot {'as an image' if image else 'in braille'}")
+        if self.plot_panel.has_class("hidden"):
+            self._toggle_panel(self.plot_panel)
+        self._update_plot_panel()
+
+    def _update_plot_panel(self) -> None:
+        """Draw the sheet's plot of its data for the plot panel (if it's open): again only
+        once the plot, the data, or how it's shown changes."""
+        panel, view, ws = self.plot_panel, self.view, self.workspace
+        if panel.has_class("hidden") or view is None:
+            return
+        plot, frame, image = ws.plot(view.sheet), ws._sheet(view.sheet).frame, self._plot_image()
+        last = self._plot_basis
+        if last is not None and last[2] is frame and (last[0], last[1], last[3]) == (
+            view.sheet,
+            plot,
+            image,
+        ):
+            return
+        self._plot_basis = (view.sheet, plot, frame, image)
+        self._plot_generation += 1
+        if plot is None:
+            self._plot_text = ""
+            panel.show("No plot yet", ["P on a column (or two) plots it"])
+            return
+        self._draw_plot(self._plot_generation, view.sheet, plot, frame, image)
+
+    @work(thread=True, exclusive=True, group="plot", exit_on_error=False)
+    def _draw_plot(
+        self, generation: int, sheet: str, plot: Plot, frame: Any, image: bool = False
+    ) -> None:
+        """Work out the figure of `plot` of `frame` for the plot panel, and, with `image`,
+        draw it as a PNG, in Chrome here, so the viewer doesn't wait. (Until it is, the
+        panel shows it in braille.)"""
+        from ...core.plots import braille, figure
+        from ...core.renderers import render
+
+        fig, error = None, ""
+        try:
+            fig = figure(plot, frame)
+        except Exception as e:  # (Its column has gone, say, or no row has a value of it)
+            error = str(e)
+        text = braille(fig, *self.PLOT_TEXT) if fig is not None else error
+        drawn = (generation, sheet, fig, error, text)
+        if fig is None or not image or not self.plot_panel.shows_image:
+            self.call_from_thread(self._plot_drawn, *drawn)
+        if fig is None or not image:
+            return
+        png, problem = None, None
+        try:
+            png = render(fig, "png")
+        except Exception as e:  # (There's no Chrome, say, or it didn't start)
+            problem = str(e) or type(e).__name__
+        self.call_from_thread(self._plot_drawn, *drawn, png, problem)
+
+    def _plot_drawn(
+        self,
+        generation: int,
+        sheet: str,
+        fig: Any,
+        error: str,
+        text: str,
+        png: bytes | None = None,
+        problem: str | None = None,
+    ) -> None:
+        if problem and self._image_problem is None:
+            self._image_problem = problem  # (Text from now on, till `P i` tries again)
+            self.notify(f"The plot is in braille: {problem}", severity="warning", timeout=10)
+        if generation != self._plot_generation or self.view is None or self.view.sheet != sheet:
+            return  # (A plot drawn for what's no longer shown)
+        self._plot_text = text
+        hints = ["P on a column changes it", "P then x removes it"]
+        self.plot_panel.show("Plot", hints, fig, error, png)
 
     # -- the rules panel --------------------------------------------------------------
 
@@ -3122,7 +3426,8 @@ class ViewerApp(App):
                     self.grid.move_cursor(row=rows - 1)
                 if refresh_stats:
                     self._compute_stats(view)
-                    self._update_rules_panel()  # (The rules, as often as the stats)
+                    self._update_plot_panel()  # (The plot and the rules, as often as the stats)
+                    self._update_rules_panel()
         if self.view is not None and self.workspace.live_table(self.view.sheet) is not None:
             self._update_topbar()
 
@@ -3258,6 +3563,8 @@ class ViewerApp(App):
         elif event == "table":
             self._update_steps_panel()
             self._update_topbar()
+        elif event == "plot":
+            self._update_plot_panel()
         elif event == "rules":
             self._check_guard()  # (The change previewed against the new rules)
             self._update_proposal_toasts()
@@ -3519,6 +3826,7 @@ class ViewerApp(App):
                 "inspector_open": not self.inspector.has_class("hidden"),
                 "steps_panel_open": not self.steps_panel.has_class("hidden"),
                 "table_panel_open": not self.table_panel.has_class("hidden"),
+                "plot_panel_open": not self.plot_panel.has_class("hidden"),
                 "rules_panel_open": not self.rules_panel.has_class("hidden"),
                 "mode": self._mode(),
                 "preview": self.view.diff.to_dict()
@@ -3554,6 +3862,11 @@ class ViewerApp(App):
                 else "every table step"
             )
             state["table_panel_shows"] = "image" if self.table_panel.shows_image else "text"
+        if not self.plot_panel.has_class("hidden") and self.sheet:
+            plot = self.workspace.plot(self.sheet)
+            state["plot_panel"] = plot.describe() if plot is not None else "no plot"
+            state["plot_panel_shows"] = "image" if self.plot_panel.shows_image else "text"
+            state["plot_text"] = self._plot_text  # (Masked for an agent, of a masked column)
         lesson = self._lesson if self._lesson_here() else None
         if lesson is not None:
             state["lesson"] = {
