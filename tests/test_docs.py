@@ -197,7 +197,7 @@ KEY_NAMES = {
     "enter": "Enter", "delete": "Delete", "backspace": "Backspace", "escape": "Esc",
     "space": "Space", "slash": "/", "colon": ":", "plus": "+", "equals_sign": "=",
     "exclamation_mark": "!", "less_than_sign": "<", "greater_than_sign": ">",
-    "left_square_bracket": "[", "right_square_bracket": "]",
+    "left_square_bracket": "[", "right_square_bracket": "]", "number_sign": "#",
 }  # fmt: skip
 
 
