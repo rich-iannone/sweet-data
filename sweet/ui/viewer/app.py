@@ -38,11 +38,15 @@ from ...core.clipboard import (
     write_clipboard,
 )
 from ...core import lesson as lessons
+from ...core import plugins as installed_plugins
 from ...core.create import is_inline
 from ...core.databases import SERVERS, database_format, is_database_source, redact
 from ...core.diff import STATUS, TableDiff, is_internal
 from ...core.find import count_matches, match_expr, next_match
 from ...core.io import write_file
+from ...core.panels import PANELS, Panel, PanelData, PanelView
+from ...core.panels import draw as draw_panel
+from ...core.panels import image_uri as panel_image_uri
 from ...core.pipeline import PIPELINE_SUFFIX, Pipeline
 from ...core.plots import MAX_BINS, Plot, check_plot, plottable
 from ...core.queries import describe as describe_query
@@ -82,6 +86,7 @@ from .panels import (
     KeyMenu,
     OverviewScreen,
     PlotPanel,
+    PluginPanel,
     PromptScreen,
     QuitScreen,
     TablePanel,
@@ -158,7 +163,7 @@ class ViewerApp(App):
         {"preview.accept", "preview.reject", "agent.mode", "agent.stop", "policy.mask_column",
          "policy.mask_pii", "demo.resume", "app.quit", "file.open", "file.database",
          "file.query", "file.save", "edit.copy", "edit.paste", "table.column", "view.html",
-         "file.rules", "plot.menu"}
+         "file.rules", "plot.menu", "panel.plugin"}
     )  # fmt: skip
     #: Commands that change data (agents need 'auto' mode)
     DATA_COMMANDS = frozenset(
@@ -258,6 +263,17 @@ class ViewerApp(App):
         self._plot_generation = 0
         self._plot_basis: tuple[Any, ...] | None = None
         self._plot_text = ""
+        # The plugin panel: which panel a plugin adds it shows (by name), what it was last
+        # drawn of (to draw it again only once that changes), whether it's being drawn (and
+        # is to be again, once it is), and what it says and shows (its image as a data: URI,
+        # for the HTML view), as the screen's state gives it
+        self._panel: str | None = None
+        self._panel_basis: tuple[Any, ...] | None = None
+        self._panel_busy = False
+        self._panel_again = False
+        self._panel_text = ""
+        self._panel_failed = False
+        self._panel_image: str | None = None
         # What the change previewed (the person's own) does to the sheet's rules (a
         # proposal's says itself), a count of the checks made of them for the rules panel
         # (to drop one made for what's no longer shown), and whether it shows their report
@@ -311,6 +327,7 @@ class ViewerApp(App):
             )
             yield TablePanel(id="table", classes="hidden")
             yield PlotPanel(id="plot", classes="hidden")
+            yield PluginPanel(id="plugin", classes="hidden")
             yield RulesPanel(id="rules", classes="hidden")
             yield Inspector(id="inspector", classes="hidden")
         yield FindBar(id="find", classes="hidden")
@@ -340,6 +357,10 @@ class ViewerApp(App):
         return self.query_one("#plot", PlotPanel)
 
     @property
+    def plugin_panel(self) -> PluginPanel:
+        return self.query_one("#plugin", PluginPanel)
+
+    @property
     def rules_panel(self) -> RulesPanel:
         return self.query_one("#rules", RulesPanel)
 
@@ -359,6 +380,7 @@ class ViewerApp(App):
         self.grid.highlight_lookup = self._highlight_for
         self.grid.column_badge = self._column_badge
         self.session.subscribe(self._on_session_event)
+        self._say_failed_plugins()
         for target in self.targets:
             self.open_target(target, follow=self.follow)
         if self.rules_file is not None:
@@ -445,8 +467,9 @@ class ViewerApp(App):
 
     def _side_panels(self) -> tuple[Widget, ...]:
         return (
-            self.steps_panel, self.table_panel, self.plot_panel, self.rules_panel, self.inspector
-        )
+            self.steps_panel, self.table_panel, self.plot_panel, self.plugin_panel,
+            self.rules_panel, self.inspector,
+        )  # fmt: skip
 
     def _toggle_panel(self, panel: Widget) -> bool:
         """Open or close a side panel; True if it's now open."""
@@ -839,6 +862,7 @@ class ViewerApp(App):
             self.find_bar.show_count(_plural(self._find_total, "match", "matches"))
         self._update_status()
         self._update_inspector()
+        self._update_plugin_panel()
         self._share_selection()
 
     def on_data_view_rows_loaded(self, event: DataView.RowsLoaded) -> None:
@@ -2176,6 +2200,7 @@ class ViewerApp(App):
         in the plot panel, and its rules in the rules panel (each if it's open)."""
         self._update_table_panel()
         self._update_plot_panel()
+        self._update_plugin_panel()
         self._update_rules_panel()
         panel = self.steps_panel
         view = self.view
@@ -2846,6 +2871,142 @@ class ViewerApp(App):
         hints = ["P on a column changes it", "P then x removes it"]
         self.plot_panel.show("Plot", hints, fig, error, png)
 
+    # -- the plugin panel -------------------------------------------------------------
+
+    def _say_failed_plugins(self) -> None:
+        failed = [p.name for p in installed_plugins.failed()]
+        if failed:
+            which = f"The plugin{'s' if len(failed) > 1 else ''} {', '.join(failed)}"
+            self.notify(
+                escape(f"{which} didn't load: `sweet plugins doctor` says why"),
+                severity="warning",
+                timeout=10,
+            )
+
+    def action_plugin_panel(self) -> None:
+        """Choose a panel a plugin adds to show beside the grid (with only one, show or
+        hide it)."""
+        names = PANELS.names()
+        if not names:
+            self.notify(
+                "No plugin adds a panel (`sweet plugins list` says what the installed ones add)",
+                severity="warning",
+            )
+            return
+        if len(names) == 1:
+            self.show_plugin_panel(names[0], toggle=True)
+            return
+        shown = self._panel if not self.plugin_panel.has_class("hidden") else None
+        keys = [
+            (str(n), PANELS.get(name).title + (" (shown)" if name == shown else ""))
+            for n, name in enumerate(names[:9], 1)
+        ]
+        keys += [("I", "hide the panel")] if shown else []
+
+        def done(key: str | None) -> None:
+            if key == "I":
+                self._toggle_panel(self.plugin_panel)
+            elif key and key.isdigit():
+                self.show_plugin_panel(names[int(key) - 1])
+
+        self.push_screen(KeyMenu("Plugin panel", keys), done)
+
+    def show_plugin_panel(self, name: str, toggle: bool = False) -> None:
+        """Show the panel `name` (a plugin's) in the plugin panel, opening it; with `toggle`,
+        close it instead if it's showing that panel."""
+        widget = self.plugin_panel
+        if toggle and not widget.has_class("hidden") and self._panel == name:
+            self._toggle_panel(widget)
+            return
+        if name != self._panel:
+            self._panel, self._panel_basis, self._panel_text = name, None, ""
+            self._panel_failed, self._panel_image = False, None
+        if widget.has_class("hidden"):
+            self._toggle_panel(widget)
+        self._update_plugin_panel()
+
+    def _update_plugin_panel(self) -> None:
+        """Draw the plugin panel's panel of the sheet (if it's open), away from the screen:
+        again only once what it follows changes (the data, the cursor's column, or its
+        cell), and one at a time."""
+        widget, view = self.plugin_panel, self.view
+        if widget.has_class("hidden") or view is None or self._panel not in PANELS:
+            return
+        panel = PANELS.get(self._panel)
+        frame = self.workspace._sheet(view.sheet).frame
+        image = bool(self.images) and self._image_problem is None
+        where: tuple[Any, ...] = ()
+        if panel.follows != "sheet":
+            where = (self.grid.current_column, tuple(self._selected_columns()))
+        if panel.follows == "cell":
+            where += (self.grid.cursor_row,)
+        basis = (view.sheet, panel.name, frame, image, where)
+        last = self._panel_basis
+        if last is not None and last[2] is frame and last[:2] + last[3:] == basis[:2] + basis[3:]:
+            return
+        if self._panel_busy:
+            self._panel_again = True  # (Once the one being drawn is)
+            return
+        self._panel_basis = basis
+        schema = frame_schema(frame)
+        shown = [c for c in schema if not is_internal(c)]
+        data = PanelData(
+            frame if len(shown) == len(schema) else frame.select(shown),
+            sheet=view.sheet,
+            column=self.grid.current_column,
+            columns=self._selected_columns(),
+            width=widget.scrollable_content_region.width or widget.WIDTH - widget.CHROME,
+        )
+        if panel.follows == "cell":
+            row = self.grid.current_row() or {}
+            data.row = {k: v for k, v in row.items() if not is_internal(k)}
+            data.value = self.grid.current_value()
+        self._panel_busy = True
+        self._draw_plugin_panel(view.sheet, panel, data, image)
+
+    @work(thread=True, group="plugin-panel", exit_on_error=False)
+    def _draw_plugin_panel(self, sheet: str, panel: Panel, data: PanelData, image: bool) -> None:
+        """Draw `panel` of `data` for the plugin panel, and with `image`, its SVG as a PNG, in
+        Chrome here, so the viewer doesn't wait."""
+        from ...core.renderers import svg_png
+
+        shown, error = draw_panel(panel, data)
+        png, problem = (shown.png if image else None), None
+        if png is None and image and shown.svg:
+            try:
+                png = svg_png(shown.svg)
+            except Exception as e:  # (There's no Chrome, say, or it didn't start)
+                problem = str(e) or type(e).__name__
+        self.call_from_thread(self._plugin_panel_drawn, sheet, panel, shown, error, png, problem)
+
+    def _plugin_panel_drawn(
+        self,
+        sheet: str,
+        panel: Panel,
+        shown: PanelView,
+        error: str,
+        png: bytes | None,
+        problem: str | None,
+    ) -> None:
+        self._panel_busy = False
+        if problem and self._image_problem is None:
+            self._image_problem = problem  # (Text from now on, as for the plot)
+            self.notify(
+                f"The panel's image isn't shown: {escape(problem)}", severity="warning", timeout=10
+            )
+        if self.view is not None and self.view.sheet == sheet and panel.name == self._panel:
+            from rich.text import Text
+
+            self._panel_text = error or Text.from_ansi(shown.text).plain
+            self._panel_failed, self._panel_image = bool(error), panel_image_uri(shown)
+            owner = PANELS.owner(panel.name)
+            hints = [f"from the plugin {owner}"] if owner else []
+            hints.append("I chooses another" if len(PANELS) > 1 else "I hides it")
+            self.plugin_panel.show(panel.title, hints, shown.text, error, png)
+        if self._panel_again:
+            self._panel_again = False
+            self._update_plugin_panel()
+
     # -- the rules panel --------------------------------------------------------------
 
     def action_toggle_rules(self) -> None:
@@ -3427,6 +3588,7 @@ class ViewerApp(App):
                 if refresh_stats:
                     self._compute_stats(view)
                     self._update_plot_panel()  # (The plot and the rules, as often as the stats)
+                    self._update_plugin_panel()
                     self._update_rules_panel()
         if self.view is not None and self.workspace.live_table(self.view.sheet) is not None:
             self._update_topbar()
@@ -3827,6 +3989,7 @@ class ViewerApp(App):
                 "steps_panel_open": not self.steps_panel.has_class("hidden"),
                 "table_panel_open": not self.table_panel.has_class("hidden"),
                 "plot_panel_open": not self.plot_panel.has_class("hidden"),
+                "plugin_panel_open": not self.plugin_panel.has_class("hidden"),
                 "rules_panel_open": not self.rules_panel.has_class("hidden"),
                 "mode": self._mode(),
                 "preview": self.view.diff.to_dict()
@@ -3867,6 +4030,11 @@ class ViewerApp(App):
             state["plot_panel"] = plot.describe() if plot is not None else "no plot"
             state["plot_panel_shows"] = "image" if self.plot_panel.shows_image else "text"
             state["plot_text"] = self._plot_text  # (Masked for an agent, of a masked column)
+        if not self.plugin_panel.has_class("hidden") and self.sheet and self._panel:
+            state["plugin_panel"] = self._panel
+            state["panel_text"] = self._panel_text  # (Withheld from agents, of masked data)
+            state["panel_failed"] = self._panel_failed
+            state["panel_image"] = self._panel_image  # (For the HTML view: see Session.screen)
         lesson = self._lesson if self._lesson_here() else None
         if lesson is not None:
             state["lesson"] = {
