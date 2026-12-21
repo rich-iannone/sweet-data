@@ -125,6 +125,36 @@ So when you reject a step, the agent knows, and can propose another. It can't ac
 proposals: only you can. See the [`propose_step`](../reference/mcp/propose_step.qmd) and
 [`wait`](../reference/mcp/wait.qmd) tools.
 
+## Rules
+
+When the sheet is checked against data quality rules (`sweet FILE --rules RULES.yaml`, or
+`Ctrl+P` › Load rules…: see [Checks and comparisons](33-checks.qmd#rules-in-the-viewer)), each
+proposal says what it would do to them. Its toast has a line for it, under the step, in red if
+it breaks an error rule, or makes one fail on more rows:
+
+```text
+agent:claude proposes
+mutate seats = NULLIF(seats, 'n/a')
+✗ breaks every sign-up has seats
+a accept · r reject · t review
+```
+
+and so does its line in the steps panel. Its preview says so in the top bar, and the rules panel
+(`V`) lists each rule it changes. Accepting one that breaks an error rule asks first, previewed
+or not, listing what it breaks; `Esc` leaves it waiting.
+
+In auto mode, an agent's step that breaks an error rule doesn't apply: it waits for you, as a
+proposal, as if the agent were in propose mode. Its other steps apply as they come, warning
+rules and all. The agent hears what each step does to the rules, and, for one that waits, why:
+
+```text
+Proposed: mutate seats = NULLIF(seats, 'n/a') (id 8c901d1a). It breaks rules the data is checked against, so it waits for the person to accept it. Propose more, or call wait for the decision.
+Effect: changes 1 cell in seats
+Rules: ✗ breaks every sign-up has seats (error): 1 row fails
+```
+
+An agent's tools can't load the rules, or change them: only you can.
+
 ## Once they're accepted
 
 An accepted proposal is a step like any of yours. It's in the steps panel with the agent's name
@@ -146,10 +176,10 @@ steps:
 
 ## Without proposals
 
-In auto mode, the agent's steps apply as it makes them, with no proposal, and in read-only mode it
-can't make any. `M` changes the mode, and `Ctrl+X` stops every agent (see
-[Agents in your view](40-agents-in-your-view.qmd)). Proposals already waiting when the mode changes
-stay, for you to decide.
+In auto mode, the agent's steps apply as it makes them, with no proposal (but for one that
+breaks an error rule: see [Rules](#rules)), and in read-only mode it can't make any. `M` changes
+the mode, and `Ctrl+X` stops every agent (see [Agents in your view](40-agents-in-your-view.qmd)).
+Proposals already waiting when the mode changes stay, for you to decide.
 
 In a demonstration, each proposal is previewed as it comes, and `Space` accepts it: see
 [Demonstrations](43-demonstrations.qmd).
