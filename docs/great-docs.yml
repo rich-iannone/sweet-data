@@ -178,6 +178,8 @@ reference:
           - sheet_names
           - switch
           - branch
+          - derive_sheet
+          - drill_down
         members_on_same_page: true
 
 # Community Pages
@@ -217,6 +219,7 @@ nav_icons:
     "Inspector and overview": chart-column
     "Big data": gauge
     "The HTML view": globe
+    "Frequency and pivot sheets": chart-bar-decreasing
     "Editing in steps": square-pen
     "Steps as lines": terminal
     "The steps panel": list-ordered
