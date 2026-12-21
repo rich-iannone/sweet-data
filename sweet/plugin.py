@@ -1,5 +1,5 @@
-"""Sweet's plugin API: what a plugin uses to add step types, readers, writers, `sweet compile`
-targets, viewer panels, and stream sources.
+"""Sweet's plugin API: what a plugin uses to add step types, readers, writers, sources of
+tables, `sweet compile` targets, viewer panels, and stream sources.
 
 A plugin is a package with an entry point in the `sweet.plugins` group, naming the module
 Sweet imports (see `sweet.core.plugins`). Its module registers what it adds with these
@@ -36,6 +36,7 @@ from .core.panels import FOLLOWS, PANELS, Panel, PanelData, PanelView
 from .core.pipeline import EXPORTERS, TARGETS, Exporter, Pipeline
 from .core.steps import STEP_TYPES, NotExportable, Step, StepError, StepType, q
 from .core.stream import STREAM_SOURCES, StreamSource
+from .core.table_sets import SOURCES, Source
 
 __all__ = [
     "API_VERSION",
@@ -50,6 +51,7 @@ __all__ = [
     "exporter",
     "panel",
     "reader",
+    "source",
     "sql_name",
     "step_type",
     "stream_source",
@@ -145,13 +147,23 @@ def _call(fn: Callable[..., Any], *args: str) -> tuple[Callable[[str], str], tup
     )
 
 
+def _call_table(
+    fn: Callable[..., Any],
+) -> tuple[Callable[[str, str], str], tuple[str, ...]]:
+    """The code calling `fn` from its module and taking one of the tables it gives (as a
+    DataFrame, if it's a LazyFrame)."""
+    called, needs = _call(fn)
+    return (lambda where, table: f"{called(where)}[{json.dumps(table)}].lazy().collect()"), needs
+
+
 def reader(
     name: str,
     *,
     extensions: str | tuple[str, ...] | list[str],
-    code: Callable[[str], str] | None = None,
+    code: Callable[..., str] | None = None,
     imports: tuple[str, ...] | None = None,
     scan: Callable[..., pl.LazyFrame] | None = None,
+    tables: bool = False,
 ) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
     """Add a reader: a function of a file's path (and any options) returning a Polars
     DataFrame, for files with these extensions, as the format `name`.
@@ -160,7 +172,15 @@ def reader(
     Polars expression that reads it. By default the script calls the function, importing
     its module.
     `scan` is a function returning a LazyFrame, if the format can be read lazily.
+
+    With `tables=True`, a file holds several tables (a graph's nodes and edges): the
+    function returns them as a dict of DataFrames (or LazyFrames) by name, and the file
+    opens as a database does, a sheet per table, with Query database running SQL over
+    them. `code` is then a function of the path and a table's name; by default a script
+    calls the function and takes the table from what it returns.
     """
+    if tables:
+        return _tables_reader(name, extensions=extensions, code=code, imports=imports)
 
     def register(fn: Callable[..., Any]) -> Callable[..., Any]:
         def read(path: Any, **options: Any) -> pl.DataFrame:
@@ -183,6 +203,78 @@ def reader(
                 code or called,
                 scan,
                 imports=tuple(imports) if imports is not None else (() if code else needs),
+            ),
+            owner=_owner(fn),
+        )
+        return fn
+
+    return register
+
+
+def _tables_reader(
+    name: str,
+    *,
+    extensions: str | tuple[str, ...] | list[str],
+    code: Callable[[str, str], str] | None,
+    imports: tuple[str, ...] | None,
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    def register(fn: Callable[..., Any]) -> Callable[..., Any]:
+        def read(path: Any, **options: Any) -> pl.DataFrame:
+            raise ValueError(
+                f"{path} is a {name} file, which holds several tables: open it to read each "
+                "as a sheet"
+            )
+
+        called, needs = _call_table(fn)
+        READERS.register(
+            name,
+            Reader(
+                name,
+                _extensions(extensions),
+                read,
+                code or called,
+                imports=tuple(imports) if imports is not None else (() if code else needs),
+                tables=fn,
+            ),
+            owner=_owner(fn),
+        )
+        return fn
+
+    return register
+
+
+def source(
+    scheme: str,
+    *,
+    code: Callable[[str, str], str] | None = None,
+    imports: tuple[str, ...] | None = None,
+    match: Callable[[str], bool] | None = None,
+) -> Callable[[Callable[[str], Any]], Callable[[str], Any]]:
+    """Add a source of tables: a function of a URL with this scheme (`kaggle://owner/data`)
+    returning its tables, as a dict of DataFrames (or LazyFrames) by name.
+
+    The URL opens as a database does: a sheet per table, with Query database running SQL
+    over them. `code` is how a script reads a table: a function of the URL and the table's
+    name returning a Polars expression; by default the script calls the function and takes
+    the table from what it returns. `match` is a function of a URL saying whether the
+    source opens it (by default it opens all of the scheme's).
+
+    Raises:
+        ValueError: If `scheme` isn't a lowercase word.
+    """
+    if not _TARGET.fullmatch(scheme):
+        raise ValueError(f"A source's scheme is a lowercase word (like kaggle), not {scheme!r}")
+
+    def register(fn: Callable[[str], Any]) -> Callable[[str], Any]:
+        called, needs = _call_table(fn)
+        SOURCES.register(
+            scheme,
+            Source(
+                scheme,
+                fn,
+                code or called,
+                imports=tuple(imports) if imports is not None else (() if code else needs),
+                match=match,
             ),
             owner=_owner(fn),
         )

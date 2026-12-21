@@ -1479,9 +1479,10 @@ class Session:
             if plot is not None and set(plot.columns) & set(self.masked_columns(state["sheet"])):
                 state["plot_text"] = "(The plot is of a column masked from agents)"
         if is_agent(author) and state.get("panel_text") and state.get("sheet"):
-            # (A plugin's panel may say anything of the sheet's data: of a sheet with masked
-            # columns, agents don't see what)
-            if self.masked_columns(state["sheet"]):
+            # (A plugin's panel may say anything of the sheet's data, and its linked sheets':
+            # of a sheet with masked columns, agents don't see what)
+            linked = self.workspace.linked_sheets(state["sheet"]).values()
+            if any(self.masked_columns(s) for s in [state["sheet"], *linked]):
                 state["panel_text"] = "(The panel is of a sheet with columns masked from agents)"
         state["highlights"] = [asdict(h) for h in self.highlights.values()]
         state["narration"] = self.narration

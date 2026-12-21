@@ -13,7 +13,7 @@ says why in the panel.
         return f"{data.column}: {values.min()} to {values.max()}"
 
 A panel shows the person what's in their data, masked columns and all, so agents don't see
-what a panel says on a sheet with masked columns.
+what a panel says on a sheet with masked columns (or whose linked sheets have them).
 """
 
 from __future__ import annotations
@@ -44,6 +44,11 @@ class PanelData:
         row: The cursor's row, as {column: value} (for a panel that follows the cell).
         value: The value in the cursor's cell (for a panel that follows the cell).
         width: The panel's width, in characters (for text that fits it).
+        source: Where the sheet's data is from: {"path" (or "uri"), "format"}, and the
+            "table" for one of several read from the same place (a database's, or the
+            nodes a plugin's reader read from a graph's file). None if it's not from one.
+        linked: The other tables from the same place, as the sheets of them (with the
+            sheets' steps): {table: frame}. A panel of a graph's nodes gets its edges here.
     """
 
     frame: pl.DataFrame | pl.LazyFrame
@@ -53,6 +58,13 @@ class PanelData:
     row: dict[str, Any] | None = None
     value: Any = None
     width: int = 60
+    source: dict[str, Any] | None = None
+    linked: dict[str, pl.DataFrame | pl.LazyFrame] = field(default_factory=dict)
+
+    @property
+    def table(self) -> str | None:
+        """The table the sheet is of (see `source`), or None."""
+        return (self.source or {}).get("table")
 
     def collect(self) -> pl.DataFrame:
         """The sheet's data as a DataFrame (reading it, if it's lazy)."""

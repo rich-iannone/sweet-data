@@ -16,7 +16,8 @@ Examples of targets::
 
 A database (a DuckDB or SQLite file, or a ``postgres://`` or ``mysql://`` server) opens
 as one frame per table and view with `open_sources()`; see `sweet.core.databases`. So does
-a mock clinical study (``trialforge://parallel_continuous``), one frame per dataset.
+a mock clinical study (``trialforge://parallel_continuous``), one frame per dataset, and a
+file or URL a plugin reads as several tables (see `sweet.core.table_sets`).
 """
 
 from __future__ import annotations
@@ -32,8 +33,8 @@ from urllib.parse import urlparse
 
 import polars as pl
 
-from .databases import FORMATS as DATABASE_FORMATS
 from .databases import Database, connect, database_format
+from .databases import is_format as is_database_format
 from .io import READERS, format_for_path
 
 REMOTE_SCHEMES = (
@@ -189,7 +190,7 @@ def open_source(
 
 def _database_format(target: str, format: str | None) -> str | None:
     if format is not None:
-        return format if format in DATABASE_FORMATS else None
+        return format if is_database_format(format) else None
     return database_format(target) if is_database(target) else None
 
 

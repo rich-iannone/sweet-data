@@ -19,6 +19,7 @@ from sweet.core.panels import PANELS, PanelData, PanelView, draw, image_uri
 from sweet.core.pipeline import EXPORTERS, Pipeline
 from sweet.core.registry import Registry
 from sweet.core.steps import STEP_TYPES, Step, StepError
+from sweet.core.table_sets import SOURCES
 from sweet.core.text_form import parse_step, plugin_forms, step_line
 
 #: A plugin of each thing a plugin can add
@@ -95,6 +96,20 @@ def sweet(*args, input=None):
     return CliRunner().invoke(cli.main, [str(a) for a in args], input=input)
 
 
+def installed():
+    """The installed plugins (not those that come with Sweet)."""
+    return [p for p in plugins.plugins() if not p.builtin]
+
+
+#: What `sweet plugins list` says of the plugins that come with Sweet
+BUILTINS_LISTED = (
+    "  ✓ huggingface (built in)\n"
+    "      sources: hf\n"
+    "  ✓ kaggle (built in)\n"
+    "      sources: kaggle\n"
+)
+
+
 @pytest.fixture
 def geo(install_plugin):
     return install_plugin("sweet-geo", {"sweet_geo/__init__.py": GEO}, requires=["polars"])
@@ -113,7 +128,7 @@ def fares(tmp_path):
 
 
 def test_a_plugin_adds_a_step_a_reader_a_writer_a_target_and_a_panel(geo):
-    (geo_plugin,) = plugins.plugins()
+    (geo_plugin,) = installed()
     assert geo_plugin.loaded and (geo_plugin.dist, geo_plugin.version) == ("sweet-geo", "0.1.0")
     assert geo_plugin.adds() == {
         "steps": ["zscore"],
@@ -437,19 +452,25 @@ def test_plugins_list_says_what_each_adds(geo):
     assert result.output == (
         "  ✓ geo (sweet-geo 0.1.0)\n"
         "      steps: zscore · readers: psv · writers: psv · exporters: steps-list · "
-        "panels: spread\n"
+        "panels: spread\n" + BUILTINS_LISTED
     )
     out = json.loads(sweet("plugins", "list", "--json").output)
     assert out["enabled"] is True
-    (entry,) = out["plugins"]
-    assert entry["name"] == "geo" and entry["state"] == "loaded"
+    entry, *builtins = out["plugins"]
+    assert entry["name"] == "geo" and entry["state"] == "loaded" and "builtin" not in entry
     assert entry["package"] == "sweet-geo" and entry["adds"]["steps"] == ["zscore"]
+    assert [(b["name"], b["builtin"], b["package"]) for b in builtins] == [
+        ("huggingface", True, "sweet-data"), ("kaggle", True, "sweet-data")
+    ]  # fmt: skip
 
 
 def test_plugins_list_without_plugins():
     plugins.reset()
     result = sweet("plugins", "list")
-    assert result.exit_code == 0 and "No plugins are installed" in result.output
+    assert result.exit_code == 0
+    assert result.output == BUILTINS_LISTED + (
+        "  No other plugins are installed. `sweet plugins new NAME` starts one.\n"
+    )
 
 
 def test_sweet_plugins_0_loads_none(geo, monkeypatch, fares):
@@ -459,6 +480,8 @@ def test_sweet_plugins_0_loads_none(geo, monkeypatch, fares):
     result = sweet("plugins", "list")
     assert "Plugins are off (SWEET_PLUGINS=0)" in result.output
     assert "○ geo (sweet-geo 0.1.0): off" in result.output
+    # (Sweet's own still load)
+    assert BUILTINS_LISTED in result.output and "hf" in SOURCES
     with pytest.raises(StepError, match=r"needs the plugin geo \(sweet-geo\), and plugins are off"):
         Pipeline.from_dict({"requires": {"sweet-geo": ">=0.1"}, "steps": []})
 
@@ -531,7 +554,7 @@ def test_doctor_on_broken_plugins(install_plugin, tmp_path):
         {"sweet_future/__init__.py": "raise SystemExit('never imported')\n"},
         requires=["sweet-data>=99"],
     )
-    found = {p.name: p for p in plugins.plugins()}
+    found = {p.name: p for p in installed()}
     assert all(p.state == "failed" for p in found.values())
     # (What one registered before it failed is taken back)
     assert "fine" not in PANELS
@@ -551,7 +574,7 @@ def test_doctor_on_broken_plugins(install_plugin, tmp_path):
     assert "\n  5 problems\n" in out
     report = json.loads(sweet("plugins", "doctor", "--json").output)
     assert report["problems"] == 5
-    assert {p["name"]: len(p["problems"]) for p in report["plugins"]} == {
+    assert {p["name"]: len(p["problems"]) for p in report["plugins"] if not p.get("builtin")} == {
         "clash": 1, "future": 1, "needy": 2, "typo": 1
     }  # fmt: skip
     # (The list says why each didn't load too)
@@ -566,7 +589,7 @@ def test_two_plugins_of_one_name(install_plugin):
                    entry_points={"same": "sweet_one"})  # fmt: skip
     install_plugin("sweet-two", {"sweet_two/__init__.py": code.format("two")},
                    entry_points={"same": "sweet_two"})  # fmt: skip
-    found = plugins.plugins()
+    found = installed()
     assert [p.state for p in found] == ["loaded", "failed"]
     assert found[1].error == "Another plugin is called 'same' too"
     assert found[1].hint == "Uninstall one of them"
@@ -663,13 +686,14 @@ def test_a_new_plugin_installs_loads_and_passes_its_tests(install_plugin, tmp_pa
     source = (folder / "src" / "sweet_geo" / "__init__.py").read_text()
     install_plugin("sweet-geo", {"sweet_geo/__init__.py": source},
                    requires=[f"sweet-data{floor}"])  # fmt: skip
-    (geo_plugin,) = plugins.plugins()
+    (geo_plugin,) = installed()
     assert geo_plugin.loaded, geo_plugin.error
     assert geo_plugin.adds() == {
         "steps": ["zscore"], "readers": ["psv"], "exporters": ["markdown"], "panels": ["spread"]
     }  # fmt: skip
     doctor = sweet("plugins", "doctor")
-    assert doctor.exit_code == 0 and "\n      · " not in doctor.output, doctor.output
+    geo_says = doctor.output.split("  ✓ huggingface")[0]
+    assert doctor.exit_code == 0 and "\n      · " not in geo_says, doctor.output
     # (Its tests pass)
     tests = runpy.run_path(str(folder / "tests" / "test_sweet_geo.py"))
     for name, test in tests.items():

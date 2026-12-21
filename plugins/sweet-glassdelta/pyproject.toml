@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sweet-glassdelta"
+version = "0.1.0"
+description = "Meta-analyses from glassdelta in Sweet Data: results as sheets, and their forest plots"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Richard Iannone", email = "riannone@me.com" }]
+requires-python = ">=3.12"
+# (The Sweets it works with: one that isn't doesn't load it, and says why)
+dependencies = [
+    "sweet-data>=0.31",
+    "glassdelta[pl]>=0.1",
+    # The panel's plots, as PNGs (without a browser)
+    "vl-convert-python>=1.0",
+]
+
+[project.urls]
+Homepage = "https://rich-iannone.github.io/sweet-data/user-guide/first-party-plugins.html"
+Source = "https://github.com/rich-iannone/sweet-data/tree/main/plugins/sweet-glassdelta"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+# How Sweet finds the plugin: its name, and the module Sweet imports
+[project.entry-points."sweet.plugins"]
+glassdelta = "sweet_glassdelta"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

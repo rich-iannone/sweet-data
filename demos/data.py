@@ -406,6 +406,67 @@ def broken_plugin(folder: Path) -> None:
     (module / "__init__.py").write_text("import shapely\n\nfrom sweet import plugin\n")
 
 
+def first_party_plugin(name: str):
+    """A writer of one of the first-party plugins (`plugins/` in this checkout), its package
+    as it is there (without what installing or testing it left)."""
+    source = Path(__file__).parents[1] / "plugins" / name
+    left = shutil.ignore_patterns("*.egg-info", "__pycache__", ".pytest_cache", "tests")
+    return lambda folder: shutil.copytree(source, folder, ignore=left)
+
+
+def lung(path: Path) -> None:
+    """R's lung (from Greenwood): 228 patients with advanced lung cancer, each one's days of
+    survival (`time`), whether they died (`status`, 2) or were censored (1), sex, age, and
+    ECOG score."""
+    import greenwood as gw
+
+    gw.load_dataset("lung").write_parquet(path)
+
+
+def co2(path: Path) -> None:
+    """Whittaker's co2: a reading of CO2 a month (in ppm), 1958 to 1999, with the time in
+    years (`t`), the year, and the month."""
+    import whittaker as wk
+
+    pl.DataFrame(wk.load_dataset("co2")).write_parquet(path)
+
+
+def lesmis(path: Path) -> None:
+    """The characters of Les Misérables (from EdgeCase), as GraphML: an edge for each pair
+    seen together, weighted by how often."""
+    import edgecase as ec
+
+    ec.io.to_graphml(ec.datasets.les_miserables(), path)
+
+
+#: A data pipeline, as a DOT file: its files, steps, a check, and what it writes (the nodes in
+#: the order they come, so the sheet of nodes reads as the pipeline runs)
+PIPELINE = """digraph pipeline {
+  "orders.csv" [type="source"]; "customers.csv" [type="source"];
+  join [type="step"]; filter [type="step"]; summarize [type="step"];
+  rules [type="check"]; "report.parquet" [type="output"]; dashboard [type="output"];
+  "orders.csv" -> join [rel="reads"]; "customers.csv" -> join [rel="reads"];
+  join -> filter [rel="then"]; filter -> summarize [rel="then"];
+  summarize -> rules [rel="checked"]; summarize -> "report.parquet" [rel="writes"];
+  summarize -> dashboard [rel="writes"];
+}
+"""
+
+
+def pipeline_dot(path: Path) -> None:
+    """A data pipeline's graph, as a DOT file (EdgeCase draws it as a flow)."""
+    path.write_text(PIPELINE)
+
+
+def bcg(path: Path) -> None:
+    """The 13 trials of the BCG vaccine against tuberculosis (from glassdelta): each one's
+    vaccinated and unvaccinated groups' cases (`tpos`, `cpos`) and others (`tneg`, `cneg`),
+    its authors, year, and latitude."""
+    import glassdelta as gd
+
+    gd.dat_bcg(backend="polars").write_parquet(path)
+
+
 FILES = {
     "orders.parquet": orders,
     "readings.parquet": readings,
@@ -433,4 +494,13 @@ FILES = {
     "airquality.psv": airquality_psv,
     "sweet-geo": plugin_template("sweet-geo"),
     "sweet-maps": broken_plugin,
+    "lung.parquet": lung,
+    "co2.parquet": co2,
+    "lesmis.graphml": lesmis,
+    "pipeline.dot": pipeline_dot,
+    "bcg.parquet": bcg,
+    "sweet-greenwood": first_party_plugin("sweet-greenwood"),
+    "sweet-whittaker": first_party_plugin("sweet-whittaker"),
+    "sweet-edgecase": first_party_plugin("sweet-edgecase"),
+    "sweet-glassdelta": first_party_plugin("sweet-glassdelta"),
 }

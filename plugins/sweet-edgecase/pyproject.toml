@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sweet-edgecase"
+version = "0.1.0"
+description = "Graphs from EdgeCase in Sweet Data: nodes and edges as linked sheets, and drawings of them"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Richard Iannone", email = "riannone@me.com" }]
+requires-python = ">=3.12"
+# (The Sweets it works with: one that isn't doesn't load it, and says why)
+dependencies = [
+    "sweet-data>=0.31",
+    "edgecase>=0.2",
+    # The panel's drawings, as PNGs (without a browser)
+    "vl-convert-python>=1.0",
+]
+
+[project.urls]
+Homepage = "https://rich-iannone.github.io/sweet-data/user-guide/first-party-plugins.html"
+Source = "https://github.com/rich-iannone/sweet-data/tree/main/plugins/sweet-edgecase"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+# How Sweet finds the plugin: its name, and the module Sweet imports
+[project.entry-points."sweet.plugins"]
+edgecase = "sweet_edgecase"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

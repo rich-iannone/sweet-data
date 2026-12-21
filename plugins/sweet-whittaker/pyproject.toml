@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sweet-whittaker"
+version = "0.1.0"
+description = "GAMs from Whittaker in Sweet Data: smooth terms' effects as sheets, and their plots"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Richard Iannone", email = "riannone@me.com" }]
+requires-python = ">=3.12"
+# (The Sweets it works with: one that isn't doesn't load it, and says why)
+dependencies = [
+    "sweet-data>=0.31",
+    "whittaker[pl]>=0.3",
+    # The panel's plots, as PNGs (without a browser)
+    "vl-convert-python>=1.0",
+]
+
+[project.urls]
+Homepage = "https://rich-iannone.github.io/sweet-data/user-guide/first-party-plugins.html"
+Source = "https://github.com/rich-iannone/sweet-data/tree/main/plugins/sweet-whittaker"
+
+[project.optional-dependencies]
+test = ["pytest"]
+
+# How Sweet finds the plugin: its name, and the module Sweet imports
+[project.entry-points."sweet.plugins"]
+whittaker = "sweet_whittaker"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
