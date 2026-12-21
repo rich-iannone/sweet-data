@@ -48,33 +48,33 @@ from .launch import NAMES, LaunchError, open_pane, viewer_command
 from .registry import find_session, list_sessions
 
 STEP_INTRO = (
-    "A step is a line saying what it does, like \"filter revenue > 0\": its kind, then its "
-    "parts. Columns are bare names, or in double quotes (\"unit price\"), and a..b is the "
+    "A step is a line, like \"filter revenue > 0\": its kind, then its parts. "
+    "Columns are bare names, or in double quotes (\"unit price\"), and a..b is the "
     "columns from a to b; text is in single quotes ('East'). Conditions, new values, and "
     "aggregates are DuckDB SQL; types are Polars names (Int64, Float64, String, Boolean, "
-    "Date, Datetime, ...). In each form, [x] is optional, a|b is one or the other, and ... "
-    "is more of the same:"
+    "Date, Datetime, ...). In each form, [x] is optional, a|b is either, and ... is more of "
+    "the same:"
 )
-STEP_EXAMPLES = ("sort", "cast", "aggregate", "pivot", "unpivot")
+STEP_EXAMPLES = ("cast", "aggregate", "pivot")
 #: What follows the forms and examples, paragraph by paragraph
 STEP_NOTES = (
-    "sort's -col (or col desc) is descending. cast's numbers in text reads the number in "
-    'text like "$1,234.50", and or null makes a value that doesn\'t fit '
-    "null (else it's an error). fill down|up gives each null the value above|below it, and "
-    "in order of fills in that row order without moving rows. replace cells matches whole "
-    "values (read as each column's type), and in regex, $1 in the new text is the first "
-    "group. dedupe compares "
-    "all columns unless given some, and keeps the first. A pivot's row cols identify a row "
+    "sort's -col (or col desc) is descending. cast's numbers in text reads text like "
+    '"$1,234.50" as a number; or null makes what doesn\'t fit null (else it\'s an error). '
+    "fill down|up fills a null from above|below; in order of uses that row order, not moving "
+    "rows. replace cells matches whole "
+    "values (read as each column's type); in regex, $1 in the new text is group 1. dedupe "
+    "compares all columns (or those given) and keeps the first. A pivot's row cols identify a row "
     "(default: all the others), its agg is first, last, sum, mean, min, max, median, or "
     "count (count() counts rows), and a bare col is its first value. unpivot makes columns "
-    "variable and value unless told otherwise, keeping all the others. split's last name "
-    "gets the rest; keep keeps the column too. bin at puts numbers in ranges between the "
+    "variable and value by default, and keeps all the others. split's last name "
+    "gets the rest; keep keeps the column too. bin at puts numbers in ranges between "
     "edges (labels: one more than the edges; closed left for [a, b)); every gives each "
     "range's lower edge; into is {col}_bin by default. slice's i is 0-based (from -5 counts "
     "from the end). sample's seed is 0 by default. join reads a lookup file (left by "
-    "default); concat puts a file's rows below. window_agg intervals are like 30s, 1m, 1h, "
-    "1d, 1w. One step per call: propose them in turn.",
-    "Cell edits have no line, so send them as objects, {kind, params}: "
+    "default); concat puts a file's rows below. window_agg intervals: 30s, 1m, 1h, "
+    "1d, 1w, ... tabulate summarizes by group, like a study's demographics table (numbers: n, "
+    "mean (SD), median, min, max; others: count (%)). One step per call: propose them in turn.",
+    "Cell edits are objects, {kind, params}: "
     "edit_cell {row, column, value}; "
     "edit_cells {columns, rows (null: a new row), values (a list per row) | value}; "
     "insert_row {values: {col: value}, index? (default: the end)}; delete_rows {rows}. "
@@ -82,18 +82,18 @@ STEP_NOTES = (
     "also say what no line does: mutate {column, sql | expr, position? (0-based, for a new "
     "column)}; filter {sql | expr}; sql {query, table? (the input's name, default df)}; expr "
     "is a Polars expression, like pl.col(\"revenue\") > 0.",
-    "Every step exports to Polars, and to SQL (and dbt) but for cell edits, polars and expr "
-    "steps, joins and concats of a file not CSV, Parquet, or JSON, and steps after a pivot "
-    "that need its columns.",
+    "Every step exports to Polars, and to SQL (and dbt) but cell edits, polars and expr "
+    "steps, joins and concats of a file not CSV, Parquet, or JSON, and steps that need a "
+    "pivot's columns.",
 )
 #: Table steps, introduced (their forms follow) and then explained
 TABLE_INTRO = (
-    "Table steps say how the data is shown as a table (with Great Tables), and leave the "
-    "data as it is: each previews as the table, drawn in text. Their forms:"
+    "Table steps say how the data is shown as a table (with Great Tables), leaving the data "
+    "as it is: each previews as the table, in text. Their forms:"
 )
 TABLE_EXAMPLES = ("format", "color", "style")
 TABLE_NOTES = (
-    "Table steps apply in order, after the data steps, to their result. stub, group, and "
+    "Table steps apply in order, after the data steps. stub, group, and "
     "locale apply to the whole table. format's unscaled is for percentages already out of "
     "100; a palette is a list of colors (or one named palette, like 'viridis'), over the "
     "domain (default: the data's range). gt is Great Tables methods on gt, for what no line "
@@ -150,7 +150,7 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="open",
-        description="Open a file, glob, directory, or URL as a new sheet (Parquet, CSV, JSON, Excel, s3://, hf://, ...). follow=true (or a ws:// URL) opens it live: new rows keep arriving. A database (.duckdb, .sqlite, or a postgres:// or mysql:// URL) opens a sheet per table and view, read-only; pass table to open just one. The result says which sheet is now current: the one calls without sheet use.",
+        description="Open a file, glob, directory, or URL as a new sheet (Parquet, CSV, JSON, Excel, s3://, hf://, ...). follow=true (or a ws:// URL) opens it live: new rows keep arriving. A database (.duckdb, .sqlite, a postgres:// or mysql:// URL, or a trialforge:// mock clinical study) opens a sheet per table and view, read-only; pass table to open one. The result says which sheet is now current: the one calls without sheet use.",
         inputSchema=_obj({"target": S, "name": S, "follow": B, "table": S}, ["target"]),
     ),
     Tool(

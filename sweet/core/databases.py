@@ -23,6 +23,9 @@ Examples of targets::
     sqlite:///relative/app.db                # three slashes: relative; four: absolute
     postgres://user:password@host:5432/analytics
     mysql://user:password@host:3306/shop
+
+A mock clinical study (``trialforge://parallel_continuous?seed=1``) opens as a database
+of its datasets, too; see `sweet.core.studies`.
 """
 
 from __future__ import annotations
@@ -48,6 +51,7 @@ EXTENSIONS = {
 SCHEMES = {
     "duckdb": "duckdb", "sqlite": "sqlite", "sqlite3": "sqlite",
     "postgres": "postgres", "postgresql": "postgres", "mysql": "mysql",
+    "trialforge": "trialforge",
 }  # fmt: skip
 #: Every kind of database (a source's "format")
 FORMATS = frozenset(SCHEMES.values())
@@ -121,6 +125,10 @@ def connect(target: str, format: str | None = None) -> Database:
         raise ValueError(f"{redact(target)} isn't a database")
     if format == "sqlite":
         return SQLite(target, format)
+    if format == "trialforge":
+        from .studies import Study
+
+        return Study(target, format)
     return DuckDB(target, format)
 
 
@@ -556,6 +564,10 @@ def read_source(source: dict[str, Any], *, lazy: bool = False) -> pl.DataFrame |
 def load_code(source: dict[str, Any], var: str = "df") -> tuple[list[str], list[str]]:
     """Python (imports, statements) that read a database source into `var` as Polars."""
     fmt = source["format"]
+    if fmt == "trialforge":
+        from .studies import load_code as study_code
+
+        return study_code(source, var)
     sql = source.get("query") or f"SELECT * FROM {_ref(source)}"
     if fmt == "sqlite":
         path = source["path"]
@@ -579,8 +591,8 @@ def load_code(source: dict[str, Any], var: str = "df") -> tuple[list[str], list[
 def sql_ref(source: dict[str, Any]) -> str | None:
     """A DuckDB SQL relation for a database source, or None if DuckDB can't name it.
 
-    A DuckDB or server table is named as it is in its database (run the SQL there); a
-    SQLite table is read with DuckDB's `sqlite_scan`.
+    A DuckDB or server table is named as it is in its database (run the SQL there), as is a
+    study's dataset; a SQLite table is read with DuckDB's `sqlite_scan`.
     """
     fmt = source["format"]
     if source.get("query") is not None:

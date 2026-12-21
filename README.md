@@ -85,6 +85,7 @@ sweet hf://datasets/org/name                 # a Hugging Face dataset
 sweet https://example.com/data.csv
 sweet shop.duckdb app.sqlite                 # databases: a sheet for each table and view
 sweet postgres://user@host:5432/analytics    # or mysql://
+sweet 'trialforge://parallel_continuous?seed=1'  # a mock clinical study (an extra)
 cat data.csv | sweet
 ```
 

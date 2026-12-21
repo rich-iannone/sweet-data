@@ -72,6 +72,10 @@ FORMS: dict[str, tuple[str, str]] = {
         "aggregate by region: total = sum(revenue), orders = count()",
     ),
     "pivot": ("pivot [row cols] by col: agg(col)", "pivot region by month: sum(revenue)"),
+    "tabulate": (
+        "tabulate col ['label'], ... [by col] [total] [decimals n]",
+        "tabulate AGE 'Age (years)', SEX 'Sex' by TRT01P total",
+    ),
     "unpivot": (
         "unpivot cols [into name, value] [keeping cols]",
         "unpivot jan..dec into month, sales",
@@ -147,6 +151,7 @@ KEYWORDS: dict[str, tuple[str, ...]] = {
     "dedupe": ("on", "keep", "first", "last"),
     "aggregate": ("by",),
     "pivot": ("by", *PIVOT_AGGS),
+    "tabulate": ("by", "total", "decimals"),
     "unpivot": ("into", "keeping"),
     "split": ("by", "into", "keep"),
     "combine": ("into", "with", "keep"),
@@ -171,11 +176,12 @@ KEYWORDS: dict[str, tuple[str, ...]] = {
 }
 
 #: Params a step's line doesn't say: the types the forms record for exact code (a fill's,
-#: a replace's), and options with no words (where a new column goes, a SQL step's table).
-#: The pipeline file keeps them beside the line.
+#: a replace's, a tabulate's), and options with no words (where a new column goes, a SQL
+#: step's table). The pipeline file keeps them beside the line.
 EXTRAS: dict[str, tuple[str, ...]] = {
     "fill": ("dtype",),
     "replace": ("dtypes",),
+    "tabulate": ("dtypes",),
     "mutate": ("position",),
     "sql": ("table",),
     "polars": ("extra_cells",),
@@ -191,6 +197,7 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
     "dedupe": {"keep": "first", "columns": None},
     "aggregate": {"by": None},
     "pivot": {"agg": "first", "index": None, "values": None},
+    "tabulate": {"labels": None, "by": None, "total": False, "decimals": 1},
     "unpivot": {"into": ["variable", "value"], "index": None},
     "split": {"keep": False},
     "combine": {"separator": " ", "keep": False},
@@ -208,7 +215,7 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
 _LISTS: dict[str, tuple[str, ...]] = {
     "sort": ("columns",), "select": ("columns",), "drop": ("columns",), "move": ("columns",),
     "fill": ("columns", "order_by"), "replace": ("columns",), "dedupe": ("columns",),
-    "aggregate": ("by",), "window_agg": ("by",), "pivot": ("index",),
+    "aggregate": ("by",), "window_agg": ("by",), "pivot": ("index",), "tabulate": ("columns",),
     "unpivot": ("columns", "index"), "combine": ("columns",), "split": ("into",),
     "join": ("on",),
     # (Table steps)
@@ -764,6 +771,30 @@ def _read_pivot(r: _Reader) -> dict[str, Any]:
     return params
 
 
+def _read_tabulate(r: _Reader) -> dict[str, Any]:
+    columns: list[str] = []
+    labels: dict[str, str] = {}
+    while True:
+        names = r.column_range()
+        if r.peek("'"):
+            if len(names) > 1:
+                raise StepError(f"A label goes after one column, not a range. {r.example()}")
+            labels[names[0]] = r.string("the column's label")
+        columns += names
+        if not r.punct(","):
+            break
+    params: dict[str, Any] = {"columns": columns, **({"labels": labels} if labels else {})}
+    while True:
+        if r.keyword("by"):
+            params["by"] = r.column("the column of groups")
+        elif r.keyword("total"):
+            params["total"] = True
+        elif r.keyword("decimals"):
+            params["decimals"] = r.whole("how many decimals, like 1")
+        else:
+            return params
+
+
 def _read_unpivot(r: _Reader) -> dict[str, Any]:
     params: dict[str, Any] = {"columns": r.columns_list()}
     if r.keyword("into"):
@@ -1105,7 +1136,8 @@ _READERS: dict[str, Callable[[_Reader], dict[str, Any]]] = {
     "drop": _read_columns, "rename": _read_rename, "move": _read_move, "cast": _read_cast,
     "fill": _read_fill, "replace": _read_replace, "mutate": _read_mutate,
     "dedupe": _read_dedupe, "aggregate": _read_aggregate, "pivot": _read_pivot,
-    "unpivot": _read_unpivot, "split": _read_split, "combine": _read_combine,
+    "tabulate": _read_tabulate, "unpivot": _read_unpivot, "split": _read_split,
+    "combine": _read_combine,
     "bin": _read_bin, "slice": _read_slice, "sample": _read_sample, "join": _read_join,
     "concat": _read_concat, "window_agg": _read_window_agg, "sql": _read_sql,
     "polars": _read_polars,
@@ -1124,11 +1156,11 @@ def _schema_parts(schema: Any) -> tuple[list[str] | None, dict[str, str]]:
 
 def _record_types(kind: str, params: dict[str, Any], dtypes: dict[str, str]) -> None:
     """Record the columns' types as the forms do, for exact code: a whole-cell replace's
-    `dtypes`, and a fill's `dtype` (when its columns are of one type)."""
+    `dtypes`, a tabulate's, and a fill's `dtype` (when its columns are of one type)."""
     columns = params.get("columns")
     if not dtypes or not isinstance(columns, list) or not all(c in dtypes for c in columns):
         return
-    if kind == "replace" and params.get("match") == "cell":
+    if kind == "tabulate" or (kind == "replace" and params.get("match") == "cell"):
         params["dtypes"] = {c: dtypes[c] for c in columns}
     elif kind == "fill" and "value" in params:
         types = {dtypes[c] for c in columns}
@@ -1150,7 +1182,7 @@ def parse_step(line: str, schema: Any = None) -> Step | TableStep:
 
     With the sheet's `schema` ({column: dtype}, or the column names), a bare name matches a
     column ignoring case, `a..b` ranges work, and the step records the columns' types as
-    the forms do (a fill's `dtype`, a whole-cell replace's `dtypes`).
+    the forms do (a fill's `dtype`, a whole-cell replace's or a tabulate's `dtypes`).
 
     Raises:
         StepError: Saying what was expected where, with an example of the verb's form.
@@ -1369,6 +1401,23 @@ def _write_pivot(p: dict[str, Any]) -> str:
     else:
         what = f"{_word(agg, PIVOT_AGGS)}({'' if values is None else _name(values)})"
     return f"pivot {rows}by {_name(p['on'])}: {what}"
+
+
+def _write_tabulate(p: dict[str, Any]) -> str:
+    labels = p.get("labels") or {}
+    if not isinstance(labels, dict) or any(c not in p["columns"] for c in labels):
+        raise _NoLine
+    words = KEYWORDS["tabulate"]
+    line = "tabulate " + ", ".join(
+        _name(c, words) + (f" {_text(labels[c])}" if c in labels else "") for c in p["columns"]
+    )
+    if p.get("by") is not None:
+        line += f" by {_name(p['by'], words)}"
+    if p.get("total"):
+        line += " total"
+    if p.get("decimals", 1) != 1:
+        line += f" decimals {_whole(p['decimals'])}"
+    return line
 
 
 def _write_unpivot(p: dict[str, Any]) -> str:
@@ -1618,7 +1667,8 @@ _WRITERS: dict[str, Callable[[dict[str, Any]], str]] = {
     "drop": _write_drop, "rename": _write_rename, "move": _write_move, "cast": _write_cast,
     "fill": _write_fill, "replace": _write_replace, "mutate": _write_mutate,
     "dedupe": _write_dedupe, "aggregate": _write_aggregate, "pivot": _write_pivot,
-    "unpivot": _write_unpivot, "split": _write_split, "combine": _write_combine,
+    "tabulate": _write_tabulate, "unpivot": _write_unpivot, "split": _write_split,
+    "combine": _write_combine,
     "bin": _write_bin, "slice": _write_slice, "sample": _write_sample, "join": _write_join,
     "concat": _write_concat, "window_agg": _write_window_agg, "sql": _write_sql,
     "polars": _write_polars,

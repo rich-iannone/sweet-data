@@ -1,0 +1,144 @@
+title: "R3, PR 6: a demographics table from a mock clinical study"
+summary: >
+  `sweet trialforge://parallel_continuous?seed=1` opens a mock clinical study that
+  trialforge makes: its ADaM datasets (ADSL first) and SDTM domains, a sheet each and
+  read-only, as a database's tables are. The new `tabulate` step summarizes columns by
+  group, as a study's demographics table does: n, mean (SD), median, and min and max for
+  numbers, and count (%) for the rest, with a column for each arm (its N in the heading) and
+  a total. Table steps make it Table 14.1.1, which the HTML view shows as Great Tables' HTML
+  and `w` saves as Word or RTF. A pipeline of it makes the study again in its Python and R
+  code (with the same seed), and the same table: the R3 exit test checks the table as text,
+  PNG, HTML, Python, R, Word, RTF, and Typst. Before (main), a trialforge:// target was an
+  error, and `tabulate` was an unknown step.
+base: main
+
+scenes:
+  - id: study
+    title: A mock study opens as its datasets
+    note: >
+      trialforge makes a two-arm, parallel-group study of 300 subjects, from seed 1. Its
+      datasets open as sheets, ADaM first.
+    size: [120, 30]
+    open: ["trialforge://parallel_continuous?seed=1"]
+    steps:
+      - press: t
+        caption: >
+          The study's 20 datasets are tabs: ADSL (a row per subject) first, then ADAE, ADLB,
+          ADVS, and on to the SDTM domains. The steps panel's source is the study and its
+          seed, so a pipeline makes the same study again. Before, the viewer couldn't open
+          it: "Cannot detect format from extension ''"
+        highlight: [Tabs, StepsPanel]
+      - press: right_square_bracket
+        caption: >
+          `]` moves to ADAE, the adverse events, a row per event
+        highlight: [Tabs]
+
+  - id: tabulate
+    title: "`tabulate` makes the demographics, and table steps make it a table"
+    note: >
+      On ADSL, the safety population (SAFFL = 'Y') is tabulated by planned arm (TRT01P), with
+      a total: age, sex, race, ethnicity, height, and weight, each with a label.
+    size: [130, 36]
+    open: ["trialforge://parallel_continuous?seed=1"]
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          filter SAFFL = 'Y' | tabulate AGE 'Age (years)', SEX 'Sex', RACE 'Race', ETHNIC
+          'Ethnicity', HEIGHTBL 'Height (cm)', WEIGHTBL 'Weight (kg)' by TRT01P total
+        still: false
+      - press: enter
+        caption: >
+          `tabulate` gives a row per statistic: for a number, n, Mean (SD), Median, and
+          Min, Max; for the others, a count (and percent) of each value. Each arm is a
+          column, its N in the heading, and Total is both. Before, `tabulate` was an unknown
+          step
+        highlight:
+          - column: "Placebo (N=150)"
+      - press: colon
+        still: false
+      - paste: >-
+          title 'Table 14.1.1 Demographics' subtitle 'Safety population' | stub statistic |
+          group by variable | align center | source 'Mock data from trialforge (seed 1)'
+        still: false
+      - press: enter
+        caption: >
+          Table steps make it a table: the statistics are its stub, grouped by variable,
+          under a title and a subtitle. The table panel draws it in text, from the first 20
+          of its 21 rows, as it previews any table (the source note is under the last)
+        highlight:
+          - selector: TablePanel
+
+  - id: html
+    title: The HTML view shows the table, and keeps the place
+    note: >
+      The same steps. The HTML view shows the table as Great Tables' HTML, beside the grid,
+      with the cursor where the viewer's is, both ways.
+    size: [130, 36]
+    open: ["trialforge://parallel_continuous?seed=1"]
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          filter SAFFL = 'Y' | tabulate AGE 'Age (years)', SEX 'Sex', RACE 'Race', ETHNIC
+          'Ethnicity', HEIGHTBL 'Height (cm)', WEIGHTBL 'Weight (kg)' by TRT01P total |
+          title 'Table 14.1.1 Demographics' subtitle 'Safety population' | stub statistic |
+          group by variable | align center | source 'Mock data from trialforge (seed 1)'
+        still: false
+      - press: enter
+        still: false
+      - press: down down down down right right right
+        still: false
+      - press: B
+        browser: {size: [1200, 1300]}
+        caption: >
+          `B` opens the HTML view: the grid, with the cursor on Placebo's count of women (66,
+          44.0%), and the table as it's published
+        highlight:
+          - match: "66 \\(44\\.0%\\)"
+      - browser: {click: "#grid tr[data-r='10'] td[data-name='Total (N=300)']", size: [1200, 1300]}
+        caption: >
+          A click on the page's Total for White (200, 66.7%) moves the viewer's cursor there
+        highlight:
+          - match: "200 \\(66\\.7%\\)"
+
+  - id: save
+    title: "`w` saves the table as Word or RTF"
+    note: >
+      The table, saved as a Word document and as RTF, as a study's tables are sent. The
+      pipeline makes the same files with `sweet run`.
+    size: [130, 36]
+    open: ["trialforge://parallel_continuous?seed=1"]
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          filter SAFFL = 'Y' | tabulate AGE 'Age (years)', SEX 'Sex', RACE 'Race', ETHNIC
+          'Ethnicity', HEIGHTBL 'Height (cm)', WEIGHTBL 'Weight (kg)' by TRT01P total |
+          title 'Table 14.1.1 Demographics' subtitle 'Safety population' | stub statistic |
+          group by variable | align center | source 'Mock data from trialforge (seed 1)'
+        still: false
+      - press: enter
+        still: false
+      - press: w
+        still: false
+      - type: t14-1-1.docx
+        still: false
+      - press: enter
+        wait: 1
+        caption: >
+          `w` saves the whole table (all 21 rows, and the source note) as t14-1-1.docx, a
+          Word document, as it saves any table
+        highlight:
+          - selector: Toast
+      - press: w
+        still: false
+      - type: t14-1-1.rtf
+        still: false
+      - press: enter
+        wait: 1
+        caption: >
+          And as t14-1-1.rtf. `sweet run` makes the same files from the pipeline (`p` saves
+          it), which the exit test checks
+        highlight:
+          - selector: Toast

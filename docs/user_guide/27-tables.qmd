@@ -11,7 +11,8 @@ Steps get the data into shape. Table steps then make it a presentation table, to
 report: a title, column labels, numbers formatted as money or percentages, colors, notes. Sweet
 makes the table with [Great Tables](https://posit-dev.github.io/great-tables/), and shows it
 drawn in text (or, in a terminal that shows images, as it's published), or saves it as a file:
-for Word, a web page, a PNG or PDF, or a Typst or LaTeX document.
+for Word or RTF, a web page, a PNG or PDF, or a Typst or LaTeX document. (For a clinical study's
+tables, see [Clinical tables](28-clinical-tables.qmd).)
 
 A table step is written as a line, as a step is:
 

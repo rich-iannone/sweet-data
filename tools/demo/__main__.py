@@ -38,7 +38,7 @@ def load_script(path: Path) -> dict[str, Any]:
 def write_files(script: dict[str, Any], script_path: Path, workdir: Path) -> None:
     """Write the files the scenes open (or list in `files`): from the script's `data` module
     (a `FILES` mapping of file names to functions that write them), or copied from beside
-    the script."""
+    the script. A URL (like trialforge://...) is opened as it is."""
     builders: dict[str, Any] = {}
     if script.get("data"):
         spec = importlib.util.spec_from_file_location(
@@ -51,7 +51,7 @@ def write_files(script: dict[str, Any], script_path: Path, workdir: Path) -> Non
         rules = [scene["rules"]] if scene.get("rules") else []
         for name in [*scene.get("open", []), *scene.get("files", []), *rules]:
             target = workdir / name
-            if target.exists():
+            if "://" in name or target.exists():
                 continue
             if name in builders:
                 builders[name](target)

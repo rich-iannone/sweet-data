@@ -39,6 +39,15 @@ every row, as one row:
 aggregate total = sum(revenue), average = avg(revenue)
 ```
 
+`tabulate` summarizes columns as a report's table does, with a row for each statistic and a
+column for each group: `n`, `Mean (SD)`, `Median`, and `Min, Max` for a number, and the count
+and percent of each value for anything else. It makes a clinical study's demographics table:
+see [Clinical tables](28-clinical-tables.qmd).
+
+```text
+tabulate AGE 'Age (years)', SEX 'Sex' by TRT01P total
+```
+
 ## Ranges
 
 `bin` puts numbers into ranges. `at` gives the ranges' edges, and `labels` a name for each

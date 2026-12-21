@@ -1,0 +1,71 @@
+version: 3
+name: ADSL
+source:
+  uri: trialforge://parallel_continuous?seed=1
+  format: trialforge
+  table: ADSL
+schema:
+  STUDYID: String
+  USUBJID: String
+  SUBJID: String
+  SITEID: String
+  COUNTRY: String
+  AGE: Int64
+  AGEU: String
+  AGEGR1: String
+  AGEGR1N: Float64
+  SEX: String
+  RACE: String
+  ETHNIC: String
+  HEIGHTBL: Float64
+  WEIGHTBL: Float64
+  BMIBL: Float64
+  ARMCD: String
+  ARM: String
+  ACTARMCD: String
+  ACTARM: String
+  TRT01P: String
+  TRT01PN: Float64
+  TRT01A: String
+  TRT01AN: Float64
+  ITTFL: String
+  SAFFL: String
+  COMPLFL: String
+  RANDDT: Date
+  TRTSDT: Date
+  TRTEDT: Date
+  TRTDURD: Float64
+  EOTSTT: String
+  DCTREAS: String
+  EOSSTT: String
+  DCSREAS: String
+  EOSDT: Date
+  DTHFL: String
+  DTHDT: Date
+  LSTALVDT: Date
+steps:
+  - do: filter SAFFL = 'Y'
+    id: 8a94872b
+  - do: >-
+      tabulate AGE 'Age (years)', SEX 'Sex', RACE 'Race', ETHNIC 'Ethnicity',
+      HEIGHTBL 'Height (cm)', WEIGHTBL 'Weight (kg)' by TRT01P total
+    id: 34c3da6c
+    params:
+      dtypes:
+        AGE: Int64
+        SEX: String
+        RACE: String
+        ETHNIC: String
+        HEIGHTBL: Float64
+        WEIGHTBL: Float64
+table:
+  - do: title 'Table 14.1.1 Demographics' subtitle 'Safety population'
+    id: 26b6e954
+  - do: stub statistic
+    id: "91117806"
+  - do: group by variable
+    id: 870dc408
+  - do: align center
+    id: 5f4f9f5f
+  - do: source 'Mock data from trialforge (seed 1)'
+    id: 72d2f265

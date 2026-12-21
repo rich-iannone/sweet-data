@@ -15,7 +15,8 @@ Examples of targets::
     -                              # stdin
 
 A database (a DuckDB or SQLite file, or a ``postgres://`` or ``mysql://`` server) opens
-as one frame per table and view with `open_sources()`; see `sweet.core.databases`.
+as one frame per table and view with `open_sources()`; see `sweet.core.databases`. So does
+a mock clinical study (``trialforge://parallel_continuous``), one frame per dataset.
 """
 
 from __future__ import annotations
@@ -76,8 +77,10 @@ def is_remote(target: str) -> bool:
 
 
 def is_database(target: str) -> bool:
-    """Whether `target` is a database file or connection string."""
-    return target != "-" and not (GLOB_CHARS & set(target)) and bool(database_format(target))
+    """Whether `target` is a database file or connection string (or a mock study)."""
+    if target == "-" or ("://" not in target and GLOB_CHARS & set(target)):
+        return False  # (A connection string's "?" starts its parameters)
+    return bool(database_format(target))
 
 
 def open_sources(
