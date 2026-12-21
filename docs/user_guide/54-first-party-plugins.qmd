@@ -1,0 +1,164 @@
+---
+title: "First-party plugins"
+guide-section: "More"
+bread-crumbs: false
+tags: [Plugins, Data, Viewer]
+---
+
+# First-party plugins
+
+Four plugins, made alongside Sweet, bring other libraries into the viewer: survival models
+from Greenwood, generalized additive models from Whittaker, graphs from EdgeCase, and
+meta-analyses from glassdelta. Each is a package of its own, written with the plugin API (see
+[Plugins](53-plugins.qmd)), so you install the ones you use, and Sweet finds them:
+
+```bash
+pip install sweet-greenwood sweet-whittaker sweet-edgecase sweet-glassdelta
+sweet plugins list
+```
+
+```text
+  ✓ edgecase (sweet-edgecase 0.1.0)
+      readers: graphml, gexf, gml, dot · sources: edgecase · panels: graph
+  ✓ glassdelta (sweet-glassdelta 0.1.0)
+      steps: meta · panels: meta
+  ✓ greenwood (sweet-greenwood 0.1.0)
+      steps: km, cox · panels: survival
+  ✓ whittaker (sweet-whittaker 0.1.0)
+      steps: gam · panels: smooths
+```
+
+| Package | Adds | Its panel draws |
+|---------|------|-----------------|
+| `sweet-greenwood` | The steps `km` and `cox`: survival models, their results as sheets | **Survival**: Kaplan-Meier curves, or hazard ratios as a forest plot |
+| `sweet-whittaker` | The step `gam`: a GAM, its smooth terms as a sheet | **Smooths**: each term's effect, and its band |
+| `sweet-edgecase` | Readers of GraphML, GEXF, GML and DOT files, and EdgeCase's datasets (`edgecase://karate_club`): a graph's nodes and edges as linked sheets | **Graph**: the graph, the cursor's node or edge picked out |
+| `sweet-glassdelta` | The step `meta`: a meta-analysis of the sheet's studies, its results as a sheet | **Meta-analysis**: the studies and their pooled effect, as a forest plot |
+
+A plugin's panel is beside the grid: press `I` to show it (with more than one installed, `I`
+lists them). Their drawings are PNGs made with vl-convert, so they need no browser, in a
+terminal that shows images; elsewhere a panel shows its text. A pipeline that uses one of them
+names its package under `requires:`, and its script calls the library, as Sweet does.
+
+## Survival models: sweet-greenwood
+
+[Greenwood](https://github.com/rich-iannone/greenwood) fits survival models. Its steps fit one
+to the sheet's data, and the result is a table of its own: on the viewer's command line (`:`), a
+`km` or `cox` line makes a new sheet of the results (`lung_km`, say), and leaves the data as it
+was.
+
+| Line | Makes |
+|------|-------|
+| `km time status` | Kaplan-Meier survival curves: a row per time, with the number at risk, the events and censorings, and the survival estimate and its confidence interval |
+| `km time status by sex` | A curve for each of `sex`'s values (the `strata` column says which) |
+| `cox time status age, sex` | A Cox model's hazard ratios: a row per term, with the ratio's confidence interval and p-value |
+| `cox time status age strata inst` | The same, with a baseline hazard for each of `inst`'s values |
+
+`time` and `status` are columns: the times, and whether each was an event (1 or true) or a
+censoring (0 or false), or 2 and 1 as R's survival package codes them. `level 0.9` sets the
+confidence level (0.95 if it isn't given). A column whose name isn't a plain word goes in double
+quotes: `cox time status age, "ph.ecog"`.
+
+**Survival** draws a sheet of results: the Kaplan-Meier curves, with their confidence bands,
+censoring marks, and each group's median survival, or the hazard ratios as a forest plot. It
+marks the cursor's row.
+
+## Smooths: sweet-whittaker
+
+[Whittaker](https://github.com/rich-iannone/whittaker) fits generalized additive models, with
+formulas as mgcv's. `gam` fits one to the sheet's data, and its line makes a new sheet of the
+model's smooth terms:
+
+| Line | Fits |
+|------|------|
+| `gam 'co2 ~ s(t) + s(month, bs="cc")'` | A Gaussian GAM, its smoothness chosen by GCV |
+| `gam 'count ~ s(temperature) + depth' family poisson` | A Poisson one (also `binomial`, `gamma`, `negativebinomial`, `tweedie`, `beta`, ...) |
+| `gam 'y ~ te(x, z)' method REML points 400` | A 2-D smooth, its smoothness chosen by REML, over a grid of about 400 points |
+
+The sheet has a row for each point each smooth term is evaluated at (`points`, 100 if it isn't
+given): the term, the variable and its value `x` (and `variable2` and `x2` for a 2-D smooth),
+the partial `effect` (on the link scale) with its `std_error`, `conf_low` and `conf_high`, and
+the term's `edf` and `p_value`.
+
+**Smooths** draws each term's effect and its band (a heat map, for a 2-D smooth), with its
+effective degrees of freedom and p-value, and marks the cursor's row.
+
+## Graphs: sweet-edgecase
+
+[EdgeCase](https://github.com/rich-iannone/edgecase) reads and draws graphs. With this plugin, a
+graph's file opens as two sheets, `nodes` and `edges`, as a database's tables do, and
+**Query database…** runs SQL over both:
+
+```bash
+sweet lesmis.graphml
+sweet edgecase://karate_club
+```
+
+| Opens | As |
+|-------|----|
+| `.graphml`, `.gexf`, `.gml`, `.dot` and `.gv` files | The graph's nodes and edges (a DOT file of several graphs: its first) |
+| `edgecase://karate_club`, `edgecase://les_miserables`, ... | One of EdgeCase's datasets and example networks |
+
+The tables are EdgeCase's: the nodes have an `id`, a `label`, their attributes and their
+`degree`, and the edges a `source` and a `target` (the nodes' `id`s) and their attributes. The
+two sheets are linked: a panel of one sees the other, as its steps leave it.
+
+**Graph** draws the graph of the sheet of its nodes or its edges:
+
+- on a node's `id` or `label`, it picks out the node and its edges, and lists its neighbors
+- on an edge, it picks out the edge and its ends
+- on another column (`faction`, `weight`), it colors the nodes or the edges by it: numbers
+  (`degree`, `weight`) on a scale from light to dark, and a column of a few values (whole
+  numbers too) a color for each
+
+A directed graph without cycles (a pipeline, a family tree, a course's prerequisites) is drawn
+as a flow, in layers from left to right: each node a layer past the furthest of the nodes its
+edges come from, and each layer's nodes ordered so that fewer of the edges between layers cross.
+Other graphs (and ones of more than 200 nodes, or 20 layers) are laid out by force. A DOT file is
+the plainest way to write one:
+
+```dot
+digraph pipeline {
+  "orders.csv" [type="source"]; "customers.csv" [type="source"];
+  join [type="step"]; filter [type="step"]; summarize [type="step"];
+  "orders.csv" -> join; "customers.csv" -> join; join -> filter; filter -> summarize;
+}
+```
+
+Filter the nodes, and the graph is drawn with the nodes that are left (and the edges between
+them; on the sheet of edges, the panel says when the cursor's edge is one left out). A sheet of
+edges alone, with `source` and `target` (or `from` and `to`) columns, is drawn too, from any
+file.
+
+## Meta-analyses: sweet-glassdelta
+
+[glassdelta](https://github.com/rich-iannone/glassdelta) pools the results of studies, as
+metafor does in R. `meta` works out each study's effect from the sheet's data, a row per study,
+and pools the effects; its line makes a new sheet of the results (`bcg_meta`, say), and leaves
+the data as it was:
+
+| Line | Pools |
+|------|-------|
+| `meta RR tpos, tneg, cpos, cneg labels author` | Risk ratios, of the counts of a 2×2 table, by a random-effects model (REML) |
+| `meta SMD m1, sd1, n1, m2, sd2, n2` | Standardized mean differences (Hedges' g) of two groups' means, standard deviations and sizes |
+| `meta GEN yi, vi labels study` | Effects already worked out, and their variances, as they are |
+| `meta OR tpos, tneg, cpos, cneg method FE level 0.9` | Odds ratios, by a fixed-effect model, with 90% confidence intervals |
+
+The measure is one of glassdelta's (`OR`, `RR`, `RD`, `SMD`, `MD`, `COR`, `ZCOR`, `PLO`, `PR`,
+`IRR`, and others), and its columns come in glassdelta's order: for a 2×2 table, the first
+group's events and non-events, then the second's. A line with the wrong number of columns says
+what the measure takes. `labels` names the studies, `method` is how the effects are pooled
+(`REML` if it isn't given; `DL`, `PM`, `ML` and others for random effects, `FE` for a fixed
+effect), and `level` sets the confidence level (0.95 if it isn't given).
+
+The sheet has a row for each study, with its `estimate`, `conf_low` and `conf_high` and its
+`weight` (a percent), and a row `Pooled`, with the pooled effect's p-value, its prediction
+interval (`pred_low`, `pred_high`) and how much the studies' effects differ (`tau2`, `i2`). The
+effects are as a forest plot shows them, a ratio and not its log, say; `yi` and `vi` keep them as
+they were pooled.
+
+**Meta-analysis** draws the sheet as glassdelta's forest plot: each study's effect and interval,
+sized by its weight, and the pooled effect, with its interval, the prediction interval and the
+heterogeneity. It picks out the cursor's study. It pools the studies in the sheet again, so
+filter some out and it shows the rest pooled (and says the sheet's `Pooled` row is of the
+studies the step pooled).
