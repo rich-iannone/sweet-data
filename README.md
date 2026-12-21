@@ -48,7 +48,6 @@ A few extras add what not everyone needs:
 |-------|------|
 | `sweet-data[mcp]` | `sweet mcp`, the server agents connect through |
 | `sweet-data[stream]` | WebSocket feeds (`sweet wss://...`) |
-| `sweet-data[http]` | `sweet serve --http`, a REST API |
 
 ## Quick Start
 
