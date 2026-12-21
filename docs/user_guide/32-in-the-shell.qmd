@@ -124,9 +124,6 @@ sweet query sales.csv "SELECT * FROM sales WHERE revenue > 900" -e best.parquet
 ## Describing a table
 
 - `sweet profile` prints each column's type and how many nulls it has, then the first rows.
-- `sweet scan` prints statistics for each column: how many values are missing and how many are
-  unique, and for numbers, their mean, spread, range, and median (for text, the range of its
-  lengths).
 - `sweet describe` says what's in a table, in a paragraph:
 
 ```text
