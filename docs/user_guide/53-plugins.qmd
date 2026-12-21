@@ -9,8 +9,9 @@ tags: [Plugins, Python, Pipelines]
 
 A plugin is a Python package that adds to Sweet. It can add steps (new verbs for a line),
 readers and writers of other file formats, sources of tables (`kaggle://owner/dataset`),
-targets for `sweet compile`, panels for the viewer, and sources of live data. You install it with pip, and Sweet finds it: there's nothing to set
-up, and nothing in Sweet changes.
+targets for `sweet compile`, panels for the viewer, sources of live data, and commands of
+`sweet`'s own. You install it with pip, and Sweet finds it: there's nothing to set up, and
+nothing in Sweet changes.
 
 What a plugin adds works where Sweet's own does. Its steps are lines on the viewer's command
 line, in `sweet do`, in `Workspace.do`, in a saved pipeline, and in what an agent proposes. Its
@@ -467,6 +468,30 @@ def mqtt(url, format="auto"):
 The viewer then follows it (`sweet mqtt://broker/sensors`), as it follows a WebSocket, and
 `sweet run --follow` runs a pipeline on it (`-i mqtt://broker/sensors`). See
 [Live data](50-live-data.qmd).
+
+### A command
+
+A command is a [click](https://click.palletsprojects.com) command (or group of them), with the
+decorator `@plugin.command` above click's:
+
+```python
+import click
+
+
+@plugin.command
+@click.command()
+@click.argument("path", type=click.Path(exists=True))
+@click.option("--column", "-c", default="place", help="The column of place names")
+def geocode(path, column):
+    """Add each place's latitude and longitude to a table."""
+    ...
+```
+
+`sweet geocode places.csv` runs it, and `sweet --help` lists it with Sweet's own, by its name
+(click's, from the function: `geocode`), and with the first line of its docstring. A group's
+commands are `sweet NAME SUBCOMMAND`. Its name can't be one of Sweet's own commands. The
+sweet-labs plugin adds Sweet's older commands back this way (see
+[First-party plugins](54-first-party-plugins.qmd#sweet-labs)).
 
 ## Governance
 
