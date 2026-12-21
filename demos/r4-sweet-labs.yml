@@ -1,0 +1,141 @@
+title: "R4, PR 6: sweet-labs"
+summary: >
+  Sweet's older, experimental features move out of its core into sweet-labs, a first-party
+  plugin: sixteen commands (`sweet scan`, `semantic-types`, `synthesize`, `impute`, `nl`,
+  `memory`, `pipeline`, `serve`, and the rest), the older MCP tools and HTTP API, and what
+  were a `Workspace`'s methods for them. Sweet installs without them, and a command that moved
+  says where it went and what to install. `pip install sweet-labs` brings them back, as they
+  were: the plugin adds its commands with `plugin.command`, new in the plugin API, and
+  `sweet mcp --headless --labs` gives an agent the older tool set again. "Before" is `main`;
+  the scenes were recorded live, in a scratch Rex session, with a scripted agent. The
+  recorder's Rex scenes take `plugins:` now, and `server_args:` for the agent's server.
+base: main
+data: data.py
+
+scenes:
+  - id: without
+    title: Sweet, without sweet-labs
+    note: >
+      Sweet as `pip install sweet-data` installs it now. The agent asks for each column's
+      statistics with `sweet scan`, one of the sixteen commands that moved to sweet-labs,
+      then for the table's schema with Sweet's own `sweet profile`.
+    rex: true
+    compare: true
+    files: [sales.csv]
+    panes: [[130, 32]]
+    chat:
+      - say: Give me each column's statistics for sales.csv.
+      - bash: sweet scan sales.csv
+        lines: 5
+        pause: 2
+      - bash: sweet profile sales.csv
+        lines: 19
+        pause: 2
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          `sweet scan` is in the sweet-labs plugin now, so Sweet says so, and what to
+          install, and exits 2, as for a command it doesn't know. Before, it was one of
+          Sweet's own
+        highlight:
+          - match: "Error: `sweet scan` is in the sweet-labs plugin now[^│]*[^│ ]|Column Profiles:"
+      - turn: 3
+        settle: 1
+        caption: >
+          Sweet's own `sweet profile` stays, as it was: the table's shape, its schema, and
+          its first rows
+        highlight:
+          - match: "Schema:"
+        hold: 3
+
+  - id: with
+    title: "`pip install sweet-labs` brings them back"
+    note: >
+      The same Sweet, with sweet-labs installed (as `pip install -e` would install it, from
+      `plugins/sweet-labs`). Its commands are `sweet`'s again, as they were, and
+      `sweet plugins list` says it adds them.
+    rex: true
+    files: [sales.csv, signups.parquet]
+    plugins: [sweet-labs]
+    panes: [[130, 40]]
+    chat:
+      - say: I've installed sweet-labs. Scan sales.csv, and tell me what the sign-ups' columns hold.
+      - bash: sweet plugins list
+        lines: 4
+        pause: 2
+      - bash: sweet scan sales.csv
+        lines: 13
+        pause: 2
+      - bash: sweet semantic-types signups.parquet
+        lines: 6
+        pause: 2
+      - reply: >-
+          The 240 sales are in four regions, with revenue from 100 to 996 (a mean of 561.8).
+          In the sign-ups, email holds emails and joined holds dates, as text.
+        pause: 3
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          sweet-labs is loaded, and adds sixteen commands (`plugin.command` registers each).
+          A plugin's list of what it adds wraps to the terminal now
+        highlight:
+          - match: "✓ labs \\(sweet-labs 0\\.1\\.0\\)"
+          - match: "commands: scan[^│]*[^│ ]"
+      - turn: 3
+        settle: 1
+        caption: >
+          `sweet scan` is back, as it was: each column's statistics, from Pointblank (of a
+          text column, its values' lengths)
+        highlight:
+          - match: "Column Profiles:"
+      - turn: 4
+        settle: 1
+        caption: >
+          So is `sweet semantic-types`: `joined` holds dates, though they're text
+        highlight:
+          - match: "joined +date +90%"
+      - turn: 5
+        hold: 3
+
+  - id: mcp
+    title: "The older tools, with `sweet mcp --headless --labs`"
+    note: >
+      With sweet-labs installed, `--labs` gives a headless agent the older tool set (70
+      tools) beside Sweet's own, on the same data. The agent opens the sign-ups with Sweet's
+      `open`, then asks the older `sweet_semantic_types` about them. (Without sweet-labs,
+      `sweet mcp --labs` says what to install, and exits 2.)
+    rex: true
+    files: [signups.parquet]
+    plugins: [sweet-labs]
+    server_args: [--headless, --labs]
+    panes: [[130, 24]]
+    chat:
+      - say: What do the sign-ups' columns hold?
+      - call: open
+        args: {target: signups.parquet}
+        lines: 3
+      - call: sweet_semantic_types
+        lines: 4
+        pause: 2
+      - reply: >-
+          signup_id is an identifier, email holds emails, and joined holds dates, as text:
+          a cast would make them dates.
+        pause: 3
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          Sweet's own `open` makes `signups` the current sheet
+        highlight:
+          - match: "open\\(target: \"signups.parquet\"\\)"
+      - turn: 3
+        settle: 1
+        caption: >
+          and the older `sweet_semantic_types`, from sweet-labs, works on it: one server, one
+          session's data, both tool sets
+        highlight:
+          - match: "sweet_semantic_types\\(\\)"
+      - turn: 4
+        hold: 3
