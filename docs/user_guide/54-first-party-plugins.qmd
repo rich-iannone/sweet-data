@@ -40,6 +40,9 @@ lists them). Their drawings are PNGs made with vl-convert, so they need no brows
 terminal that shows images; elsewhere a panel shows its text. A pipeline that uses one of them
 names its package under `requires:`, and its script calls the library, as Sweet does.
 
+A fifth, `sweet-labs`, has Sweet's older, experimental features: see
+[Older features](#sweet-labs).
+
 ## Survival models: sweet-greenwood
 
 [Greenwood](https://github.com/rich-iannone/greenwood) fits survival models. Its steps fit one
@@ -162,3 +165,42 @@ sized by its weight, and the pooled effect, with its interval, the prediction in
 heterogeneity. It picks out the cursor's study. It pools the studies in the sheet again, so
 filter some out and it shows the rest pooled (and says the sheet's `Pooled` row is of the
 studies the step pooled).
+
+## Older features: sweet-labs {#sweet-labs}
+
+Sweet's older, experimental features are a plugin of their own, `sweet-labs`, so the core stays
+lean: semantic types, synthetic data, imputation, team conventions, anomaly explanations,
+relationships and joins across files, natural-language transforms, recipes, agent memory and
+learning from use, multi-agent pipelines, and the older MCP tools and HTTP API. Installed, their
+commands are `sweet`'s again, as they were:
+
+```bash
+pip install sweet-labs
+```
+
+| Command | Does |
+|---------|------|
+| `sweet scan` | Each column's statistics, from Pointblank (for a text column, of its values' lengths) |
+| `sweet semantic-types` | Each column's semantic type (email, currency, date...), with a confidence |
+| `sweet anomalies` | Outliers and other anomalies, each explained |
+| `sweet impute`, `sweet augment`, `sweet synthesize` | A column's missing values filled, a derived column added, or synthetic rows like the table's |
+| `sweet discover-joins`, `sweet relationships`, `sweet auto-join` | The keys files share, and a join on the best of them |
+| `sweet nl`, `sweet nl-pipeline` | Transforms from sentences ("sort by name descending") |
+| `sweet conventions` | Team conventions, in `.sweet/conventions.yaml`: naming, nulls, banned values |
+| `sweet recipe` | Reusable recipes of steps |
+| `sweet memory` | What the agents remember, in `~/.sweet/memory` |
+| `sweet pipeline` | The multi-agent pipeline: ingestion, quality, transform, export |
+| `sweet serve` | The older MCP server, or (`--http`) the HTTP API |
+
+Without the plugin, Sweet says where a command went:
+
+```text
+$ sweet scan orders.csv
+Error: `sweet scan` is in the sweet-labs plugin now, with Sweet's other older, experimental
+features: pip install sweet-labs
+```
+
+`sweet mcp --headless --labs` adds the older, larger set of tools beside Sweet's own (see
+[Headless sessions](44-headless-sessions.qmd)). In Python, what were a `Workspace`'s methods are
+functions of one, `labs.impute(ws, "price")` after `import sweet_labs as labs`, and the agents'
+memory and pipeline are `sweet_labs.memory` and `sweet_labs.pipeline`.
