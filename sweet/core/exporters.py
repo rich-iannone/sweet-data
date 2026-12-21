@@ -277,12 +277,19 @@ def _detect_format(path: Path) -> str:
         ".ipc": "ipc",
     }
     fmt = format_map.get(path.suffix.lower())
-    if fmt is None:
-        raise ValueError(
-            f"Cannot detect export format from extension '{path.suffix}'. "
-            f"Supported: {', '.join(format_map.keys())}"
-        )
-    return fmt
+    if fmt is not None:
+        return fmt
+    from .io import WRITERS, format_for_path
+
+    try:
+        return format_for_path(path, WRITERS)  # (A plugin's writer's, say)
+    except ValueError:
+        pass
+    others = [e for name in WRITERS for e in WRITERS.get(name).extensions if e not in format_map]
+    raise ValueError(
+        f"Cannot detect export format from extension '{path.suffix}'. "
+        f"Supported: {', '.join([*format_map, *others])}"
+    )
 
 
 def _format_from_path(path: str) -> str | None:
