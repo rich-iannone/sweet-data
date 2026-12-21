@@ -52,6 +52,7 @@ from ...core.plots import MAX_BINS, Plot, check_plot, plottable
 from ...core.queries import describe as describe_query
 from ...core.queries import is_query, loads_itself
 from ...core.steps import (
+    STEP_TYPES,
     Step,
     StepError,
     dtype_name,
@@ -578,7 +579,8 @@ class ViewerApp(App):
                 severity="warning",
                 timeout=8,
             )
-        elif kind in SERVERS:
+        elif kind in SERVERS or "://" in target:
+            # (Off the UI thread: a server can be slow, and a dataset's download)
             self.notify(f"Connecting to {escape(redact(target))}…", timeout=10)
             self._connect(target)
         else:
@@ -1672,6 +1674,17 @@ class ViewerApp(App):
             return
         if not self._require_live():
             return
+        step = self._sheet_step(text)
+        if step is not None:  # (A model's results, say: a sheet of their own)
+            try:
+                made = self.workspace.derive_sheet(step, sheet_name=self.view.sheet)
+            except (StepError, ValueError) as e:
+                bar.show_error(str(e))
+                return
+            bar.done(text)
+            self._show_derived(made)
+            self.notify(f"Made the sheet [b]{escape(made)}[/b] of {escape(step.label)}")
+            return
         before = len(self.workspace.table_steps(self.view.sheet))
         try:
             self.workspace.do(text)
@@ -1684,6 +1697,22 @@ class ViewerApp(App):
         self._data_changed()
         if len(self.workspace.table_steps(self.view.sheet)) > before:
             self._open_table_panel()  # (Table steps change the table, not the data in view)
+
+    def _sheet_step(self, text: str) -> Step | None:
+        """The step a line of one step is, if its result is a table of its own (a plugin's
+        step's `makes_sheet`), so it makes a new sheet; else None."""
+        from ...core.text_form import parse_step, split_steps
+
+        lines = split_steps(text)
+        sheet = self.workspace._sheet(self.view.sheet)
+        if len(lines) != 1 or not sheet.has_data():
+            return None
+        try:
+            step = parse_step(lines[0], frame_schema(sheet.frame))
+        except ValueError:
+            return None  # (Said as the line's run)
+        made = isinstance(step, Step) and step.kind in STEP_TYPES and step.type.makes_sheet
+        return step if made else None
 
     def on_command_line_closed(self, event: CommandLine.Closed) -> None:
         self._close_line()
@@ -1985,14 +2014,15 @@ class ViewerApp(App):
                 timeout=6,
             )
             return
-        kind = {"duckdb": "DuckDB", "sqlite": "SQLite", "postgres": "Postgres", "mysql": "MySQL",
-                "trialforge": "DuckDB"}  # fmt: skip
+        # (A study's datasets, and a plugin's tables, are queried in DuckDB)
+        kind = {"sqlite": "SQLite", "postgres": "Postgres", "mysql": "MySQL"}
         where = Path(source["path"]).name if "path" in source else source["uri"]
         table = source.get("table")
         default = f"SELECT * FROM {q(table)}" if table else source.get("query", "")
         self.push_screen(
             PromptScreen(
-                f"A SELECT to run in [b]{escape(where)}[/b] ({kind[source['format']]} SQL)\n"
+                f"A SELECT to run in [b]{escape(where)}[/b] "
+                f"({kind.get(source['format'], 'DuckDB')} SQL)\n"
                 "[dim]Over any of its tables; the rows open as a new sheet[/dim]",
                 default,
             ),
@@ -2934,13 +2964,19 @@ class ViewerApp(App):
             return
         panel = PANELS.get(self._panel)
         frame = self.workspace._sheet(view.sheet).frame
+        linked = {
+            table: self.workspace._sheet(sheet).frame
+            for table, sheet in self.workspace.linked_sheets(view.sheet).items()
+        }
         image = bool(self.images) and self._image_problem is None
         where: tuple[Any, ...] = ()
         if panel.follows != "sheet":
             where = (self.grid.current_column, tuple(self._selected_columns()))
         if panel.follows == "cell":
             where += (self.grid.cursor_row,)
-        basis = (view.sheet, panel.name, frame, image, where)
+        # (Drawn again when the sheet's data changes, or a linked sheet's)
+        links = tuple((table, id(f)) for table, f in linked.items())
+        basis = (view.sheet, panel.name, frame, image, where, links)
         last = self._panel_basis
         if last is not None and last[2] is frame and last[:2] + last[3:] == basis[:2] + basis[3:]:
             return
@@ -2948,14 +2984,15 @@ class ViewerApp(App):
             self._panel_again = True  # (Once the one being drawn is)
             return
         self._panel_basis = basis
-        schema = frame_schema(frame)
-        shown = [c for c in schema if not is_internal(c)]
+        source = self.workspace._sources.get(view.sheet)
         data = PanelData(
-            frame if len(shown) == len(schema) else frame.select(shown),
+            _without_internal(frame),
             sheet=view.sheet,
             column=self.grid.current_column,
             columns=self._selected_columns(),
             width=widget.scrollable_content_region.width or widget.WIDTH - widget.CHROME,
+            source={k: v for k, v in source.items() if k != "schema"} if source else None,
+            linked={table: _without_internal(f) for table, f in linked.items()},
         )
         if panel.follows == "cell":
             row = self.grid.current_row() or {}
@@ -4102,6 +4139,13 @@ def _pasted_value(text: str, dtype: pl.DataType) -> str | None:
     if not text.strip():
         return None
     return clean_number(text) if dtype.is_numeric() else text
+
+
+def _without_internal(frame: pl.DataFrame | pl.LazyFrame) -> pl.DataFrame | pl.LazyFrame:
+    """A sheet's data without Sweet's own columns (for a plugin's panel)."""
+    schema = frame_schema(frame)
+    shown = [c for c in schema if not is_internal(c)]
+    return frame if len(shown) == len(schema) else frame.select(shown)
 
 
 def _source_where(
