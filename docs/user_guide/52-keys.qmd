@@ -38,6 +38,7 @@ See [Moving around](12-moving-around.qmd).
 | `o` | The overview, of every column |
 | `t` | Show or hide the steps panel |
 | `T`, then `T` | Show or hide the table panel, with the table the table steps make |
+| `V` | Show or hide the rules panel: which of the sheet's data quality rules hold, and what a preview does to them |
 | `B` | Open the HTML view: the sheet, its steps, and its table in your browser, following the viewer |
 | `s`, `S` | Sort by the column, ascending or descending (again to stop) |
 | `c` | Clear the sort |
@@ -97,7 +98,7 @@ selected columns), with the cursor where the rest goes. See [Tables](27-tables.q
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `a` | Accept the preview, or else the oldest proposal waiting |
+| `a` | Accept the preview, or else the oldest proposal waiting (asking first, if it breaks an error rule) |
 | `r` | Reject the preview, or else the oldest proposal waiting |
 | `N` | In a preview, go to the next row it changes |
 | `Esc` | Leave a preview, the data as it was at an earlier step, or the table as of a table step |
