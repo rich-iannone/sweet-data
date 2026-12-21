@@ -127,12 +127,25 @@ class Step:
         return StepError(f"Step '{self.label}' failed: {why}")
 
     def to_polars(self) -> str:
-        """Render as a Polars expression producing the new `df`."""
-        return self.type.to_polars(self.params)
+        """Render as a Polars expression producing the new `df`.
+
+        Raises:
+            NotExportable: If the step's type has no Polars form (a plugin's may not).
+        """
+        try:
+            return self.type.to_polars(self.params)
+        except NotImplementedError:
+            raise self._no_polars() from None
 
     def to_polars_statements(self) -> str:
         """Render as Python statement(s) that update `df`."""
-        return self.type.to_polars_statements(self.params)
+        try:
+            return self.type.to_polars_statements(self.params)
+        except NotImplementedError:
+            raise self._no_polars() from None
+
+    def _no_polars(self) -> NotExportable:
+        return NotExportable(f"Step '{self.label}' ({self.kind}) can't be written as Polars code")
 
     def to_sql(self, input_ref: str, columns: list[str] | None = None) -> str:
         """Render as a DuckDB query reading from `input_ref`.
@@ -216,18 +229,49 @@ class Step:
 
 
 class StepType:
-    """Base class for step implementations. Subclasses register via `@step_type`."""
+    """A kind of step: what it does to a frame, and how it's written as Polars code and SQL.
+
+    Each of Sweet's steps (and each a plugin adds, with `@plugin.step_type`) is a subclass,
+    registered under its kind. A plugin's subclass sets the class attributes below that its
+    line needs, and has `apply` (and should have `to_polars`).
+
+    Attributes:
+        kind: The step's verb: its line starts with it (set by the decorator).
+        required: The params the step needs, given in order in its line.
+        options: The params it can do without: a line gives each after the required ones,
+            as its name and value (`zscore fare into fare_z`).
+        column_params: The params that name a column (a line gives the name bare, or in
+            double quotes).
+        column_list_params: The params that are lists of columns (a line gives names and
+            ranges: `a, c..e`).
+        example: A line of this kind, for help and errors (`zscore fare into fare_z`).
+        imports: What a script with the step imports, beyond Polars
+            (`("import numpy as np",)`).
+        stateful: Whether the step needs all the rows at once (a sort's does), rather than
+            working row by row.
+        lazy: Whether `apply` works on a LazyFrame (otherwise the frame is collected first).
+        columns_from_data: Whether the result's columns come from the data's values (a
+            pivot's do), so an empty frame can't tell what they'll be.
+    """
 
     kind: ClassVar[str] = ""
     stateful: ClassVar[bool] = False
-    #: Whether `apply` works on a LazyFrame (otherwise the frame is collected first).
     lazy: ClassVar[bool] = True
-    #: Whether the result's columns come from the data's values (a pivot's do), so an
-    #: empty frame can't tell what they'll be.
     columns_from_data: ClassVar[bool] = False
     required: ClassVar[tuple[str, ...]] = ()
+    options: ClassVar[tuple[str, ...]] = ()
+    column_params: ClassVar[tuple[str, ...]] = ()
+    column_list_params: ClassVar[tuple[str, ...]] = ()
+    example: ClassVar[str] = ""
+    imports: ClassVar[tuple[str, ...]] = ()
 
     def validate(self, params: dict[str, Any]) -> None:
+        """Make sure `params` are what the step needs (by default, that it has each of
+        `required`).
+
+        Raises:
+            StepError: Saying what's wrong with them.
+        """
         missing = [k for k in self.required if k not in params]
         if missing:
             raise StepError(f"'{self.kind}' step is missing parameter(s): {', '.join(missing)}")
@@ -237,20 +281,28 @@ class StepType:
         return self.stateful
 
     def apply(self, df: pl.DataFrame, params: dict[str, Any]) -> pl.DataFrame:
+        """The step, done to `df` (a LazyFrame, too, if the step is `lazy`)."""
         raise NotImplementedError
 
     def to_polars(self, params: dict[str, Any]) -> str:
+        """The step as a Polars expression of `df` (`df.filter(pl.col('fare') > 0)`), for
+        scripts and the steps panel's code."""
         raise NotImplementedError
 
     def to_polars_statements(self, params: dict[str, Any]) -> str:
+        """The step as Python statements that leave its result in `df` (by default,
+        `df = ` and `to_polars`)."""
         return f"df = {self.to_polars(params)}"
 
     def to_sql(
         self, params: dict[str, Any], input_ref: str, columns: list[str] | None
     ) -> str | None:
+        """The step as a DuckDB query of `input_ref` (a table, or a query in parentheses),
+        whose columns are `columns` if they're known; or None, if it has no SQL."""
         return None
 
     def describe(self, params: dict[str, Any]) -> str:
+        """The step in words, for where its line isn't shown (by default, its kind)."""
         return self.kind
 
     def explain(self, df: Frame, params: dict[str, Any]) -> str | None:
