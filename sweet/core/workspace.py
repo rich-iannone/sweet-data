@@ -22,7 +22,14 @@ import polars as pl
 from .journal import Journal
 from .pipeline import Pipeline
 from .rules import Rule, RuleChange, Violation
-from .steps import NotExportable, Step, StepError, frame_schema
+from .steps import (
+    NotExportable,
+    Step,
+    StepError,
+    drill_keys,
+    frame_schema,
+    rows_filter_step,
+)
 from .table_steps import TableStep, any_step, check_step, check_table
 from .transforms import TransformStep, compute_dataframe_hash, generate_polars_code
 from .workbook import Sheet, Workbook
@@ -176,6 +183,7 @@ class Workspace:
         self._streams: dict[str, Any] = {}  # sheet -> StreamSource
         self._databases: dict[str, Any] = {}  # database path or URI -> Database
         self._rules: dict[str, tuple[list[Rule], str | None]] = {}  # sheet -> rules, from
+        self._derived: dict[str, dict[str, Any]] = {}  # sheet -> where `derive_sheet` made it
 
     # -------------------------------------------------------------------------
     # Properties
@@ -278,7 +286,8 @@ class Workspace:
                 (``{"kind": "filter", "params": {...}}``, or ``{"do": "title 'Sales'"}``).
             author: Overrides the step's author ("human", "agent:<name>", ...).
             result: The step's output, if it was already computed elsewhere (e.g. by
-                the TUI's code panel). The step is journaled as producing it.
+                the TUI's code panel). The step is journaled as producing it. (On a lazy
+                sheet, a LazyFrame is taken as already checked.)
 
         Returns:
             self (for method chaining).
@@ -299,11 +308,11 @@ class Workspace:
 
         # Lazy sheets stay lazy: the step extends the query plan, and the old
         # plan is the (nearly free) undo snapshot.
-        lazy = sheet.is_lazy and result is None
+        lazy = sheet.is_lazy and (result is None or isinstance(result, pl.LazyFrame))
         input_hash = "" if sheet.is_lazy else compute_dataframe_hash(sheet.df)
         snapshot = sheet.lf if sheet.is_lazy else sheet.df.clone()
         new_df = step.apply(sheet.frame) if result is None else result
-        if lazy:
+        if lazy and result is None:
             self._probe(step, new_df)
 
         step_dict = step.to_dict()
@@ -738,6 +747,118 @@ class Workspace:
             kind=OperationKind.BRANCH, sheet=name, metadata={"from_sheet": sheet.name, "at_step": index}
         )
         return self
+
+    def derive_sheet(
+        self,
+        step: Step | dict[str, Any] | str,
+        *,
+        sheet_name: str | None = None,
+        name: str | None = None,
+        author: str | None = None,
+    ) -> str:
+        """Make a new sheet of what `step` makes of a sheet (default: active), which stays
+        as it is: a branch of it with the step on the end, such as a frequency sheet (a
+        `count` step) or a pivot sheet. The new sheet becomes active, and knows the sheet it
+        came from (see `derived_from` and `drill_down`).
+
+        Returns:
+            The new sheet's name: `name` (default: the sheet's and the step's kind, like
+            `orders_count`), made unique.
+
+        Raises:
+            ValueError: For a table step, or a step that fails (no sheet is made).
+        """
+        step = any_step(step)
+        if isinstance(step, TableStep):
+            raise ValueError(f"A sheet is made by a data step, not a table step ({step.label})")
+        source = self._sheet(sheet_name)
+        if not source.has_data():
+            raise ValueError("No data loaded in the sheet")
+        result = step.apply(source.frame)  # (Before the sheet is made: it may fail)
+        if isinstance(result, pl.LazyFrame):
+            self._probe(step, result)
+        keys = drill_keys(step, frame_schema(source.frame).names())
+        spread = {}  # (A pivot's new columns, and the values of `on` they were made of)
+        if keys is not None and keys[1] is not None:
+            values = source.frame.lazy().select(pl.col(keys[1]).drop_nulls().unique()).collect()
+            column = values.to_series()
+            spread = dict(zip(column.cast(pl.String).to_list(), column.to_list()))
+        name = self._unique_sheet_name(name or f"{source.name}_{step.kind}")
+        self.branch_at(name, len(self.steps(source.name)), sheet_name=source.name)
+        self._workbook.sheets[name].table_steps = []  # (The sheet's table isn't this one's)
+        self._rules.pop(name, None)  # (Nor are its rules, for other columns)
+        self.apply_step(step, author=author, result=result)
+        self._derived[name] = {"from": source.name, "step": step.id, "keys": keys, "spread": spread}
+        return name
+
+    def derived_from(self, sheet_name: str | None = None) -> str | None:
+        """The sheet that a sheet `derive_sheet` made (default: active) came from, while
+        that sheet is open and the step that made this one is still on; else None."""
+        name = sheet_name or self.current_sheet_name
+        origin = self._derived.get(name or "")
+        if origin is None or origin["from"] not in self._workbook.sheets:
+            return None
+        on = any(s.id == origin["step"] and s.enabled for s in self.steps(name))
+        return origin["from"] if on else None
+
+    def drill_down(
+        self,
+        sheet_name: str,
+        rows: list[dict[str, Any]],
+        *,
+        column: str | None = None,
+        exclude: bool = False,
+        author: str | None = None,
+    ) -> Step:
+        """Filter the sheet a frequency or pivot sheet came from to the rows behind some of
+        its rows (or, with `exclude`, to all the others): those with the values counted,
+        or with the pivot's row values, and where `column` is one of the columns the pivot
+        made, its value too. `rows` are the sheet's rows (as `{column: value}`).
+
+        A filter made this way replaces the last one from the same sheet, while that's still
+        a step of the sheet it filtered (undoably, as any edit of the steps is). The sheet
+        filtered (`derived_from`'s) becomes active.
+
+        Returns:
+            The filter step.
+
+        Raises:
+            ValueError: If the sheet wasn't made by a `count` or `pivot` step (or that's
+                off), or the values can't be filtered on.
+        """
+        source = self.derived_from(sheet_name)
+        origin = self._derived.get(sheet_name, {})
+        if source is None or origin.get("keys") is None:
+            raise ValueError(f"'{sheet_name}' isn't a frequency or pivot sheet of an open sheet")
+        keys, on = origin["keys"]
+        schema = frame_schema(self._sheet(source).frame)
+        missing = [k for k in [*keys, *([on] if on else [])] if k not in schema]
+        if missing:
+            raise StepError(f"'{source}' has no column {missing[0]!r} now")
+        spread = on is not None and column not in keys and column in origin["spread"]
+        matches: list[dict[str, Any]] = []
+        for row in rows:
+            match = {k: row.get(k) for k in keys}
+            if spread:
+                match[on] = origin["spread"][column]
+            if match not in matches:
+                matches.append(match)
+        step = rows_filter_step(matches, dict(schema), exclude=exclude)
+        if author is not None:
+            step.author = author
+        previous = origin.get("filter")
+        if previous is not None and any(s.id == previous for s in self.steps(source)):
+            self.replace_step(previous, step, author=step.author, sheet_name=source)
+        else:
+            self._workbook.set_current_sheet(source)
+            try:
+                self.apply_step(step)
+            except Exception:
+                self._workbook.set_current_sheet(sheet_name)
+                raise
+        self._workbook.set_current_sheet(source)
+        origin["filter"] = step.id
+        return step
 
     # -------------------------------------------------------------------------
     # Previews and proposals
