@@ -451,6 +451,28 @@ def _with_plugin_steps(tool: Tool) -> Tool:
     return tool.model_copy(update={"description": description})
 
 
+#: What `--labs` needs, if it isn't installed
+NO_LABS = (
+    "--labs is the older tool set of the sweet-labs plugin, which isn't installed: "
+    "pip install sweet-labs"
+)
+
+
+def legacy_tools() -> Any:
+    """The older, larger tool set (`--labs`): sweet-labs' MCP server module.
+
+    Raises:
+        RuntimeError: If sweet-labs isn't installed.
+    """
+    try:
+        from sweet_labs import mcp as legacy
+    except ImportError as e:
+        if (e.name or "").partition(".")[0] != "sweet_labs":
+            raise
+        raise RuntimeError(NO_LABS) from None
+    return legacy
+
+
 class LocalBackend:
     """A headless session in this process."""
 
@@ -509,10 +531,8 @@ class SweetMCP:
             "sweet", on_list_tools=self._on_list_tools, on_call_tool=self._on_call_tool
         )
         if self.labs:
-            from .. import mcp as legacy
-
-            legacy._workspace = backend.session.workspace
-            self._legacy = legacy
+            self._legacy = legacy_tools()
+            self._legacy.use_workspace(backend.session.workspace)
 
     async def list_tools(self) -> list[Tool]:
         tools = [_with_plugin_steps(t) if t.name == "propose_step" else t for t in TOOLS]
