@@ -439,6 +439,7 @@ class PluginPanel(VerticalScroll):
         border-left: tall $panel-lighten-1;
         padding: 0 1;
         background: $panel;
+        scrollbar-gutter: stable;  /* (So an image fits beside a scrollbar that shows later) */
     }
     PluginPanel.hidden { display: none; }
     PluginPanel.-drawer { dock: right; border-left: none; }
