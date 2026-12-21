@@ -1,4 +1,4 @@
-"""Renderers: what a table is made into, on a screen or in a file.
+"""Renderers: what a table (or a plot) is made into, on a screen or in a file.
 
 Each `Renderer` makes a GT table into one form: text (gridwell's box drawing), HTML (Great
 Tables'), a PNG or PDF (its HTML drawn in a headless browser, with nokap), or a document
@@ -9,10 +9,14 @@ in `RENDERERS`, each with the suffixes it saves as:
     save_table(table, "t.docx")   # The renderer for .docx saves it
     renderer_for("t.pdf").python  # How a Python script saves it
 
-The viewer's table panel, the `table` tool, and saved tables all ask the registry, so a
-table looks the same wherever it's shown. A PNG or PDF needs Chrome or Chromium: nokap finds
-one that's installed, or `sweet install-chrome` downloads one for it (`missing` says when
-there's none).
+Some draw a plot's figure (see `sweet.core.plots`) too: text (in braille), SVG, HTML (the
+SVG in a page), and a PNG or PDF (the SVG drawn in the browser). `render(figure, "png")`
+and `save_plot(figure, "p.svg")` ask the same registry.
+
+The viewer's table and plot panels, the `table` tool, and saved tables and plots all ask
+the registry, so a table (or a plot) looks the same wherever it's shown. A PNG or PDF needs
+Chrome or Chromium: nokap finds one that's installed, or `sweet install-chrome` downloads
+one for it (`missing` says when there's none).
 """
 
 from __future__ import annotations
@@ -54,6 +58,8 @@ class Renderer:
         needs: Says what's missing for it to render here (None when nothing is).
         browser: Whether it's drawn in a browser: slow (a third of a second, or seconds for
             the first), so the viewer draws it in a thread.
+        draw: Makes a plot's `Figure` into the form (text, SVG, or a file's bytes), with
+            options of its own (text's `width` and `height`), if it can.
     """
 
     name: str
@@ -64,6 +70,7 @@ class Renderer:
     render: Callable[..., str | bytes] | None = None
     needs: Callable[[], str | None] = lambda: None
     browser: bool = False
+    draw: Callable[..., str | bytes] | None = None
 
 
 RENDERERS: Registry[Renderer] = Registry("renderer")
@@ -82,23 +89,68 @@ def table_suffixes() -> list[str]:
 
 
 def render(table: Any, form: str, **options: Any) -> str | bytes:
-    """`table` (a GT table) made into `form` (a renderer's name) in memory.
+    """`table` (a GT table, or a plot's `Figure`) made into `form` (a renderer's name) in
+    memory.
 
     Raises:
         RenderError: When it can't be (there's no browser for a PNG, say).
     """
+    from .plots import Figure
+
     renderer = RENDERERS.get(form)
-    if renderer.render is None:
+    plot = isinstance(table, Figure)
+    if plot and renderer.draw is None:
+        raise RenderError(f"A plot isn't drawn as {form}")
+    if not plot and renderer.render is None:
         raise RenderError(f"A table is saved as {form}, not made into it in memory")
     problem = renderer.needs()
     if problem:
-        raise RenderError(problem)
-    return renderer.render(table, **options)
+        raise RenderError(_of_plot(problem) if plot else problem)
+    return renderer.draw(table, **options) if plot else renderer.render(table, **options)
 
 
 def missing(form: str) -> str | None:
     """What's missing for a table to be made into `form` here, if anything."""
     return RENDERERS.get(form).needs()
+
+
+def plot_suffixes() -> list[str]:
+    """Each suffix a plot can be saved as."""
+    return [
+        suffix
+        for name in RENDERERS
+        if RENDERERS.get(name).draw is not None
+        for suffix in RENDERERS.get(name).suffixes
+    ]
+
+
+def is_plot_path(path: str | Path) -> bool:
+    """Whether a file at `path` is a plot's, by its suffix."""
+    return Path(str(path)).suffix.lower() in plot_suffixes()
+
+
+def save_plot(figure: Any, path: str | Path) -> Path:
+    """Save a plot's `Figure` at `path`, as its suffix says: .txt (in braille), .svg, .html,
+    .png, or .pdf.
+
+    Raises:
+        StepError: If it's saved as none of those (a RenderError if there's no browser for
+            a PNG or PDF).
+    """
+    path = Path(path)
+    renderer = renderer_for(path)
+    if renderer is None or renderer.draw is None:
+        raise StepError(
+            f"A plot is saved as {', '.join(plot_suffixes())}, "
+            f"not {path.suffix.lower() or 'a file without a suffix'}"
+        )
+    drawn = render(figure, renderer.name)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    if isinstance(drawn, bytes):
+        path.write_bytes(drawn)
+    else:
+        path.write_text(drawn if drawn.endswith("\n") else drawn + "\n", encoding="utf-8")
+    return path
 
 
 def save_table(table: Any, path: str | Path) -> Path:
@@ -223,6 +275,42 @@ def _browser_render(suffix: str) -> Callable[[Any], bytes]:
     return render
 
 
+def _of_plot(problem: str) -> str:
+    return problem.replace("of the table", "of the plot")
+
+
+def _browser_draw(suffix: str) -> Callable[[Any], bytes]:
+    """Draws a figure's SVG in the browser: a PNG at twice its size, or a PDF of it."""
+
+    def draw(figure: Any) -> bytes:
+        import nokap
+
+        from .plots import page
+
+        options = {"zoom": 2} if suffix == ".png" else {}
+        with tempfile.TemporaryDirectory(prefix="sweet-plot-") as folder:
+            path = Path(folder) / f"plot{suffix}"
+            with _BROWSER:
+                try:
+                    nokap.from_html(page(figure), path, selector="svg", base_url=None, **options)
+                except nokap.ChromeNotFoundError as e:
+                    raise RenderError(_of_plot(NO_CHROME)) from e
+                except nokap.NokapError as e:
+                    raise RenderError(f"The browser couldn't draw the plot: {e}") from e
+            return path.read_bytes()
+
+    return draw
+
+
+def _drawn(name: str) -> Callable[..., str]:
+    def draw(figure: Any, **options: Any) -> str:
+        from . import plots
+
+        return plots.DRAWN[name](figure, **options)
+
+    return draw
+
+
 def png_size(data: bytes) -> tuple[int, int]:
     """A PNG's width and height, in pixels (from its header)."""
     if data[:8] != b"\x89PNG\r\n\x1a\n":
@@ -244,6 +332,7 @@ for _renderer in (
         _html_save,
         "table.write_raw_html({path}, make_page=True)",
         render=_html,
+        draw=_drawn("html"),
     ),
     Renderer(
         "png",
@@ -253,6 +342,7 @@ for _renderer in (
         render=_browser_render(".png"),
         needs=_no_chrome,
         browser=True,
+        draw=_browser_draw(".png"),
     ),
     Renderer(
         "pdf",
@@ -262,6 +352,7 @@ for _renderer in (
         render=_browser_render(".pdf"),
         needs=_no_chrome,
         browser=True,
+        draw=_browser_draw(".pdf"),
     ),
     Renderer("word", (".docx",), _gridwell_save, _GRIDWELL_SAVE, _GRIDWELL),
     Renderer("powerpoint", (".pptx",), _gridwell_save, _GRIDWELL_SAVE, _GRIDWELL),
@@ -269,7 +360,15 @@ for _renderer in (
     Renderer("rtf", (".rtf",), _gridwell_save, _GRIDWELL_SAVE, _GRIDWELL),
     Renderer("typst", (".typ",), _gridwell_save, _GRIDWELL_SAVE, _GRIDWELL),
     Renderer("latex", (".tex",), _gridwell_save, _GRIDWELL_SAVE, _GRIDWELL),
-    Renderer("svg", (".svg",), _gridwell_save, _GRIDWELL_SAVE, _GRIDWELL),
-    Renderer("text", (".txt",), _gridwell_save, _GRIDWELL_SAVE, _GRIDWELL, table_text),
+    Renderer("svg", (".svg",), _gridwell_save, _GRIDWELL_SAVE, _GRIDWELL, draw=_drawn("svg")),
+    Renderer(
+        "text",
+        (".txt",),
+        _gridwell_save,
+        _GRIDWELL_SAVE,
+        _GRIDWELL,
+        table_text,
+        draw=_drawn("text"),
+    ),
 ):
     RENDERERS.register(_renderer.name, _renderer)
