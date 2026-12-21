@@ -218,17 +218,21 @@ def _widget_region(app: Any, selector: str) -> dict[str, int] | None:
     return None
 
 
+#: The widgets that show a PNG: the table panel's table, and the rules panel's report
+IMAGES = "#table-image, #rules-image"
+
+
 def _images(app: Any, pngs: dict[str, int]) -> list[dict[str, Any]]:
-    """The PNGs on screen (the table panel's table, where the viewer shows images), for the
-    page to show over the half cells they're drawn in here: each one's index in `pngs`
-    (base64 PNGs, in the order first seen), its region, and the runs of cells of it that
-    are on top (not under a toast, or the bottom of the screen's key menu)."""
+    """The PNGs on screen (`IMAGES`, where the viewer shows images), for the page to show
+    over the half cells they're drawn in here: each one's index in `pngs` (base64 PNGs, in
+    the order first seen), its region, and the runs of cells of it that are on top (not
+    under a toast, or the bottom of the screen's key menu)."""
     from textual.errors import NoWidget
 
     top = app.screen
     out = []
     for screen in app.screen_stack:
-        for widget in screen.query("#table-image"):
+        for widget in screen.query(IMAGES):
             png = getattr(widget, "png", None)
             if not png or not widget.display:
                 continue
@@ -440,6 +444,8 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
     app.system_clipboard = False  # Recording never reads or writes the real clipboard
     if scene.get("images"):
         app.images = scene["images"]  # (As the terminal said; an older viewer ignores it)
+    if scene.get("rules"):
+        app.rules_file = str(workdir / scene["rules"])  # (As `--rules`; an older one ignores it)
     # Nor opens a browser: `B` starts the HTML view, and a `browser` step shoots its page
     app.open_browser = lambda url: True
     pngs: dict[str, int] = {}
@@ -464,7 +470,7 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                         "lines": [row_line(row, bg) for row in cells],
                     }
                 )
-                if pngs or app.screen_stack[0].query("#table-image"):
+                if pngs or app.screen_stack[0].query(IMAGES):
                     shots[-1]["images"] = _images(app, pngs)
                 return cells
 

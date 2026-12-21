@@ -1,4 +1,5 @@
-"""Images in the viewer: the table panel's table as a PNG, in a terminal that shows images.
+"""Images in the viewer: the table panel's table, and the rules panel's report, as PNGs, in
+a terminal that shows images.
 
 Whether the terminal shows them, and how, is asked before the viewer starts (`probe`):
 once it runs, Textual reads the terminal's replies as keys. It's Sixel (iTerm2, WezTerm,
@@ -99,3 +100,26 @@ def image_widget(mode: str, png: bytes, **kwargs: Any) -> Widget:
     widget = kind(image, **kwargs)
     widget.png = png  # (For the demo recorder, which shows the PNG itself)
     return widget
+
+
+def show_png(parent: Widget, png: bytes | None, room: int, image_id: str) -> None:
+    """Show `png` in `parent`, in the image widget `image_id` (mounted, last, the first
+    time), to fit in `room` columns; or hide it, with no `png` or no `room`."""
+    from ...core.renderers import png_size
+
+    found = parent.query(f"#{image_id}")
+    image = found.first() if found else None
+    if not room or png is None:
+        if image is not None:
+            image.display = False
+        return
+    if image is None:
+        image = image_widget(parent.app.images, png, id=image_id)
+        parent.mount(image)
+    elif image.png is not png:
+        from PIL import Image
+
+        image.image = Image.open(io.BytesIO(png))
+        image.png = png
+    image.styles.width, image.styles.height = fit(*png_size(png), room)
+    image.display = True

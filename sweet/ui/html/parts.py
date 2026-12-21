@@ -1,4 +1,5 @@
-"""The HTML view's parts: the bar, the grid, the steps, and the table, as HTML fragments.
+"""The HTML view's parts: the bar, the grid, the steps, the rules, and the table, as HTML
+fragments.
 
 Each is made from what the session says (its `screen`, the sheet's view and steps) and
 sent to the page whole, in place of the one before. Every value is escaped here: the page
@@ -9,7 +10,10 @@ puts a part in its place as it comes.
 - **grid**: the rows on the viewer's screen and the ones after, with the cursor, the
   selection, agents' highlights, and a preview's changes, as the viewer shows them.
 - **steps**: the sheet's steps, its table steps, and the proposals waiting, each data
-  proposal with its diff.
+  proposal with its diff, and what it does to the sheet's rules.
+- **rules**: the data quality rules the sheet is checked against, as their Pointblank
+  report, as the rules panel shows them (as a preview leaves the data, with what its change
+  does to them).
 - **table**: the table the table steps make, as Great Tables' HTML, as the table panel
   shows it (as of a table step, or with one proposed).
 """
@@ -353,6 +357,9 @@ class Shown:
     sample: pl.DataFrame | None = None  # Rows the diff changes (a few)
     error: str = ""
     note: str = ""  # The proposer's
+    #: What it does to the sheet's rules: a line for each it changes, and how ("bad",
+    #: "warn", or "good")
+    rules: list[tuple[str, str]] = field(default_factory=list)
 
 
 def sample_rows(diff: TableDiff, rows: int) -> pl.DataFrame | None:
@@ -452,8 +459,17 @@ def _proposal(number: str, shown: Shown, previewing: bool) -> str:
         parts.append(f'<p class="effect">{escape(effect[:1].upper() + effect[1:])}</p>')
         if shown.sample is not None and shown.sample.height:
             parts.append(_diff_table(shown.diff, shown.sample))
+    parts.append(_rule_changes(shown.rules))
     parts.append("</div>")
     return "".join(parts)
+
+
+def _rule_changes(changes: list[tuple[str, str]]) -> str:
+    """What a change does to the sheet's rules, a line for each it changes ("" for none)."""
+    if not changes:
+        return ""
+    lines = "".join(f'<li class="rule {_attr(kind)}">{escape(text)}</li>' for text, kind in changes)
+    return f'<ul class="rules">{lines}</ul>'
 
 
 def steps(
@@ -523,3 +539,28 @@ def table(title: str, html: str = "", *, error: str = "", note: str = "") -> str
     body = f'<div class="gt-card">{html}</div>' if html else problem(error)
     hint = f'<p class="hint">{escape(note)}</p>' if note else ""
     return f'<div class="panel"><h2>{escape(title)}</h2>{body}{hint}</div>'
+
+
+# -----------------------------------------------------------------------------
+# The rules
+# -----------------------------------------------------------------------------
+
+
+def rules(
+    title: str,
+    html: str = "",
+    *,
+    changes: list[tuple[str, str]] | None = None,
+    error: str = "",
+    note: str = "",
+) -> str:
+    """The rules part: what the change previewed does to the rules (`changes`, as in
+    `Shown.rules`; None with no change previewed), over `html` (their Pointblank report's,
+    a GT table's), or why there's no report."""
+    out = [f'<div class="panel"><h2>{escape(title)}</h2>']
+    if changes is not None:
+        out.append('<p class="effect">The change previewed</p>')
+        out.append(_rule_changes(changes) or '<p class="hint">changes none of them</p>')
+    out.append(f'<div class="gt-card">{html}</div>' if html else problem(error))
+    out.append(f'<p class="hint">{escape(note)}</p>' if note else "")
+    return "".join(out) + "</div>"

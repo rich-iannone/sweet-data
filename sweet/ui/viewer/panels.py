@@ -3,7 +3,6 @@ prompts, and confirmations."""
 
 from __future__ import annotations
 
-import io
 import math
 from typing import Any
 
@@ -316,28 +315,10 @@ class TablePanel(VerticalScroll):
 
     def _show_image(self, room: int) -> None:
         """Show the PNG, to fit in `room` columns, in place of the text (0: the text)."""
-        from ...core.renderers import png_size
-        from .images import fit, image_widget
+        from .images import show_png
 
-        text = self.query_one("#table-text", Static)
-        found = self.query("#table-image")
-        image = found.first() if found else None
-        text.display = not room
-        if not room or self._png is None:
-            if image is not None:
-                image.display = False
-            return
-        if image is None:
-            image = image_widget(self.app.images, self._png, id="table-image")
-            self.mount(image)
-        elif image.png is not self._png:
-            from PIL import Image
-
-            image.image = Image.open(io.BytesIO(self._png))
-            image.png = self._png
-        columns, rows = fit(*png_size(self._png), room)
-        image.styles.width, image.styles.height = columns, rows
-        image.display = True
+        self.query_one("#table-text", Static).display = not room
+        show_png(self, self._png, room, "table-image")
 
     def on_resize(self) -> None:
         if self._table is not None and self.scrollable_content_region.width != self._room:

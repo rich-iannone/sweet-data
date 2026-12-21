@@ -48,7 +48,8 @@ def write_files(script: dict[str, Any], script_path: Path, workdir: Path) -> Non
         spec.loader.exec_module(module)
         builders = module.FILES
     for scene in script["scenes"]:
-        for name in [*scene.get("open", []), *scene.get("files", [])]:
+        rules = [scene["rules"]] if scene.get("rules") else []
+        for name in [*scene.get("open", []), *scene.get("files", []), *rules]:
             target = workdir / name
             if target.exists():
                 continue

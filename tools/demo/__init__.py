@@ -20,9 +20,11 @@ Script keys:
       setup: keys           keys pressed before recording starts
       intro: seconds        how long the first screen shows (default 1.5)
       key_gap: seconds      time between the keys of a step (default 0.45)
-      images: halfcell      the viewer shows images (the table panel's table as a PNG): the
-                            recorder draws them in half cells, and stills and the player
-                            show the PNG over them, as a terminal that shows images does
+      images: halfcell      the viewer shows images (the table panel's table, or the rules
+                            panel's report, as a PNG): the recorder draws them in half
+                            cells, and stills and the player show the PNG over them, as a
+                            terminal that shows images does
+      rules: name           a rules file to check the files opened against (`--rules`)
       compare: true         also record from `base`
       steps[]:
         press: keys         key names, space-separated or a list ("right", "ctrl+s", "i")

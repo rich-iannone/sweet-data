@@ -248,6 +248,19 @@ def _read_piped_stdin() -> bytes | None:
     return data if data.strip() else None
 
 
+def _check_rules_file(path: str) -> None:
+    """Raise a usage error if there are no rules to read in the file at `path` (before the
+    viewer starts, rather than in it)."""
+    from .core.rules import load_rules_from_file
+
+    try:
+        found = load_rules_from_file(path)
+    except Exception as e:  # (It isn't YAML, or a rule in it isn't one)
+        raise click.BadParameter(_message(e), param_hint="'--rules'") from e
+    if not found:
+        raise click.BadParameter(f"{path} has no rules", param_hint="'--rules'")
+
+
 def _keep_piped_stdin() -> int | None:
     """For following stdin: keep the pipe open on a new descriptor, reattach the terminal."""
     if sys.stdin.isatty():
@@ -275,6 +288,13 @@ def _keep_piped_stdin() -> int | None:
 @click.option(
     "--follow", "-F", is_flag=True, help="Follow targets live (growing files, or stdin) as rows arrive"
 )
+@click.option(
+    "--rules",
+    "-r",
+    "rules_file",
+    type=click.Path(exists=True, dir_okay=False),
+    help="Check the sheets against data quality rules from a YAML file (V shows them)",
+)
 @click.pass_context
 def main(
     ctx,
@@ -285,6 +305,7 @@ def main(
     no_session: bool,
     mask_pii: bool,
     follow: bool,
+    rules_file: str | None,
 ):
     """Sweet: look at, understand, and reshape data in your terminal.
 
@@ -300,11 +321,14 @@ def main(
         sweet 'logs/2026-*.csv' customers.xlsx
         sweet s3://bucket/events/
         sweet shop.duckdb app.sqlite postgres://user:pass@host/db
+        sweet orders.csv --rules rules.yaml
         cat data.csv | sweet
     """
     # If a subcommand is invoked, don't run the TUI
     if ctx.invoked_subcommand is not None:
         return
+    if rules_file:
+        _check_rules_file(rules_file)
 
     targets = list(ctx.meta.get("sweet_targets", []))
     if file:
@@ -333,6 +357,7 @@ def main(
             mask_pii=mask_pii or os.environ.get("SWEET_MASK_PII", "") not in ("", "0"),
             follow=follow,
             stdin_fd=stdin_fd,
+            rules=rules_file,
         )
     except KeyboardInterrupt:
         click.echo("\nGoodbye!")

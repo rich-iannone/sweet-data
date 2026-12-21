@@ -1,7 +1,7 @@
 """The HTML view's page: hand-written HTML, CSS, and a little JavaScript, with no build step.
 
 The page is a frame for the parts the server sends (`parts.py`): the bar, the grid, the
-steps, and the table. It opens a stream of server-sent events at `/events`, puts each
+steps, the rules, and the table. It opens a stream of server-sent events at `/events`, puts each
 part it's sent in its place, and posts a click on a cell, a column, or a sheet's tab to
 `/goto`. The server's Content-Security-Policy runs `/sweet.js` and nothing else, so a
 script in a cell's value (or in a table) is only text.
@@ -168,6 +168,11 @@ li.later { opacity: .5; }
 .proposal .scroll { margin-top: 6px; max-height: 220px; border-radius: 6px; }
 .proposal table.grid { font-size: 12px; }
 .proposal .grid td { cursor: default; }
+ul.rules { list-style: none; margin: 4px 0 0; padding: 0; font-size: 13px; }
+li.rule { overflow-wrap: anywhere; }
+li.rule.bad { color: var(--removed); }
+li.rule.warn { color: var(--warn); }
+li.rule.good { color: var(--added); }
 .gt-card {
   background: #fff; color: #333; border-radius: 6px; padding: 4px 8px; overflow: auto;
   border: 1px solid var(--line);
@@ -208,8 +213,8 @@ JS = """
       });
     }
     if (update.title) document.title = update.title;
-    const steps = document.getElementById('steps'), table = document.getElementById('table');
-    main.classList.toggle('solo', !steps.innerHTML && !table.innerHTML);
+    const asides = ['steps', 'rules', 'table'].map((id) => document.getElementById(id));
+    main.classList.toggle('solo', asides.every((el) => !el.innerHTML));
     const at = JSON.stringify(update.cursor || null);
     if (at !== cursor) {
       cursor = at;
@@ -293,7 +298,8 @@ def page(token: str) -> str:
 <div id="status" role="status">Connecting to the viewer…</div></div></header>
 <main class="solo">
 <section id="grid"></section>
-<aside><section id="steps"></section><section id="table"></section></aside>
+<aside><section id="steps"></section><section id="rules"></section><section id="table"></section>
+</aside>
 </main>
 </body>
 </html>

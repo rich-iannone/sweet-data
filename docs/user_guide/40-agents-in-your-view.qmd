@@ -108,7 +108,10 @@ What an agent may do depends on its mode, which you set. `M` cycles through them
 | auto | Make steps itself, and undo, redo, and change them, as you would |
 
 In auto mode, each of the agent's steps still shows in the steps panel, with the agent's name
-beside it, and `u` undoes it. An agent can lower its own mode but never raise it.
+beside it, and `u` undoes it. A step that would break one of the sheet's data quality rules (an
+error rule: see [Checks and comparisons](33-checks.qmd#rules-in-the-viewer)) doesn't apply,
+though: it waits for you as a proposal (see [Proposals](41-proposals.qmd#rules)). An agent can
+lower its own mode but never raise it.
 
 `Ctrl+X` stops every agent at once: they drop to read-only, any demonstration ends, and their
 highlights are cleared.

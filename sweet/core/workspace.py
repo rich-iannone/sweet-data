@@ -21,6 +21,7 @@ import polars as pl
 
 from .journal import Journal
 from .pipeline import Pipeline
+from .rules import Rule, RuleChange, Violation
 from .steps import NotExportable, Step, StepError, frame_schema
 from .table_steps import TableStep, any_step, check_step, check_table
 from .transforms import TransformStep, compute_dataframe_hash, generate_polars_code
@@ -127,6 +128,9 @@ class Proposal:
             made it fail; `reason` says how).
         reason: Why it was dropped.
         decided_by: Who accepted or rejected it, or whose change dropped it.
+        guard: What it does to its sheet's rules (`Workspace.set_rules`), on top of the
+            proposals before it: the rules it breaks, makes worse or better, or fixes. None
+            for a sheet without rules, or a table step.
     """
 
     id: str
@@ -137,6 +141,7 @@ class Proposal:
     status: str = "pending"
     reason: str = ""
     decided_by: str = ""
+    guard: list[RuleChange] | None = None
 
 
 class Workspace:
@@ -170,6 +175,7 @@ class Workspace:
         self._live: dict[str, Any] = {}  # sheet -> LiveTable (for streaming sheets)
         self._streams: dict[str, Any] = {}  # sheet -> StreamSource
         self._databases: dict[str, Any] = {}  # database path or URI -> Database
+        self._rules: dict[str, tuple[list[Rule], str | None]] = {}  # sheet -> rules, from
 
     # -------------------------------------------------------------------------
     # Properties
@@ -726,6 +732,8 @@ class Workspace:
         self._workbook.set_current_sheet(name)
         if sheet.name in self._sources:
             self._sources[name] = dict(self._sources[sheet.name])
+        if sheet.name in self._rules:  # (A branch is checked against its sheet's rules)
+            self._rules[name] = self._rules[sheet.name]
         self._record_operation(
             kind=OperationKind.BRANCH, sheet=name, metadata={"from_sheet": sheet.name, "at_step": index}
         )
@@ -868,6 +876,8 @@ class Workspace:
             author=author,
             created=datetime.now(timezone.utc),
         )
+        if sheet.name in self._rules and isinstance(step, Step):
+            proposal.guard = self.guard(step, sheet_name=sheet.name)
         self._proposals[proposal.id] = proposal
         self._audit("propose", sheet.name, {"proposal": proposal.id, "step": step.to_dict()}, author=author)
         return proposal
@@ -1526,6 +1536,8 @@ class Workspace:
         self._workbook.set_current_sheet(name)
         if from_sheet in self._sources:
             self._sources[name] = dict(self._sources[from_sheet])
+        if from_sheet in self._rules:  # (A branch is checked against its sheet's rules)
+            self._rules[name] = self._rules[from_sheet]
 
         self._record_operation(
             kind=OperationKind.BRANCH,
@@ -3740,6 +3752,179 @@ class Workspace:
         result = validate(self.df, parsed)
         return result.to_dict()
 
+    #: The rows of a lazy sheet its rules check: its first
+    RULE_ROWS = 100_000
+
+    def set_rules(
+        self,
+        rules: list | dict | str | Path | None,
+        *,
+        sheet_name: str | None = None,
+        author: str = "human",
+    ) -> "Workspace":
+        """Check a sheet (default: active) against data quality rules from now on (see
+        `rules.parse_rules`), or stop, with None. A branch of it is checked against them too.
+
+        Each pending proposal on it then says what it would do to them (`Proposal.guard`),
+        and so does `guard` for any step; `check_rules` checks them on the data, and
+        `rule_report` makes their Pointblank report.
+
+        Args:
+            rules: A rules file's path, its rules (a list of rule dicts or `Rule`s, or a dict
+                with a `rules` key), or None.
+
+        Raises:
+            ValueError: If the rules can't be read.
+        """
+        from .rules import load_rules_from_file, parse_rules
+
+        sheet = self._sheet(sheet_name)
+        if rules is None:
+            self._rules.pop(sheet.name, None)
+            parsed, source = [], None
+        elif isinstance(rules, (str, Path)):
+            try:
+                parsed, source = load_rules_from_file(rules), str(rules)
+            except Exception as e:  # (A file that isn't there, isn't YAML, or has no rules)
+                why = e.strerror if isinstance(e, OSError) and e.strerror else str(e).strip()
+                why = why.splitlines()[0] if why else type(e).__name__
+                raise ValueError(f"Can't read the rules in {rules}: {why}") from e
+        elif isinstance(rules, list) and all(isinstance(r, Rule) for r in rules):
+            parsed, source = list(rules), None
+        else:
+            parsed, source = parse_rules(rules), None
+        if rules is not None:
+            self._rules[sheet.name] = (parsed, source)
+        self._guard_pending(sheet.name)
+        payload = {"rules": [r.name for r in parsed], "source": source}
+        self._audit("rules", sheet.name, payload, author=author)
+        return self
+
+    def rules(self, sheet_name: str | None = None) -> list[Rule]:
+        """The rules a sheet (default: active) is checked against (see `set_rules`)."""
+        return list(self._rules.get(self._sheet(sheet_name).name, ([], None))[0])
+
+    def rules_source(self, sheet_name: str | None = None) -> str | None:
+        """The file a sheet's rules are from (None for rules given as data, or none)."""
+        return self._rules.get(self._sheet(sheet_name).name, ([], None))[1]
+
+    def check_rules(
+        self, sheet_name: str | None = None, *, frame: Any = None
+    ) -> list[Violation | None]:
+        """Check a sheet's rules (see `set_rules`) on its data: each rule's `Violation`, or
+        None for a rule that holds, in the rules' order. A lazy sheet's rules check its first
+        `RULE_ROWS` rows.
+
+        Args:
+            frame: The data to check in the sheet's place: as a preview would leave it, say.
+        """
+        from .rules import check
+
+        sheet = self._sheet(sheet_name)
+        rules = self.rules(sheet.name)
+        if not rules:
+            return []
+        return check(self._rule_frame(sheet, sheet.frame if frame is None else frame), rules)
+
+    def guard(
+        self,
+        step: Step | dict[str, Any],
+        *,
+        sheet_name: str | None = None,
+        stacked: bool = True,
+    ) -> list[RuleChange]:
+        """What `step` would do to a sheet's rules (see `set_rules`): each rule it would
+        break, make worse or better, or fix. On the sheet's data with its pending proposals
+        applied, as a new proposal would apply, unless not `stacked`. Empty for a sheet
+        without rules, or a table step.
+
+        Raises:
+            StepError: If the step fails on the data.
+        """
+        if isinstance(step, dict):
+            step = any_step(step)
+        sheet = self._sheet(sheet_name)
+        if not self.rules(sheet.name) or isinstance(step, TableStep):
+            return []
+        frame = self.stacked_frame(sheet.name) if stacked else sheet.frame
+        return self.rule_changes(step.apply(frame.lazy()), sheet_name=sheet.name, before=frame)
+
+    def rule_changes(
+        self, after: Any, *, sheet_name: str | None = None, before: Any = None
+    ) -> list[RuleChange]:
+        """What a change that leaves a sheet's data as `after` does to its rules (see
+        `set_rules`), from `before` (default: its data now): as `guard` says for a step.
+        Empty for a sheet without rules."""
+        from .rules import check, compare
+
+        sheet = self._sheet(sheet_name)
+        rules = self.rules(sheet.name)
+        if not rules:
+            return []
+        old = check(self._rule_frame(sheet, sheet.frame if before is None else before), rules)
+        return compare(rules, old, check(self._rule_frame(sheet, after), rules))
+
+    def rule_report(
+        self, sheet_name: str | None = None, *, frame: Any = None, title: str = "Rules"
+    ) -> Any:
+        """A sheet's rules (see `set_rules`), checked on its data (or `frame`, as in
+        `check_rules`), as a Pointblank report: a Great Tables table, a row for each rule.
+
+        Raises:
+            ValueError: If the sheet has no rules.
+        """
+        from .rule_report import report
+
+        sheet = self._sheet(sheet_name)
+        rules = self.rules(sheet.name)
+        if not rules:
+            raise ValueError(f"Sheet '{sheet.name}' has no rules: see set_rules")
+        source = self.rules_source(sheet.name)
+        df = self._rule_frame(sheet, sheet.frame if frame is None else frame)
+        label = f"Rules from {Path(source).name}" if source else None
+        return report(df, rules, title=title, name=sheet.name, label=label)
+
+    def _rule_frame(self, sheet: Sheet, frame: Any) -> pl.DataFrame:
+        """`frame` (`sheet`'s data, or as a step leaves it) as its rules check it: collected,
+        without Sweet's own columns, and to its first `RULE_ROWS` rows for a lazy sheet."""
+        lf = frame.lazy()
+        names = [c for c in lf.collect_schema().names() if not c.startswith("__sweet_")]
+        if sheet.is_lazy:
+            return lf.select(names).head(self.RULE_ROWS).collect(engine="streaming")
+        if isinstance(frame, pl.DataFrame):
+            return frame.select(names)
+        return lf.select(names).collect()
+
+    def _guard_pending(self, sheet_name: str) -> None:
+        """Work out again what each of a sheet's pending proposals does to its rules, in
+        order (each on top of the ones before it). A proposal that fails has no guard (a
+        recheck drops it), and the ones after it apply without it."""
+        from .rules import check, compare
+
+        pending = [p for p in self._proposals.values() if p.sheet == sheet_name]
+        sheet = self._workbook.sheets.get(sheet_name)
+        rules = self._rules.get(sheet_name, ([], None))[0]
+        if not pending:
+            return
+        if not rules or sheet is None or not sheet.has_data():
+            for proposal in pending:
+                proposal.guard = None
+            return
+        frame = sheet.frame.lazy()
+        before = check(self._rule_frame(sheet, frame), rules)
+        for proposal in pending:
+            if isinstance(proposal.step, TableStep):
+                proposal.guard = None
+                continue
+            try:
+                after_frame = proposal.step.apply(frame).lazy()
+                after = check(self._rule_frame(sheet, after_frame), rules)
+            except Exception:
+                proposal.guard = None
+                continue
+            proposal.guard = compare(rules, before, after)
+            frame, before = after_frame, after
+
     # -------------------------------------------------------------------------
     # Recipes
     # -------------------------------------------------------------------------
@@ -3890,6 +4075,8 @@ class Workspace:
         self, action: str, sheet: str, payload: dict[str, Any], *, author: str = "human"
     ) -> None:
         self.audit.append(action, sheet=sheet, author=author, payload=payload)
+        if action in self._RECHECK and sheet in self._rules:  # (Before listeners hear of it)
+            self._guard_pending(sheet)
         self._emit(action, {"sheet": sheet, "author": author, **payload})
         if action in self._RECHECK and any(p.sheet == sheet for p in self._proposals.values()):
             self._recheck(sheet, author)

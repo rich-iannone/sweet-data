@@ -32,7 +32,9 @@ class Rule:
 
 @dataclass
 class Violation:
-    """A single rule violation."""
+    """A single rule violation. (`failing_rows` is 0 for a rule that fails for the table as
+    a whole: a column's type, a column that isn't there, or a rule that can't be checked,
+    which `checked` says.)"""
 
     rule_name: str
     severity: str
@@ -40,6 +42,7 @@ class Violation:
     column: str | None = None
     failing_rows: int = 0
     sample_values: list = field(default_factory=list)
+    checked: bool = True
 
     def to_dict(self) -> dict:
         return {
@@ -170,18 +173,114 @@ def validate(df: pl.DataFrame, rules: list[Rule]) -> ValidationResult:
     ValidationResult
         Aggregated validation results with any violations.
     """
-    result = ValidationResult(rules_checked=len(rules))
-    passed = 0
+    violations = check(df, rules)
+    return ValidationResult(
+        violations=[v for v in violations if v is not None],
+        rules_checked=len(rules),
+        rules_passed=sum(v is None for v in violations),
+    )
 
-    for rule in rules:
-        violation = _evaluate_rule(df, rule)
-        if violation is None:
-            passed += 1
+
+def check(df: pl.DataFrame, rules: list[Rule]) -> list[Violation | None]:
+    """Each rule's violation on `df`, or None for a rule that holds, in the rules' order."""
+    return [_evaluate_rule(df, rule) for rule in rules]
+
+
+# ---------------------------------------------------------------------------
+# What a step does to the rules
+# ---------------------------------------------------------------------------
+
+#: How a step can change a rule, and the mark each shows with
+CHANGES = {"breaks": "✗", "worse": "✗", "better": "↑", "fixes": "✓"}
+
+
+@dataclass
+class RuleChange:
+    """What a step does to a rule: it `breaks` it (it held, and fails after), makes it
+    `worse` (more rows fail, or it can't be checked after) or `better`, or `fixes` it (it
+    failed, and holds after).
+
+    Attributes:
+        rule: The rule.
+        change: "breaks", "worse", "better", or "fixes".
+        severity: The rule's severity (error, for a rule that can't be checked).
+        before: The rows failing it before the step (0 for a failure of the whole table).
+        after: The rows failing it after.
+        message: What fails: after the step, or before it, for a fix.
+    """
+
+    rule: Rule
+    change: str
+    severity: str
+    before: int
+    after: int
+    message: str
+
+    @property
+    def harms(self) -> bool:
+        """Whether the step makes the rule fail where it held, or fail more."""
+        return self.change in ("breaks", "worse")
+
+    @property
+    def blocks(self) -> bool:
+        """Whether it harms an error rule: then the step waits for the person to accept it,
+        and the viewer asks before it applies."""
+        return self.harms and self.severity == "error"
+
+    def text(self) -> str:
+        """One line, like "✗ breaks revenue positive (error): 3 rows fail"."""
+        if self.change == "fixes":
+            what = f"{self.before:,} → 0 rows" if self.before else "now holds"
+        elif not self.after:  # (A failure of the whole table, which its message says)
+            what = self.message
+        elif self.change == "breaks" or not self.before:
+            what = "1 row fails" if self.after == 1 else f"{self.after:,} rows fail"
         else:
-            result.violations.append(violation)
+            what = f"{self.before:,} → {self.after:,} rows"
+        return f"{CHANGES[self.change]} {self.change} {self.rule.name} ({self.severity}): {what}"
 
-    result.rules_passed = passed
-    return result
+    def to_dict(self) -> dict:
+        return {
+            "rule": self.rule.name,
+            "change": self.change,
+            "severity": self.severity,
+            "failing_rows": [self.before, self.after],
+            "message": self.message,
+        }
+
+
+def compare(
+    rules: list[Rule], before: list[Violation | None], after: list[Violation | None]
+) -> list[RuleChange]:
+    """What changed between two `check`s of the same rules (before and after a step), rule by
+    rule. A rule that fails for the whole table (its column's type, say) counts as failing
+    more than any number of rows."""
+    changes = []
+    for rule, old, new in zip(rules, before, after):
+        if old is None and new is None:
+            continue
+        if old is None:
+            change = "breaks"
+        elif new is None:
+            change = "fixes"
+        elif bool(old.failing_rows) != bool(new.failing_rows):
+            change = "worse" if not new.failing_rows else "better"
+        elif new.failing_rows != old.failing_rows:
+            change = "worse" if new.failing_rows > old.failing_rows else "better"
+        else:
+            continue
+        shown = new if new is not None else old
+        changes.append(
+            RuleChange(
+                rule=rule,
+                change=change,
+                severity=shown.severity,
+                before=old.failing_rows if old else 0,
+                after=new.failing_rows if new else 0,
+                message=shown.message,
+            )
+        )
+    return changes
 
 
 class _Unreadable(Exception):
@@ -202,6 +301,7 @@ def _evaluate_rule(df: pl.DataFrame, rule: Rule) -> Violation | None:
             severity="error",
             message=f"Can't be checked: {e}",
             column=rule.column,
+            checked=False,
         )
 
 
@@ -222,28 +322,36 @@ def _run_check(df: pl.DataFrame, rule: Rule) -> Violation | None:
             column=rule.column,
         )
 
-    # Dispatch to the appropriate check handler
+    return _CHECKS[kind_of(check)](df, rule)
+
+
+def kind_of(check: str) -> str:
+    """The kind of check a rule's `check` is: not_null, unique, regex, in, type,
+    max_null_pct, length, comparison, between, or (for any other) expression, a SQL
+    condition on the table's columns, such as "revenue > 0 and region != ''"."""
+    check = check.strip()
     if check.startswith("not_null") or check == "required":
-        return _check_not_null(df, rule)
-    elif check.startswith("unique"):
-        return _check_unique(df, rule)
-    elif check.startswith("regex("):
-        return _check_regex(df, rule)
-    elif check.startswith("in(") or check.startswith("in ["):
-        return _check_in_set(df, rule)
-    elif check.startswith("type("):
-        return _check_type(df, rule)
-    elif check.startswith("max_null_pct("):
-        return _check_max_null_pct(df, rule)
-    elif check.startswith("min_length(") or check.startswith("max_length("):
-        return _check_length(df, rule)
-    elif _is_comparison(check):
-        return _check_comparison(df, rule)
-    elif check.startswith("between("):
-        return _check_between(df, rule)
-    else:
-        # A SQL condition on the table's columns, such as "revenue > 0 and region != ''"
-        return _check_expression(df, rule)
+        return "not_null"
+    for start, kind in _STARTS:
+        if check.startswith(start):
+            return kind
+    if _is_comparison(check):
+        return "comparison"
+    if check.startswith("between("):
+        return "between"
+    return "expression"
+
+
+_STARTS = (
+    ("unique", "unique"),
+    ("regex(", "regex"),
+    ("in(", "in"),
+    ("in [", "in"),
+    ("type(", "type"),
+    ("max_null_pct(", "max_null_pct"),
+    ("min_length(", "length"),
+    ("max_length(", "length"),
+)
 
 
 def _column(rule: Rule, what: str) -> str:
@@ -305,12 +413,7 @@ def _check_unique(df: pl.DataFrame, rule: Rule) -> Violation | None:
 def _check_regex(df: pl.DataFrame, rule: Rule) -> Violation | None:
     """Check that column values match a regex pattern: `regex("^[A-Z]")`, or unquoted."""
     column = _text_column(df, rule, "regex")
-    m = re.fullmatch(r"regex\((.*)\)", rule.check.strip(), flags=re.DOTALL)
-    pattern = m.group(1).strip() if m else ""
-    if len(pattern) >= 2 and pattern[0] == pattern[-1] and pattern[0] in "'\"":
-        pattern = pattern[1:-1]
-    if not pattern:
-        raise _Unreadable('write the pattern in it, as regex("^[A-Z]")')
+    pattern = _pattern(rule)
 
     col = df[column].drop_nulls()
     if len(col) == 0:
@@ -334,15 +437,28 @@ def _check_regex(df: pl.DataFrame, rule: Rule) -> Violation | None:
     )
 
 
-def _check_in_set(df: pl.DataFrame, rule: Rule) -> Violation | None:
-    """Check that column values are in an allowed set."""
-    column = _column(rule, "in")
-    # Extract values from in(...) or in [...]
+def _pattern(rule: Rule) -> str:
+    m = re.fullmatch(r"regex\((.*)\)", rule.check.strip(), flags=re.DOTALL)
+    pattern = m.group(1).strip() if m else ""
+    if len(pattern) >= 2 and pattern[0] == pattern[-1] and pattern[0] in "'\"":
+        pattern = pattern[1:-1]
+    if not pattern:
+        raise _Unreadable('write the pattern in it, as regex("^[A-Z]")')
+    return pattern
+
+
+def _allowed(rule: Rule) -> set[str]:
+    """The values an `in(...)` (or `in [...]`) check allows, as text."""
     m = re.fullmatch(r"in\s*[\(\[]\s*(.+?)\s*[\)\]]", rule.check.strip())
     if not m:
         raise _Unreadable("write the values in it, as in(North, South)")
-    raw_vals = m.group(1)
-    allowed = {v.strip().strip("'\"") for v in raw_vals.split(",")}
+    return {v.strip().strip("'\"") for v in m.group(1).split(",")}
+
+
+def _check_in_set(df: pl.DataFrame, rule: Rule) -> Violation | None:
+    """Check that column values are in an allowed set."""
+    column = _column(rule, "in")
+    allowed = _allowed(rule)
 
     col = df[column].drop_nulls()
     if len(col) == 0:
@@ -426,10 +542,7 @@ def _check_type(df: pl.DataFrame, rule: Rule) -> Violation | None:
 def _check_max_null_pct(df: pl.DataFrame, rule: Rule) -> Violation | None:
     """Check that null percentage doesn't exceed threshold."""
     column = _column(rule, "max_null_pct")
-    m = re.fullmatch(r"max_null_pct\(\s*([\d.]+)\s*\)", rule.check.strip())
-    if not m:
-        raise _Unreadable("write the percentage in it, as max_null_pct(5)")
-    max_pct = float(m.group(1))
+    max_pct = _max_pct(rule)
 
     total = len(df)
     if total == 0:
@@ -437,7 +550,7 @@ def _check_max_null_pct(df: pl.DataFrame, rule: Rule) -> Violation | None:
     null_count = df[column].null_count()
     null_pct = (null_count / total) * 100
 
-    if null_pct <= max_pct:
+    if not too_many_nulls(null_count, total, max_pct):
         return None
 
     return Violation(
@@ -449,16 +562,34 @@ def _check_max_null_pct(df: pl.DataFrame, rule: Rule) -> Violation | None:
     )
 
 
-def _check_length(df: pl.DataFrame, rule: Rule) -> Violation | None:
-    """Check string min/max length."""
+def _max_pct(rule: Rule) -> float:
+    m = re.fullmatch(r"max_null_pct\(\s*(\d+(?:\.\d*)?|\.\d+)\s*\)", rule.check.strip())
+    if not m:
+        raise _Unreadable("write the percentage in it, as max_null_pct(5)")
+    return float(m.group(1))
+
+
+def too_many_nulls(nulls: int, rows: int, max_pct: float) -> bool:
+    """Whether `nulls` of `rows` is more than `max_pct` percent of them."""
+    return rows > 0 and (nulls / rows) * 100 > max_pct
+
+
+def _length(rule: Rule) -> tuple[str, bool, int]:
+    """A length check's name (min_length or max_length), whether it's the shortest a value
+    can be, and its length."""
     check = rule.check.strip()
     what = check.split("(", 1)[0]
-    column = _text_column(df, rule, what)
     m = re.fullmatch(r"(min|max)_length\(\s*(\d+)\s*\)", check)
     if not m:
         raise _Unreadable(f"write the length in it, as {what}(3)")
-    shortest = m.group(1) == "min"
-    limit = int(m.group(2))
+    return what, m.group(1) == "min", int(m.group(2))
+
+
+def _check_length(df: pl.DataFrame, rule: Rule) -> Violation | None:
+    """Check string min/max length."""
+    what = rule.check.strip().split("(", 1)[0]
+    column = _text_column(df, rule, what)
+    what, shortest, limit = _length(rule)
 
     col = df[column].drop_nulls()
     if len(col) == 0:
@@ -487,35 +618,46 @@ def _is_comparison(check: str) -> bool:
     return bool(_COMPARISON_RE.match(check.strip()))
 
 
+#: Each comparison, by its operator: the rows that fail it, and the one Pointblank checks
+#: it with (the rows that pass)
+COMPARISONS = {
+    ">": (lambda c, v: c <= v, "gt"),
+    ">=": (lambda c, v: c < v, "ge"),
+    "<": (lambda c, v: c >= v, "lt"),
+    "<=": (lambda c, v: c > v, "le"),
+    "==": (lambda c, v: c != v, "eq"),
+    "=": (lambda c, v: c != v, "eq"),
+    "!=": (lambda c, v: c == v, "ne"),
+    "<>": (lambda c, v: c == v, "ne"),
+}
+
+
+def _comparison(rule: Rule) -> tuple[str, str, int | float | str]:
+    """A comparison check's operator, its value as written, and the value."""
+    m = _COMPARISON_RE.match(rule.check.strip())
+    op, raw_val = m.group(1), m.group(2).strip()
+    if op not in COMPARISONS:
+        raise _Unreadable(f"{op!r} isn't a comparison: use >, >=, <, <=, ==, or !=")
+    return op, raw_val, _parse_check_value(raw_val)
+
+
+def comparison_fails(rule: Rule) -> pl.Expr:
+    """A comparison check's rows that fail it, as a Polars expression (null for a null)."""
+    op, _, val = _comparison(rule)
+    return COMPARISONS[op][0](pl.col(_column(rule, "a comparison")), val)
+
+
 def _check_comparison(df: pl.DataFrame, rule: Rule) -> Violation | None:
     """Check a comparison rule (e.g., "> 0", "<= 100", "!= 0")."""
     column = _column(rule, "a comparison")
-    m = _COMPARISON_RE.match(rule.check.strip())
-    op = m.group(1)
-    raw_val = m.group(2).strip()
-
-    # Parse the value
-    val = _parse_check_value(raw_val)
-    # The rows that fail it
-    failing_when = {
-        ">": lambda c: c <= val,
-        ">=": lambda c: c < val,
-        "<": lambda c: c >= val,
-        "<=": lambda c: c > val,
-        "==": lambda c: c != val,
-        "=": lambda c: c != val,
-        "!=": lambda c: c == val,
-        "<>": lambda c: c == val,
-    }.get(op)
-    if failing_when is None:
-        raise _Unreadable(f"{op!r} isn't a comparison: use >, >=, <, <=, ==, or !=")
+    _, raw_val, _ = _comparison(rule)
 
     col = df[column].drop_nulls()
     if len(col) == 0:
         return None
 
     try:
-        failing = df.filter(failing_when(pl.col(column)))
+        failing = df.filter(comparison_fails(rule))
     except pl.exceptions.PolarsError as e:
         raise _Unreadable(
             f"'{column}' is {df[column].dtype}, and can't be compared with {raw_val}"
@@ -538,24 +680,31 @@ def _check_comparison(df: pl.DataFrame, rule: Rule) -> Violation | None:
     )
 
 
-def _check_between(df: pl.DataFrame, rule: Rule) -> Violation | None:
-    """Check that values are between two bounds."""
-    column = _column(rule, "between")
+def _bounds(rule: Rule) -> tuple[int | float | str, int | float | str]:
     m = re.fullmatch(r"between\(\s*(.+?)\s*,\s*(.+?)\s*\)", rule.check.strip())
     if not m:
         raise _Unreadable("write the bounds in it, as between(0, 100)")
+    return _parse_check_value(m.group(1).strip()), _parse_check_value(m.group(2).strip())
 
-    low = _parse_check_value(m.group(1).strip())
-    high = _parse_check_value(m.group(2).strip())
+
+def between_fails(rule: Rule) -> pl.Expr:
+    """A between check's rows that fail it, as a Polars expression (null for a null)."""
+    low, high = _bounds(rule)
+    column = pl.col(_column(rule, "between"))
+    return (column < low) | (column > high)
+
+
+def _check_between(df: pl.DataFrame, rule: Rule) -> Violation | None:
+    """Check that values are between two bounds."""
+    column = _column(rule, "between")
+    low, high = _bounds(rule)
 
     col = df[column].drop_nulls()
     if len(col) == 0:
         return None
 
     try:
-        failing = df.filter(
-            (pl.col(column) < low) | (pl.col(column) > high)
-        ).filter(pl.col(column).is_not_null())
+        failing = df.filter(between_fails(rule)).filter(pl.col(column).is_not_null())
     except pl.exceptions.PolarsError as e:
         raise _Unreadable(
             f"'{column}' is {df[column].dtype}, and can't be compared with {low} and {high}"
@@ -587,6 +736,7 @@ def _check_expression(df: pl.DataFrame, rule: Rule) -> Violation | None:
             severity="error",
             message=f"Unsafe expression in rule '{rule.name}': {check}",
             column=rule.column,
+            checked=False,
         )
     from .steps import sql_expr
 
@@ -614,6 +764,20 @@ def _check_expression(df: pl.DataFrame, rule: Rule) -> Violation | None:
         failing_rows=failing.height,
         sample_values=samples,
     )
+
+
+_CHECKS = {
+    "not_null": _check_not_null,
+    "unique": _check_unique,
+    "regex": _check_regex,
+    "in": _check_in_set,
+    "type": _check_type,
+    "max_null_pct": _check_max_null_pct,
+    "length": _check_length,
+    "comparison": _check_comparison,
+    "between": _check_between,
+    "expression": _check_expression,
+}
 
 
 def _samples(values: pl.Series) -> list:

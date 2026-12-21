@@ -87,6 +87,27 @@ def signups_lesson(path: Path) -> None:
     )
 
 
+def signups_checks(path: Path) -> None:
+    """Data quality rules for `signups`: the sign-ups pasted twice break the first, and the
+    teams named on their first row only, the last."""
+    path.write_text(
+        "rules:\n"
+        "  - name: signup ids are unique\n"
+        "    column: signup_id\n"
+        "    check: unique\n"
+        "  - name: every sign-up has an email\n"
+        "    column: email\n"
+        "    check: not_null\n"
+        "  - name: every sign-up has seats\n"
+        "    column: seats\n"
+        "    check: not_null\n"
+        "  - name: every sign-up has a team\n"
+        "    column: team\n"
+        "    check: not_null\n"
+        "    severity: warning\n"
+    )
+
+
 def cities(path: Path) -> None:
     """Five cities, two with no country."""
     pl.DataFrame(
@@ -305,6 +326,7 @@ FILES = {
     "readings.parquet": readings,
     "signups.parquet": signups,
     "tidy-signups.sweet.yaml": signups_lesson,
+    "checks.yaml": signups_checks,
     "cities.parquet": cities,
     "invoice.csv": invoice,
     "shop.duckdb": shop_duckdb,
