@@ -49,7 +49,7 @@ A sort is a way of looking, not a step: it changes nothing. See
 [Inspector and overview](13-inspector-and-overview.qmd),
 [The HTML view](15-html-view.qmd), and [Find and replace](24-find-and-replace.qmd).
 
-## Frequency and pivot sheets
+## Frequency and pivot sheets, and SQL
 
 ::: {.sw-keys}
 | Key | Does |
@@ -57,10 +57,12 @@ A sort is a way of looking, not a step: it changes nothing. See
 | `#` | A frequency sheet: the column's values (or the selected columns'), and how many rows have each |
 | `W` | The pivot builder, for a pivot sheet: a row for each value of some columns, and a column for each value of another |
 | `f`, `!` | On either sheet: keep, or drop, the rows behind the row (or the cell) in the sheet it came from |
+| `Q` | The SQL editor: a DuckDB query over all the open sheets, as a step of the sheet (if it reads only that one) or a new sheet |
 :::
 
-The sheet you start from stays as it is. See
-[Frequency and pivot sheets](16-frequency-and-pivot-sheets.qmd).
+The sheet you start from stays as it is, unless a query reads only that sheet. See
+[Frequency and pivot sheets](16-frequency-and-pivot-sheets.qmd) and
+[SQL over the sheets](17-sql-over-the-sheets.qmd).
 
 ## Editing
 
