@@ -35,7 +35,7 @@ jobs:
           
       - name: Run linting
         run: |
-          uv run ruff check sweet tests
+          uv run ruff check sweet tests plugins
           
       - name: Run tests with coverage
         run: |
@@ -50,6 +50,38 @@ jobs:
           fail_ci_if_error: false
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
+
+  # The first-party plugins (plugins/*), each its own package, with this Sweet and the libraries
+  # they work with
+  plugins:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      # (With --no-deps: a dev build of Sweet doesn't meet their sweet-data>=0.31 for pip,
+      # though Sweet loads them)
+      - name: Install Sweet, the plugins, and their libraries
+        run: |
+          uv sync --python 3.13
+          uv pip install "greenwood[pl]" "whittaker[pl]" edgecase "glassdelta[pl]" vl-convert-python
+          for plugin in plugins/*/; do uv pip install --no-deps -e "$plugin"; done
+
+      - name: Run each plugin's tests
+        run: |
+          failed=0
+          for plugin in plugins/*/; do
+            .venv/bin/python -m pytest -q "$plugin" || failed=1
+          done
+          exit $failed
 
   release-pypi:
     name: "Release to PyPI"
