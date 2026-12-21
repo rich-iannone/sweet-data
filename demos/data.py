@@ -503,4 +503,5 @@ FILES = {
     "sweet-whittaker": first_party_plugin("sweet-whittaker"),
     "sweet-edgecase": first_party_plugin("sweet-edgecase"),
     "sweet-glassdelta": first_party_plugin("sweet-glassdelta"),
+    "sweet-labs": first_party_plugin("sweet-labs"),
 }
