@@ -130,6 +130,16 @@ ws.sheet_names    # ['fares', 'big']
 ws.switch("fares")
 ```
 
+`derive_sheet` makes a frequency or pivot sheet, as `#` and `W` do in the viewer: a branch with a
+`count` or `pivot` step on the end, made the active sheet. `drill_down` filters the sheet it came
+from to the rows behind some of its rows, as `f` does there (see
+[Frequency and pivot sheets](16-frequency-and-pivot-sheets.qmd)):
+
+```python
+counts = ws.derive_sheet("count tip", sheet_name="fares")   # 'fares_count'
+ws.drill_down(counts, ws.df.head(1).to_dicts())   # fares, filtered to the most common tip
+```
+
 ## Pipelines
 
 `pipeline()` is the active sheet's steps as a pipeline, and `save_pipeline` writes it as a
