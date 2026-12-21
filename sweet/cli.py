@@ -2135,17 +2135,18 @@ def _replay_pipeline(
 ) -> None:
     import time
 
-    from .core.create import is_inline
     from .core.lesson import source_path
     from .core.pipeline import Pipeline
+    from .core.queries import loads_itself
     from .core.sources import is_database, open_source
     from .core.steps import StepError
 
     start = time.perf_counter()
     pipeline = Pipeline.load(pipeline_file)
     source = pipeline.source or {}
-    # (A sheet made in Sweet keeps its data in the pipeline)
-    inline = input_path is None and is_inline(source)
+    # (A sheet made in Sweet keeps its data in the pipeline, and a query's sheet the
+    # pipelines of the sheets it read)
+    inline = input_path is None and loads_itself(source)
     # (A relative path not in the working directory is read beside the pipeline, as a
     # lesson's is)
     target = input_path or source_path(pipeline, pipeline_file)
@@ -2158,7 +2159,7 @@ def _replay_pipeline(
         )
     try:
         if inline:
-            frame, drift = pipeline.load_source(), []
+            frame, drift = pipeline.load_source(beside=pipeline_file), []
         else:
             # A database input is read at the pipeline's table (or query), even a new one
             database = is_database(target)
