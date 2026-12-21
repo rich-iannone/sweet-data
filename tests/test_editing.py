@@ -13,7 +13,7 @@ from polars.testing import assert_frame_equal
 from sweet import Workspace
 from sweet.cli import main
 from sweet.core.pipeline import Pipeline
-from sweet.core.steps import Step
+from sweet.core.steps import Step, StepError
 
 
 @pytest.fixture
@@ -124,6 +124,126 @@ class TestEditing:
         ws.apply_step(Step("filter", {"sql": "amount > 0"}, id="f1"))
         with pytest.raises(ValueError, match="manual edit"):
             ws.toggle_step("f1")
+
+
+@pytest.fixture(params=["eager", "lazy"])
+def sales(request, tmp_path):
+    path = tmp_path / "sales.csv"
+    pl.DataFrame(
+        {
+            "region": ["East", "West", "East", "East", None, "West"],
+            "month": [1, 1, 2, 2, 1, 2],
+            "amount": [10.0, 20.0, 30.0, 40.0, 50.0, 60.0],
+        }
+    ).write_csv(path)
+    return Workspace().read(path, lazy=request.param == "lazy")
+
+
+SUM_BY_MONTH = Step("pivot", {"on": "month", "values": "amount", "agg": "sum"})
+
+
+class TestDerivedSheets:
+    """Frequency and pivot sheets: branches with a `count` or `pivot` step on the end,
+    which filter the sheet they came from."""
+
+    def test_frequency_sheet(self, sales):
+        name = sales.derive_sheet("count region")
+        assert name == "sales_count" and sales.current_sheet_name == name
+        assert sales.df.select("region", "count").rows() == [("East", 3), ("West", 2), (None, 1)]
+        assert [s.label for s in sales.steps()] == ["count region"]
+        assert sales.derived_from(name) == "sales" and sales.derived_from("sales") is None
+        assert sales.steps("sales") == []
+        assert sales.frame_at(0, "sales").lazy().collect().shape == (6, 3)
+        # (Made again, it's another sheet)
+        assert sales.derive_sheet("count region", sheet_name="sales") == "sales_count_2"
+        # It replays as any pipeline does
+        assert_frame_equal(sales.pipeline(name).run(), sales._sheet(name).frame.lazy().collect())
+
+    def test_drill_down_filters_the_source(self, sales):
+        name = sales.derive_sheet({"do": "count region"})
+        rows = sales.df.to_dicts()
+        step = sales.drill_down(name, rows[:1])
+        assert step.label == "filter region = 'East'"
+        assert sales.current_sheet_name == "sales" and sales.df.height == 3
+        # Another replaces it (undoably)
+        again = sales.drill_down(name, rows[1:])
+        assert again.id == step.id
+        assert [s.label for s in sales.steps()] == ["filter region = 'West' or region is null"]
+        assert sales.df["region"].to_list() == ["West", None, "West"]
+        sales.undo()
+        assert [s.label for s in sales.steps()] == ["filter region = 'East'"]
+        # ! keeps the others
+        sales.drill_down(name, rows[:1], exclude=True)
+        assert sales.df["region"].to_list() == ["West", None, "West"]
+        # A filter taken away isn't replaced: a new one is added
+        sales.remove_step(step.id)
+        sales.drill_down(name, rows[2:], author="agent")
+        assert [(s.label, s.author) for s in sales.steps()] == [("filter region is null", "agent")]
+
+    def test_counting_several_columns(self, sales):
+        name = sales.derive_sheet("count region, month")
+        rows = [r for r in sales.df.to_dicts() if r["region"] != "West"]
+        step = sales.drill_down(name, rows)
+        assert step.label == (
+            "filter (region = 'East' and month = 2) or (region = 'East' and month = 1) "
+            "or (region is null and month = 1)"
+        )
+        assert sales.df.height == 4
+
+    def test_pivot_sheet(self, sales):
+        name = sales.derive_sheet(SUM_BY_MONTH, name="by_month")
+        assert name == "by_month" and sales.df.columns == ["region", "1", "2"]
+        assert sales.df.rows() == [("East", 10.0, 70.0), ("West", 20.0, 60.0), (None, 50.0, 0.0)]
+        rows = sales.df.to_dicts()
+        # A cell: its row, and its column's value
+        assert sales.drill_down(name, rows[:1], column="2").label == (
+            "filter region = 'East' and month = 2"
+        )
+        assert sales.df["amount"].to_list() == [30.0, 40.0]
+        # (Still, with the sheet filtered to month 2)
+        assert sales.drill_down(name, rows[2:], column="1").label == (
+            "filter region is null and month = 1"
+        )
+        # A column of the rows' own: the rows
+        assert sales.drill_down(name, rows[1:2], column="region").label == (
+            "filter region = 'West'"
+        )
+        assert len(sales.steps()) == 1
+
+    def test_no_longer_derived(self, sales):
+        name = sales.derive_sheet("count region")
+        step = sales.steps()[-1]
+        sales.toggle_step(step.id)
+        assert sales.derived_from(name) is None
+        with pytest.raises(ValueError, match="isn't a frequency or pivot sheet"):
+            sales.drill_down(name, [{"region": "East"}])
+        again = sales.derive_sheet("count month", sheet_name="sales")
+        sales.undo()  # (The step, as for any branch)
+        assert sales.steps(again) == [] and sales.derived_from(again) is None
+        # Nor is one made otherwise, or one whose sheet has gone
+        sales.branch_at("other", 0, sheet_name="sales")
+        with pytest.raises(ValueError, match="isn't a frequency or pivot sheet"):
+            sales.drill_down("other", [{"region": "East"}])
+        from_other = sales.derive_sheet("count region")
+        sales._workbook.remove_sheet("other")
+        assert sales.derived_from(from_other) is None
+        sorted_ = sales.derive_sheet("sort amount", sheet_name="sales")
+        with pytest.raises(ValueError, match="isn't a frequency or pivot sheet"):
+            sales.drill_down(sorted_, [{"region": "East"}])
+
+    def test_errors(self, sales):
+        with pytest.raises(ValueError, match="not found: zone"):
+            sales.derive_sheet("count zone")
+        with pytest.raises(ValueError, match="not a table step"):
+            sales.derive_sheet({"do": "title 'Sales'"})
+        assert sales.sheet_names == ["sales"]
+        name = sales.derive_sheet("count region")
+        with pytest.raises(StepError, match="no values"):
+            sales.drill_down(name, [])
+        assert sales.current_sheet_name == name and sales.steps("sales") == []
+        sales.switch("sales").apply_step(Step("select", {"columns": ["month"]}))
+        with pytest.raises(StepError, match="'sales' has no column 'region' now"):
+            sales.drill_down(name, [{"region": "East"}])
 
 
 class TestPreviewsAndProposals:
@@ -369,6 +489,17 @@ def test_cli_run_replays_a_made_sheet(tmp_path):
     other = tmp_path / "other.csv"
     other.write_text("region,revenue\nSouth,99\n")
     assert json.loads(invoke("run", path, "-i", other, "--format", "json").output)["rows"] == 1
+
+
+def test_cli_run_replays_a_frequency_sheet(csv_file, tmp_path):
+    ws = Workspace().read(csv_file)
+    path = ws.pipeline(ws.derive_sheet("count region")).save(tmp_path / "counts.sweet.yaml")
+    assert [s["do"] for s in Pipeline.load(path).to_dict()["steps"]] == ["count region"]
+    data = json.loads(invoke("run", path, "--format", "json").output)
+    assert data["rows"] == 3 and data["schema_drift"] == []
+    out = tmp_path / "counts.csv"
+    assert invoke("run", path, "-o", out).exit_code == 0
+    assert pl.read_csv(out).rows() == [("N", 2, 40.0), ("S", 2, 40.0), ("E", 1, 20.0)]
 
 
 def test_cli_run_agent_steps_still_work(csv_file):
