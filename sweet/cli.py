@@ -3321,27 +3321,28 @@ def plugins_list(as_json: bool):
     """
     from .core import plugins as found
 
-    every = found.plugins()
+    every = sorted(found.plugins(), key=lambda p: p.builtin)  # (Sweet's own last)
     if as_json:
         print_json({"enabled": found.enabled(), "plugins": [p.to_dict() for p in every]})
         return
-    if not every:
-        click.echo("  No plugins are installed. `sweet plugins new NAME` starts one.")
-        return
     if not found.enabled():
-        click.echo("  Plugins are off (SWEET_PLUGINS=0): none is loaded")
+        click.echo("  Plugins are off (SWEET_PLUGINS=0): none is loaded but Sweet's own")
     for plugin in every:
         _say_plugin(plugin)
         if plugin.error:
             click.echo(f"      {plugin.error}")
         if plugin.hint:
             click.echo(f"      → {plugin.hint}")
+    if all(p.builtin for p in every):
+        click.echo("  No other plugins are installed. `sweet plugins new NAME` starts one.")
 
 
 def _say_plugin(plugin, mark: str | None = None) -> None:
     """A plugin's line (its name and package, marked as loaded or not, or with `mark`),
     and what it adds."""
     package = " ".join(x for x in (plugin.dist, plugin.version) if x)
+    if plugin.builtin:
+        package = "built in"
     line = f"{plugin.name} ({package})" if package else plugin.name
     if mark is None:
         mark = {"loaded": "✓", "failed": "✗"}.get(plugin.state, "○")
@@ -3368,7 +3369,7 @@ def plugins_doctor(pipeline_file: str | None, as_json: bool):
     """
     from .core import plugins as found
 
-    checkups = found.doctor()
+    checkups = sorted(found.doctor(), key=lambda c: c.plugin.builtin)  # (Sweet's own last)
     of_pipeline: list[str] = []
     if pipeline_file:
         from yaml12 import parse_yaml
@@ -3391,8 +3392,6 @@ def plugins_doctor(pipeline_file: str | None, as_json: bool):
             out["pipeline"] = {"path": pipeline_file, "problems": of_pipeline}
         print_json(out)
     else:
-        if not checkups:
-            click.echo("  No plugins are installed")
         for checkup in checkups:
             _say_plugin(checkup.plugin, "✗" if checkup.problems else "✓")
             for i, problem in enumerate(checkup.problems):
@@ -3401,6 +3400,8 @@ def plugins_doctor(pipeline_file: str | None, as_json: bool):
                     click.echo(f"        → {checkup.plugin.hint}")
             for note in checkup.notes:
                 click.echo(f"      · {note}")
+        if all(c.plugin.builtin for c in checkups):
+            click.echo("  No other plugins are installed")
         if pipeline_file:
             click.echo(f"  {'✗' if of_pipeline else '✓'} {pipeline_file}")
             for problem in of_pipeline:
