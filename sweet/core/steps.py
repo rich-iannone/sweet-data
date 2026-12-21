@@ -2482,6 +2482,221 @@ class UnpivotStep(StepType):
         return f"Unpivot {_names(_columns(params))} into {name}, {value}"
 
 
+#: The statistics a tabulate gives a column of numbers, in order
+TABULATE_STATS = ("n", "Mean (SD)", "Median", "Min, Max")
+
+
+def _tabulate_kind(dtype: pl.DataType) -> str:
+    """How a tabulate summarizes a column of `dtype`: as whole numbers, numbers, or values
+    (counted)."""
+    if dtype.is_integer():
+        return "integer"
+    return "number" if dtype.is_numeric() else "values"
+
+
+def _tabulate_kinds(params: dict[str, Any]) -> dict[str, str] | None:
+    """Each tabulated column's kind, from the types the step records (None if it doesn't
+    record them all)."""
+    dtypes = params.get("dtypes")
+    if not isinstance(dtypes, dict) or any(c not in dtypes for c in _columns(params)):
+        return None
+    try:
+        return {c: _tabulate_kind(parse_dtype(dtypes[c])) for c in _columns(params)}
+    except StepError:
+        return None
+
+
+def _rounded(expr: str, places: int) -> str:
+    """`expr` (a number) as text, to `places` decimals, a half rounded away from zero (as a
+    clinical study's tables have it, and SAS does).
+
+    A half in decimals is seldom one in binary (93.55 is 93.549999...), so, as SAS does, the
+    number is nudged away from zero first, by a trillionth of itself; and DuckDB's versions
+    (in Python and in R) round it the same.
+    """
+    return f"printf('%.{places}f', round(({expr}) * (1 + 1e-12), {places}))"
+
+
+def _tabulate_numbers(v: int, label: str, column: str, kind: str, decimals: int) -> str:
+    """A column of numbers' rows: its count, mean (SD), median, and min and max."""
+    c, x = q(column), f"CAST({q(column)} AS DOUBLE)"
+    if kind == "integer":
+        ends = f"CAST(min({c}) AS VARCHAR) || ', ' || CAST(max({c}) AS VARCHAR)"
+    else:
+        ends = f"{_rounded(f'min({x})', decimals)} || ', ' || {_rounded(f'max({x})', decimals)}"
+    sd = f"coalesce({_rounded(f'stddev_samp({x})', decimals + 1)}, '-')"
+    # (A statistic with too few values, like the SD of one, is "-")
+    stats = [
+        f"CAST(count({c}) AS VARCHAR)",
+        f"coalesce({_rounded(f'avg({x})', decimals)} || ' (' || {sd} || ')', '-')",
+        f"coalesce({_rounded(f'median({x})', decimals)}, '-')",
+        f"coalesce({ends}, '-')",
+    ]
+    names = ", ".join(sql_literal(s) for s in TABULATE_STATS)
+    order = ", ".join(str(i) for i in range(1, len(TABULATE_STATS) + 1))
+    values = "".join(f"\n            {s}," for s in stats).rstrip(",")
+    return (
+        f"SELECT {v} AS __sweet_v, unnest([{order}]) AS __sweet_o, {label} AS variable,\n"
+        f"          unnest([{names}]) AS statistic, __sweet_g, __sweet_t,\n"
+        f"          unnest([{values}\n          ]) AS __sweet_x\n"
+        "        FROM __sweet_per GROUP BY __sweet_g, __sweet_t"
+    )
+
+
+def _tabulate_values(v: int, label: str, column: str, decimals: int) -> str:
+    """A column of values' rows: each value's count and percent of its group (null's as
+    Missing), in the values' order."""
+    c, k = q(column), "coalesce(k.__sweet_k, 0)"
+    percent = _rounded(f"100e0 * {k} / g.__sweet_n", decimals)
+    # (Named, as the first of the UNION's queries names its columns)
+    return (
+        f"SELECT {v} AS __sweet_v, l.__sweet_o, {label} AS variable,\n"
+        "          coalesce(CAST(l.__sweet_l AS VARCHAR), 'Missing') AS statistic,\n"
+        "          g.__sweet_g, g.__sweet_t,\n"
+        f"          CAST({k} AS VARCHAR) || ' (' || {percent} || '%)' AS __sweet_x\n"
+        "        FROM (\n"
+        "          SELECT __sweet_l,\n"
+        "            row_number() OVER (ORDER BY __sweet_l NULLS LAST) AS __sweet_o\n"
+        f"          FROM (SELECT DISTINCT {c} AS __sweet_l FROM __sweet_per)\n"
+        "        ) AS l\n"
+        "        CROSS JOIN __sweet_groups AS g\n"
+        "        LEFT JOIN (\n"
+        f"          SELECT {c} AS __sweet_l, __sweet_g, __sweet_t, count(*) AS __sweet_k\n"
+        "          FROM __sweet_per GROUP BY ALL\n"
+        "        ) AS k ON k.__sweet_l IS NOT DISTINCT FROM l.__sweet_l\n"
+        "          AND k.__sweet_g = g.__sweet_g AND k.__sweet_t = g.__sweet_t"
+    )
+
+
+def _tabulate_sql(params: dict[str, Any], input_ref: str, kinds: dict[str, str]) -> str:
+    """The tabulate's DuckDB query on `input_ref`, given its columns' `kinds`.
+
+    The statistics are worked out for each group (and for all the rows, as Total) in the
+    long, and a pivot spreads the groups into columns. (A pivot sorts its columns by name,
+    so each header starts with 0, or 1 for Total, which puts Total last; the outer SELECT
+    takes the digit off.)
+    """
+    columns, by = _columns(params), params.get("by")
+    labels = params.get("labels") or {}
+    decimals = params.get("decimals", 1)
+    cols = ", ".join(q(c) for c in columns)
+    per = []
+    if by is not None:
+        per.append(f"SELECT CAST({q(by)} AS VARCHAR) AS __sweet_g, 0 AS __sweet_t, {cols}")
+    if params.get("total") or by is None:
+        per.append(f"SELECT 'Total' AS __sweet_g, 1 AS __sweet_t, {cols}")
+    stats = []
+    for v, column in enumerate(columns, 1):
+        label = sql_literal(labels.get(column, column))
+        if kinds[column] == "values":
+            stats.append(_tabulate_values(v, label, column, decimals))
+        else:
+            stats.append(_tabulate_numbers(v, label, column, kinds[column], decimals))
+    where = f" WHERE {q(by)} IS NOT NULL" if by is not None else ""
+    keys = "__sweet_v, __sweet_o, variable, statistic"
+    return (
+        "SELECT variable, statistic, COLUMNS('^[01](.*)$') AS '\\1'\n"
+        "FROM (\n"
+        "  PIVOT (\n"
+        "    WITH\n"
+        f"      __sweet_rows AS (SELECT * FROM {input_ref}{where}),\n"
+        "      __sweet_per AS (\n"
+        + "\n        UNION ALL\n".join(f"        {s} FROM __sweet_rows" for s in per)
+        + "\n      ),\n"
+        "      __sweet_groups AS (\n"
+        "        SELECT __sweet_g, __sweet_t, count(*) AS __sweet_n,\n"
+        "          __sweet_g || ' (N=' || count(*) || ')' AS __sweet_header\n"
+        "        FROM __sweet_per GROUP BY __sweet_g, __sweet_t\n"
+        "      ),\n"
+        "      __sweet_stats AS (\n"
+        + "\n        UNION ALL\n".join(f"        {s}" for s in stats)
+        + "\n      )\n"
+        f"    SELECT {keys}, __sweet_t || __sweet_header AS __sweet_header, __sweet_x\n"
+        "    FROM __sweet_stats JOIN __sweet_groups USING (__sweet_g, __sweet_t)\n"
+        f"  ) ON __sweet_header USING first(__sweet_x) GROUP BY {keys}\n"
+        ")\n"
+        "ORDER BY __sweet_v, __sweet_o"
+    )
+
+
+@step_type("tabulate")
+class TabulateStep(StepType):
+    """Summarize columns for a table of them by group, as a clinical study's demographics
+    table does. Params: `columns`, optional `labels` ({column: label}), `by` (the column of
+    groups), `total` (a Total column too; it's the only one without `by`), `decimals`
+    (default 1), and `dtypes` ({column: type}, recorded for the step's code).
+
+    The result has a row for each statistic: `variable` (the column's label), `statistic`,
+    and a column for each group, `<group> (N=<rows>)`, sorted by name as text, then
+    `Total (N=<rows>)`; every cell is text. A column of numbers gives n, Mean (SD), Median,
+    and Min, Max (the mean and median to `decimals`, the SD to one more, and "-" where
+    there are too few values, as for the SD of one); any other column gives each of its
+    values (in order, with null as Missing) and its count and percent of the group's rows
+    (to `decimals`). A half is rounded away from zero, as in SAS. Rows whose `by` is null
+    are left out. The step runs in DuckDB, as its code does.
+    """
+
+    stateful = True
+    lazy = False
+    columns_from_data = True
+    required = ("columns",)
+
+    def validate(self, params):
+        super().validate(params)
+        columns, by = _columns(params), params.get("by")
+        if len(set(columns)) < len(columns):
+            raise StepError("'tabulate' names a column twice")
+        if by is not None and by in columns:
+            raise StepError(f"'{by}' is the groups, so it can't be tabulated too")
+        labels = params.get("labels") or {}
+        if not isinstance(labels, dict) or not all(isinstance(t, str) for t in labels.values()):
+            raise StepError("'labels' must map columns to their labels, e.g. {'AGE': 'Age'}")
+        extra = [c for c in labels if c not in columns]
+        if extra:
+            raise StepError(f"'labels' names column(s) not tabulated: {', '.join(extra)}")
+        decimals = params.get("decimals", 1)
+        if not _is_whole(decimals) or not 0 <= decimals <= 9:
+            raise StepError("'decimals' must be a whole number from 0 to 9")
+
+    def apply(self, df, params):
+        import duckdb
+
+        columns, by = _columns(params), params.get("by")
+        _require_columns(df, [*columns, *([by] if by is not None else [])])
+        if (df if by is None else df.filter(pl.col(by).is_not_null())).height == 0:
+            raise StepError(f"There are no rows to tabulate{f' (with a {by})' if by else ''}")
+        kinds = {c: _tabulate_kind(df.schema[c]) for c in columns}
+        conn = duckdb.connect()
+        try:
+            conn.register("df", df.to_arrow())
+            return pl.from_arrow(conn.sql(_tabulate_sql(params, "df", kinds)).to_arrow_table())
+        finally:
+            conn.close()
+
+    def _query(self, params: dict[str, Any], input_ref: str) -> str:
+        kinds = _tabulate_kinds(params)
+        if kinds is None:
+            raise NotExportable(
+                f"'{self.describe(params)}' needs its columns' types for its code: make it in "
+                "Sweet, or give the pipeline the source's schema"
+            )
+        return _tabulate_sql(params, input_ref, kinds)
+
+    def to_polars(self, params):
+        query = self._query(params, "df")
+        text = f'r"""\n{query}\n"""' if '"""' not in query else json.dumps(query)
+        return f'duckdb.connect().register("df", df).sql({text}).pl()'
+
+    def to_sql(self, params, input_ref, columns):
+        return self._query(params, input_ref)
+
+    def describe(self, params):
+        by = params.get("by")
+        groups = f" by {by}" if by is not None else ""
+        total = " with a total" if params.get("total") and by is not None else ""
+        return f"Tabulate {_names(_columns(params))}{groups}{total}"
+
+
 @step_type("split")
 class SplitStep(StepType):
     """Split a text column into several at a separator. Params: `column`, `by` (the
