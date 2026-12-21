@@ -1,0 +1,155 @@
+title: "R4, PR 2: SQL over the sheets"
+summary: >
+  `Q` opens the SQL editor, for a DuckDB query over all the open sheets, each a table named
+  after it. Tab completes the word before the cursor: the sheets after FROM or JOIN, a sheet's
+  columns after its name and a dot, and otherwise the columns of the sheets the query names,
+  then the sheets, then SQL's keywords and functions, and Tab again puts in the next choice. A
+  line under the query says what running it makes, as you type: a query that reads only the
+  sheet you're on is a `sql` step of it, which `u` undoes, and any other query makes a new
+  sheet, whose pipeline has the query as its source along with the pipelines of the sheets it
+  read, so it replays and compiles. A query that fails says why in the editor. Before, `Q` did
+  nothing.
+base: main
+data: data.py
+
+scenes:
+  - id: editor
+    title: "`Q`: the SQL editor"
+    note: >
+      400 support tickets, and a second sheet, teams, with each team's lead and the hours it
+      aims to close a ticket in. On tickets, `Q` opens the editor.
+    size: [110, 30]
+    open: [tickets.csv, teams.csv]
+    setup: left_square_bracket
+    compare: true
+    steps:
+      - press: Q
+        caption: >
+          `Q` opens the SQL editor, starting from `select * from tickets`. The line above the
+          query lists the sheets it can read as tables, and the line under it says what running
+          it makes: a sql step of tickets, since it reads only tickets. Before, `Q` did nothing
+        highlight:
+          - match: "The sheets are tables: tickets, teams"
+          - match: "Reads tickets: runs as a sql step of tickets"
+
+  - id: complete
+    title: Completion
+    note: >
+      Tab completes the sheets, their columns, and SQL's keywords, and the line under the query
+      shows the choices.
+    size: [110, 30]
+    open: [tickets.csv, teams.csv]
+    setup: left_square_bracket
+    steps:
+      - press: Q ctrl+u
+        still: false
+      - type: select team, lead, count(*) as tickets from tickets join te
+        caption: >
+          After JOIN, the choices are the sheets: here, the one that starts with "te"
+        highlight:
+          - match: "Tab: teams"
+      - press: tab
+        still: false
+      - type: " using (t"
+        caption: >
+          Tab put in teams. Elsewhere the choices are the columns of the sheets the query
+          names, then the sheets, then keywords and functions. The line under them now says
+          the query makes a new sheet, since it reads teams too
+        highlight:
+          - match: "Tab: ticket_id.*trim"
+          - match: "Reads tickets and teams: makes a new sheet"
+      - press: tab tab
+        caption: >
+          Tab again puts in the next choice in turn: ticket_id, and then team, which is
+          shown reversed
+        highlight:
+          - match: "using \\(team"
+          - match: "Tab: ticket_id.*trim"
+      - type: ") gr"
+        still: false
+      - press: tab
+        caption: >
+          A keyword is put in the case it's typed in, so "gr" completes to `group by`
+        highlight:
+          - match: "group by"
+
+  - id: step
+    title: A query of the sheet it's on is a step
+    note: >
+      A query that reads only tickets, run on tickets, is a `sql` step of tickets.
+    size: [110, 30]
+    open: [tickets.csv, teams.csv]
+    setup: left_square_bracket
+    steps:
+      - press: Q ctrl+u
+        still: false
+      - type: >-
+          select kind, count(*) as tickets, median(hours) as median_hours from tickets group
+          by all order by tickets desc
+        caption: >
+          A summary of the tickets by kind. It reads only tickets, so it runs as a sql step
+          of tickets
+        highlight:
+          - match: "Reads tickets: runs as a sql step of tickets"
+      - press: ctrl+s
+        caption: >
+          Ctrl+S runs it, and tickets becomes its rows: one for each kind. The toast says it's
+          a sql step, which `u` undoes
+        highlight:
+          - match: "1 step"
+          - match: "the query, as a sql step · u undoes it"
+      - press: t
+        caption: The steps panel (`t`) shows the query, as the step it is
+        highlight: StepsPanel
+
+  - id: sheet
+    title: A query of other sheets makes a new sheet
+    note: >
+      A join of tickets and teams makes a new sheet, query, and tickets stays as it was. The
+      new sheet's top bar says where it came from.
+    size: [110, 30]
+    open: [tickets.csv, teams.csv]
+    setup: left_square_bracket
+    steps:
+      - press: Q ctrl+u
+        still: false
+      - type: >-
+          select team, lead, count(*) as tickets, count(*) filter (where hours > target_hours)
+          as late from tickets join teams using (team) group by all order by late desc
+        caption: >
+          The tickets each team took longer than its target to close. The query reads tickets
+          and teams, so it makes a new sheet
+        highlight:
+          - match: "Reads tickets and teams: makes a new sheet"
+      - press: ctrl+s
+        caption: >
+          Ctrl+S makes the sheet query, a row for each team. The top bar says it's SQL on
+          tickets and teams, and its pipeline (`p` saves it) replays the query from their files
+        highlight:
+          - match: "query"
+          - match: "SQL on tickets, teams"
+
+  - id: error
+    title: A query that fails says why
+    note: >
+      A query with a mistake in it doesn't close the editor: it says what's wrong under the
+      query, and the editor stays open to fix it.
+    size: [110, 30]
+    open: [tickets.csv, teams.csv]
+    setup: left_square_bracket
+    steps:
+      - press: Q ctrl+u
+        still: false
+      - type: select * from ticket
+        still: false
+      - press: ctrl+s
+        caption: >
+          There's no sheet called ticket, and the editor says so, naming the sheets there are
+        highlight:
+          - match: "There's no sheet ticket \\(the sheets are tickets, teams\\)"
+      - press: tab
+        caption: >
+          Tab puts in the choice the line under the query shows, tickets, and the error goes
+          as soon as the query changes
+        highlight:
+          - match: "select \\* from tickets"
