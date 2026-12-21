@@ -438,6 +438,19 @@ TOOL_METHODS = {
 }
 
 
+def _with_plugin_steps(tool: Tool) -> Tool:
+    """propose_step with the steps the installed plugins add (each one's form and example)."""
+    from ..core.text_form import plugin_forms
+
+    forms = plugin_forms()
+    if not forms:
+        return tool
+    steps = "; ".join(form for form, _ in forms.values())
+    examples = "; ".join(example for _, example in forms.values())
+    description = f"{tool.description} Plugins' steps: {steps}. Examples: {examples}."
+    return tool.model_copy(update={"description": description})
+
+
 class LocalBackend:
     """A headless session in this process."""
 
@@ -502,7 +515,7 @@ class SweetMCP:
             self._legacy = legacy
 
     async def list_tools(self) -> list[Tool]:
-        tools = list(TOOLS)
+        tools = [_with_plugin_steps(t) if t.name == "propose_step" else t for t in TOOLS]
         if self.labs:
             tools += await self._legacy.list_tools()
         return tools
