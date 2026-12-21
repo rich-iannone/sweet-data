@@ -190,6 +190,16 @@ A pipeline is code, too, as `sweet compile` writes it (see
 print(ws.pipeline().to_polars_script())
 ```
 
+A sheet's plot goes in its pipeline, too. `set_plot` gives the sheet one, and `build_plot`
+works out what it draws, to draw in braille, as SVG, or as a PNG (see [Plots](18-plots.qmd)):
+
+```python
+from sweet.core.plots import Plot, braille
+
+ws.set_plot(Plot("scatter", "fare", "tip"))
+print(braille(ws.build_plot()))
+```
+
 And it runs on other data, as a DataFrame of the same columns:
 
 ```python
