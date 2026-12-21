@@ -27,6 +27,8 @@ class Reader:
     code: Callable[[str], str]  # path -> Polars source expression
     #: Lazy scan (path, glob, or remote URL -> LazyFrame), if the format supports it
     scan: Callable[..., pl.LazyFrame] | None = None
+    #: What a script reading this format imports (beyond Polars): a plugin's module, say
+    imports: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -38,6 +40,8 @@ class Writer:
     write: Callable[[pl.DataFrame, Path], None]
     code: Callable[[str], str]  # path -> Polars statement writing `df`
     options: dict[str, Any] = field(default_factory=dict)
+    #: What a script writing this format imports (beyond Polars)
+    imports: tuple[str, ...] = ()
 
 
 READERS: Registry[Reader] = Registry("reader")
