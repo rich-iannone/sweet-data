@@ -98,6 +98,7 @@ prints a presentation table, and `-o table.docx` saves it: see [Tables](27-table
 | Command | Does | See |
 |---------|------|-----|
 | `sweet run west.sweet.yaml` | Replay a pipeline, on its data or, with `-i`, on other data | [Pipelines](30-pipelines.qmd) |
+| `sweet run ozone.sweet.yaml -o ozone.png` | Draw its plot again, as a PNG (or SVG, PDF, HTML, or braille text) | [Plots](18-plots.qmd) |
 | `sweet run west.sweet.yaml --follow -i -` | Run it on rows as they arrive | [Live data](50-live-data.qmd) |
 | `sweet compile west.sweet.yaml --to sql` | Write it as Polars, SQL, dbt, marimo, or a Python or R script that makes its table too | [Pipelines as code](31-pipelines-as-code.qmd) |
 | `sweet demo west.sweet.yaml --print` | Print it as a lesson, each step with what it did | [Demonstrations](43-demonstrations.qmd) |
