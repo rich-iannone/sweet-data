@@ -359,6 +359,15 @@ def launch_file(name: str):
     return lambda path: shutil.copy(source, path)
 
 
+def airquality(path: Path) -> None:
+    """R's airquality, as the launch video has it, with each reading's date: a reading a day
+    of New York's air, from May to September 1973 (Ozone missing on 37 days)."""
+    source = Path(__file__).parents[1] / "tools" / "launch" / "airquality.csv"
+    frame = pl.read_csv(source, null_values="NA")
+    date = pl.date(1973, "Month", "Day").alias("Date")
+    frame.select(date, "Ozone", "Solar_R", "Wind", "Temp").write_parquet(path)
+
+
 FILES = {
     "orders.parquet": orders,
     "readings.parquet": readings,
@@ -382,4 +391,5 @@ FILES = {
     "orders.csv": evals_dataset("orders.csv"),
     "customers.csv": evals_dataset("customers.csv"),
     "airquality.csv": launch_file("airquality.csv"),
+    "airquality.parquet": airquality,
 }
