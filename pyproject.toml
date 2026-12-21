@@ -65,6 +65,8 @@ dependencies = [
     # and as an image in the viewer, in terminals that show images
     "nokap>=0.3.0",
     "textual-image>=0.14.4",
+    # Plugins' version ranges (theirs of Sweet, and a pipeline's `requires:`)
+    "packaging>=23.0",
 ]
 requires-python = ">=3.12"
 
