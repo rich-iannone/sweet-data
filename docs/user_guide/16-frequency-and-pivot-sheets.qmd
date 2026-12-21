@@ -1,0 +1,136 @@
+---
+title: "Frequency and pivot sheets"
+guide-section: "Looking at data"
+bread-crumbs: false
+tags: [Viewer, Sheets]
+---
+
+# Frequency and pivot sheets
+
+Two questions come up with almost any table: how often does each value turn up, and how do two
+columns break down against each other? `#` answers the first with a frequency sheet, and `W` the
+second with a pivot sheet. Each is a new sheet, made from the one you're on, which stays as it
+is. And each leads back: `f` on one of its rows filters the sheet it came from to the rows
+behind it.
+
+The examples here use a table of 400 support tickets, each with a `kind`, a `priority`, a
+`team`, and the `hours` it took to close.
+
+## A frequency sheet
+
+`#` on a column makes a sheet of its values, with how many rows have each and what percent of the
+rows that is, the most common first. On `kind`, it makes `tickets_kind_count`:
+
+```text
+kind       count   percent
+login        148     37.0
+shipping      81    20.25
+billing       74     18.5
+refund        55    13.75
+bug           24      6.0
+other         18      4.5
+```
+
+Values with the same count are in the values' order. A null is counted as a value of its own, so
+the counts always add up to the rows. With columns selected (`Shift` and an arrow), `#` counts
+each combination of their values. On `kind` and `priority`:
+
+```text
+kind       priority   count   percent
+login      normal        69     17.25
+login      low           41     10.25
+billing    normal        32       8.0
+shipping   normal        32       8.0
+```
+
+The new sheet's top bar says where it came from: `from tickets · f or ! filters tickets`.
+
+## Back to the rows
+
+On a frequency sheet, `f` filters the sheet it came from to the rows with the values on the row
+under the cursor, and goes there. `!` filters it to all the other rows. With rows selected, `f`
+keeps the rows with any of their values, and `!` drops them all. On `tickets_kind_count`, `f` on
+`login` adds this step to `tickets`:
+
+```text
+filter kind = 'login'
+```
+
+With the `refund` and `bug` rows selected, it adds `filter kind in ('refund', 'bug')` instead.
+A count of several columns filters on all of them, as in
+`filter kind = 'login' and priority = 'high'`.
+
+Each filter is a step of the sheet like any other, so `u` undoes it. And it takes the place of the
+last filter made from the same frequency sheet, while that's still a step. So going back and forth,
+to look at one value and then another, doesn't pile up filters. A filter you've removed isn't
+replaced: the next one is a new step.
+
+## A pivot sheet
+
+`W` opens the pivot builder, with the column under the cursor as the one whose values become
+columns. It asks for:
+
+- **A row for each value of**: the columns that identify a row, as a list like `kind` or
+  `kind, team`. Leave it blank for all the other columns. Any other selected columns start out
+  here.
+- **A column for each**: the column whose values become the columns.
+- **Cells from**: the column whose values fill the cells, or `(the rows: count)` to count the
+  rows that land in each.
+- **Combined by**: how the values that land in one cell combine: `sum`, `mean`, `min`, `max`,
+  `median`, `count`, `first`, or `last`.
+
+The line under the lists is the step as it would be written on the command line, or what's wrong
+with it. `Enter` (or `Ctrl+S`) makes the sheet, and `Esc` closes the builder. For
+`pivot kind by priority: count()`, the builder makes `tickets_priority_pivot`:
+
+```text
+kind       high   low   normal   urgent
+billing      10    27       32        4
+bug           6     8        8        2
+login        27    41       69        8
+other         2     5        9        1
+refund       11    14       28        1
+shipping     19    23       32        5
+```
+
+The new columns are sorted by name, as text. Rows with a null in the column that's spread out are
+left out, as the eight tickets with no priority are here. With `hours` in the cells and `median`
+to combine them, `pivot kind by team: median(hours)` shows how long each kind of ticket takes,
+team by team.
+
+## Back to the rows, from a cell
+
+On a pivot sheet, `f` on a cell filters the sheet it came from by the cell's row and its column.
+On the `urgent` cell of the `billing` row, it keeps the four tickets counted there:
+
+```text
+filter kind = 'billing' and priority = 'urgent'
+```
+
+On a cell in one of the rows' own columns (`kind`), `f` filters by the row alone. `!` keeps all
+the other rows, as on a frequency sheet.
+
+## Steps and pipelines
+
+A frequency sheet is a branch of the sheet it came from, with a `count` step on the end, and a
+pivot sheet is one with a `pivot` step. The steps panel (`t`) shows the steps of the data it was
+made from, then that one. `p` saves them as a pipeline, which replays like any other. The sheet's
+table steps and rules don't come along, as they're about other columns.
+
+`count` is a step of its own, for the command line, `sweet do`, and a pipeline:
+
+```text
+count kind, priority
+```
+
+It makes the columns `count` and `percent` (or `count_2` and `percent_2`, if the data already has
+those). See [Summarizing and reshaping](26-reshaping.qmd) for `pivot`, and for `aggregate`, which
+makes other summaries.
+
+The sheet stays a frequency or pivot sheet while its step is on. Turn the step off in the steps
+panel, and `f` filters the sheet itself again. `u` right after `#` takes the `count` step away in
+the same way, leaving a plain branch.
+
+In auto mode, an agent can make a frequency sheet with the viewer's `sheet.count` command, and
+open the pivot builder for you with `sheet.pivot`. See
+[Agents in your view](40-agents-in-your-view.qmd).
