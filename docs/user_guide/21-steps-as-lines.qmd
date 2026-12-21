@@ -83,6 +83,7 @@ sweet do sales.csv "filter revenue > 900
 <tr><td><code>mutate</code></td><td><code>mutate name = &lt;expression&gt;</code></td><td><code>mutate margin = revenue - cost</code></td></tr>
 <tr><td><code>dedupe</code></td><td><code>dedupe [on cols] [keep last]</code></td><td><code>dedupe on email keep last</code></td></tr>
 <tr><td><code>aggregate</code></td><td><code>aggregate [by cols:] name = &lt;aggregate&gt;, ...</code></td><td><code>aggregate by region: total = sum(revenue), orders = count()</code></td></tr>
+<tr><td><code>count</code></td><td><code>count cols</code></td><td><code>count region, month</code></td></tr>
 <tr><td><code>pivot</code></td><td><code>pivot [row cols] by col: agg(col)</code></td><td><code>pivot region by month: sum(revenue)</code></td></tr>
 <tr><td><code>tabulate</code></td><td><code>tabulate col ['label'], ... [by col] [total] [decimals n]</code></td><td><code>tabulate AGE 'Age (years)', SEX 'Sex' by TRT01P total</code></td></tr>
 <tr><td><code>unpivot</code></td><td><code>unpivot cols [into name, value] [keeping cols]</code></td><td><code>unpivot jan..dec into month, sales</code></td></tr>
