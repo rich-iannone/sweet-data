@@ -440,7 +440,8 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
     from sweet.ui.viewer import ViewerApp
 
     size = tuple(scene.get("size", (100, 30)))
-    app = ViewerApp([str(workdir / name) for name in scene.get("open", [])])
+    targets = [n if "://" in n else str(workdir / n) for n in scene.get("open", [])]
+    app = ViewerApp(targets)
     app.system_clipboard = False  # Recording never reads or writes the real clipboard
     if scene.get("images"):
         app.images = scene["images"]  # (As the terminal said; an older viewer ignores it)
