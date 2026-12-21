@@ -16,7 +16,8 @@ Agents may add or tighten masks, never remove them.
 
 Masks follow data: a renamed or derived column stays masked (as does one a step
 writes over from a masked one), and free-form code or SQL that references a masked
-column masks *every* column it outputs (fail closed). With `mask_pii` on, columns a
+column masks *every* column it outputs (fail closed), as does a plugin's step whose
+params name one. With `mask_pii` on, columns a
 step brings in (a join, a concat) are checked for PII as they arrive. The errors an
 agent reads are scrubbed of masked values (`Session._scrub`).
 
@@ -187,6 +188,10 @@ class Policy:
             code = params.get("code") or params.get("query") or ""
             if kind == "manual" or references_any(code, masked):
                 tainted = list(after)  # Fail closed: anything could carry masked values
+        elif _plugins(kind):
+            # (What a plugin's step writes, and from what, is its own: fail closed, as for code)
+            if references_any(str(params), masked):
+                tainted = list(after)
         else:
             # The columns it writes: new ones, and ones it writes over (`into` a column
             # there already, as "aggregate by name: amount = max(ssn)" does)
@@ -260,6 +265,13 @@ class Policy:
 
 def _strength(method: str) -> int:
     return {"partial": 0, "hash": 1, "redact": 2, "null": 3}.get(method, 2)
+
+
+def _plugins(kind: str) -> bool:
+    """Whether steps of `kind` are a plugin's."""
+    from .steps import STEP_TYPES
+
+    return kind in STEP_TYPES and STEP_TYPES.owner(kind) is not None
 
 
 def references_any(code: str, columns: dict[str, str] | list[str]) -> bool:
