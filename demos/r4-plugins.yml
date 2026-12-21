@@ -1,0 +1,169 @@
+title: "R4, PR 4: plugins"
+summary: >
+  A plugin is a Python package that adds to Sweet: steps, readers and writers of other
+  formats, `sweet compile` targets, viewer panels, and live stream sources. It registers them
+  with `sweet.plugin`, the plugin API, and names itself in an entry point
+  (`[project.entry-points."sweet.plugins"]`), so Sweet finds it once it's installed, with no
+  change to Sweet. `sweet plugins new` starts one, with one of each thing and its tests, and
+  each scene here installs that template's plugin, sweet-geo, as `pip install -e` would: its
+  `zscore` step is a line like Sweet's own, its reader opens `.psv` files, and its panel
+  (`I`) shows the quartiles of the cursor's column, with a box of them as an SVG. A plugin
+  that doesn't load is left out, and the viewer says so as it opens; `sweet plugins doctor`
+  says why (and `sweet plugins list` what each adds). What a plugin adds keeps to Sweet's
+  rules: an agent's plugin step is a proposal, and a plugin step of a masked column masks
+  every column of its result. A pipeline with a plugin's steps names the plugin under `requires:`, and
+  `sweet run` says what to install where it's missing. The recorder's new `plugins:` key
+  installs a scene's plugins.
+base: main
+data: data.py
+
+scenes:
+  - id: step
+    title: A plugin's step, on the command line
+    note: >
+      R's airquality, with sweet-geo installed: the plugin `sweet plugins new sweet-geo`
+      starts. Its step `zscore` gives a column's values as z-scores, how many standard
+      deviations each is from the mean.
+    size: [120, 32]
+    open: [airquality.parquet]
+    plugins: [sweet-geo]
+    compare: true
+    steps:
+      - press: colon
+        still: false
+      - type: "zscore Temp into Temp_z"
+        still: false
+      - press: enter
+        caption: >
+          A line of the plugin's step, on the command line: Temp_z is each day's temperature
+          in standard deviations from the mean. Before, Sweet didn't know the verb
+        highlight:
+          - column: Temp_z
+      - press: t
+        compare: false
+        caption: >
+          The steps panel shows the step as its line, and its code is the Polars the plugin
+          gives, so a pipeline with it can be a script
+        highlight:
+          - StepsPanel
+      - press: t colon
+        still: false
+      - type: "zscore Wind onto x"
+        still: false
+      - press: enter
+        compare: false
+        caption: >
+          A line that's wrong says how the step is written, as Sweet's steps do: from the
+          plugin's example
+        highlight:
+          - match: "After \"zscore Wind\"[^│]*[^│ ]"
+      - press: escape colon
+        still: false
+      - type: "zs"
+        still: false
+      - press: tab
+        compare: false
+        caption: >
+          Tab completes the plugin's verb as it does Sweet's own, and the hint under the line
+          is how the step is written
+        highlight:
+          - match: "zscore column \\[into value\\]"
+
+  - id: panel
+    title: A plugin's reader and panel
+    note: >
+      The same readings as a `.psv` file: values separated by |, which Sweet doesn't read,
+      but sweet-geo does. The viewer shows images here, so the plugin's panel shows its
+      image too.
+    size: [120, 32]
+    open: [airquality.psv]
+    plugins: [sweet-geo]
+    images: halfcell
+    steps:
+      - press: right
+        caption: >
+          `sweet airquality.psv` opens it with the plugin's reader, as Sweet opens a CSV with
+          its own (the dates are text, as the reader reads them)
+        highlight:
+          - match: "airquality\\.psv"
+      - press: I
+        wait: 1
+        hold: 3
+        caption: >
+          The plugin's panel, beside the grid (with one panel, `I` shows or hides it; with
+          more, it lists them): the quartiles of Ozone, and a box of them, an SVG drawn in
+          Chrome. It's drawn away from the screen, so a slow panel holds nothing up
+        highlight:
+          - PluginPanel
+          - selector: "#panel-image"
+      - press: right right right
+        wait: 1
+        hold: 3
+        caption: >
+          The panel follows the cursor's column, as it says it does: on Temp, it's drawn
+          again, for Temp
+        highlight:
+          - PluginPanel
+      - press: ctrl+p
+        still: false
+      - type: "plugin"
+        caption: >
+          The palette has each plugin panel, with the first line of its docstring
+        highlight:
+          - match: "Plugin panel: Spread"
+
+  - id: agent
+    title: An agent's plugin step is a proposal
+    note: >
+      With Temp masked from agents (`m`), an agent proposes the plugin's step, of Temp. The
+      viewer's agents are in propose mode.
+    size: [120, 32]
+    open: [airquality.parquet]
+    plugins: [sweet-geo]
+    steps:
+      - press: end m
+        still: false
+      - agent:
+          - propose_step: {step: "zscore Temp into Temp_z"}
+        still: false
+      - press: t
+        caption: >
+          The agent's plugin step waits for you, as any of its steps does
+        highlight:
+          - match: "zscore Temp into Temp_z"
+      - press: a
+        caption: >
+          Accepted, it's a step by agent:claude, journaled and undone as any is
+        highlight:
+          - match: "agent:claude"
+      - press: t end
+        hold: 3
+        caption: >
+          Which columns a plugin's step writes, and with what, is the plugin's own, so Sweet
+          can't tell what gives Temp away: it masks every column of the result (Temp_z with
+          the rest), as it does after free-form code
+        highlight:
+          - column: Temp_z
+
+  - id: broken
+    title: A plugin that doesn't load
+    note: >
+      sweet-maps is installed beside sweet-geo, but imports shapely, which isn't.
+    size: [120, 32]
+    open: [airquality.parquet]
+    plugins: [sweet-geo, sweet-maps]
+    steps:
+      - wait: 0.2
+        keep_toasts: true
+        caption: >
+          The plugin that didn't load is left out, and the viewer says so as it opens, and
+          that `sweet plugins doctor` says why (here, that it needs shapely>=2, with the pip
+          command)
+        highlight:
+          - match: "The plugin maps didn't load[^│]*[^│ ]"
+      - press: right I
+        wait: 1
+        caption: >
+          The rest works without it: sweet-geo's panel, for Ozone
+        highlight:
+          - PluginPanel
