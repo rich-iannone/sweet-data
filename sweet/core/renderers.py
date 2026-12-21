@@ -302,6 +302,34 @@ def _browser_draw(suffix: str) -> Callable[[Any], bytes]:
     return draw
 
 
+def svg_png(svg: str) -> bytes:
+    """An SVG drawn in the browser, as a PNG at twice its size (a plugin's panel's image,
+    say), on white.
+
+    Raises:
+        RenderError: If there's no browser, or it couldn't draw the SVG.
+    """
+    import nokap
+
+    problem = _no_chrome()
+    if problem:
+        raise RenderError(problem.replace("of the table", "of the image"))
+    page = (
+        '<!doctype html>\n<html><head><meta charset="utf-8"></head>\n'
+        f'<body style="margin:0;background:#ffffff">\n{svg}\n</body></html>\n'
+    )
+    with tempfile.TemporaryDirectory(prefix="sweet-image-") as folder:
+        path = Path(folder) / "image.png"
+        with _BROWSER:
+            try:
+                nokap.from_html(page, path, selector="svg", base_url=None, zoom=2)
+            except nokap.ChromeNotFoundError as e:
+                raise RenderError(NO_CHROME.replace("of the table", "of the image")) from e
+            except nokap.NokapError as e:
+                raise RenderError(f"The browser couldn't draw the image: {e}") from e
+        return path.read_bytes()
+
+
 def _drawn(name: str) -> Callable[..., str]:
     def draw(figure: Any, **options: Any) -> str:
         from . import plots

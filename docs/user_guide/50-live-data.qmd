@@ -38,6 +38,9 @@ pip install 'sweet-data[stream]'
 sweet wss://feeds.example.com/sensors
 ```
 
+A plugin can add other feeds, by their URLs' scheme (`mqtt://`, say), which are followed the
+same way: see [Plugins](53-plugins.qmd#a-stream-source).
+
 Each line is a row. Sweet looks at the first line to tell what they are:
 
 | The first line | Is read as | Each row |

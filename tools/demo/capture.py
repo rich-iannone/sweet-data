@@ -17,6 +17,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import contextlib
+import importlib
 import inspect
 import json
 import os
@@ -24,6 +26,7 @@ import tempfile
 import re
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
@@ -221,7 +224,7 @@ def _widget_region(app: Any, selector: str) -> dict[str, int] | None:
 
 #: The widgets that show a PNG: the table panel's table, the rules panel's report, and the
 #: plot panel's plot
-IMAGES = "#table-image, #rules-image, #plot-image"
+IMAGES = "#table-image, #rules-image, #plot-image, #panel-image"
 
 
 def _images(app: Any, pngs: dict[str, int]) -> list[dict[str, Any]]:
@@ -438,7 +441,60 @@ def browser_shot(url: str, spec: dict[str, Any]) -> bytes:
         return file.read_bytes()
 
 
+@contextlib.contextmanager
+def plugins_installed(folders: list[str], workdir: Path) -> Iterator[None]:
+    """A scene's `plugins` (package folders in the working directory, each with its
+    pyproject.toml and its module under src/), installed as `pip install -e` would: each
+    one's src on sys.path, with a dist-info of the package's name, version, needs, and
+    entry points, so Sweet finds them as it starts. They're gone after the scene. (A Sweet
+    without plugins, recording "before", doesn't look for them.)"""
+    import tomllib
+
+    paths = []
+    for folder in folders:
+        project = tomllib.loads((workdir / folder / "pyproject.toml").read_text())["project"]
+        src = workdir / folder / "src"
+        name, version = project["name"], project["version"]
+        info = src / f"{re.sub(r'[-_.]+', '_', name).lower()}-{version}.dist-info"
+        info.mkdir(exist_ok=True)
+        needs = "".join(f"Requires-Dist: {r}\n" for r in project.get("dependencies", []))
+        (info / "METADATA").write_text(
+            f"Metadata-Version: 2.1\nName: {name}\nVersion: {version}\n{needs}"
+        )
+        (info / "entry_points.txt").write_text(
+            "".join(
+                f"[{group}]\n" + "".join(f"{key} = {target}\n" for key, target in points.items())
+                for group, points in project.get("entry-points", {}).items()
+            )
+        )
+        paths.append(str(src))
+    sys.path[:0] = paths
+    importlib.invalidate_caches()
+    _forget_plugins()
+    try:
+        yield
+    finally:
+        for path in paths:
+            sys.path.remove(path)
+        _forget_plugins()
+        importlib.invalidate_caches()
+
+
+def _forget_plugins() -> None:
+    """Have Sweet find the plugins again, at its next registry read."""
+    try:
+        from sweet.core import plugins
+    except ImportError:
+        return  # (An older Sweet, recording "before", has none)
+    plugins.reset()
+
+
 async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
+    with plugins_installed(scene.get("plugins", []), workdir):
+        return await _record(scene, workdir)
+
+
+async def _record(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
     from sweet.ui.viewer import ViewerApp
 
     size = tuple(scene.get("size", (100, 30)))
@@ -485,7 +541,8 @@ async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
 
             for step in scene.get("steps", []):
                 # A toast lasts about as long as a step shows, not as long as recording takes
-                app.clear_notifications()
+                if not step.get("keep_toasts"):
+                    app.clear_notifications()
                 start, keys, calls = t, [], []
                 took = 0.0 if step.get("timed") else None  # (Real seconds, for the rows)
                 if "resize" in step:

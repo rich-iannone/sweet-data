@@ -1,0 +1,421 @@
+---
+title: "Plugins"
+guide-section: "More"
+bread-crumbs: false
+tags: [Plugins, Python, Pipelines]
+---
+
+# Plugins
+
+A plugin is a Python package that adds to Sweet. It can add steps (new verbs for a line),
+readers and writers of other file formats, targets for `sweet compile`, panels for the viewer,
+and sources of live data. You install it with pip, and Sweet finds it: there's nothing to set
+up, and nothing in Sweet changes.
+
+What a plugin adds works where Sweet's own does. Its steps are lines on the viewer's command
+line, in `sweet do`, in `Workspace.do`, in a saved pipeline, and in what an agent proposes. Its
+reader opens its files in the viewer and in the shell.
+
+## Installing one
+
+Install a plugin as you would any package, into the same environment as Sweet:
+
+```bash
+pip install sweet-geo
+sweet plugins list
+```
+
+```text
+  ✓ geo (sweet-geo 0.1.0)
+      steps: zscore · readers: psv · exporters: markdown · panels: spread
+```
+
+`sweet plugins list` shows each installed plugin, with its package and version, and what it
+adds. Its steps are then lines like any other:
+
+```bash
+sweet do fares.csv 'zscore fare into fare_z'
+```
+
+A line that's wrong says how the step is written, as Sweet's own steps do:
+
+```text
+Error: After "zscore fare": expected "into", not "onto x". Write it like: zscore fare into fare_z
+```
+
+Sweet loads the plugins the first time it needs one (to read a line, say, or to list the
+readers), so a command that doesn't need them doesn't pay for them. `SWEET_PLUGINS=0` loads
+none, which tells you whether a plugin is behind something odd:
+
+```bash
+SWEET_PLUGINS=0 sweet plugins list
+```
+
+```text
+  Plugins are off (SWEET_PLUGINS=0): none is loaded
+  ○ geo (sweet-geo 0.1.0): off
+```
+
+Two plugins can't add things of the same name (two `zscore` steps, say), and neither can use a
+name of Sweet's own. A plugin says which versions of Sweet it works with, and a Sweet outside
+them doesn't load it.
+
+## When one's broken
+
+A plugin that fails to load is left out, and the rest of Sweet works without it. The viewer
+says so when it opens (`The plugin maps didn't load`), and `sweet plugins doctor` says why, and
+what to do about it:
+
+```bash
+sweet plugins doctor
+```
+
+```text
+  ✗ maps (sweet-maps 0.2.0)
+      ✗ It didn't load: ModuleNotFoundError: No module named 'shapely' (at …/sweet_maps/__init__.py:1)
+        → Install what it needs: pip install 'shapely>=2'
+      ✗ It needs shapely>=2, which isn't installed (pip install 'shapely>=2')
+  ✗ tidy (sweet-tidy 0.2.0)
+      steps: squish
+      ✗ Its step type 'squish' has an example that doesn't read: After "squish fare": expected the end of the line, not "to 3".
+      · Its step type 'squish' has no Polars code (to_polars()), so a pipeline with it can't be written as a script
+
+  3 problems
+```
+
+It exits with 1 when it finds a problem (and 0 when it doesn't), so it can run in CI. A problem
+(`✗`) is something the plugin can't do; a note (`·`) is something it can, but not fully. It
+checks:
+
+- why a plugin didn't load: the error, the file and line in the plugin where it happened, and a
+  hint (a package to install, a newer Sweet, or a bug to tell its author about)
+- the packages it needs, and the versions of Sweet it works with
+- two plugins with one name, or a name of Sweet's own
+- each step: that it has `apply()`, that its example line reads, and (a note) that it has Polars
+  code, without which a pipeline with it can't be a script
+- each reader: (a note) whether another reads its files' extension first
+- (a note) whether it uses Sweet's insides rather than `sweet.plugin`, so may break with a new
+  Sweet
+- a plugin that adds nothing
+
+`--json` gives the same as JSON, with the number of problems.
+
+## Pipelines that need a plugin
+
+A pipeline saved with a plugin's steps in it, or of a file a plugin reads, names the plugin's
+package under `requires:`, with the version it was saved with as the least it needs:
+
+```yaml
+version: 2
+name: fares
+requires:
+  sweet-geo: ">=0.1.0"
+source:
+  path: fares.csv
+  format: csv
+steps:
+  - do: zscore fare into fare_z
+    id: 4fe53295
+```
+
+`sweet run` checks it before it runs a step. On a machine without the plugin, it says what to
+install, and exits with 2:
+
+```text
+Error: The pipeline needs sweet-geo>=0.1.0, which isn't installed here. Install with: pip install 'sweet-geo>=0.1.0'
+```
+
+It says so, too, if the plugin is installed but didn't load, or plugins are off. You can write
+`requires:` by hand, or change it: each package's versions are a range (`">=0.2,<1"`), a version
+alone being the least it needs (`"0.2"`), and `"*"` any. A pipeline can require a version of
+Sweet itself (`sweet-data: ">=0.31"`).
+
+`sweet plugins doctor` with a pipeline checks what it needs as well: the packages it requires,
+and each of its steps that neither Sweet nor a plugin here has.
+
+```bash
+sweet plugins doctor fares.sweet.yaml
+```
+
+```text
+  No plugins are installed
+  ✗ fares.sweet.yaml
+      ✗ The pipeline needs sweet-geo>=0.1.0, which isn't installed here. Install with: pip install 'sweet-geo>=0.1.0'
+      ✗ Step 1 is a 'zscore' step, which neither Sweet nor an installed plugin has
+
+  2 problems
+```
+
+A plugin's step is written in a script as the Polars code it gives, so `sweet compile` makes a
+script that often runs without the plugin. One whose code calls the plugin's own functions
+imports it, and needs it installed. A plugin's `sweet compile` target is one more `--to`:
+
+```bash
+sweet compile fares.sweet.yaml --to markdown
+```
+
+See [Pipelines](30-pipelines.qmd) and [Pipelines as code](31-pipelines-as-code.qmd).
+
+## Panels
+
+A plugin's panel shows something of the data where the cursor is, beside the grid. Press `I` to
+show it, and `I` again to hide it. With more than one panel, `I` lists them, by number, and the
+one shown is marked; **Plugin panel:** in the command palette (`Ctrl+P`) shows each too.
+
+A panel follows the sheet, the cursor's column, or the cursor's cell, as it says it does, and is
+drawn again when that changes: move to another column, and a panel of the column shows that
+one. It's drawn away from the screen, so a slow one doesn't hold you up, and one that fails says
+why in its place (`RuntimeError: no luck`).
+
+A panel can draw an image as well as text. In a terminal that shows images, the image is under
+the text, as a plot's is (see [Plots](18-plots.qmd#as-an-image)); elsewhere, the panel is the
+text alone. An SVG is drawn in Chrome, so without Chrome or Chromium, the viewer says so once,
+and shows the text.
+
+The HTML view (`B`) shows the panel too, as the viewer last drew it, with its image (as an
+image, which runs nothing in it). See [The HTML view](15-html-view.qmd).
+
+An agent reading the screen reads the panel's text, but not its image. A panel shows you the
+sheet's data, masked columns and all, so an agent doesn't read the panel of a sheet with masked
+columns: it reads that it's of masked data instead.
+
+## Writing one
+
+`sweet plugins new` starts a plugin: a package with one of each thing a plugin can add, to
+change or delete, and its tests.
+
+```bash
+sweet plugins new sweet-geo
+```
+
+```text
+  ✓ The plugin geo (sweet-geo) is in sweet-geo
+  → sweet-geo/pyproject.toml
+  → sweet-geo/README.md
+  → sweet-geo/src/sweet_geo/__init__.py
+  → sweet-geo/tests/test_sweet_geo.py
+  Install it with `pip install -e sweet-geo`, then `sweet plugins list` shows it
+```
+
+Install it as you work on it, so each change is there the next time Sweet runs, and run its
+tests:
+
+```bash
+pip install -e 'sweet-geo[test]'
+sweet plugins doctor
+pytest sweet-geo
+```
+
+It's called `geo`, from the package's name (`sweet-geo`) without the `sweet-`, and its module
+is `sweet_geo`. Sweet finds it by the entry point in its `pyproject.toml`:
+
+```toml
+[project]
+name = "sweet-geo"
+version = "0.1.0"
+# (The Sweets it works with: one that isn't doesn't load it, and says why)
+dependencies = ["sweet-data>=0.31"]
+
+# How Sweet finds the plugin: its name, and the module Sweet imports
+[project.entry-points."sweet.plugins"]
+geo = "sweet_geo"
+```
+
+Sweet imports the module, and what the module registers as it's imported is the plugin's. The
+entry point can name a function instead (`geo = "sweet_geo:register"`), which Sweet calls once
+it's imported, to register what it adds then.
+
+A plugin imports nothing of Sweet's but `sweet.plugin`, the plugin API (and what `sweet` itself
+has, like `Workspace`, for its tests). The API is versioned (`plugin.API_VERSION`), and kept as it
+is while Sweet's insides change; `sweet plugins doctor` notes a plugin that reaches past it. The
+plugin's `sweet-data` dependency says which Sweets it works with: the template's is the release
+it was made with, and up.
+
+### A step
+
+A step is a `plugin.StepType` subclass, with the decorator `@plugin.step_type`, named by the verb
+its line starts with:
+
+```python
+import polars as pl
+
+from sweet import plugin
+
+
+@plugin.step_type("zscore")
+class ZScore(plugin.StepType):
+    """A column's values as z-scores: how many standard deviations each is from the mean."""
+
+    required = ("column",)
+    options = ("into",)
+    column_params = ("column",)
+    example = "zscore fare into fare_z"
+
+    def apply(self, df, params):
+        column, into = pl.col(params["column"]), self._into(params)
+        return df.with_columns(((column - column.mean()) / column.std()).alias(into))
+
+    def to_polars(self, params):
+        column = f"pl.col({params['column']!r})"
+        z = f"(({column} - {column}.mean()) / {column}.std())"
+        return f"df.with_columns({z}.alias({self._into(params)!r}))"
+
+    def _into(self, params):
+        return params.get("into") or f"{params['column']}_z"
+```
+
+Its class attributes say how its line is written:
+
+| Attribute | Is |
+|-----------|----|
+| `required` | The params it needs, given in order after the verb: `zscore fare` |
+| `options` | The params it can do without, each given after them as its name and value: `into fare_z` |
+| `column_params` | The params that name a column: bare (`fare`), or in double quotes (`"unit price"`) |
+| `column_list_params` | The params that are lists of columns: `fare, tip`, or `jan..dec` |
+| `example` | A line of it, for help and errors (and checked by `sweet plugins doctor`) |
+| `imports` | What a script with it imports, beyond Polars: `("import numpy as np",)` |
+| `stateful` | Whether it needs all the rows at once (a sort does), so can't run on a stream |
+| `lazy` | Whether `apply` works on a LazyFrame (`True`, to begin with); if not, the frame is collected first |
+
+The other params are values: a word, `'text in single quotes'`, a number, `true`, `false`,
+`null`, or a list of them in brackets (`[1, 2, 3]`). The line `zscore fare into fare_z` is the
+step `{"column": "fare", "into": "fare_z"}`, and the step is written back as that line, in the
+steps panel and in a saved pipeline. A param a line can't say (one that's neither required nor
+an option) makes the step one that's saved by its kind and params, as a cell edit is.
+
+Its methods do the step:
+
+| Method | Does |
+|--------|------|
+| `apply(df, params)` | The step, done to a DataFrame (or a LazyFrame, if it's `lazy`). It's needed. |
+| `to_polars(params)` | The same, as a Polars expression of `df`, for scripts and the steps panel's code |
+| `to_polars_statements(params)` | The same as Python statements that leave the result in `df`, for a step that's more than one expression |
+| `to_sql(params, input_ref, columns)` | The same as DuckDB SQL reading `input_ref`, or `None` if it has none |
+| `explain(df, params)` | Why it failed on `df`, in plainer words than Polars' error (or `None`) |
+| `describe(params)` | The step in words, for where its line isn't shown |
+| `validate(params)` | Raises `plugin.StepError` if the params are wrong (by default, if a required one is missing) |
+
+`plugin.sql_name(column)` quotes a column's name for `to_sql`. A step with no Polars code
+leaves `to_polars` out, or raises `plugin.NotExportable` from it, saying why.
+
+### A reader and a writer
+
+A reader is a function of a file's path (and any options) that returns a Polars DataFrame (or a
+LazyFrame):
+
+```python
+@plugin.reader(
+    "psv",
+    extensions=".psv",
+    code=lambda path: f"pl.read_csv({path!r}, separator='|')",
+    scan=lambda path, **options: pl.scan_csv(path, separator="|", **options),
+)
+def read_psv(path, **options):
+    """A file of values separated by |, with the columns' names on its first line."""
+    return pl.read_csv(path, separator="|", **options)
+```
+
+Sweet reads the files with its extensions with it: `sweet data.psv` opens one. If another reader
+reads the extension first, it's read with this one only when asked for by name (as the pipeline's
+`format: psv`). `code` is how a script reads the file: a function of the path that returns Polars
+code. Without it, a script calls the function itself (`sweet_geo.read_psv("data.psv")`), and
+imports its module (`imports` says otherwise). `scan`, if the format can be read lazily, returns
+a LazyFrame, so big files are read as the viewer needs them.
+
+A writer is a function of a DataFrame and a path that saves it there:
+
+```python
+@plugin.writer("psv", extensions=".psv")
+def write_psv(df, path):
+    df.write_csv(path, separator="|")
+```
+
+`sweet export`, `sweet run -o`, and the viewer's save write files with its extensions with it.
+Its `code` is a function of the path that returns a statement saving `df`.
+
+### A `sweet compile` target
+
+An exporter is a function of a pipeline that returns it written for another tool, as text:
+
+```python
+@plugin.exporter("markdown")
+def to_markdown(pipeline):
+    """The pipeline's steps, as a Markdown list."""
+    source = (pipeline.source or {}).get("path", "the data")
+    lines = [f"# {pipeline.name or 'Pipeline'}", "", f"From `{source}`:", ""]
+    for i, step in enumerate(pipeline.active_steps, 1):
+        lines.append(f"{i}. `{step.label}`" + (f": {step.note}" if step.note else ""))
+    return "\n".join(lines) + "\n"
+```
+
+`sweet compile --to markdown` prints what it returns, or saves it with `-o`. The pipeline is a
+`plugin.Pipeline`: its `name`, its `source`, its `steps` (and `active_steps`, the ones turned
+on), each with its `kind`, `params`, `label` (its line), and `note`. `pipeline.to_polars_script()`
+and `pipeline.to_sql()` give it as Sweet writes it, to start from.
+
+### A panel
+
+A panel is a function of `plugin.PanelData` that returns text, or a `plugin.PanelView`:
+
+```python
+@plugin.panel("spread", title="Spread", follows="column")
+def spread(data):
+    """The quartiles of the cursor's column."""
+    values = data.collect()[data.column].drop_nulls()
+    stats = [values.quantile(q) for q in (0, 0.25, 0.5, 0.75, 1)]
+    # (box_plot draws them as an SVG: the template's panel has one)
+    return plugin.PanelView(text=f"{data.column}: {stats}", svg=box_plot(stats))
+```
+
+`follows` is what it's drawn again for: `"sheet"` (when the data changes), `"column"` (when the
+cursor moves to another column, too), or `"cell"` (to another cell, too). `title` is its name in
+the viewer, and the first line of its docstring says what it is in the command palette.
+
+`PanelData` is what it's drawn from:
+
+| Attribute | Is |
+|-----------|----|
+| `frame` | The sheet's data, without Sweet's own columns: a DataFrame, or a LazyFrame for a sheet read lazily |
+| `collect()` | The data as a DataFrame, either way |
+| `sheet` | The sheet's name |
+| `column` | The column the cursor's in |
+| `columns` | The columns selected (the cursor's, if none are) |
+| `row` | The cursor's row, as `{column: value}` |
+| `value` | The value in the cursor's cell |
+| `width` | The panel's width, in characters |
+
+A `PanelView` has `text` (which can have ANSI colors, for the terminal), and an image under it:
+`svg` (an SVG, as text) or `png` (a PNG's bytes). Return `None` to show nothing.
+
+### A stream source
+
+A stream source is a function of a URL with its scheme, and a format, that returns a
+`plugin.StreamSource`: its `batches()` yields lists of rows, as dicts, for as long as the feed
+goes on.
+
+```python
+@plugin.stream_source("mqtt")
+def mqtt(url, format="auto"):
+    return MqttSource(url, format)
+```
+
+The viewer then follows it (`sweet mqtt://broker/sensors`), as it follows a WebSocket, and
+`sweet run --follow` runs a pipeline on it (`-i mqtt://broker/sensors`). See
+[Live data](50-live-data.qmd).
+
+## Governance
+
+What a plugin adds runs inside Sweet's rules, not around them:
+
+- An agent's step from a plugin is a proposal for you to accept, as any of its steps is (in
+  `propose` mode), and is journaled, undone, and checked against the sheet's rules the same way.
+- A plugin's step whose params name a masked column masks every column of its result, as
+  free-form code does: Sweet can't see which columns it writes, or with what. (See
+  [Privacy and masks](42-privacy-and-masks.qmd).)
+- A panel of a sheet with masked columns is kept from agents, and its image always is.
+- An HTML view shows a panel's image as an image, so a script in an SVG doesn't run.
+
+A plugin is code you install and run, as any package is: it can do what Python can. Install the
+plugins you trust.
+
+See the [`sweet plugins` reference](../reference/cli/plugins.qmd) for every option.

@@ -101,6 +101,9 @@ cli:
     - title: Sharing and history
       desc: Bundles of data and steps to share, snapshots, tables (and the Chrome that draws their PNGs), and synthetic data.
       contents: [share, open, commit, log, gt, install-chrome, synthesize]
+    - title: Plugins
+      desc: See the installed plugins, check them (and what a pipeline needs of them), and start one.
+      contents: [plugins]
 
 # The tools agents get from `sweet mcp`. `catalog` is a server that only lists them (each
 # `sweet mcp` builds its own, around a session)
@@ -183,6 +186,25 @@ reference:
           - derive_sheet
           - drill_down
         members_on_same_page: true
+  - title: Plugin API
+    package: sweet.plugin
+    desc: >-
+      What a plugin imports (`from sweet import plugin`) to add steps, readers, writers,
+      `sweet compile` targets, viewer panels, and stream sources. See the Plugins guide.
+    contents:
+      - step_type
+      - StepType
+      - reader
+      - writer
+      - exporter
+      - panel
+      - PanelData
+      - PanelView
+      - stream_source
+      - StreamSource
+      - sql_name
+      - StepError
+      - NotExportable
 
 # Community Pages
 # ---------------
@@ -245,6 +267,7 @@ nav_icons:
     "Live data": activity
     "From Python": code
     "Keys": keyboard
+    "Plugins": puzzle
     # Reference sections that no guide page shares
     "Changing data": pencil
     "Joins": merge
@@ -254,6 +277,7 @@ nav_icons:
     "Showing the person": pointer
     "Governance": shield
     "Workspace": box
+    "Plugin API": blocks
 
 # Tags
 # ----
@@ -276,6 +300,7 @@ tags:
     Live: activity
     Browser: globe
     Python: code
+    Plugins: puzzle
     Reference: book
 
 # On every page

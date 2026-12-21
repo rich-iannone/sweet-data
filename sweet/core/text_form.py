@@ -32,6 +32,7 @@ continues the one above.
 from __future__ import annotations
 
 import difflib
+import functools
 import math
 import re
 import textwrap
@@ -340,7 +341,9 @@ class _Reader:
     # -- errors ------------------------------------------------------------------
 
     def example(self) -> str:
-        return f"Write it like: {(FORMS.get(self.verb) or TABLE_FORMS[self.verb])[1]}"
+        form = FORMS.get(self.verb) or TABLE_FORMS.get(self.verb)
+        form = form or plugin_forms().get(self.verb)
+        return f"Write it like: {form[1]}" if form else ""
 
     def _context(self) -> tuple[str, str]:
         self._skip()
@@ -1171,12 +1174,135 @@ def _record_types(kind: str, params: dict[str, Any], dtypes: dict[str, str]) -> 
 
 
 def _unknown_verb(word: str) -> str:
-    close = difflib.get_close_matches(word.lower(), [*FORMS, *TABLE_FORMS], n=1)
+    plugins = plugin_forms()
+    close = difflib.get_close_matches(word.lower(), [*FORMS, *plugins, *TABLE_FORMS], n=1)
     hint = f"Did you mean {close[0]}? " if close else ""
+    added = f"; from plugins: {', '.join(plugins)}" if plugins else ""
     return (
-        f"Unknown step '{word}'. {hint}Steps are: {', '.join(FORMS)}; and for the table: "
-        f"{', '.join(TABLE_FORMS)}"
+        f"Unknown step '{word}'. {hint}Steps are: {', '.join(FORMS)}{added}; and for the "
+        f"table: {', '.join(TABLE_FORMS)}. (A plugin's steps need the plugin: "
+        "`sweet plugins list` shows what's installed.)"
     )
+
+
+# -----------------------------------------------------------------------------
+# Plugins' steps
+# -----------------------------------------------------------------------------
+#
+# A plugin's step type says its params (see `sweet.plugin.step_type`), and its line is its
+# verb, then its `required` params' values in order, then any of its `options`, each as its
+# name and value: `zscore fare into fare_z`. A column is a name (bare or in double quotes);
+# a list of columns is names and ranges; other values are bare words or 'text', numbers,
+# true, false, null, or lists of them in brackets.
+
+
+def _plugin_type(kind: str) -> Any:
+    """The step type a plugin added as `kind` (None for Sweet's own, or a kind no one
+    added)."""
+    from .steps import STEP_TYPES
+
+    if kind in _READERS or kind in _TABLE_READERS or kind not in STEP_TYPES:
+        return None
+    return STEP_TYPES.get(kind) if STEP_TYPES.owner(kind) else None
+
+
+def plugin_forms() -> dict[str, tuple[str, str]]:
+    """Each plugin's step's form and example, as `FORMS` has Sweet's."""
+    from .steps import STEP_TYPES
+
+    out = {}
+    for kind in STEP_TYPES.owned():
+        step_type = _plugin_type(kind)
+        if step_type is not None:
+            form = _plugin_form(step_type)
+            out[kind] = (form, step_type.example or form)
+    return out
+
+
+def _plugin_form(step_type: Any) -> str:
+    def what(name: str) -> str:
+        if name in step_type.column_params:
+            return "col"
+        return "cols" if name in step_type.column_list_params else "value"
+
+    parts = [step_type.kind, *step_type.required]
+    parts += [f"[{name} {what(name)}]" for name in step_type.options]
+    return " ".join(parts)
+
+
+def _read_plugin(r: _Reader, step_type: Any) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    for name in step_type.required:
+        params[name] = _plugin_value(r, step_type, name)
+    options = {name.lower(): name for name in step_type.options}
+    while not r.at_end():
+        word = r.keyword(*options)
+        if word is None:
+            raise r.error(_either(list(options)) if options else "the end of the line")
+        if options[word] in params:
+            raise StepError(f"'{word}' is given twice. {r.example()}")
+        params[options[word]] = _plugin_value(r, step_type, options[word])
+    return params
+
+
+def _plugin_value(r: _Reader, step_type: Any, name: str) -> Any:
+    if name in step_type.column_params:
+        return r.column(f"a column, for {name}")
+    if name in step_type.column_list_params:
+        return r.columns_list(f"a column, for {name}")
+    if not r.punct("["):
+        return _plugin_scalar(r, name)
+    values = []
+    if not r.punct("]"):
+        values.append(_plugin_scalar(r, name))
+        while r.punct(","):
+            values.append(_plugin_scalar(r, name))
+        r.expect_punct("]")
+    return values
+
+
+def _plugin_scalar(r: _Reader, name: str) -> Any:
+    r._skip()
+    if r.peek("'"):
+        return r.string(f"a value, for {name}")
+    if r.peek('"'):
+        return r.name(f"a value, for {name}")
+    word = r.keyword("true", "false", "null")
+    if word is not None:
+        return {"null": None, "true": True, "false": False}[word]
+    if r.peek_word() is not None:
+        return r.name(f"a value, for {name}")
+    return r.number(f"a value, for {name}")
+
+
+def _write_plugin(step_type: Any, params: Mapping[str, Any]) -> str:
+    if any(key not in (*step_type.required, *step_type.options) for key in params):
+        raise _NoLine  # (A param the line can't say)
+    parts = [step_type.kind]
+    for name in step_type.required:
+        parts.append(_plugin_text(step_type, name, params[name]))
+    for name in step_type.options:
+        if name in params:
+            parts += [name, _plugin_text(step_type, name, params[name])]
+    return " ".join(parts)
+
+
+def _plugin_text(step_type: Any, name: str, value: Any) -> str:
+    if name in step_type.column_params:
+        return _name(value)
+    if name in step_type.column_list_params:
+        return _names(value)
+    if isinstance(value, list):
+        return "[" + ", ".join(_plugin_scalar_text(v) for v in value) + "]"
+    return _plugin_scalar_text(value)
+
+
+def _plugin_scalar_text(value: Any) -> str:
+    if isinstance(value, str) and _PLAIN.fullmatch(value):
+        return _text(value) if value.lower() in ("true", "false", "null") else value
+    if isinstance(value, (date, datetime, time)):
+        raise _NoLine  # (It'd read back as text)
+    return _value(value)
 
 
 def parse_step(line: str, schema: Any = None) -> Step | TableStep:
@@ -1194,10 +1320,17 @@ def parse_step(line: str, schema: Any = None) -> Step | TableStep:
         raise StepError(f"Write a step, like {FORMS['filter'][1]}")
     m = _PLAIN.match(text)
     verb = m.group().lower() if m else ""
+    plugin_type = None
     if verb not in _READERS and verb not in _TABLE_READERS:
-        raise StepError(_unknown_verb(m.group() if m else text.split()[0]))
+        plugin_type = _plugin_type(verb)
+        if plugin_type is None:
+            raise StepError(_unknown_verb(m.group() if m else text.split()[0]))
     columns, dtypes = _schema_parts(schema)
     reader = _Reader(text, verb, columns, m.end())
+    if plugin_type is not None:
+        params = _read_plugin(reader, plugin_type)
+        reader.done()
+        return Step(verb, params)
     if verb in _TABLE_READERS:
         params = _TABLE_READERS[verb](reader)
         reader.done()
@@ -1711,7 +1844,10 @@ def step_line(step: Step | TableStep) -> str | None:
     """The line that says `step` (see `FORMS` and `TABLE_FORMS`), or None if no line does."""
     writer = _WRITERS.get(step.kind)
     if writer is None:
-        return None
+        plugin_type = _plugin_type(step.kind) if isinstance(step, Step) else None
+        if plugin_type is None:
+            return None
+        writer = functools.partial(_write_plugin, plugin_type)
     try:
         line = writer(_canonical(step.kind, step.params))
     except (_NoLine, KeyError, TypeError, ValueError, AttributeError, IndexError):
@@ -1742,8 +1878,15 @@ def exact_line(step: Step | TableStep) -> tuple[str, dict[str, Any]] | None:
 # -----------------------------------------------------------------------------
 
 
-#: Every verb's form: the data steps', then the table steps'
-_ALL_FORMS = {**FORMS, **TABLE_FORMS}
+def _all_forms() -> dict[str, tuple[str, str]]:
+    """Every verb's form: the data steps', the plugins' steps', then the table steps'."""
+    return {**FORMS, **plugin_forms(), **TABLE_FORMS}
+
+
+def verb_of(line: str) -> str:
+    """A line's verb (its first word, in lower case), or "" if it has none."""
+    m = _PLAIN.match(line.strip())
+    return m.group().lower() if m else ""
 
 
 @dataclass
@@ -1775,13 +1918,14 @@ def complete(text: str, columns: Sequence[str] = ()) -> Completion:
     segment = text[start:]
     body = segment.lstrip()
     verb_match = _PLAIN.match(body)
+    all_forms = _all_forms()
     if not body or (verb_match is not None and verb_match.end() == len(body)):
         typed = body.lower()
-        verbs = [v for v in _ALL_FORMS if v.startswith(typed)]
+        verbs = [v for v in all_forms if v.startswith(typed)]
         completed = next((v for v in verbs if v.startswith(body) and v != body), None)
-        form = _ALL_FORMS[typed][0] if typed in _ALL_FORMS else None
+        form = all_forms[typed][0] if typed in all_forms else None
         if form is None and len(verbs) == 1:
-            form = _ALL_FORMS[verbs[0]][0]
+            form = all_forms[verbs[0]][0]
         return Completion(
             text + completed[len(body) :] if body and completed else None,
             verbs,
@@ -1789,9 +1933,9 @@ def complete(text: str, columns: Sequence[str] = ()) -> Completion:
             len(text) - len(body),
         )
     verb = verb_match.group().lower() if verb_match else ""
-    if verb not in _ALL_FORMS:
+    if verb not in all_forms:
         return Completion()
-    form = _ALL_FORMS[verb][0]
+    form = all_forms[verb][0]
     quote = None
     for ch in segment:  # (Is the line in the middle of quotes?)
         if quote:
@@ -1811,12 +1955,18 @@ def complete(text: str, columns: Sequence[str] = ()) -> Completion:
     if m.start() and (segment[m.start() - 1].isalnum() or segment[m.start() - 1] in "._"):
         return Completion(form=form)  # (The end of a number, say)
     partial = m.group()
-    words = [*columns, *(w for w in KEYWORDS.get(verb, ()) if w not in columns)]
+    keywords = KEYWORDS.get(verb) or _plugin_keywords(verb)
+    words = [*columns, *(w for w in keywords if w not in columns)]
     matches = [w for w in words if w.lower().startswith(partial.lower()) and w != partial]
     first = next((w for w in matches if w.startswith(partial)), matches[0] if matches else None)
     at = len(text) - len(partial)
     completed = text[:at] + _quoted_name(first) if first else None
     return Completion(completed, [_quoted_name(w) for w in matches], form, at)
+
+
+def _plugin_keywords(verb: str) -> tuple[str, ...]:
+    step_type = _plugin_type(verb)
+    return tuple(step_type.options) if step_type is not None else ()
 
 
 def _quoted_name(name: str) -> str:
@@ -1833,6 +1983,7 @@ __all__ = [
     "complete",
     "exact_line",
     "parse_step",
+    "plugin_forms",
     "split_steps",
     "step_line",
 ]

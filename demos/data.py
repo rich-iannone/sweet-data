@@ -1,9 +1,11 @@
 """Tables for demo scripts: `FILES` maps a file name to a function that writes it."""
 
+import importlib.util
 import random
 import shutil
 import sqlite3
 from datetime import date, timedelta
+from importlib.metadata import version
 from pathlib import Path
 
 import polars as pl
@@ -362,10 +364,46 @@ def launch_file(name: str):
 def airquality(path: Path) -> None:
     """R's airquality, as the launch video has it, with each reading's date: a reading a day
     of New York's air, from May to September 1973 (Ozone missing on 37 days)."""
+    _airquality().write_parquet(path)
+
+
+def airquality_psv(path: Path) -> None:
+    """The same, as values separated by | (which the template's plugin reads)."""
+    _airquality().write_csv(path, separator="|")
+
+
+def _airquality() -> pl.DataFrame:
     source = Path(__file__).parents[1] / "tools" / "launch" / "airquality.csv"
     frame = pl.read_csv(source, null_values="NA")
     date = pl.date(1973, "Month", "Day").alias("Date")
-    frame.select(date, "Ozone", "Solar_R", "Wind", "Temp").write_parquet(path)
+    return frame.select(date, "Ozone", "Solar_R", "Wind", "Temp")
+
+
+def plugin_template(name: str):
+    """A writer of the plugin `sweet plugins new` starts, called `name`: a step, a reader, a
+    `sweet compile` target, and a panel. (Its template is read from this checkout by path,
+    as an older Sweet, recording "before", hasn't it.)"""
+
+    def write(folder: Path) -> None:
+        source = Path(__file__).parents[1] / "sweet" / "core" / "plugin_template.py"
+        spec = importlib.util.spec_from_file_location("plugin_template", source)
+        template = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(template)
+        template.write(name, folder, version("sweet-data"))
+
+    return write
+
+
+def broken_plugin(folder: Path) -> None:
+    """sweet-maps, a plugin that doesn't load: it imports shapely, which isn't installed."""
+    module = folder / "src" / "sweet_maps"
+    module.mkdir(parents=True)
+    (folder / "pyproject.toml").write_text(
+        '[project]\nname = "sweet-maps"\nversion = "0.2.0"\n'
+        'dependencies = ["sweet-data", "shapely>=2"]\n\n'
+        '[project.entry-points."sweet.plugins"]\nmaps = "sweet_maps"\n'
+    )
+    (module / "__init__.py").write_text("import shapely\n\nfrom sweet import plugin\n")
 
 
 FILES = {
@@ -392,4 +430,7 @@ FILES = {
     "customers.csv": evals_dataset("customers.csv"),
     "airquality.csv": launch_file("airquality.csv"),
     "airquality.parquet": airquality,
+    "airquality.psv": airquality_psv,
+    "sweet-geo": plugin_template("sweet-geo"),
+    "sweet-maps": broken_plugin,
 }

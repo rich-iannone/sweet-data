@@ -180,7 +180,10 @@ li.rule.good { color: var(--added); }
 .plot-card {
   background: #fff; border-radius: 6px; padding: 4px; border: 1px solid var(--line);
 }
-.plot-card svg { display: block; width: 100%; height: auto; }
+.plot-card svg, .plot-card img { display: block; width: 100%; height: auto; }
+pre.panel-text {
+  margin: 4px 0 8px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere;
+}
 """
 
 #: The page's script: the stream of parts, and clicks that move the viewer's cursor
@@ -217,7 +220,7 @@ JS = """
       });
     }
     if (update.title) document.title = update.title;
-    const asides = ['steps', 'rules', 'table', 'plot'].map((id) => document.getElementById(id));
+    const asides = ['steps', 'rules', 'table', 'plot', 'panel'].map((id) => document.getElementById(id));
     main.classList.toggle('solo', asides.every((el) => !el.innerHTML));
     const at = JSON.stringify(update.cursor || null);
     if (at !== cursor) {
@@ -303,7 +306,7 @@ def page(token: str) -> str:
 <main class="solo">
 <section id="grid"></section>
 <aside><section id="steps"></section><section id="rules"></section><section id="table"></section>
-<section id="plot"></section></aside>
+<section id="plot"></section><section id="panel"></section></aside>
 </main>
 </body>
 </html>

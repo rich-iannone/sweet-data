@@ -153,5 +153,8 @@ read. And every command exits with:
 So a script can stop when a pipeline no longer runs on the day's data, or when a check fails.
 An error says what went wrong in a line; set `SWEET_DEBUG=1` for the whole traceback.
 
+`sweet plugins list` shows the plugins installed, and `sweet plugins doctor` what's wrong with
+them (exiting with 1 if something is): see [Plugins](53-plugins.qmd).
+
 The [CLI reference](../reference/cli/index.qmd) has every command and option, including those
 for agents, sessions, and sharing.

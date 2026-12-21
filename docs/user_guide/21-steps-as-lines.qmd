@@ -105,7 +105,8 @@ sweet do sales.csv "filter revenue > 900
 
 In a form, `[...]` is a part you can leave out, `a|b` is one or the other, and `...` is more of
 the same. Table steps (`title`, `format`, `color`, and the rest), which make the data a
-presentation table, are written as lines too: see [Tables](27-tables.qmd).
+presentation table, are written as lines too: see [Tables](27-tables.qmd). A plugin can add
+steps, which are lines like these (`zscore fare into fare_z`): see [Plugins](53-plugins.qmd).
 
 ## A few in more detail
 

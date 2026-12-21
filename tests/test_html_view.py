@@ -473,6 +473,55 @@ async def test_highlights_and_the_selection(sales, opened):
         page.close()
 
 
+#: A plugin's panel: its text (with a value of the data, which may be anything), and an
+#: SVG with a script in it
+PANEL = '''
+from sweet import plugin
+
+
+@plugin.panel("first", title="First <value>")
+def first(data):
+    return plugin.PanelView(
+        text=f"{data.column}: {data.collect()[data.column][0]}",
+        svg='<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>',
+    )
+'''
+
+
+async def test_a_plugins_panel_shows_as_the_viewer_draws_it(sales, opened, install_plugin):
+    """The panel the viewer shows is on the page: its text as text, and its SVG as an image
+    (so nothing in it runs)."""
+    install_plugin("sweet-first", {"sweet_first/__init__.py": PANEL})
+    app = ViewerApp([str(sales)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        view = await open_view(pilot)
+        page = await Page.open(view)
+        await page.until(lambda p: "grid" in p.parts)
+        assert page.parts["panel"] == ""
+        await pilot.press("right", "right", "right", "I")
+        await page.until(lambda p: "<h2>" in p.parts["panel"])
+        panel = page.parts["panel"]
+        assert "<h2>First &lt;value&gt;</h2>" in panel
+        assert '<pre class="panel-text">rep: &lt;script&gt;alert(1)&lt;/script&gt;</pre>' in panel
+        assert '<img alt="First &lt;value&gt;" src="data:image/svg+xml;base64,' in panel
+        assert "<script>" not in panel and "<svg" not in panel
+        assert '<p class="hint">From the plugin first</p>' in panel
+        await pilot.press("I")
+        await page.until(lambda p: p.parts["panel"] == "")
+        page.close()
+
+
+def test_the_panel_part_says_why_a_panel_failed():
+    out = parts.panel("Spread", error="The panel can't be drawn: boom")
+    assert out == (
+        '<div class="panel"><h2>Spread</h2>'
+        "<p class=\"problem\">The panel can&#x27;t be drawn: boom</p></div>"
+    )
+    # (An image is a PNG's or an SVG's data: URI, or none)
+    assert "<img" not in parts.panel("P", "text", image="javascript:alert(1)")
+
+
 async def test_a_newer_page_takes_over(sales, opened):
     """One page follows the viewer: a newer one's stream ends the older one's, which says
     it stopped (and can follow again)."""

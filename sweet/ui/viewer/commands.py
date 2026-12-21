@@ -82,6 +82,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("rules.image", "Rules as report or text", "rules_image", None, "In a terminal that shows images, the rules panel's rules as Pointblank's report of them, or in text"),
     Command("panel.plot", "Toggle plot panel", "toggle_plot", None, "Show the sheet's plot beside the grid (P, then P)"),
     Command("plot.image", "Plot as image or text", "plot_image", None, "In a terminal that shows images, the plot panel's plot as a PNG of it, or in braille (P, then i)"),
+    Command("panel.plugin", "Plugin panel…", "plugin_panel", "I", "Show a panel a plugin adds beside the grid (sweet plugins list says what the installed ones add)"),
     Command("step.new", "New step…", "new_step", "n", "Write a filter, column, SQL, or Polars step (with preview)", True),
     Command("step.line", "Command line…", "command_line", "colon", "Write steps as lines, like filter revenue > 0 (Tab completes verbs and columns)", True, ":"),
     Command("table.column", "Table step…", "table_menu", "T", "A table step for the column (or the selected columns): a label, a format, a style, ..."),
@@ -143,6 +144,12 @@ class SweetCommands(Provider):
             (c.title, escape(f"{c.help}  [{c.key_display or c.key or 'no key'}]"), c.action)
             for c in COMMANDS
         ]
+        from ...core.panels import PANELS
+
+        for name in PANELS.names():
+            panel = PANELS.get(name)
+            about = panel.description or "A panel a plugin adds"
+            entries.append((f"Plugin panel: {panel.title}", escape(f"{about}  [I]"), ("panel", name)))
         grid = getattr(self._app, "grid", None)
         for column in grid.columns if grid is not None else []:
             entries.append(
@@ -151,6 +158,8 @@ class SweetCommands(Provider):
         return entries
 
     def _runner(self, target: object):
+        if isinstance(target, tuple) and target[0] == "panel":
+            return partial(self._app.show_plugin_panel, target[1])
         if isinstance(target, tuple):
             return partial(self._app.goto_column, target[1])
         return partial(self._app.run_action, target)

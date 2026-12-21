@@ -26,6 +26,9 @@ Script keys:
                             recorder draws them in half cells, and stills and the player
                             show the PNG over them, as a terminal that shows images does
       rules: name           a rules file to check the files opened against (`--rules`)
+      plugins: [names]      plugins' packages (folders from `data`, or beside the script, each
+                            with its pyproject.toml and src/) installed for the scene, as
+                            `pip install -e` would: Sweet finds them as it starts
       compare: true         also record from `base`
       steps[]:
         press: keys         key names, space-separated or a list ("right", "ctrl+s", "i")
@@ -45,6 +48,8 @@ Script keys:
         caption: text       the chapter label and the still's caption
         highlight: ...      a selector, or {selector|column|match|region, label, style, color}
         hold: seconds       how long the step shows (default 2.5 with a caption, else 1)
+        keep_toasts: true   the toasts on screen stay (each step clears them first): one the
+                            viewer showed as it opened, say
         still: false        no still for this step
         compare: false      this step's still shows only "after" (once the base has diverged)
 

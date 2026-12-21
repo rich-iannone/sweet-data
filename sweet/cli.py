@@ -2378,15 +2378,17 @@ def do_cmd(
     import time
 
     from .core.steps import StepError
-    from .core.text_form import FORMS, TABLE_FORMS
+    from .core.text_form import FORMS, TABLE_FORMS, plugin_forms
     from .core.workspace import Workspace
 
     if not steps:
         forms = "\n".join(f"  {form}" for form, _ in FORMS.values())
         tables = "\n".join(f"  {form}" for form, _ in TABLE_FORMS.values())
+        added = "\n".join(f"  {form}" for form, _ in plugin_forms().values())
         raise click.UsageError(
             f'Give steps to run, like "filter revenue > 0". Steps:\n{forms}\n'
-            f"Table steps:\n{tables}"
+            + (f"Plugins' steps:\n{added}\n" if added else "")
+            + f"Table steps:\n{tables}"
         )
     start = time.perf_counter()
     ws = Workspace()
@@ -2439,14 +2441,27 @@ def do_cmd(
     _say_output(output_path, saves_table, text, first, show, rows)
 
 
+class _Targets(click.Choice):
+    """`sweet compile --to`'s targets: Sweet's own, and those its plugins add (found when
+    they're asked for, so importing the CLI doesn't load the plugins)."""
+
+    def __init__(self) -> None:
+        super().__init__([])
+
+    @property
+    def choices(self):
+        from .core.pipeline import EXPORTERS, TARGETS
+
+        return (*TARGETS, *EXPORTERS.names())
+
+    @choices.setter
+    def choices(self, _value) -> None:
+        pass
+
+
 @main.command(name="compile")
 @click.argument("pipeline_file", type=click.Path(exists=True, dir_okay=False))
-@click.option(
-    "--to",
-    "target",
-    type=click.Choice(["polars", "python", "r", "sql", "dbt", "marimo"]),
-    default="polars",
-)
+@click.option("--to", "target", type=_Targets(), default="polars")
 @click.option("--output", "-o", "output_path", help="Write here instead of printing")
 @click.option(
     "--save-as",
@@ -2465,7 +2480,7 @@ def compile_pipeline_cmd(
 ):
     """Export a .sweet.yaml pipeline as a Polars script, a Python script that makes its
     table too (with Great Tables), an R script (DuckDB and gt), DuckDB SQL, a dbt
-    model, or marimo.
+    model, or marimo; or as a target a plugin adds.
 
     \b
     Examples:
@@ -2474,7 +2489,7 @@ def compile_pipeline_cmd(
         sweet compile report.sweet.yaml --to r --save-as table.docx -o report.R
         sweet compile clean.sweet.yaml --to dbt -o models/clean_orders.sql
     """
-    from .core.pipeline import Pipeline
+    from .core.pipeline import EXPORTERS, TARGETS, Pipeline
     from .core.steps import NotExportable
     from .core.table_steps import r_save, r_untranslated
 
@@ -2482,14 +2497,17 @@ def compile_pipeline_cmd(
         raise click.UsageError("--save-as is for --to polars, python, or r")
     pipeline = Pipeline.load(pipeline_file)
     try:
-        code = {
-            "polars": lambda: pipeline.to_polars_script(output=save_as),
-            "python": lambda: pipeline.to_python_script(output=save_as),
-            "r": lambda: pipeline.to_r_script(output=save_as),
-            "sql": pipeline.to_sql,
-            "dbt": lambda: pipeline.to_dbt(source_name=source_name),
-            "marimo": pipeline.to_marimo,
-        }[target]()
+        if target in TARGETS:
+            code = {
+                "polars": lambda: pipeline.to_polars_script(output=save_as),
+                "python": lambda: pipeline.to_python_script(output=save_as),
+                "r": lambda: pipeline.to_r_script(output=save_as),
+                "sql": pipeline.to_sql,
+                "dbt": lambda: pipeline.to_dbt(source_name=source_name),
+                "marimo": pipeline.to_marimo,
+            }[target]()
+        else:
+            code = _plugin_export(target, EXPORTERS.get(target), pipeline)
     except NotExportable as e:
         raise Failed(str(e)) from e
     untranslated = [s.label for s in r_untranslated(pipeline.table)] if target == "r" else []
@@ -2520,7 +2538,26 @@ def compile_pipeline_cmd(
         for path in written:
             click.echo(f"  → {path}")
     else:
-        click.echo(code)
+        click.echo(code, nl=not code.endswith("\n"))
+
+
+def _plugin_export(target: str, exporter, pipeline) -> str:
+    """The pipeline as a plugin's target writes it (a plugin's bug said as Sweet's errors
+    are, naming the plugin)."""
+    from .core.pipeline import EXPORTERS
+    from .core.steps import NotExportable
+
+    owner = EXPORTERS.owner(target)
+    what = f"The {target} target" + (f" (the plugin {owner}'s)" if owner else "")
+    try:
+        code = exporter.export(pipeline)
+    except NotExportable:
+        raise
+    except Exception as e:
+        raise Failed(f"{what} failed: {_message(e)}") from e
+    if not isinstance(code, str):
+        raise Failed(f"{what} gave a {type(code).__name__}, not text")
+    return code
 
 
 # =============================================================================
@@ -3259,6 +3296,158 @@ def recipe_run(name: str, file: str, param: tuple, output: str | None, stop_on_e
 
     if not result.success:
         raise SystemExit(1)
+
+
+# =============================================================================
+# Plugins
+# =============================================================================
+
+
+@main.group()
+def plugins():
+    """See the installed plugins (packages that add steps, readers, viewer panels, and
+    more), check them, and start a new one."""
+
+
+@plugins.command(name="list")
+@json_option()
+def plugins_list(as_json: bool):
+    """List the installed plugins: what each adds, and why any didn't load.
+
+    \b
+    Examples:
+        sweet plugins list
+        SWEET_PLUGINS=0 sweet plugins list
+    """
+    from .core import plugins as found
+
+    every = found.plugins()
+    if as_json:
+        print_json({"enabled": found.enabled(), "plugins": [p.to_dict() for p in every]})
+        return
+    if not every:
+        click.echo("  No plugins are installed. `sweet plugins new NAME` starts one.")
+        return
+    if not found.enabled():
+        click.echo("  Plugins are off (SWEET_PLUGINS=0): none is loaded")
+    for plugin in every:
+        _say_plugin(plugin)
+        if plugin.error:
+            click.echo(f"      {plugin.error}")
+        if plugin.hint:
+            click.echo(f"      → {plugin.hint}")
+
+
+def _say_plugin(plugin, mark: str | None = None) -> None:
+    """A plugin's line (its name and package, marked as loaded or not, or with `mark`),
+    and what it adds."""
+    package = " ".join(x for x in (plugin.dist, plugin.version) if x)
+    line = f"{plugin.name} ({package})" if package else plugin.name
+    if mark is None:
+        mark = {"loaded": "✓", "failed": "✗"}.get(plugin.state, "○")
+        line += {"failed": ": didn't load", "off": ": off"}.get(plugin.state, "")
+    click.echo(f"  {mark} {line}")
+    adds = plugin.adds()
+    if adds:
+        click.echo("      " + " · ".join(f"{what}: {', '.join(n)}" for what, n in adds.items()))
+
+
+@plugins.command(name="doctor")
+@click.argument("pipeline_file", required=False, type=click.Path(exists=True, dir_okay=False))
+@json_option()
+def plugins_doctor(pipeline_file: str | None, as_json: bool):
+    """Check the installed plugins: why one didn't load, and what's wrong with what one
+    adds (a step that can't run, an example line that doesn't read, a missing package).
+    Given a pipeline, check that what it needs is here too. Exits 1 when it finds a
+    problem.
+
+    \b
+    Examples:
+        sweet plugins doctor
+        sweet plugins doctor clean.sweet.yaml
+    """
+    from .core import plugins as found
+
+    checkups = found.doctor()
+    of_pipeline: list[str] = []
+    if pipeline_file:
+        from yaml12 import parse_yaml
+
+        try:
+            data = parse_yaml(Path(pipeline_file).read_text())
+        except Exception as e:
+            raise Failed(f"{pipeline_file} doesn't read as YAML: {_message(e)}") from e
+        if not isinstance(data, dict):
+            raise Failed(f"{pipeline_file} isn't a pipeline (a mapping of its source, steps, ...)")
+        of_pipeline = found.check_pipeline(data)
+    problems = sum(len(c.problems) for c in checkups) + len(of_pipeline)
+    if as_json:
+        out = {
+            "enabled": found.enabled(),
+            "plugins": [c.to_dict() for c in checkups],
+            "problems": problems,
+        }
+        if pipeline_file:
+            out["pipeline"] = {"path": pipeline_file, "problems": of_pipeline}
+        print_json(out)
+    else:
+        if not checkups:
+            click.echo("  No plugins are installed")
+        for checkup in checkups:
+            _say_plugin(checkup.plugin, "✗" if checkup.problems else "✓")
+            for i, problem in enumerate(checkup.problems):
+                click.echo(f"      ✗ {problem}")
+                if i == 0 and checkup.plugin.hint:  # (What to do about its not loading)
+                    click.echo(f"        → {checkup.plugin.hint}")
+            for note in checkup.notes:
+                click.echo(f"      · {note}")
+        if pipeline_file:
+            click.echo(f"  {'✗' if of_pipeline else '✓'} {pipeline_file}")
+            for problem in of_pipeline:
+                click.echo(f"      ✗ {problem}")
+        if problems:
+            click.echo(f"\n  {problems} problem{'s' if problems != 1 else ''}")
+        elif checkups or pipeline_file:
+            click.echo("\n  No problems")
+    if problems:
+        raise SystemExit(1)
+
+
+@plugins.command(name="new")
+@click.argument("name")
+@click.option(
+    "--dir", "directory", type=click.Path(file_okay=False), help="Its folder (default: NAME)"
+)
+@json_option()
+def plugins_new(name: str, directory: str | None, as_json: bool):
+    """Start a plugin: a package to change, with one of each thing a plugin can add (a
+    step, a reader, a target for `sweet compile`, and a viewer panel), the entry point
+    Sweet finds it by, and its tests.
+
+    \b
+    Examples:
+        sweet plugins new sweet-geo
+        sweet plugins new sweet-geo --dir plugins/geo
+    """
+    from . import __version__
+    from .core import plugin_template
+
+    folder = Path(directory or name)
+    try:
+        dist, module, plugin = plugin_template.names(name)
+        written = plugin_template.write(name, folder, __version__)
+    except (ValueError, FileExistsError) as e:
+        raise Failed(str(e)) from e
+    if as_json:
+        print_json(
+            {"name": plugin, "package": dist, "module": module, "folder": str(folder),
+             "written": [str(p) for p in written]}
+        )  # fmt: skip
+        return
+    click.echo(f"  ✓ The plugin {plugin} ({dist}) is in {folder}")
+    for path in written:
+        click.echo(f"  → {path}")
+    click.echo(f"  Install it with `pip install -e {folder}`, then `sweet plugins list` shows it")
 
 
 if __name__ == "__main__":

@@ -1,0 +1,285 @@
+"""Sweet's plugin API: what a plugin uses to add step types, readers, writers, `sweet compile`
+targets, viewer panels, and stream sources.
+
+A plugin is a package with an entry point in the `sweet.plugins` group, naming the module
+Sweet imports (see `sweet.core.plugins`). Its module registers what it adds with these
+decorators, and imports nothing else of Sweet's, so it keeps working as Sweet changes
+inside: this module is the API, and `API_VERSION` says which it is.
+
+    from sweet import plugin
+
+    @plugin.step_type("zscore")
+    class ZScore(plugin.StepType):
+        required = ("column",)
+        options = ("into",)
+        column_params = ("column",)
+        example = "zscore fare into fare_z"
+
+        def apply(self, df, params): ...
+
+`sweet plugins new` writes a plugin's package to start from, and `sweet plugins doctor`
+checks one. What a plugin adds runs inside Sweet's governance: its steps are journaled and
+audited as every step is, and agents see their results only as masking allows.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+from collections.abc import Callable
+from typing import Any
+
+import polars as pl
+
+from .core.io import READERS, WRITERS, Reader, Writer
+from .core.panels import FOLLOWS, PANELS, Panel, PanelData, PanelView
+from .core.pipeline import EXPORTERS, TARGETS, Exporter, Pipeline
+from .core.steps import STEP_TYPES, NotExportable, Step, StepError, StepType, q
+from .core.stream import STREAM_SOURCES, StreamSource
+
+__all__ = [
+    "API_VERSION",
+    "NotExportable",
+    "PanelData",
+    "PanelView",
+    "Pipeline",
+    "Step",
+    "StepError",
+    "StepType",
+    "StreamSource",
+    "exporter",
+    "panel",
+    "reader",
+    "sql_name",
+    "step_type",
+    "stream_source",
+    "writer",
+]
+
+#: The plugin API's version: it goes up when something here changes in a way a plugin
+#: written for the last one would notice
+API_VERSION = 1
+
+_VERB = re.compile(r"[a-z][a-z0-9_]*")
+_PARAM = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
+_TARGET = re.compile(r"[a-z][a-z0-9_-]*")
+
+
+def sql_name(name: str) -> str:
+    """A column's name as SQL writes it (quoted), for a step type's `to_sql`."""
+    return q(name)
+
+
+def _owner(obj: Any) -> str | None:
+    from .core.plugins import owner_of
+
+    return owner_of(getattr(obj, "__module__", "") or "")
+
+
+def step_type(kind: str) -> Callable[[type[StepType]], type[StepType]]:
+    """Add a step type: a `StepType` subclass, registered under `kind`, the verb its line
+    starts with.
+
+    The class says its params: `required` (given in order, in its line), `options` (given
+    after them, each as its name and value), `column_params` (the params that name a
+    column), and `column_list_params` (the params that are lists of columns). It needs
+    `apply` (the step, done to a DataFrame or LazyFrame) and should have `to_polars` (the
+    same as Polars code, for scripts); `to_sql` and `describe` are optional. A line reads
+    other values as words or 'quoted text', numbers, true, false, null, and lists in
+    brackets: `zscore fare into fare_z`.
+
+    Raises:
+        ValueError: If `kind` or a param's name can't be read in a line, or the verb is
+            one of Sweet's own.
+    """
+    from .core.text_form import FORMS, TABLE_FORMS
+
+    if not _VERB.fullmatch(kind):
+        raise ValueError(
+            f"A step type's kind is the verb its line starts with: a lowercase word, not {kind!r}"
+        )
+    if kind in FORMS or kind in TABLE_FORMS:
+        raise ValueError(
+            f"'{kind}' is one of Sweet's own steps: a plugin's has to be called something else"
+        )
+
+    def register(cls: type[StepType]) -> type[StepType]:
+        if not (isinstance(cls, type) and issubclass(cls, StepType)):
+            raise TypeError(f"@plugin.step_type({kind!r}) goes on a plugin.StepType subclass")
+        params = [*cls.required, *cls.options]
+        bad = [p for p in params if not _PARAM.fullmatch(p)]
+        if bad:
+            raise ValueError(
+                f"The step type '{kind}' has params a line can't name: {', '.join(bad)}"
+            )
+        if len(set(params)) < len(params):
+            raise ValueError(
+                f"The step type '{kind}' names a param twice in required and options"
+            )
+        unknown = [p for p in (*cls.column_params, *cls.column_list_params) if p not in params]
+        if unknown:
+            raise ValueError(
+                f"The step type '{kind}' has column_params that aren't its params: "
+                + ", ".join(unknown)
+            )
+        cls.kind = kind
+        STEP_TYPES.register(kind, cls(), owner=_owner(cls))
+        return cls
+
+    return register
+
+
+def _extensions(extensions: str | tuple[str, ...] | list[str]) -> tuple[str, ...]:
+    if isinstance(extensions, str):
+        extensions = (extensions,)
+    return tuple(e.lower() if e.startswith(".") else f".{e.lower()}" for e in extensions)
+
+
+def _call(fn: Callable[..., Any], *args: str) -> tuple[Callable[[str], str], tuple[str, ...]]:
+    """The code calling `fn` from its module (for scripts), and the import it needs."""
+    module = fn.__module__
+    name = f"{module}.{fn.__qualname__}"
+    return (
+        lambda path: f"{name}({', '.join([*args, json.dumps(path)])})",
+        (f"import {module}",),
+    )
+
+
+def reader(
+    name: str,
+    *,
+    extensions: str | tuple[str, ...] | list[str],
+    code: Callable[[str], str] | None = None,
+    imports: tuple[str, ...] | None = None,
+    scan: Callable[..., pl.LazyFrame] | None = None,
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Add a reader: a function of a file's path (and any options) returning a Polars
+    DataFrame, for files with these extensions, as the format `name`.
+
+    `code` is how a script reads the file: a function of the path (a string) returning a
+    Polars expression that reads it. By default the script calls the function, importing
+    its module.
+    `scan` is a function returning a LazyFrame, if the format can be read lazily.
+    """
+
+    def register(fn: Callable[..., Any]) -> Callable[..., Any]:
+        def read(path: Any, **options: Any) -> pl.DataFrame:
+            out = fn(path, **options)
+            if isinstance(out, pl.LazyFrame):
+                return out.collect()
+            if not isinstance(out, pl.DataFrame):
+                raise TypeError(
+                    f"The {name} reader gave a {type(out).__name__}, not a Polars DataFrame"
+                )
+            return out
+
+        called, needs = _call(fn)
+        READERS.register(
+            name,
+            Reader(
+                name,
+                _extensions(extensions),
+                read,
+                code or called,
+                scan,
+                imports=tuple(imports) if imports is not None else (() if code else needs),
+            ),
+            owner=_owner(fn),
+        )
+        return fn
+
+    return register
+
+
+def writer(
+    name: str,
+    *,
+    extensions: str | tuple[str, ...] | list[str],
+    code: Callable[[str], str] | None = None,
+    imports: tuple[str, ...] | None = None,
+) -> Callable[[Callable[..., Any]], Callable[..., Any]]:
+    """Add a writer: a function of a DataFrame and a path that saves the DataFrame there, for
+    files with these extensions, as the format `name`.
+
+    `code` is how a script saves `df`: a function of the path (a string) returning a
+    statement that saves it. By default the script calls the function, importing its
+    module.
+    """
+
+    def register(fn: Callable[..., Any]) -> Callable[..., Any]:
+        called, needs = _call(fn, "df")
+        WRITERS.register(
+            name,
+            Writer(
+                name,
+                _extensions(extensions),
+                fn,
+                code or called,
+                imports=tuple(imports) if imports is not None else (() if code else needs),
+            ),
+            owner=_owner(fn),
+        )
+        return fn
+
+    return register
+
+
+def exporter(name: str) -> Callable[[Callable[[Pipeline], str]], Callable[[Pipeline], str]]:
+    """Add a `sweet compile --to` target: a function of a pipeline that returns it written for
+    another tool (as text), which `sweet compile` prints or saves (`-o`).
+
+    Raises:
+        ValueError: If `name` isn't a lowercase word, or is one of Sweet's own targets.
+    """
+    if not _TARGET.fullmatch(name):
+        raise ValueError(f"A target's name is a lowercase word (like markdown), not {name!r}")
+    if name in TARGETS:
+        raise ValueError(
+            f"'{name}' is one of `sweet compile`'s own targets: a plugin's has to be called "
+            "something else"
+        )
+
+    def register(fn: Callable[[Pipeline], str]) -> Callable[[Pipeline], str]:
+        EXPORTERS.register(name, Exporter(name, fn), owner=_owner(fn))
+        return fn
+
+    return register
+
+
+def panel(
+    name: str, *, title: str | None = None, follows: str = "column"
+) -> Callable[[Callable[[PanelData], Any]], Callable[[PanelData], Any]]:
+    """Add a viewer panel: a function of `PanelData` (the sheet's data, and where the cursor
+    is) returning text, or a `PanelView` (text, and an SVG or a PNG).
+
+    The viewer draws it again when what it `follows` changes: "sheet" (the data),
+    "column" (the cursor's column, too), or "cell" (the cursor's cell, too).
+    """
+    if follows not in FOLLOWS:
+        raise ValueError(f"A panel follows one of {', '.join(FOLLOWS)}, not {follows!r}")
+
+    def register(fn: Callable[[PanelData], Any]) -> Callable[[PanelData], Any]:
+        shown = title or name.replace("_", " ").replace("-", " ").capitalize()
+        PANELS.register(name, Panel(name, shown, fn, follows, _summary(fn)), owner=_owner(fn))
+        return fn
+
+    return register
+
+
+def stream_source(
+    scheme: str,
+) -> Callable[[Callable[..., StreamSource]], Callable[..., StreamSource]]:
+    """Add a live stream source: a function of a URL with this scheme (`mqtt://...`) and a
+    format, returning a `StreamSource` whose `batches()` yields lists of rows."""
+
+    def register(fn: Callable[..., StreamSource]) -> Callable[..., StreamSource]:
+        STREAM_SOURCES.register(scheme.lower(), fn, owner=_owner(fn))
+        return fn
+
+    return register
+
+
+def _summary(fn: Any) -> str:
+    """The first line of a function's docstring."""
+    doc = (getattr(fn, "__doc__", None) or "").strip()
+    return doc.split("\n\n")[0].replace("\n", " ").strip()

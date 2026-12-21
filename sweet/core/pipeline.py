@@ -51,6 +51,7 @@ chart of the result's columns (see `sweet.core.plots`). (A file with a plot is v
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any
@@ -61,6 +62,7 @@ from . import databases, queries, studies
 from .create import inline_code, inline_sql, is_inline, read_inline
 from .io import READERS, format_for_path, read_file
 from .plots import Figure, Plot, figure
+from .registry import Registry
 from .steps import STEP_TYPES, NotExportable, Step, StepError, q
 from .table_steps import (
     TableStep,
@@ -75,6 +77,8 @@ PIPELINE_VERSION = 4
 PIPELINE_SUFFIX = ".sweet.yaml"
 #: The steps whose Polars code runs DuckDB
 DUCKDB_STEPS = ("sql", "tabulate")
+#: What `sweet compile --to` writes without a plugin
+TARGETS = ("polars", "python", "r", "sql", "dbt", "marimo")
 
 
 @dataclass
@@ -189,12 +193,14 @@ class Pipeline:
             else ([], [])
         )
         imports += table_imports
-        lines = ["import polars as pl", *sorted(set(imports)), "", *code]
+        save = []
         if output and not saves_table:
             from .io import WRITERS
 
-            lines.append("")
-            lines.append(WRITERS.get(format_for_path(output, WRITERS)).code(output))
+            writer = WRITERS.get(format_for_path(output, WRITERS))
+            imports += writer.imports
+            save = ["", writer.code(output)]
+        lines = ["import polars as pl", *sorted(set(imports)), "", *code, *save]
         if table_lines:
             lines += ["", "# The table", *table_lines]
         return "\n".join(lines) + "\n"
@@ -381,6 +387,7 @@ class Pipeline:
         """
         steps = self._code_steps()
         extra, load_lines = self._load_code("df_0")
+        extra = list(dict.fromkeys([*extra, *self._plugin_imports(steps, bool(load_lines))]))
         uses_duckdb = any(s.kind in DUCKDB_STEPS for s in steps) or "import duckdb" in extra
         imports = ["import polars as pl"] + (["import duckdb"] if uses_duckdb else [])
         imports += [i for i in extra if i != "import duckdb"]
@@ -422,6 +429,7 @@ class Pipeline:
         each active step. (`sheet` names the sheet it makes, in the steps' comments.)"""
         steps = self._code_steps()
         imports, lines = self._load_code("df")
+        imports += self._plugin_imports(steps, bool(lines))
         if any(s.kind in DUCKDB_STEPS for s in steps):
             imports.append("import duckdb")
         if not lines and self.source and "path" in self.source:
@@ -436,6 +444,15 @@ class Pipeline:
             lines += [f"# {step.note}"] if step.note else []
             lines.append(step.to_polars_statements())
         return imports, lines
+
+    def _plugin_imports(self, steps: list[Step], loads_itself: bool) -> list[str]:
+        """What the steps' code imports beyond Polars (a plugin's step's module, say), and
+        what the source's reader's code does (unless the source `loads_itself`)."""
+        imports = [i for step in steps for i in step.type.imports]
+        if not loads_itself and self.source and "path" in self.source:
+            fmt = self.source.get("format") or format_for_path(self.source["path"])
+            imports += READERS.get(fmt).imports if fmt in READERS else []
+        return imports
 
     def _load_code(self, var: str) -> tuple[list[str], list[str]]:
         """(imports, statements) reading a database source (or making the data a pipeline
@@ -482,8 +499,9 @@ class Pipeline:
         d: dict[str, Any] = {"version": version}
         if self.name:
             d["name"] = self.name
-        if self.requires:
-            d["requires"] = dict(self.requires)
+        requires = {**self.plugins_needed(), **self.requires}
+        if requires:
+            d["requires"] = requires
         if self.source:
             d["source"] = dict(self.source)
         if self.schema:
@@ -495,14 +513,32 @@ class Pipeline:
             d["plot"] = self.plot.to_dict()
         return d
 
+    def plugins_needed(self) -> dict[str, str]:
+        """The packages of the plugins whose steps (or reader of its source) the pipeline
+        uses, each with the version installed as the least it needs. (The pipeline's file
+        says them as its `requires:`, with any others it was given.)"""
+        from .plugins import requires_of
+
+        formats = []
+        if self.source and isinstance(self.source.get("path"), str):
+            try:
+                formats.append(self.source.get("format") or format_for_path(self.source["path"]))
+            except ValueError:
+                pass
+        return requires_of([s.kind for s in self.steps], formats)
+
     @classmethod
     def from_dict(cls, d: dict[str, Any]) -> Pipeline:
+        from .plugins import check_requires
+
         version = d.get("version", PIPELINE_VERSION)
         if version > PIPELINE_VERSION:
             raise StepError(
                 f"Pipeline file version {version} is newer than this Sweet supports "
                 f"({PIPELINE_VERSION}). Upgrade Sweet to run it."
             )
+        # (Before the steps are read: a plugin's step's line doesn't read without it)
+        check_requires(d.get("requires"))
         table = d.get("table") or []
         if not isinstance(table, list):
             raise StepError("A pipeline's table: is a list of table steps")
@@ -539,6 +575,19 @@ class Pipeline:
     @classmethod
     def load(cls, path: str | Path) -> Pipeline:
         return cls.from_yaml(Path(path).read_text())
+
+
+@dataclass(frozen=True)
+class Exporter:
+    """A target a plugin adds to `sweet compile --to`: a function of the pipeline that
+    returns it as another tool's code (or another file's text)."""
+
+    name: str
+    export: Callable[[Pipeline], str]
+
+
+#: The targets plugins add to `sweet compile --to` (Sweet's own are `TARGETS`)
+EXPORTERS: Registry[Exporter] = Registry("exporter")
 
 
 def _step_dict(step: Step | TableStep) -> dict[str, Any]:

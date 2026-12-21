@@ -38,6 +38,7 @@ from urllib.parse import parse_qs, urlsplit
 import polars as pl
 
 from ...core import rule_report
+from ...core.panels import PANELS
 from ...core.plots import svg
 from ...core.policy import PolicyError
 from ...core.session import Session, SessionError
@@ -429,7 +430,7 @@ class HtmlView:
     async def _render(self) -> None:
         """Make the parts again, those whose sources changed since they were made."""
         session = self.session
-        state = session.screen()
+        state = session.screen(images=True)
         sheet = state.get("sheet")
         ws = session.workspace
         if not sheet or sheet not in ws._workbook.sheets:
@@ -437,7 +438,7 @@ class HtmlView:
             if signature != self._signature:
                 self._signature, self._keys = signature, {}
                 self._parts = {"bar": parts.bar(state), "grid": parts.nothing(), "steps": "",
-                               "rules": "", "table": "", "plot": ""}  # fmt: skip
+                               "rules": "", "table": "", "plot": "", "panel": ""}  # fmt: skip
                 self._extra = {"title": "sweet", "cursor": None}
             return
         view = session.view_for(sheet)
@@ -487,6 +488,7 @@ class HtmlView:
         if self._keys.get("plot") != key:
             made["plot"] = await asyncio.to_thread(self._plot, sheet)
             self._keys["plot"] = key
+        made["panel"] = self._panel(state)
         self._parts.update(made)
         cursor = state.get("cursor") or {}
         self._extra = {
@@ -622,6 +624,21 @@ class HtmlView:
             return parts.table(title, parts.gt_html(made), note=note)
         except Exception as e:  # (A step's error, or the data's)
             return parts.table(title, error=f"The table can't be made: {e}")
+
+    def _panel(self, state: dict[str, Any]) -> str:
+        """The panel part: the plugin's panel the viewer shows, as it last drew it, or "" if
+        it shows none."""
+        name = state.get("plugin_panel")
+        if not name:
+            return ""
+        title, note = name, ""
+        if name in PANELS:
+            title, owner = PANELS.get(name).title, PANELS.owner(name)
+            note = f"From the plugin {owner}" if owner else ""
+        text = state.get("panel_text") or ""
+        if state.get("panel_failed"):
+            return parts.panel(title, error=f"The panel can't be drawn: {text}", note=note)
+        return parts.panel(title, text, image=state.get("panel_image"), note=note)
 
     def _plot(self, sheet: str) -> str:
         """The plot part, the sheet's plot as its SVG (in a thread)."""

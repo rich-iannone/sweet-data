@@ -1459,11 +1459,15 @@ class Session:
 
     # -- interface control and demonstrations ---------------------------------------------
 
-    def screen(self, *, author: str = "human") -> dict[str, Any]:
-        """What's on screen, as data (requires an attached UI)."""
+    def screen(self, *, author: str = "human", images: bool = False) -> dict[str, Any]:
+        """What's on screen, as data (requires an attached UI). With `images`, a plugin
+        panel's image too, as a data: URI (for the HTML view; never an agent's)."""
         if self.ui is None or not hasattr(self.ui, "screen_state"):
             return {"ui": False, "note": "No viewer is attached; use view for data."}
         state = self.ui.screen_state()
+        image = state.pop("panel_image", None)
+        if images and image and not is_agent(author):
+            state["panel_image"] = image
         if is_agent(author) and state.get("visible_window") is not None and state.get("sheet"):
             window = pl.DataFrame(state.pop("visible_window"))
             window = self._mask_rows(window, state["sheet"], author)
@@ -1474,6 +1478,11 @@ class Session:
             plot = self.workspace.plot(state["sheet"])
             if plot is not None and set(plot.columns) & set(self.masked_columns(state["sheet"])):
                 state["plot_text"] = "(The plot is of a column masked from agents)"
+        if is_agent(author) and state.get("panel_text") and state.get("sheet"):
+            # (A plugin's panel may say anything of the sheet's data: of a sheet with masked
+            # columns, agents don't see what)
+            if self.masked_columns(state["sheet"]):
+                state["panel_text"] = "(The panel is of a sheet with columns masked from agents)"
         state["highlights"] = [asdict(h) for h in self.highlights.values()]
         state["narration"] = self.narration
         state["control"] = self.control

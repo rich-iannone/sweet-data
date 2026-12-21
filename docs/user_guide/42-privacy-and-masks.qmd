@@ -53,8 +53,9 @@ rows gets:
 
 A mask follows the data, too. A column renamed from a masked one is masked, and so is one made
 from it (a `domain` taken from `email`, say). So is everything a step of SQL or Polars code
-makes, if the code mentions a masked column. With PII masked, columns a join or a concat brings
-in are checked as they arrive.
+makes, if the code mentions a masked column, and everything a plugin's step makes, if it names
+one (see [Plugins](53-plugins.qmd#governance)). With PII masked, columns a join or a concat
+brings in are checked as they arrive.
 
 While any column is masked, an agent can't export data or the table, only its pipeline. Saving and the
 clipboard are yours alone: an agent can't run those commands.
