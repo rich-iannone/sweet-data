@@ -501,7 +501,8 @@ class ViewerApp(App):
         source = self.workspace._sources[names[0]]
         if is_database_source(source):
             where = Path(source["path"]).name if "path" in source else source["uri"]
-            opened = f"{len(names)} tables" if len(names) > 1 else f"[b]{escape(names[0])}[/b]"
+            tables = "datasets" if source["format"] == "trialforge" else "tables"
+            opened = f"{len(names)} {tables}" if len(names) > 1 else f"[b]{escape(names[0])}[/b]"
             self.notify(
                 f"Opened {opened} from {escape(where)}"
                 " · [b]Ctrl+P[/b] › Query database… runs SQL there",
@@ -1787,7 +1788,8 @@ class ViewerApp(App):
                 timeout=6,
             )
             return
-        kind = {"duckdb": "DuckDB", "sqlite": "SQLite", "postgres": "Postgres", "mysql": "MySQL"}
+        kind = {"duckdb": "DuckDB", "sqlite": "SQLite", "postgres": "Postgres", "mysql": "MySQL",
+                "trialforge": "DuckDB"}  # fmt: skip
         where = Path(source["path"]).name if "path" in source else source["uri"]
         table = source.get("table")
         default = f"SELECT * FROM {q(table)}" if table else source.get("query", "")
