@@ -1,5 +1,5 @@
-"""The HTML view's parts: the bar, the grid, the steps, the rules, the table, and the plot,
-as HTML fragments.
+"""The HTML view's parts: the bar, the grid, the steps, the rules, the table, the plot, and
+a plugin's panel, as HTML fragments.
 
 Each is made from what the session says (its `screen`, the sheet's view and steps) and
 sent to the page whole, in place of the one before. Every value is escaped here: the page
@@ -17,6 +17,8 @@ puts a part in its place as it comes.
 - **table**: the table the table steps make, as Great Tables' HTML, as the table panel
   shows it (as of a table step, or with one proposed).
 - **plot**: the sheet's plot, as its SVG (`sweet.core.plots`), as it's saved.
+- **panel**: the panel a plugin adds that the viewer shows (`sweet.core.panels`), its text
+  and its image, as the viewer last drew it.
 """
 
 from __future__ import annotations
@@ -546,6 +548,21 @@ def plot(svg: str = "", *, error: str = "") -> str:
     """The plot part: `svg` (the plot's, escaped as it's drawn), or why it can't be drawn."""
     body = f'<div class="plot-card">{svg}</div>' if svg else problem(error)
     return f'<div class="panel"><h2>Plot</h2>{body}</div>'
+
+
+def panel(
+    title: str, text: str = "", *, image: str | None = None, error: str = "", note: str = ""
+) -> str:
+    """The panel part: a plugin's panel, its text and its image (a data: URI, shown as an
+    image, so nothing in it runs), or why it can't be drawn."""
+    if error:
+        body = problem(error)
+    else:
+        body = f'<pre class="panel-text">{escape(text)}</pre>' if text else ""
+        if image and image.startswith(("data:image/png;", "data:image/svg+xml;")):
+            body += f'<div class="plot-card"><img alt="{_attr(title)}" src="{_attr(image)}"></div>'
+    hint = f'<p class="hint">{escape(note)}</p>' if note else ""
+    return f'<div class="panel"><h2>{escape(title)}</h2>{body}{hint}</div>'
 
 
 # -----------------------------------------------------------------------------
