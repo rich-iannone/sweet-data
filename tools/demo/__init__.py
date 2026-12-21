@@ -15,7 +15,8 @@ Script keys:
     scenes[]:
       id, title, note       anchor, heading, and paragraph
       size: [cols, rows]    window size at the start (default [100, 30])
-      open: [names]         files to open (from `data`, or beside the script)
+      open: [names]         files to open (from `data`, or beside the script), or URLs
+                            (like trialforge://...), opened as they are
       files: [names]        files to write to the working directory without opening them
       setup: keys           keys pressed before recording starts
       intro: seconds        how long the first screen shows (default 1.5)
