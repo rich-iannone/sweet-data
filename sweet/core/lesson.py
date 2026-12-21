@@ -115,7 +115,8 @@ def where(pipeline: Pipeline, input: str | None = None) -> str:
     if not path:
         return "data given with --input"
     if is_database_source(source) and source.get("table"):
-        return f"{source['table']} in {Path(path).name}"
+        study = source["format"] == "trialforge"  # (Its name is all of it)
+        return f"{source['table']} in {path if study else Path(path).name}"
     return str(path)
 
 
