@@ -1,5 +1,5 @@
-"""The HTML view's parts: the bar, the grid, the steps, the rules, and the table, as HTML
-fragments.
+"""The HTML view's parts: the bar, the grid, the steps, the rules, the table, and the plot,
+as HTML fragments.
 
 Each is made from what the session says (its `screen`, the sheet's view and steps) and
 sent to the page whole, in place of the one before. Every value is escaped here: the page
@@ -16,6 +16,7 @@ puts a part in its place as it comes.
   does to them).
 - **table**: the table the table steps make, as Great Tables' HTML, as the table panel
   shows it (as of a table step, or with one proposed).
+- **plot**: the sheet's plot, as its SVG (`sweet.core.plots`), as it's saved.
 """
 
 from __future__ import annotations
@@ -539,6 +540,12 @@ def table(title: str, html: str = "", *, error: str = "", note: str = "") -> str
     body = f'<div class="gt-card">{html}</div>' if html else problem(error)
     hint = f'<p class="hint">{escape(note)}</p>' if note else ""
     return f'<div class="panel"><h2>{escape(title)}</h2>{body}{hint}</div>'
+
+
+def plot(svg: str = "", *, error: str = "") -> str:
+    """The plot part: `svg` (the plot's, escaped as it's drawn), or why it can't be drawn."""
+    body = f'<div class="plot-card">{svg}</div>' if svg else problem(error)
+    return f'<div class="panel"><h2>Plot</h2>{body}</div>'
 
 
 # -----------------------------------------------------------------------------
