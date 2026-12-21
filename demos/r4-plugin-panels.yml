@@ -1,0 +1,280 @@
+title: "R4, PR 5: first-party plugins, and datasets from Hugging Face and Kaggle"
+summary: >
+  Four plugins, written with the plugin API and kept in `plugins/`, bring other libraries
+  into the viewer, each a package of its own. sweet-greenwood's steps `km` and `cox` fit
+  survival models, sweet-whittaker's `gam` a GAM, and sweet-glassdelta's `meta` pools
+  studies in a meta-analysis; each line makes a new sheet of the results (`lung_km`), and its
+  panel draws them: the Kaplan-Meier curves or a forest plot, each smooth term's effect, and
+  the studies' forest plot. sweet-edgecase opens a graph's file (GraphML, GEXF, GML, DOT) and
+  EdgeCase's datasets as linked sheets of its nodes and edges, and its panel draws the graph
+  (a pipeline, or another graph without cycles, as a flow, left to right), picking out the
+  cursor's node or edge. A plugin can now read a file (or a source, like `edgecase://`) as
+  several tables, give a panel the sheets linked to its sheet, and say a step makes a sheet.
+  Two plugins are built in, and load as Sweet does: `hf://datasets/org/name` opens a Hugging
+  Face dataset as a sheet per split, and `kaggle://owner/dataset` a Kaggle dataset as a sheet
+  per data file. The panels' drawings are PNGs that vl-convert makes, with no browser.
+base: main
+data: data.py
+
+scenes:
+  - id: survival
+    title: Survival models, as sheets, and their curves
+    note: >
+      R's lung: 228 patients with advanced lung cancer, each one's days of survival (`time`),
+      whether they died (`status` 2) or were censored (1), sex, age, and ECOG score. The
+      viewer shows images here.
+    size: [130, 34]
+    open: [lung.parquet]
+    plugins: [sweet-greenwood]
+    images: halfcell
+    steps:
+      - press: colon
+        still: false
+      - type: "km time status by sex"
+        still: false
+      - press: enter
+        caption: >
+          `km` fits Kaplan-Meier curves, a curve for each sex, and its line makes a new sheet,
+          lung_km, of the curves: a row per time, with the number at risk, the events and
+          censorings, and the survival estimate and its interval. The data stays as it was
+        highlight:
+          - Tabs
+          - column: estimate
+      - press: I
+        wait: 2
+        hold: 3
+        caption: >
+          `I` shows sweet-greenwood's panel, Survival: the curves, with their bands, censoring
+          marks, and each sex's median survival, the cursor's row marked
+        highlight:
+          - PluginPanel
+      - press: left_square_bracket colon
+        still: false
+      - type: 'cox time status age, sex, "ph.ecog"'
+        still: false
+      - press: enter
+        wait: 2
+        hold: 3
+        caption: >
+          On lung again, `cox` fits a Cox model: the sheet lung_cox has a row per term, its
+          hazard ratio and interval and p-value, and the panel draws them as a forest plot
+        highlight:
+          - Tabs
+          - PluginPanel
+
+  - id: smooths
+    title: A GAM's smooth terms, and their effects
+    note: >
+      Whittaker's co2: a reading of CO2 a month, in ppm, from 1958 to 1999, with the time in
+      years (`t`) and the month.
+    size: [130, 34]
+    open: [co2.parquet]
+    plugins: [sweet-whittaker]
+    images: halfcell
+    steps:
+      - press: colon
+        still: false
+      - type: "gam 'co2 ~ s(t) + s(month, bs=\"cc\")'"
+        still: false
+      - press: enter
+        caption: >
+          `gam` fits a GAM with Whittaker (the formula as mgcv writes it: a smooth of time, and
+          a cyclic one of the month), and its line makes co2_gam: a row for each point each
+          term is evaluated at, its partial effect, standard error and band, and the term's
+          edf and p-value
+        highlight:
+          - Tabs
+          - column: effect
+      - press: I
+        wait: 2
+        hold: 3
+        caption: >
+          Smooths draws each term's effect and its band, with its effective degrees of
+          freedom: the rise over the years, and the season's swing
+        highlight:
+          - PluginPanel
+
+  - id: graph
+    title: A graph's nodes and edges, and the graph
+    note: >
+      The characters of Les Misérables, as GraphML (from EdgeCase's dataset): an edge for
+      each pair seen together, weighted by how often.
+    size: [130, 34]
+    open: [lesmis.graphml]
+    plugins: [sweet-edgecase]
+    images: halfcell
+    steps:
+      - press: right
+        caption: >
+          sweet-edgecase reads GraphML, GEXF, GML and DOT, and a graph's file opens as two
+          sheets, as a database's tables do: its nodes (with their degree) and its edges
+        highlight:
+          - Tabs
+      - press: down down down down down down down down down down I
+        wait: 2
+        hold: 3
+        caption: >
+          Graph, on Valjean: the graph, with Valjean and his edges picked out, and his 36
+          neighbors listed
+        highlight:
+          - PluginPanel
+      - press: right
+        wait: 2
+        hold: 3
+        caption: >
+          On another column, it colors the nodes by it: here by degree, from light to dark (a
+          column of a few values gets a color for each)
+        highlight:
+          - PluginPanel
+      - press: colon
+        still: false
+      - type: "filter degree >= 10"
+        still: false
+      - press: enter
+        wait: 2
+        hold: 3
+        caption: >
+          Filtered to the 22 characters with ten or more, the graph is drawn with the nodes
+          that are left, and the edges between them
+        highlight:
+          - PluginPanel
+      - press: right_square_bracket
+        wait: 2
+        hold: 3
+        caption: >
+          On the edges sheet, the panel sees the nodes (the sheets are linked, and as their
+          steps leave them): the cursor's edge, Napoleon to Myriel, is to a node filtered out,
+          and the panel says so
+        highlight:
+          - Tabs
+          - PluginPanel
+      - press: down down down down down down down down down down down down down
+        wait: 2
+        hold: 3
+        caption: >
+          On an edge between two of the 22, Valjean to Myriel, it picks out the edge and its
+          ends
+        highlight:
+          - PluginPanel
+
+  - id: flow
+    title: A pipeline, drawn as a flow
+    note: >
+      A data pipeline's graph, as a DOT file: its files, steps, a check, and what it writes,
+      each node with its type.
+    size: [130, 34]
+    open: [pipeline.dot]
+    plugins: [sweet-edgecase]
+    images: halfcell
+    steps:
+      - press: right down down down down I
+        wait: 2
+        hold: 3
+        caption: >
+          A directed graph without cycles is drawn as a flow, in layers from left to right:
+          on summarize, Graph picks it out, with its edges, and lists where it goes and what
+          it comes from
+        highlight:
+          - PluginPanel
+      - press: right
+        wait: 2
+        hold: 3
+        caption: >
+          On type, it colors the nodes by it: the sources, the steps, the check and the outputs
+        highlight:
+          - column: type
+          - PluginPanel
+      - press: right_square_bracket
+        wait: 2
+        hold: 3
+        caption: >
+          On the edges, it picks out the cursor's edge, orders.csv to join, and its ends
+        highlight:
+          - Tabs
+          - PluginPanel
+
+  - id: meta
+    title: A meta-analysis, as a sheet, and its forest plot
+    note: >
+      The 13 trials of the BCG vaccine against tuberculosis (from glassdelta): each one's
+      vaccinated and unvaccinated groups' cases (`tpos`, `cpos`) and others (`tneg`, `cneg`).
+      All four plugins are installed.
+    size: [130, 34]
+    open: [bcg.parquet]
+    plugins: [sweet-edgecase, sweet-glassdelta, sweet-greenwood, sweet-whittaker]
+    images: halfcell
+    steps:
+      - press: colon
+        still: false
+      - type: "meta RR tpos, tneg, cpos, cneg labels author"
+        still: false
+      - press: enter
+        caption: >
+          `meta` works out each trial's risk ratio with glassdelta and pools them by a
+          random-effects model; its line makes bcg_meta: a row per trial, its risk ratio,
+          interval and weight, and a Pooled row, with its p-value, prediction interval, τ² and
+          I²
+        highlight:
+          - Tabs
+          - column: estimate
+      - press: I
+        caption: >
+          With more than one plugin panel, `I` lists them
+        highlight:
+          - KeyMenu
+      - press: "2"
+        wait: 3
+        hold: 3
+        caption: >
+          Meta-analysis draws the sheet as glassdelta's forest plot: each trial's risk ratio
+          and interval, sized by its weight, and the pooled one, with how much the trials
+          differ
+        highlight:
+          - PluginPanel
+      - press: down down down down down down down
+        wait: 2
+        hold: 3
+        caption: >
+          On a trial, TPT Madras (the largest, and one that found no effect), it picks the trial
+          out, with its risk ratio and weight
+        highlight:
+          - PluginPanel
+      - press: colon
+        still: false
+      - type: "filter study != 'TPT Madras'"
+        still: false
+      - press: enter
+        wait: 3
+        hold: 3
+        caption: >
+          Filtered out, the panel pools the 12 trials left again (a risk ratio of 0.452, not
+          0.489), and says the sheet's Pooled row is of all 13
+        highlight:
+          - PluginPanel
+
+  - id: huggingface
+    title: A Hugging Face dataset, a sheet per split
+    note: >
+      Rotten Tomatoes' movie reviews, on Hugging Face: a review's text and its label (1 for
+      a good one). Sweet asks Hugging Face's datasets server for its splits; Polars reads
+      their Parquet files.
+    size: [130, 30]
+    open: ["hf://datasets/cornell-movie-review-data/rotten_tomatoes"]
+    steps:
+      - press: t
+        caption: >
+          `sweet hf://datasets/cornell-movie-review-data/rotten_tomatoes` opens each split as
+          a sheet, read lazily (the built-in plugin huggingface, which loads as Sweet does)
+        highlight:
+          - Tabs
+          - StepsPanel
+      - press: t Q ctrl+u
+        still: false
+      - type: "select 'train' as split, label, count(*) as reviews from train group by label union all select 'test', label, count(*) from test group by label order by split, label"
+        still: false
+      - press: ctrl+s
+        caption: >
+          The splits are tables of SQL, as any sheets are: here, the reviews of each label in
+          train and test
+        highlight:
+          - column: reviews
