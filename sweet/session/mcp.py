@@ -66,7 +66,7 @@ STEP_NOTES = (
     "compares all columns (or those given) and keeps the first. A pivot's row cols identify a row "
     "(default: all the others), its agg is first, last, sum, mean, min, max, median, or "
     "count (count() counts rows), and a bare col is its first value. unpivot makes columns "
-    "variable and value by default, and keeps all the others. split's last name "
+    "variable and value (by default), keeping the others. split's last name "
     "gets the rest; keep keeps the column too. bin at puts numbers in ranges between "
     "edges (labels: one more than the edges; closed left for [a, b)); every gives each "
     "range's lower edge; into is {col}_bin by default. slice's i is 0-based (from -5 counts "
@@ -155,7 +155,7 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="create_sheet",
-        description='Make a new sheet, which becomes the current one: from rows (objects, like [{"region": "East", "revenue": 120}], or lists named by columns), a csv snippet (its first line the names, unless header=false), or just columns for an empty one. columns are names with optional types ("revenue: Int64"; String, Int64, Float64, Boolean, Date, Datetime, Time): they name list rows in order, and type the columns of objects and CSV. Untyped values keep their JSON kind (ISO dates like 2026-01-31 become dates); CSV columns are read as numbers, true/false, or dates where every value is one. Up to 10,000 cells: for more, write a file and open it. Allowed in every mode (it changes no existing data). The result shows the whole table; change it with propose_step.',
+        description='Make a new sheet, which becomes the current one: from rows (objects, like [{"region": "East", "revenue": 120}], or lists named by columns), a csv snippet (its first line the names, unless header=false), or just columns for an empty one. columns are names with optional types ("revenue: Int64"; String, Int64, Float64, Boolean, Date, Datetime, Time): they name list rows in order, and type the columns of objects and CSV. Untyped values keep their JSON kind (ISO dates like 2026-01-31 become dates); CSV columns are read as numbers, true/false, or dates where every value is one. Up to 10,000 cells: for more, write a file and open it. Allowed in every mode. The result shows the whole table; change it with propose_step.',
         inputSchema=_obj(
             {
                 "rows": {"type": "array", "items": {"type": ["object", "array"]}},
