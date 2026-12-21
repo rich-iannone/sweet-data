@@ -145,8 +145,8 @@ mcp:
 reference:
   - title: Workspace
     desc: >-
-      Sweet's engine, without the viewer: sheets, steps written as lines, proposals, and
-      pipelines, as a Python API.
+      Sweet's engine, without the viewer: sheets, steps written as lines, proposals, the rules
+      that gate them, and pipelines, as a Python API.
     contents:
       - name: Workspace
         members:
@@ -164,6 +164,11 @@ reference:
           - pending
           - accept
           - reject
+          - set_rules
+          - rules
+          - check_rules
+          - guard
+          - rule_report
           - pipeline
           - save_pipeline
           - export
