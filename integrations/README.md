@@ -11,7 +11,7 @@ sweet mcp --attach sales     # a specific session (see `sweet sessions`)
 sweet mcp --launch data.csv  # open a viewer in a pane beside the agent, then attach
 sweet mcp --headless         # never attach
 sweet mcp --mode propose     # the agent's mode while headless (default: auto)
-sweet mcp --labs             # add the older, larger tool set (headless only)
+sweet mcp --labs             # add sweet-labs' older, larger tool set (headless only)
 ```
 
 A headless session has nobody to accept proposals, so it starts in `auto` mode: the agent's
