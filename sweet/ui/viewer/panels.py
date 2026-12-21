@@ -422,6 +422,73 @@ class PlotPanel(VerticalScroll):
             self._draw()
 
 
+class PluginPanel(VerticalScroll):
+    """A panel a plugin adds (`sweet.core.panels`), beside the grid: what it says, and its
+    image under that, in a terminal that shows images. The app draws it, away from the
+    screen, and shows it (`show`)."""
+
+    #: Preferred and smallest widths beside the grid (the app sizes the panel)
+    WIDTH = 64
+    MIN_WIDTH = 36
+    #: Columns the border, the padding, and a scrollbar take
+    CHROME = 5
+
+    DEFAULT_CSS = """
+    PluginPanel {
+        width: 64;
+        border-left: tall $panel-lighten-1;
+        padding: 0 1;
+        background: $panel;
+    }
+    PluginPanel.hidden { display: none; }
+    PluginPanel.-drawer { dock: right; border-left: none; }
+    PluginPanel #panel-title {
+        text-style: bold; color: $accent; text-wrap: nowrap; text-overflow: ellipsis;
+    }
+    PluginPanel #panel-note { color: $text-muted; margin-bottom: 1; }
+    PluginPanel #panel-text { width: 1fr; }
+    PluginPanel #panel-text.-error { color: $error; }
+    """
+
+    def __init__(self, **kwargs: Any) -> None:
+        super().__init__(**kwargs)
+        self._png: bytes | None = None  # Its image as a PNG, when it's shown as one
+        self._room = 0  # Content width it was last drawn at
+
+    def compose(self) -> ComposeResult:
+        yield Static("Panel", id="panel-title", markup=False)
+        yield KeyHints([], id="panel-note")
+        yield Static("", id="panel-text")
+
+    @property
+    def shows_image(self) -> bool:
+        return self._png is not None
+
+    def show(
+        self, title: str, hints: list[str], text: str, error: str = "", png: bytes | None = None
+    ) -> None:
+        """Show `title` and `hints` over `text` (which may have ANSI colors) and `png`, or
+        over `error`."""
+        self.query_one("#panel-title", Static).update(title)
+        self.query_one("#panel-note", KeyHints).set_hints(hints)
+        shown = self.query_one("#panel-text", Static)
+        shown.set_class(bool(error), "-error")
+        shown.update(Text(error) if error else Text.from_ansi(text))
+        shown.display = bool(error or text)
+        self._png = None if error else png
+        self._draw()
+
+    def _draw(self) -> None:
+        from .images import show_png
+
+        self._room = self.scrollable_content_region.width or self.WIDTH - self.CHROME
+        show_png(self, self._png, self._room, "panel-image")
+
+    def on_resize(self) -> None:
+        if self._png is not None and self.scrollable_content_region.width != self._room:
+            self._draw()
+
+
 class ColumnPicker(ModalScreen[str | None]):
     """A column to pick, from a list over the bottom of the screen (what a plot is against,
     say): ⏎ picks the one highlighted, and Esc closes it. A choice's value may be "" (the
