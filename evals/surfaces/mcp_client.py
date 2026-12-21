@@ -16,6 +16,7 @@ Flow:
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import json
 import tempfile
 import time
@@ -26,9 +27,16 @@ from unittest.mock import patch
 from chatlas import ChatAnthropic, ChatOpenAI, Tool
 
 from sweet.core.workspace import Workspace
-from sweet.mcp import call_tool, list_tools
 
 from ..framework import ConversationMessage, EvalResult, Scenario, Scorer, ToolCall
+
+
+def legacy() -> Any:
+    """The older tool set this surface drives: the sweet-labs plugin's (`sweet mcp --labs`)."""
+    from sweet_labs import mcp
+
+    return mcp
+
 
 # ---------------------------------------------------------------------------
 # Core client
@@ -148,10 +156,8 @@ class MCPAgentClient:
 
     def _reset_workspace(self) -> Workspace:
         """Reset the global MCP workspace to a fresh state."""
-        import sweet.mcp as mcp_module
-
         ws = Workspace()
-        mcp_module._workspace = ws
+        legacy().use_workspace(ws)
         self._workspace = ws
         return ws
 
@@ -163,7 +169,7 @@ class MCPAgentClient:
             text = self._over_budget()
             try:
                 if text is None:
-                    result = asyncio.run(call_tool(tool_name, kwargs))
+                    result = asyncio.run(legacy().call_tool(tool_name, kwargs))
                     text = result[0].text if result else "No result"
             except Exception as e:
                 text = f"Error: {e}"
@@ -184,7 +190,7 @@ class MCPAgentClient:
 
     def _tools(self) -> list[Any]:
         """The MCP tools the assistant gets."""
-        return [t for t in asyncio.run(list_tools()) if t.name in self.tool_subset]
+        return [t for t in asyncio.run(legacy().list_tools()) if t.name in self.tool_subset]
 
     def _register_tools(self, chat: Any) -> None:
         """Register MCP tools with the chatlas Chat instance."""
@@ -286,20 +292,26 @@ class MCPAgentClient:
 
     def run_scenario(self, scenario: Scenario, dataset_dir: Path) -> EvalResult:
         """Run a complete eval scenario and return results."""
-        from sweet.agents import memory
-        from sweet.core.patterns import PatternStore
-
-        # (The legacy memory tools' store, and the patterns learned, out of the user's home)
         with (
             tempfile.TemporaryDirectory(prefix="sweet-eval-") as output_dir,
-            tempfile.TemporaryDirectory(prefix="sweet-eval-memory-") as memory_dir,
-            patch.object(memory, "DEFAULT_MEMORY_DIR", Path(memory_dir)),
-            patch.object(PatternStore, "DEFAULT_DIR", Path(memory_dir)),
+            self._memory_elsewhere(),
         ):
             self._output_dir = Path(output_dir)
             result = self._run(scenario, dataset_dir)
         self._output_dir = None
         return result
+
+    def _memory_elsewhere(self) -> contextlib.AbstractContextManager[Any]:
+        """The legacy memory tools' store, and the patterns learned, out of the user's home
+        (in a folder of the run's own)."""
+        from sweet_labs import memory
+        from sweet_labs.patterns import PatternStore
+
+        stack = contextlib.ExitStack()
+        folder = Path(stack.enter_context(tempfile.TemporaryDirectory(prefix="sweet-eval-memory-")))
+        stack.enter_context(patch.object(memory, "DEFAULT_MEMORY_DIR", folder))
+        stack.enter_context(patch.object(PatternStore, "DEFAULT_DIR", folder))
+        return stack
 
     def _run(self, scenario: Scenario, dataset_dir: Path) -> EvalResult:
         self._tool_calls = []

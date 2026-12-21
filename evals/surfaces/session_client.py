@@ -10,6 +10,7 @@ returned by tools), for comparing token efficiency with the legacy surface.
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import re
 import time
 from pathlib import Path
@@ -100,6 +101,9 @@ class SessionAgentClient(MCPAgentClient):
     def run_scenario(self, scenario, dataset_dir: Path):
         self._scenario = scenario
         return super().run_scenario(scenario, dataset_dir)
+
+    def _memory_elsewhere(self):
+        return contextlib.nullcontext()  # (Sweet's own tools remember nothing)
 
     def _build_system_prompt(self, scenario: Scenario, dataset_dir: Path) -> str:
         """The `sweet` skill, as Claude Code gets it, after what's different here: no viewer
