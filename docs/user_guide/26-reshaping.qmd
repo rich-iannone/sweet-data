@@ -39,6 +39,24 @@ every row, as one row:
 aggregate total = sum(revenue), average = avg(revenue)
 ```
 
+`count` makes a row for each value of a column (or each combination of several columns' values),
+with how many rows have it and what percent of the rows that is, the most common first:
+
+```text
+count rep
+```
+
+```text
+rep     count   percent
+rep 1      27     11.25
+rep 2      27     11.25
+rep 3      27     11.25
+```
+
+Nulls are counted too, as a value of their own. In the viewer, `#` makes a count as a new sheet,
+from which `f` filters the sheet it came from: see
+[Frequency and pivot sheets](16-frequency-and-pivot-sheets.qmd).
+
 `tabulate` summarizes columns as a report's table does, with a row for each statistic and a
 column for each group: `n`, `Mean (SD)`, `Median`, and `Min, Max` for a number, and the count
 and percent of each value for anything else. It makes a clinical study's demographics table:
@@ -137,7 +155,9 @@ Porto     29700   32950   36300   32500
 ```
 
 A cell's values combine with `first` (the usual), `last`, `sum`, `mean`, `min`, `max`,
-`median`, or `count`. `count()` alone counts the rows. The new columns are sorted by name.
+`median`, or `count`. `count()` alone counts the rows. The new columns are sorted by name. In the
+viewer, `W` builds a pivot as a new sheet: see
+[Frequency and pivot sheets](16-frequency-and-pivot-sheets.qmd).
 
 ## Splitting and combining
 
