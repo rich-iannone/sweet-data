@@ -24,11 +24,16 @@ class Reader:
     name: str
     extensions: tuple[str, ...]
     read: Callable[..., pl.DataFrame]
-    code: Callable[[str], str]  # path -> Polars source expression
+    #: path -> Polars source expression (for a reader of tables, (path, table) -> one)
+    code: Callable[..., str]
     #: Lazy scan (path, glob, or remote URL -> LazyFrame), if the format supports it
     scan: Callable[..., pl.LazyFrame] | None = None
     #: What a script reading this format imports (beyond Polars): a plugin's module, say
     imports: tuple[str, ...] = ()
+    #: For a format whose files hold several tables (a graph's nodes and edges): path ->
+    #: {table: DataFrame or LazyFrame}. Such a file opens as a database does (see
+    #: `sweet.core.table_sets`), and `read` says to open it
+    tables: Callable[[Path], dict[str, pl.DataFrame | pl.LazyFrame]] | None = None
 
 
 @dataclass(frozen=True)
