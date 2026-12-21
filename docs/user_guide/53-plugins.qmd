@@ -8,8 +8,8 @@ tags: [Plugins, Python, Pipelines]
 # Plugins
 
 A plugin is a Python package that adds to Sweet. It can add steps (new verbs for a line),
-readers and writers of other file formats, targets for `sweet compile`, panels for the viewer,
-and sources of live data. You install it with pip, and Sweet finds it: there's nothing to set
+readers and writers of other file formats, sources of tables (`kaggle://owner/dataset`),
+targets for `sweet compile`, panels for the viewer, and sources of live data. You install it with pip, and Sweet finds it: there's nothing to set
 up, and nothing in Sweet changes.
 
 What a plugin adds works where Sweet's own does. Its steps are lines on the viewer's command
@@ -28,10 +28,14 @@ sweet plugins list
 ```text
   ✓ geo (sweet-geo 0.1.0)
       steps: zscore · readers: psv · exporters: markdown · panels: spread
+  ✓ huggingface (built in)
+      sources: hf
+  ✓ kaggle (built in)
+      sources: kaggle
 ```
 
 `sweet plugins list` shows each installed plugin, with its package and version, and what it
-adds. Its steps are then lines like any other:
+adds, and then the plugins that come with Sweet. Its steps are then lines like any other:
 
 ```bash
 sweet do fares.csv 'zscore fare into fare_z'
@@ -52,9 +56,21 @@ SWEET_PLUGINS=0 sweet plugins list
 ```
 
 ```text
-  Plugins are off (SWEET_PLUGINS=0): none is loaded
+  Plugins are off (SWEET_PLUGINS=0): none is loaded but Sweet's own
   ○ geo (sweet-geo 0.1.0): off
+  ✓ huggingface (built in)
+      sources: hf
+  ✓ kaggle (built in)
+      sources: kaggle
 ```
+
+Two plugins come with Sweet, written with the same API: **huggingface** opens a Hugging Face
+dataset (`hf://datasets/org/name`) as a sheet per split, and **kaggle** a Kaggle dataset
+(`kaggle://owner/dataset`) as a sheet per data file (it needs kagglehub:
+`pip install 'sweet-data[kaggle]'`). They load with `SWEET_PLUGINS=0` too, and a pipeline that
+uses one needs only Sweet. (See [Opening data](10-opening-data.qmd#remote-data).) Sweet's
+plugins for Greenwood's and Whittaker's models, EdgeCase's graphs and glassdelta's
+meta-analyses are packages of their own: see [First-party plugins](54-first-party-plugins.qmd).
 
 Two plugins can't add things of the same name (two `zscore` steps, say), and neither can use a
 name of Sweet's own. A plugin says which versions of Sweet it works with, and a Sweet outside
@@ -138,7 +154,12 @@ sweet plugins doctor fares.sweet.yaml
 ```
 
 ```text
-  No plugins are installed
+  ✓ huggingface (built in)
+      sources: hf
+  ✓ kaggle (built in)
+      sources: kaggle
+      · It needs kagglehub, which isn't installed: pip install 'sweet-data[kaggle]'
+  No other plugins are installed
   ✗ fares.sweet.yaml
       ✗ The pipeline needs sweet-geo>=0.1.0, which isn't installed here. Install with: pip install 'sweet-geo>=0.1.0'
       ✗ Step 1 is a 'zscore' step, which neither Sweet nor an installed plugin has
@@ -276,6 +297,7 @@ Its class attributes say how its line is written:
 | `imports` | What a script with it imports, beyond Polars: `("import numpy as np",)` |
 | `stateful` | Whether it needs all the rows at once (a sort does), so can't run on a stream |
 | `lazy` | Whether `apply` works on a LazyFrame (`True`, to begin with); if not, the frame is collected first |
+| `makes_sheet` | Whether its result is a table of its own (a model's results, say) rather than the data changed: on the viewer's command line, it makes a new sheet of the result, and leaves the sheet as it was |
 
 The other params are values: a word, `'text in single quotes'`, a number, `true`, `false`,
 `null`, or a list of them in brackets (`[1, 2, 3]`). The line `zscore fare into fare_z` is the
@@ -322,6 +344,24 @@ code. Without it, a script calls the function itself (`sweet_geo.read_psv("data.
 imports its module (`imports` says otherwise). `scan`, if the format can be read lazily, returns
 a LazyFrame, so big files are read as the viewer needs them.
 
+A file that holds several tables (a graph's nodes and its edges, say) has a reader with
+`tables=True`: a function of the path that returns the tables, as a dict of DataFrames (or
+LazyFrames) by name.
+
+```python
+@plugin.reader("graphml", extensions=".graphml", tables=True)
+def read_graphml(path):
+    """A graph's nodes and edges."""
+    graph = read_graph(path)
+    return {"nodes": graph.nodes, "edges": graph.edges}
+```
+
+The file opens as a database does: a sheet for each table, and **Query database…** runs
+DuckDB's SQL over all of them (see [Databases](11-databases.qmd#querying)). A script reads its
+table by calling the function and taking the table
+(`sweet_geo.read_graphml("lesmis.graphml")["edges"]`); `code`, if it's given, is a function of
+the path and the table's name.
+
 A writer is a function of a DataFrame and a path that saves it there:
 
 ```python
@@ -332,6 +372,26 @@ def write_psv(df, path):
 
 `sweet export`, `sweet run -o`, and the viewer's save write files with its extensions with it.
 Its `code` is a function of the path that returns a statement saving `df`.
+
+### A source of tables
+
+A source is a function of a URL with its scheme that returns the tables there, as a dict of
+DataFrames (or LazyFrames) by name:
+
+```python
+@plugin.source("gazetteer")
+def gazetteer(url):
+    """A country's places, by kind: gazetteer://NZ."""
+    country = url.split("://", 1)[1]
+    return {kind: places(country, kind) for kind in ("cities", "rivers", "peaks")}
+```
+
+`sweet gazetteer://NZ` opens a sheet for each table, as a database's are, and a pipeline of one
+of them reads it again from the URL. Its script calls the function and takes the table, as for a
+reader of several tables (or `code`, a function of the URL and the table's name, says how).
+`match`, a function of a URL, says which of the scheme's URLs the source opens: Sweet's Hugging
+Face plugin opens `hf://datasets/org/name`, and leaves a URL to files in a dataset to be read as
+files are.
 
 ### A `sweet compile` target
 
@@ -383,9 +443,14 @@ the viewer, and the first line of its docstring says what it is in the command p
 | `row` | The cursor's row, as `{column: value}` |
 | `value` | The value in the cursor's cell |
 | `width` | The panel's width, in characters |
+| `source` | Where the sheet's data is from: `{"path": ...}` (or `"uri"`), its `"format"`, and its `"table"`, for one of several tables read from one place; `None` if it's from none |
+| `table` | The table the sheet is of (`source`'s `"table"`), or `None` |
+| `linked` | The other tables from the same place, as their sheets have them (with their steps): `{table: frame}`. A panel of a graph's nodes gets its edges here |
 
 A `PanelView` has `text` (which can have ANSI colors, for the terminal), and an image under it:
-`svg` (an SVG, as text) or `png` (a PNG's bytes). Return `None` to show nothing.
+`svg` (an SVG, as text) or `png` (a PNG's bytes). Return `None` to show nothing. A panel that
+makes its own PNG doesn't need Chrome: the first-party plugins' panels make theirs with
+vl-convert.
 
 ### A stream source
 
