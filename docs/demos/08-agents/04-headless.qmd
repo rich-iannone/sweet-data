@@ -1,0 +1,40 @@
+---
+title: "A session of its own"
+description: "With no viewer open, an agent tidies a table in a session of its own and saves the pipeline."
+bread-crumbs: false
+---
+
+# A session of its own
+
+An agent doesn't need you watching to work with Sweet. With no viewer open, `sweet mcp` gives it
+a session of its own, with no screen: it opens the data, makes its steps, and saves what it did,
+while you do something else. Here it's asked to tidy a table of sign-ups that came out of a
+spreadsheet, and to save the cleanup for next month's file.
+
+{{< termshow file="assets/termshow/agent-headless.termshow.json" autoplay="false" loop="true" poster="12.6" >}}
+
+## What happens
+
+1. The agent calls `open` for `signups.parquet`, and with no viewer to attach to, it opens it in
+   a session of its own. It hears back what's in it: 32 rows, the type of each column (`seats`
+   is text), and that `email` looks like personal data.
+2. With nobody to accept proposals, a headless session starts in auto mode, so each
+   `propose_step` applies at once, and says so: `Applied: fill team down (step 9807e56b).`
+3. `dedupe` drops the two rows pasted twice, and `cast seats: Int64 or null` makes `seats` a
+   number, with the one sign-up whose seats say `n/a` empty. Each step has the agent's note on
+   why, and each can be undone, as in the viewer.
+4. `export`{.gd-no-link} with `what: pipeline` saves the three steps as
+   `tidy-signups.sweet.yaml`. Until then, nothing was written to a file.
+5. The agent runs `sweet run tidy-signups.sweet.yaml --show 4` in the shell: the three steps,
+   30 rows, every team filled in, and `seats` an `i64`.
+
+`export`{.gd-no-link} can write the data instead, or the steps as Polars, SQL, dbt, or marimo
+code. `--headless` keeps `sweet mcp` headless even when a viewer is running, and `--mode` limits
+what the agent may do, from looking only to applying steps. The agent here is a script, calling
+Sweet's MCP tools as Claude Code would.
+
+## Read more
+
+- [Headless sessions](../../user_guide/44-headless-sessions.qmd), for how one starts, its mode
+  and masks, and what needs a viewer.
+- [`sweet mcp`](../../reference/cli/mcp.qmd), for its options.
