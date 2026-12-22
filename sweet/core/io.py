@@ -145,6 +145,33 @@ READERS.register(
 )
 
 
+def _read_bundle(path: Any, **options: Any) -> pl.DataFrame:
+    raise ValueError(f"{path} is a .sweet bundle, which holds sheets: open it to read each")
+
+
+def _bundle_tables(path: Path) -> dict[str, pl.DataFrame]:
+    from .bundle import read_tables
+
+    return read_tables(path)
+
+
+def _bundle_code(path: str, table: str) -> str:
+    from .bundle import table_code
+
+    return table_code(path, table)
+
+
+# A bundle opens as a database does, a sheet per sheet it keeps (the viewer opens one with
+# its steps, as `Workspace.open` does)
+READERS.register(
+    "sweet",
+    Reader(
+        "sweet", (".sweet",), _read_bundle, _bundle_code, imports=("zipfile",),
+        tables=_bundle_tables,
+    ),
+)  # fmt: skip
+
+
 # -----------------------------------------------------------------------------
 # Writers
 # -----------------------------------------------------------------------------
