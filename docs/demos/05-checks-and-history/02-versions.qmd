@@ -1,0 +1,38 @@
+---
+title: "Versions of a file"
+description: "A file's data committed, compared row by row with the next month's export, and logged."
+bread-crumbs: false
+---
+
+# Versions of a file
+
+An export that arrives every month replaces the one before it, and with it the answer to what
+changed. Sweet keeps versions of a file's data the way git keeps versions of code: a commit
+keeps the data as it is, with a message, and the file can be compared with it after the next
+export lands on top. Here that's 240 sales, June's export and then July's.
+
+{{< termshow file="assets/termshow/demo-versions.termshow.json" autoplay="false" loop="true" poster="20" >}}
+
+## What happens
+
+1. `sweet commit sales.csv -m "June's sales, as loaded"` keeps the data as it is now, 240 rows
+   and 5 columns, with the message. The commits are kept beside the file, in `.sweet/commits/`.
+2. `cp sales-v2.csv sales.csv` puts July's export in its place.
+3. `sweet diff sales.csv -k sale_id` compares the file with its last commit, matching the rows
+   by `sale_id`. There are 240 rows before and after, so a count alone would miss it, but one
+   sale was added and one removed, and one changed, in one cell. It gives an example of each:
+   sale 1 is gone, sale 3's rep is now `rep 13`, and sale 241 is new, in July. Since the data
+   changed, it exits with 1.
+4. `sweet commit` again, with a message that says what changed, and `sweet log sales.csv` lists
+   the two commits, the most recent first, each with its id, when it was made, its rows and
+   columns, and its message.
+
+With a key, a diff says which rows changed and how, so a CI job can fail on the exit code, and
+`--format markdown` writes the same answer for a pull request.
+
+## Read more
+
+- [Checks and comparisons](../../user_guide/33-checks.qmd), for diffs of two tables, their
+  options, and their exit codes.
+- [`sweet commit`](../../reference/cli/commit.qmd), [`sweet diff`](../../reference/cli/diff.qmd),
+  and [`sweet log`](../../reference/cli/log.qmd), for each command's options.
