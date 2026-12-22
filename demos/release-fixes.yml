@@ -1,0 +1,192 @@
+title: "Before 1.0: the last bug fixes"
+summary: >
+  The bugs found last (N1 to N6 and N10 in BUGS.md), fixed for the release. A glob or a folder
+  of files whose columns differ opens with `--union-by-name`, matched by the columns' names, as
+  DuckDB's `union_by_name` reads them, and a pipeline saved from it reads them so again, in
+  `sweet run` and as Polars or SQL. A filter compares a date column to a date written as text. A
+  MAC address isn't a postal address, and digits alone aren't a phone number. The `detect-`
+  commands exit 1 when they find something, as the help says. One step is "1 step", one column
+  "1 column", and one row "1 row". And a live feed's URL, given to `sweet peek`, says it's a
+  feed, not a file not found. (A PNG's text is gray on Linux too, as Chrome draws it on macOS:
+  that one shows only on Linux.) "Before" is `main`; the scenes were recorded live, in a scratch
+  Rex session, with a scripted agent's shell.
+base: main
+data: data.py
+
+scenes:
+  - id: union
+    title: "Files whose columns differ, read by name"
+    note: >
+      A web server's requests, a CSV a month, as its logging changed: February's gained a
+      `region` column, and March's times have fractions of a millisecond. The agent peeks at
+      the three as one table, then saves a pipeline of them and compiles it to SQL.
+    rex: true
+    compare: true
+    files: [logs]
+    panes: [[120, 46]]
+    chat:
+      - say: Show me the request logs, all three months.
+      - bash: sweet peek 'logs/*.csv'
+        lines: 4
+        wrap: true
+        pause: 2
+      - bash: sweet peek 'logs/*.csv' --union-by-name -n 12
+        lines: 19
+        pause: 2
+      - bash: sweet do 'logs/*.csv' "filter status = 500" --union-by-name --save errors.sweet.yaml
+        lines: 3
+        pause: 2
+      - bash: sweet compile errors.sweet.yaml --to sql
+        lines: 4
+        pause: 2
+      - reply: >-
+          February added a region column, so January's rows have none. Five of the twelve
+          requests failed with a 500.
+        pause: 3
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          The files don't have the same columns, so Sweet says which one differs, as it did,
+          and now that `--union-by-name` reads them by the columns' names. Before, it said only
+          that they need the same columns
+        highlight:
+          - match: "--union-by-name reads them by the|need the same columns\\)"
+      - turn: 3
+        settle: 1
+        caption: >
+          With it, the twelve rows are one table: `region` is null for January's, and `ms`
+          is decimals in all three months, as March's are. Before, there was no such option
+        highlight:
+          - match: "logs/\\*\\.csv: 12 rows × 5 columns|No such option '--union-by-name'"
+          - match: "str · 33% ∅"
+      - turn: 5
+        settle: 1
+        caption: >
+          A pipeline saved from it (keeping the five 500s) reads its files by name again:
+          compiled to SQL, as DuckDB's `read_csv_auto(..., union_by_name = true)`
+        highlight:
+          - match: "Pipeline saved: errors\\.sweet\\.yaml"
+          - match: "read_csv_auto\\('logs/\\*\\.csv', union_by_name = true\\)"
+        compare: false
+      - turn: 6
+        hold: 3
+        still: false
+
+  - id: pii
+    title: "A MAC address isn't a place, and digits alone aren't a phone"
+    note: >
+      A company's laptops: an asset tag and a purchase date written as digits, a MAC address,
+      the server that manages each one, and its owner's name and phone. The agent checks them
+      for personal data.
+    rex: true
+    compare: true
+    files: [devices.parquet]
+    panes: [[120, 24]]
+    chat:
+      - say: Is there personal data in devices.parquet?
+      - bash: sweet detect-pii devices.parquet
+        lines: 8
+        pause: 2
+      - reply: >-
+          Two columns: owner_name and owner_phone. The MAC and server addresses are the
+          machines', and the asset tags and dates are just digits.
+        pause: 3
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          Only the owner's name and phone are personal data, and the command exits 1, as a
+          `detect-` command does now when it finds some. Before, `mac_address` and
+          `server_address` were addresses, the asset tags and dates were phone numbers, and it
+          exited 0
+        highlight:
+          - match: "owner_name: name[^│]*[^│ ]"
+          - match: "owner_phone: phone[^│]*[^│ ]"
+          - match: "Exit code 1"
+          - match: "mac_address: address[^│]*[^│ ]"
+          - match: "server_address: address[^│]*[^│ ]"
+          - match: "asset_tag: phone[^│]*[^│ ]"
+          - match: "purchased: phone[^│]*[^│ ]"
+      - turn: 3
+        hold: 3
+        still: false
+
+  - id: dates
+    title: "A date compared to a date in text, and one column"
+    note: >
+      R's airquality, a reading a day in 1973, with each reading's `Date` a date. The agent
+      keeps September's, then one column, then compares two months of sales.
+    rex: true
+    compare: true
+    files: [airquality.parquet, sales.csv, sales-v2.csv]
+    panes: [[120, 40]]
+    chat:
+      - say: Show me September's temperatures, and what changed in the sales.
+      - bash: sweet do airquality.parquet "filter Date >= '1973-09-01'" "select Date, Temp" --show 3
+        lines: 10
+        wrap: true
+        pause: 2
+      - bash: sweet do airquality.parquet "select Temp" --show 2
+        lines: 10
+        pause: 2
+      - bash: sweet diff sales.csv sales-v2.csv -k sale_id -n 0
+        lines: 4
+        pause: 2
+      - reply: >-
+          September has 30 readings, from 91°F on the first. In the sales, one was removed,
+          one added, and one has a new rep.
+        pause: 3
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          `Date >= '1973-09-01'` compares the date column to the date, as DuckDB would: 30
+          rows. Before, the step failed, saying a date can't be compared to a string
+        highlight:
+          - match: "30 rows × 2 columns|cannot compare[^│]*[^│ ]"
+      - turn: 3
+        settle: 1
+        caption: >
+          One step is "1 step", and one column "1 column". Before, they were "1 step(s)" and
+          "1 cols"
+        highlight:
+          - match: "1 step(\\(s\\))? on airquality\\.parquet: 153 rows × 1 col(umn|s)"
+      - turn: 4
+        settle: 1
+        caption: >
+          And one row is "1 row": "+1 row · −1 row". Before, it was "+1 rows · −1 rows"
+        highlight:
+          - match: "\\+1 rows? · −1 rows? · 1 col changed \\(1 cell\\)"
+      - turn: 5
+        hold: 3
+        still: false
+
+  - id: feed
+    title: "A live feed isn't a file not found"
+    note: >
+      A WebSocket feed of trades, whose rows keep coming, so `sweet peek` can't read it as a
+      table. The agent tries anyway.
+    rex: true
+    compare: true
+    panes: [[120, 14]]
+    chat:
+      - say: Peek at the trades feed, wss://feeds.example.com/trades.
+      - bash: sweet peek wss://feeds.example.com/trades
+        lines: 3
+        wrap: true
+        pause: 2
+      - reply: >-
+          That's a live feed, so it opens in the viewer, which follows it as the trades come.
+        pause: 3
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          A live feed's URL says it's one, to follow in the viewer. Before, it was read as a
+          path, its `//` folded into `/`, and not found
+        highlight:
+          - match: "is a live feed, not a table to read|File not found: wss:/feeds\\.example\\.com/trades"
+      - turn: 3
+        hold: 3
+        still: false
