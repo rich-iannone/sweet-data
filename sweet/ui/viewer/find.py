@@ -13,8 +13,12 @@ from textual.events import DescendantFocus
 from textual.message import Message
 from textual.widgets import Checkbox, Input, Label, Static
 
+from ...core.display import NULL_TEXT, is_null_text
+
 FIND_HINT = "⏎ or ↓ next · ↑ previous · Esc close"
-REPLACE_HINT = "⏎ preview · ∅ for null · Esc close"
+REPLACE_HINT = "⏎ preview · Esc close"
+#: (For a whole cell, whose value a blank replacement takes away)
+CELL_HINT = "⏎ preview · blank for null · Esc close"
 
 
 class FindBar(Vertical):
@@ -64,7 +68,8 @@ class FindBar(Vertical):
             self.backwards = backwards
 
     class Replace(Message):
-        """Replace every match with `replacement` (None for null)."""
+        """Replace every match with `replacement` (None for null: a whole cell's, replaced
+        by a blank; a blank in a text or regex replace removes what it matched)."""
 
         def __init__(self, replacement: str | None) -> None:
             super().__init__()
@@ -121,9 +126,9 @@ class FindBar(Vertical):
         note = self.query_one("#find-note", Static)
         if text is None:
             focused = self.screen.focused
-            text = (
-                REPLACE_HINT if focused is not None and focused.id == "find-replace" else FIND_HINT
-            )
+            text = FIND_HINT
+            if focused is not None and focused.id == "find-replace":
+                text = CELL_HINT if self.match == "cell" else REPLACE_HINT
             note.remove_class("-error")
         else:
             note.add_class("-error")
@@ -154,7 +159,9 @@ class FindBar(Vertical):
     def on_input_submitted(self, event: Input.Submitted) -> None:
         event.stop()
         if event.input.id == "find-replace":
-            self.post_message(self.Replace(None if event.value == "∅" else event.value))
+            value = event.value
+            null = is_null_text(value) if self.match == "cell" else value == NULL_TEXT
+            self.post_message(self.Replace(None if null else value))
         else:
             self.post_message(self.Next())
 
