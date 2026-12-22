@@ -4,7 +4,8 @@
 regardless of the number of columns:
 
 1. Counts, nulls, approximate distinct values, min/max, and moments.
-2. Histograms (numeric and temporal columns) and top values (everything else).
+2. Histograms (numeric and temporal columns), top values (everything else), and,
+   for up to `EXACT_DISTINCT` rows, distinct values counted exactly.
 
 Both passes run on Polars' streaming engine, so they work on data larger
 than memory.
@@ -19,6 +20,9 @@ from typing import Any
 import polars as pl
 
 SPARK_CHARS = "▁▂▃▄▅▆▇█"
+#: Rows up to which distinct values are counted exactly (above, they're estimated, which
+#: can be a tenth out: 363 for 400 values)
+EXACT_DISTINCT = 1_000_000
 
 
 def column_kind(dtype: pl.DataType) -> str:
@@ -41,6 +45,7 @@ class ColumnStats:
     `histogram` holds bin counts over [min, max] (numeric/temporal), and
     `bin_edges` the bins' lower edges plus the final upper edge. `top_values`
     holds (value, count) pairs, most frequent first (string/boolean/other).
+    `distinct_exact` says whether `n_unique` was counted (else it's an estimate).
     """
 
     name: str
@@ -49,6 +54,7 @@ class ColumnStats:
     count: int
     null_count: int
     n_unique: int | None = None
+    distinct_exact: bool = False
     min: Any = None
     max: Any = None
     mean: float | None = None
@@ -182,6 +188,9 @@ def summarize(
     for i, name in enumerate(names):
         st = stats[name]
         col = pl.col(name)
+        if st.n_unique is not None and count <= EXACT_DISTINCT:
+            distinct = col.to_physical() if st.kind == "temporal" else col
+            second.append(distinct.n_unique().alias(f"{i}_distinct"))
         if st.kind in ("numeric", "temporal") and st.min is not None and st.max is not None:
             physical = col.to_physical().cast(pl.Float64) if st.kind == "temporal" else col
             lo, hi = _physical(st.min, schema[name]), _physical(st.max, schema[name])
@@ -210,10 +219,12 @@ def summarize(
     if second:
         row = lf.select(second).collect(engine="streaming").row(0, named=True)
         for i, name in enumerate(names):
+            st = stats[name]
+            if f"{i}_distinct" in row:
+                st.n_unique, st.distinct_exact = row[f"{i}_distinct"], True
             plan = plans.get(name)
             if plan is None:
                 continue
-            st = stats[name]
             if plan[0] == "hist":
                 lo, width, n_bins = plan[1]
                 counts = [0] * n_bins
