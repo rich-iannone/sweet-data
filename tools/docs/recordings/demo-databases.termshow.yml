@@ -1,0 +1,37 @@
+# Demos page: two databases open at once, their tables and views as sheets, and SQL over both
+title: "Sweet Data opens a DuckDB database and a SQLite one together, and joins them in one query"
+files: [shop.duckdb, app.sqlite]
+record:
+  cols: 104
+steps:
+  - marker: "A shop's DuckDB database and an app's SQLite one, opened together"
+  - sleep: 0.5
+  - type: sweet shop.duckdb app.sqlite
+  - sleep: 0.3
+  - enter
+  - wait_for: "session_id"
+    screen: true
+  - sleep: 2.6
+  - marker: "Each table, and each view, is a sheet: ] and [ go through them"
+  - type: "]"
+  - sleep: 1.8
+  - type: "]"
+  - sleep: 1.8
+  - type: "]"
+  - sleep: 1.8
+  - type: "]"
+  - sleep: 1.8
+  - type: "]"
+  - sleep: 1.8
+  - type: "]"
+  - sleep: 2.4
+  - marker: "Q: SQL over the sheets, here a view in one database joined to a table in the other"
+  - type: Q
+  - sleep: 1.6
+  - type: "\e[1;2H"
+  - sleep: 0.4
+  - type: "select s.name, s.spent, u.plan, u.credits from big_spenders s join users u on u.email = lower(s.name) || '@example.com' order by s.spent desc"
+    delay: 0.03
+  - sleep: 2
+  - key: ctrl+s
+  - sleep: 4

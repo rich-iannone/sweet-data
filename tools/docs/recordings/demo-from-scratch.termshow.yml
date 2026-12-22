@@ -1,0 +1,104 @@
+# Demos page: a sheet from nothing, pasted into, edited, copied out, and kept as a pipeline
+title: "Sweet Data makes a sheet from nothing: rows pasted from a spreadsheet, typed, computed, copied out, and kept"
+files: []
+clipboard: "East\t120\t2026-10-03\nWest\t95\t2026-11-20\nNorth\t80\t2026-12-01\n"
+steps:
+  - marker: "sweet new makes a sheet from column names, with their types"
+  - sleep: 0.5
+  - type: 'sweet new region "target: Int64" "closed: Date" -n targets'
+    delay: 0.05
+  - sleep: 0.4
+  - enter
+  - wait_for: "10 rows"
+    screen: true
+  - sleep: 2.4
+  - marker: "Ctrl+V pastes rows copied from a spreadsheet, at the cursor"
+  - key: ctrl+v
+  - sleep: 3.4
+  - key: ctrl+s
+  - sleep: 2.4
+  - marker: "Shift and the arrows select rows, and x deletes them"
+  - key: down
+    count: 3
+    delay: 0.3
+  - sleep: 0.4
+  - type: "\e[1;2B"
+  - sleep: 0.25
+  - type: "\e[1;2B"
+  - sleep: 0.25
+  - type: "\e[1;2B"
+  - sleep: 0.25
+  - type: "\e[1;2B"
+  - sleep: 0.25
+  - type: "\e[1;2B"
+  - sleep: 0.25
+  - type: "\e[1;2B"
+  - sleep: 1.2
+  - type: x
+  - sleep: 2.2
+  - marker: "+ adds a row, and Enter types into a cell"
+  - type: "+"
+  - sleep: 1
+  - enter
+  - sleep: 0.5
+  - type: South
+    delay: 0.1
+  - enter
+  - sleep: 0.6
+  - type: l
+  - enter
+  - sleep: 0.5
+  - type: "140"
+    delay: 0.1
+  - enter
+  - sleep: 2
+  - marker: "= adds a column: a name, or a name and the SQL to compute it"
+  - key: end
+  - sleep: 0.4
+  - type: "="
+  - sleep: 1.2
+  - type: "share = round(100.0 * target / sum(target) over (), 1)"
+    delay: 0.05
+  - sleep: 0.8
+  - enter
+  - sleep: 2.4
+  - marker: "R renames a column"
+  - key: left
+    count: 2
+    delay: 0.3
+  - type: R
+  - sleep: 1.2
+  - key: ctrl+u
+  - type: goal
+    delay: 0.1
+  - sleep: 0.6
+  - enter
+  - sleep: 2
+  - marker: "y copies the selected cells as tab-separated text, for a spreadsheet"
+  - type: g
+  - key: home
+  - sleep: 0.4
+  - type: "\e[1;2C"
+  - sleep: 0.3
+  - type: "\e[1;2B"
+  - sleep: 0.3
+  - type: "\e[1;2B"
+  - sleep: 0.3
+  - type: "\e[1;2B"
+  - sleep: 0.8
+  - type: y
+  - sleep: 2.6
+  - marker: "p keeps the sheet, rows and all, as a pipeline, and sweet run replays it"
+  - type: p
+  - sleep: 1.6
+  - enter
+  - sleep: 1.6
+  - type: q
+  - sleep: 0.8
+  - run: clear
+  - sleep: 0.4
+  - run: sweet run targets.sweet.yaml --show 5
+  - sleep: 3.6
+  - marker: "What y copied, as a spreadsheet would paste it"
+  - run: pbpaste; echo
+  - sleep: 3.4

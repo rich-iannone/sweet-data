@@ -1,0 +1,53 @@
+# Demos page: a live feed followed, alerted on, filtered as it streams, and the step run on it
+title: "Sweet Data follows a live sensor feed, alerts on it, filters it as it streams, and keeps the filter running from the shell"
+files: [examples/sensor_feed.py]
+record:
+  cols: 104
+  timeout: 60
+steps:
+  - hide
+  - run: "perl -e 'alarm 75; exec @ARGV' python sensor_feed.py feed.ndjson --drift-after 8 --interval 0.6 &"
+  - sleep: 1
+  - run: clear
+  - show
+  - marker: "--follow shows a feed's rows as they arrive: five sensors, a reading each at a time"
+  - sleep: 0.5
+  - type: sweet --follow feed.ndjson
+  - sleep: 0.3
+  - enter
+  - sleep: 4.5
+  - marker: "A adds an alert: a condition each new row should meet"
+  - type: A
+  - sleep: 1
+  - type: temp_c < 30
+    delay: 0.12
+  - sleep: 0.6
+  - enter
+  - sleep: 3
+  - marker: "Steps work as it streams: a filter to s3, which has begun dropping readings and running hot"
+  - type: ":"
+  - sleep: 0.5
+  - type: "filter sensor = 's3'"
+  - sleep: 0.6
+  - enter
+  - sleep: 7
+  - marker: "p saves the step, and sweet run --follow keeps running it on the feed"
+  - type: p
+  - sleep: 1.2
+  - key: ctrl+u
+  - type: s3.sweet.yaml
+    delay: 0.05
+  - sleep: 0.6
+  - enter
+  - sleep: 1.4
+  - type: q
+  - sleep: 1
+  - run: clear
+  - type: sweet run s3.sweet.yaml --follow -i feed.ndjson -o s3.ndjson
+  - sleep: 0.3
+  - enter
+  - sleep: 4.4
+  - key: ctrl+c
+  - sleep: 1
+  - run: tail -4 s3.ndjson
+  - sleep: 4

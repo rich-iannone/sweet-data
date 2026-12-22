@@ -1,0 +1,58 @@
+# Demos page: counts as a sheet, filtering from it, a histogram, and SQL over two sheets
+title: "Sweet Data summarizes support tickets: counts as a sheet, a filter from it, a histogram, and SQL over two sheets"
+files: [tickets.csv, teams.csv]
+record:
+  cols: 120
+  rows: 32
+steps:
+  - hide
+  - type: sweet tickets.csv teams.csv
+  - enter
+  - wait_for: "3 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "Two files open as two sheets: [ and ] go between them"
+  - sleep: 2
+  - type: "["
+  - sleep: 2.4
+  - marker: "# counts the values in a column, as a sheet of its own"
+  - key: right
+    count: 3
+    delay: 0.3
+  - sleep: 0.6
+  - type: "#"
+  - sleep: 3
+  - marker: "f on a row of the counts filters the tickets to that value"
+  - key: down
+  - sleep: 0.8
+  - type: f
+  - sleep: 3.2
+  - type: u
+  - sleep: 1.6
+  - marker: "P plots the column under the cursor: h makes a histogram"
+  - key: end
+  - sleep: 0.8
+  - type: P
+  - sleep: 1.6
+  - type: h
+  - sleep: 3.4
+  - marker: "Q writes SQL over the sheets: a query over two of them makes a new one"
+  - type: Q
+  - sleep: 1.6
+  - type: "\e[1;2H"
+  - sleep: 0.4
+  - type: "select team, lead, count(*) as tickets, round(avg(hours - target_hours), 1) as over from tickets join teams using (team) group by all order by over desc"
+    delay: 0.03
+  - sleep: 2
+  - key: ctrl+s
+  - sleep: 3.4
+  - marker: "] and [ go through them all: the files, the counts, and the query"
+  - type: "["
+  - sleep: 1.8
+  - type: "["
+  - sleep: 1.8
+  - type: "["
+  - sleep: 1.8
+  - type: "["
+  - sleep: 2.4

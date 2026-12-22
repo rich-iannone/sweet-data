@@ -1,0 +1,82 @@
+# Demos page: steps typed as lines, a typo caught, the code behind them, and sweet do
+title: "Sweet Data's command line: steps typed as lines, Tab to complete, typos caught, and the same lines from the shell"
+files: [tickets.csv]
+record:
+  cols: 112
+steps:
+  - hide
+  - type: sweet tickets.csv
+  - enter
+  - wait_for: "400 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "400 support tickets; hours is empty while a ticket is open"
+  - sleep: 2.4
+  - marker: ": opens the command line, and Tab completes a column's name"
+  - type: ":"
+  - sleep: 0.8
+  - type: "filter hou"
+  - sleep: 0.8
+  - key: tab
+  - sleep: 1
+  - type: " is not null"
+  - sleep: 1.4
+  - enter
+  - sleep: 2.4
+  - marker: "A mistyped step, or column, says what was probably meant"
+  - type: ":"
+  - sleep: 0.6
+  - type: "srot -huors"
+  - sleep: 0.6
+  - enter
+  - sleep: 3
+  - key: home
+  - sleep: 0.4
+  - key: delete
+    count: 4
+    delay: 0.15
+  - type: sort
+  - sleep: 0.6
+  - enter
+  - sleep: 3
+  - key: end
+  - sleep: 0.3
+  - key: backspace
+    count: 5
+    delay: 0.12
+  - type: hours
+  - sleep: 0.6
+  - enter
+  - sleep: 2.4
+  - marker: "aggregate: a row for each team, with a count and an average"
+  - type: ":"
+  - sleep: 0.6
+  - type: "aggregate by team: tickets = count(), hours = avg(hours)"
+    delay: 0.05
+  - sleep: 1
+  - enter
+  - sleep: 2.6
+  - marker: "t: each line is a step, and L shows each step's SQL, or its Polars"
+  - type: t
+  - sleep: 2.4
+  - type: L
+  - sleep: 3
+  - type: L
+  - sleep: 3
+  - type: t
+  - sleep: 0.8
+  - marker: "sweet do runs the same lines on the file, from the shell"
+  - type: q
+  - sleep: 1.6
+  - enter
+  - sleep: 0.6
+  - run: clear
+  - sleep: 0.4
+  - type: "sweet do tickets.csv \"filter hours is not null | sort -hours | aggregate by team: tickets = count(), hours = avg(hours)\""
+    delay: 0.03
+  - sleep: 0.6
+  - enter
+  - wait_for: "3 steps on"
+    screen: true
+  - sleep: 5

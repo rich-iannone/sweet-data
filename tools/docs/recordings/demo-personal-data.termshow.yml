@@ -1,0 +1,48 @@
+# Demos page: personal data found from the shell, and masked from agents in the viewer
+title: "Sweet Data finds the personal data in a table of contacts, and masks it from agents, a column at a time or all at once"
+files: [contacts.csv]
+record:
+  cols: 120
+steps:
+  - marker: "sweet detect-pii finds the columns that look like personal data, and exits 1"
+  - sleep: 0.5
+  - run: sweet detect-pii contacts.csv; echo "exit $?"
+  - sleep: 4.4
+  - marker: "In the viewer, their headers say PII?"
+  - run: clear
+  - type: sweet contacts.csv
+  - sleep: 0.3
+  - enter
+  - wait_for: "10 rows"
+    screen: true
+  - sleep: 3
+  - marker: "m masks a column from agents: you still see its values, and an agent gets dots"
+  - key: right
+  - sleep: 0.6
+  - type: m
+  - sleep: 2.4
+  - marker: "Any column, PII or not: these notes are about customers"
+  - key: end
+  - sleep: 1
+  - type: m
+  - sleep: 2.6
+  - key: home
+  - sleep: 0.6
+  - marker: "Mask detected PII from agents, in the palette, masks the rest at once"
+  - key: ctrl+p
+  - sleep: 1
+  - type: mask detected
+    delay: 0.1
+  - sleep: 1.2
+  - enter
+  - sleep: 3
+  - marker: "--mask-pii starts the viewer with them masked"
+  - type: q
+  - sleep: 1
+  - run: clear
+  - type: sweet contacts.csv --mask-pii
+  - sleep: 0.3
+  - enter
+  - wait_for: "10 rows"
+    screen: true
+  - sleep: 4
