@@ -126,8 +126,8 @@ each step. [Steps as lines](21-steps-as-lines.qmd) has every one.
 
 ## Editing cells
 
-`Enter` opens the cell under the cursor for editing, with its value ready to change. Type `∅`
-for null. If what you type doesn't fit the column's type (text in a column of numbers, say),
+`Enter` opens the cell under the cursor for editing, with its value ready to change. Leave it
+blank for null. If what you type doesn't fit the column's type (text in a column of numbers, say),
 Sweet offers to change the column's type first. The first value typed into an empty text column
 (a new one, say) sets its type. [Cells and the clipboard](23-cells-and-clipboard.qmd) has more.
 
