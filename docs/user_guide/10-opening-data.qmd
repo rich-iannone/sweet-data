@@ -36,6 +36,10 @@ Sweet reads these, and knows which is which by the file's extension:
 | Excel | `.xlsx`, `.xls` |
 | DuckDB and SQLite | `.duckdb`, `.ddb`, `.sqlite`, `.sqlite3`, and `.db` |
 
+An Excel workbook opens a sheet for each of its worksheets, as a database does for each of its
+tables, named for the worksheet (or, if there's only one, for the file). A command that reads
+one table, like `sweet describe`, reads the first worksheet, and `--table` names another.
+
 Plugins read more: a graph's GraphML file, say, as a sheet of its nodes and one of its edges
 (see [First-party plugins](54-first-party-plugins.qmd)).
 

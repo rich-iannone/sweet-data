@@ -1333,6 +1333,9 @@ class Workspace:
             query=query,
             union_by_name=union_by_name,
         )
+        default = opened[0].database.default_table() if len(opened) > 1 else None
+        if default is not None:
+            opened = [o for o in opened if o.source.get("table") == default]
         if len(opened) > 1:
             opened[0].database.close()
             tables = [o.name for o in opened]
