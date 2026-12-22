@@ -57,7 +57,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # (Full history, for setuptools-scm: a shallow clone builds Sweet as 0.1.dev1, and Sweet
+      # doesn't load a plugin that needs sweet-data>=0.31)
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -76,6 +80,10 @@ jobs:
           uv pip install "greenwood[pl]" "whittaker[pl]" edgecase "glassdelta[pl]" vl-convert-python
           uv pip install starlette uvicorn
           for plugin in plugins/*/; do uv pip install --no-deps -e "$plugin"; done
+
+      # (A plugin's tests import it, so they can pass when Sweet didn't load it)
+      - name: Check that Sweet loads each plugin
+        run: .venv/bin/sweet plugins doctor
 
       - name: Run each plugin's tests
         run: |
