@@ -286,6 +286,55 @@ def guests(path: Path) -> None:
     ).write_csv(path)
 
 
+def devices(path: Path) -> None:
+    """A company's laptops, with columns that looked like personal data: a MAC address, a
+    server's address, and asset tags and purchase dates of digits alone (kept as text, as a
+    CSV's reader wouldn't). Each one's owner and the owner's phone are personal data."""
+    pl.DataFrame(
+        {
+            "asset_tag": ["00012345", "00012346", "00012347", "00012348"],
+            "mac_address": [
+                "3c:22:fb:9a:10:4e",
+                "3c:22:fb:9a:2d:71",
+                "a4:83:e7:05:c1:9b",
+                "a4:83:e7:05:f0:12",
+            ],
+            "server_address": ["mdm-1.corp", "mdm-1.corp", "mdm-2.corp", "mdm-2.corp"],
+            "purchased": ["20240302", "20240311", "20250114", "20250620"],
+            "owner_name": ["Ana Ruiz", "Ben Okafor", "Chloe Martin", "Dev Patel"],
+            "owner_phone": [
+                "+1 415 555 0142",
+                "+44 20 7946 0958",
+                "+1 212 555 0187",
+                "+91 22 5550 1234",
+            ],
+        }
+    ).write_parquet(path)
+
+
+def logs(folder: Path) -> None:
+    """A web server's requests, a CSV a month, as its logging changed: February's has a
+    `region` column, and March's times are in fractions of a millisecond."""
+    folder.mkdir(parents=True, exist_ok=True)
+    rng = random.Random(11)
+    paths = ["/", "/cart", "/search", "/checkout"]
+    for month in ("2026-01", "2026-02", "2026-03"):
+        rows = []
+        for i in range(4):
+            row = {
+                "at": f"{month}-{rng.randrange(1, 28):02d} {rng.randrange(24):02d}:00",
+                "path": rng.choice(paths),
+                "status": rng.choice([200, 200, 200, 404, 500]),
+                "ms": rng.randrange(20, 900),
+            }
+            if month != "2026-01":
+                row["region"] = rng.choice(["eu", "us"])
+            if month == "2026-03":
+                row["ms"] += rng.randrange(1, 10) / 10
+            rows.append(row)
+        pl.DataFrame(rows).sort("at").write_csv(folder / f"{month}.csv")
+
+
 def policy_typo(path: Path) -> None:
     """A policy that masks email, misspelling the method (`scramble` isn't one)."""
     path.write_text("masks:\n  email: scramble\n")
@@ -483,6 +532,8 @@ FILES = {
     "sales-rules.yaml": sales_rules,
     "guests.csv": guests,
     "policy-typo.yaml": policy_typo,
+    "devices.parquet": devices,
+    "logs": logs,
     "stores.csv": stores,
     "tickets.csv": tickets,
     "teams.csv": teams,
