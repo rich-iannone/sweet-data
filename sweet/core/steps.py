@@ -399,6 +399,28 @@ def float_literals(sql: str) -> str:
     return _QUOTED_OR_DECIMAL.sub(as_float, sql)
 
 
+# A quoted date or time (`'1973-07-01'`, `'1973-07-01 12:00'`, `'12:30'`)
+_QUOTED_TEMPORAL = re.compile(r"'(?:\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2})[^']*'")
+
+
+def _as_query(sql: str) -> bool:
+    """Whether a filter on `sql` runs as a query: when it has a date or a time written as
+    text, which Polars' SQL compares to a date, datetime, or time column in a query (as DuckDB
+    does), and not in an expression."""
+    return bool(_QUOTED_TEMPORAL.search(sql))
+
+
+def filter_sql(frame: pl.DataFrame | pl.LazyFrame, sql: str) -> pl.DataFrame | pl.LazyFrame:
+    """`frame`'s rows for which `sql`, a SQL condition, is true, in their order.
+
+    `d >= '1973-07-01'` compares the date column `d` to the date (see `_as_query`).
+    """
+    condition = sql_expr(sql)  # (One expression, so no ORDER BY or LIMIT follows it)
+    if not _as_query(sql):
+        return frame.filter(condition)
+    return frame.sql(f"SELECT * FROM self WHERE {float_literals(sql)}")
+
+
 def _expr_param(params: dict[str, Any], kind: str) -> pl.Expr:
     if "sql" in params:
         return sql_expr(params["sql"])
@@ -872,9 +894,14 @@ class FilterStep(StepType):
     """Keep rows matching a condition. Params: `expr` or `sql`."""
 
     def apply(self, df, params):
+        if "sql" in params:
+            return filter_sql(df, params["sql"])
         return df.filter(_expr_param(params, self.kind))
 
     def to_polars(self, params):
+        if "sql" in params and _as_query(params["sql"]):
+            query = f"SELECT * FROM self WHERE {float_literals(params['sql'])}"
+            return f"df.sql({json.dumps(query)})"
         return f"df.filter({_expr_code(params)})"
 
     def to_sql(self, params, input_ref, columns):
