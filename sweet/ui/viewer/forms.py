@@ -112,6 +112,12 @@ def _subject(columns: list[str]) -> str:
     return columns[0] if len(columns) == 1 else f"{len(columns)} columns"
 
 
+def _first_line(error: Exception) -> str:
+    """What went wrong, without the step (the form says what it is)."""
+    first = str(error).strip().splitlines()[0] if str(error).strip() else type(error).__name__
+    return re.sub(r"^(?:Table )?[Ss]tep '.*?' failed: ", "", first)
+
+
 class StepForm(ModalScreen[tuple[Step, Any] | None]):
     """A dialog that builds a step and previews it. ⏎ (or Ctrl+S) previews; Esc cancels."""
 
@@ -225,7 +231,7 @@ class StepForm(ModalScreen[tuple[Step, Any] | None]):
     def show_error(self, error: Exception) -> None:
         shown = self.query_one("#form-error", Static)
         # Polars' messages go on with advice; the first line says what went wrong
-        shown.update(Text(str(error).strip().splitlines()[0]))
+        shown.update(Text(_first_line(error)))
         shown.display = True
 
 
@@ -318,12 +324,18 @@ class CastForm(StepForm):
     def show_error(self, error: Exception) -> None:
         super().show_error(error)
         numbers = self.query_one("#cast-numbers", Checkbox)
-        first = str(error).strip().splitlines()[0]
+        first = _first_line(error)
         # (As "'$1,234' in amount doesn't fit Int64": a value with a number in it)
         misfit = re.search(r"'([^']*)' in .* doesn't fit", first)
-        if numbers.display and not numbers.value and misfit and re.search(r"\d", misfit[1]):
+        if misfit is None:
+            return
+        if numbers.display and not numbers.value and re.search(r"\d", misfit[1]):
             hint = "Tick “Numbers in text” to read the number in each value"
-            self.query_one("#form-error", Static).update(Text(f"{first}\n{hint}"))
+        elif self.query_one("#cast-strict", Checkbox).value:
+            hint = "Untick “Strict” to make the values that don't fit null"
+        else:
+            return
+        self.query_one("#form-error", Static).update(Text(f"{first}\n{hint}"))
 
 
 class FillForm(StepForm):
