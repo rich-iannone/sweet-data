@@ -1,0 +1,48 @@
+---
+title: "A pipeline as a lesson"
+description: "A pipeline with notes, played a step at a time, printed as text, and compiled to Polars."
+bread-crumbs: false
+---
+
+# A pipeline as a lesson
+
+A pipeline says what to do to a table, and with a note on each step it says why, too. That's
+a lesson: `sweet demo` plays it on the data, a step at a time, each with what it changed and
+its note, for someone learning the data or checking the cleaning. Here it's the five steps that
+tidy a team's sign-ups, from a spreadsheet that was pasted together by hand.
+
+{{< termshow file="assets/termshow/demo-lessons.termshow.json" autoplay="false" loop="true" poster="19" >}}
+
+## What happens
+
+1. `tidy-signups.sweet.yaml` is a pipeline of five steps on `signups.parquet`, and four of them
+   have a note: why the rows are deduped, why the team is filled down, and why the dates and
+   seats are cast.
+2. `sweet demo tidy-signups.sweet.yaml` opens the data as it came, before the first step, with
+   `LESSON 0/5` in the header: 32 sign-ups, the teams named on their first rows only, two rows
+   pasted twice, and a sign-up whose seats say `n/a`.
+3. `Space` makes each step, with a caption of what it did and its note under it. `dedupe`
+   removes 2 of the 32 rows, and the two are struck through. `fill team down` changes 25 cells,
+   and they're highlighted. `cast joined: Date` makes the dates dates.
+4. `Backspace` takes the last step back, to 2 of 5, and `Space` makes it again.
+5. `Esc` leaves the lesson, and the sheet keeps the 3 steps it played: `u` undoes one, and `p`
+   saves them as a pipeline. `t` opens the steps panel, with the Polars code for each.
+6. `sweet demo --print` prints the lesson as text instead, each step with what it did on this
+   data, and the 30 rows and 6 columns after the last.
+7. `sweet compile` makes the pipeline a Polars script, with each step's note as a comment over
+   its code.
+
+A lesson is a pipeline like any other, so `sweet run` runs it, and `-i` plays it on other data,
+like next month's sign-ups. If a step fails there, `sweet demo --print` exits with 1, so a CI
+job can check that a lesson still fits the data it's for.
+
+## Read more
+
+- [Demonstrations](../../user_guide/43-demonstrations.qmd), for lessons, and an agent showing
+  you steps one at a time.
+- [Pipelines](../../user_guide/30-pipelines.qmd), for saving one, writing one by hand, and
+  running it.
+- [Pipelines as code](../../user_guide/31-pipelines-as-code.qmd), for a pipeline as a Polars
+  script, a SQL query, a dbt model, or a marimo notebook.
+- [`sweet demo`](../../reference/cli/demo.qmd) and
+  [`sweet compile`](../../reference/cli/compile.qmd), for each command's options.
