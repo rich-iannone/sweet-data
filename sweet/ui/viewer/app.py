@@ -39,9 +39,11 @@ from ...core.clipboard import (
 )
 from ...core import lesson as lessons
 from ...core import plugins as installed_plugins
+from ...core.bundle import BUNDLE_EXTENSION, is_bundle
 from ...core.create import is_inline
 from ...core.databases import SERVERS, database_format, is_database_source, redact
 from ...core.diff import STATUS, TableDiff, is_internal
+from ...core.display import is_null_text
 from ...core.find import count_matches, match_expr, next_match
 from ...core.io import write_file
 from ...core.panels import PANELS, Panel, PanelData, PanelView
@@ -540,15 +542,27 @@ class ViewerApp(App):
                 timeout=8,
             )
             return False
+        if table is None and is_bundle(target):
+            self._show_bundle(target, names)
+            return True
         self._show_opened(names, skipped)
         return True
+
+    def _show_bundle(self, target: str, names: list[str]) -> None:
+        """Add views of a bundle's sheets, showing the one it was saved on."""
+        current = self.workspace.current_sheet_name
+        for name in names:
+            self._add_sheet_view(name, show=name == current)
+        steps = sum(len(self.workspace.steps(name)) for name in names)
+        kept = _listed([_plural(len(names), "sheet"), *([_plural(steps, "step")] * bool(steps))])
+        self.notify(f"Opened {kept} from {escape(Path(target).name)}", timeout=6)
 
     def _show_opened(self, names: list[str], skipped: dict[str, str]) -> None:
         """Add views of just-opened sheets, showing the first (and say what a database
         opened, and which of its tables it `skipped`)."""
         for name in names:
             self._add_sheet_view(name, show=name == names[0])
-        source = self.workspace._sources[names[0]]
+        source = self.workspace._sources.get(names[0], {})
         if is_database_source(source):
             where = Path(source["path"]).name if "path" in source else source["uri"]
             tables = "datasets" if source["format"] == "trialforge" else "tables"
@@ -1219,20 +1233,20 @@ class ViewerApp(App):
                 self._selected_rows("change")  # Says why not
                 return
             size = f"{_plural(rows, 'row')} × {_plural(c1 - c0 + 1, 'column')}"
-            prompt = f"Set {rows * (c1 - c0 + 1):,} cells ({size}) · ∅ for null"
+            prompt = f"Set {rows * (c1 - c0 + 1):,} cells ({size}) · blank for null"
             self.push_screen(PromptScreen(prompt), self._set_cells)
             return
         current = row.get(column)
         shown = "" if current is None else str(current)
         self.push_screen(
-            PromptScreen(f"Edit [b]{column}[/b] (row {grid.cursor_row + 1:,}) · ∅ for null", shown),
+            PromptScreen(f"Edit [b]{column}[/b] (row {grid.cursor_row + 1:,}) · blank for null", shown),
             self._set_cells,
         )
 
     def _set_cells(self, text: str | None) -> None:
         """Set the selected cells (or the cell under the cursor) to `text`, read as each
-        column's type; ∅ is null. A value that doesn't fit one column offers to change
-        the column's type."""
+        column's type; blank is null (in a text column too, and so is ∅, as a null is
+        shown). A value that doesn't fit one column offers to change the column's type."""
         if text is None or not self._require_live():
             return
         rows = self._selected_rows("change")
@@ -1240,7 +1254,7 @@ class ViewerApp(App):
         if not rows or not columns:
             return
         dtypes = [self.view.schema[c] for c in columns]
-        value = None if text == "∅" else text
+        value = None if is_null_text(text) else text
         one = len(rows) == 1 and len(columns) == 1
 
         def edit(types: list[pl.DataType]) -> bool:
@@ -2056,12 +2070,16 @@ class ViewerApp(App):
         prompt = "Save data as"
         if self.workspace.table_steps(view.sheet):
             prompt += " (or the table, as .html, .png, .pdf, .docx, ...)"
+        prompt += f"\n[dim]A {BUNDLE_EXTENSION} file keeps every sheet, with its steps[/dim]"
         self.push_screen(PromptScreen(prompt, default), self._save_data_to)
 
     def _save_data_to(self, path: str | None) -> None:
         if not path or self.view is None:
             return
         view = self.view
+        if path.lower().endswith(BUNDLE_EXTENSION):
+            self._save_bundle_to(path)
+            return
         if view.sort:
             # Saved files keep the sort you see; record it as a step so the
             # pipeline reproduces the file.
@@ -2084,6 +2102,19 @@ class ViewerApp(App):
             return
         self._mark_saved(view.sheet, "data")
         self.notify(f"Saved {path}")
+
+    def _save_bundle_to(self, path: str) -> None:
+        """Save every sheet, with its steps, table steps, and plot, as a .sweet bundle (as
+        `sweet share` does), to open again with `sweet open`."""
+        try:
+            self.workspace.save(path)
+        except Exception as e:
+            self.notify(f"Couldn't save {path}: {e}", severity="error", timeout=8)
+            return
+        for name in self.views:
+            self._mark_saved(name, "bundle")
+        sheets = _plural(len(self.workspace.sheet_names), "sheet")
+        self.notify(f"Saved {sheets} to {path} · [b]sweet open[/b] opens it again")
 
     def _save_table_to(self, path: str) -> None:
         sheet = self.view.sheet
@@ -2162,8 +2193,10 @@ class ViewerApp(App):
         return tuple(repr(s.to_dict()) for s in steps) + plotted
 
     #: The exports that keep the table steps (besides the data's), and the plot
-    KEEPS_TABLE = ("pipeline", "python", "r")
-    KEEPS_PLOT = ("pipeline",)
+    KEEPS_TABLE = ("pipeline", "python", "r", "bundle")
+    KEEPS_PLOT = ("pipeline", "bundle")
+    #: The saves that keep the data itself (not just how to make it)
+    KEEPS_DATA = ("data", "bundle")
     #: What a plot is, in what `_saved_as` gives (a step is a mapping, as "{...}")
     PLOTTED = "plot: "
 
@@ -2174,12 +2207,13 @@ class ViewerApp(App):
         return saved, None
 
     def _mark_saved(self, name: str | None, what: str) -> None:
-        """Note that sheet `name` was saved, as "data" or as code (a pipeline, say). Code
-        only keeps the changes to data read from somewhere, and only if it replays them.
-        Data doesn't keep the table steps, and nor does code other than `KEEPS_TABLE`."""
+        """Note that sheet `name` was saved, as "data", in a "bundle", or as code (a
+        pipeline, say). Code only keeps the changes to data read from somewhere, and only if
+        it replays them. Data doesn't keep the table steps, and nor does code other than
+        `KEEPS_TABLE`."""
         if name not in self.views:
             return
-        if what != "data":
+        if what not in self.KEEPS_DATA:
             replays = all(s.kind != "manual" for s in self.workspace.steps(name))
             if not self.workspace._sources.get(name) or not replays:
                 return
