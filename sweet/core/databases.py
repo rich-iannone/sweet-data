@@ -196,6 +196,10 @@ class Database:
         """
         raise NotImplementedError
 
+    def views(self) -> set[str]:
+        """Names of the views, as `tables` names them."""
+        return set()
+
     def read(
         self, table: str | None = None, *, query: str | None = None, lazy: bool = False
     ) -> pl.DataFrame | pl.LazyFrame:
@@ -268,6 +272,7 @@ class DuckDB(Database):
         self._con: Any = None
         self._lock = threading.Lock()
         self._refs: dict[str, str] | None = None  # table name -> its SQL reference
+        self._views: set[str] = set()
         self._cursor().close()  # Connect now, so a bad file or server fails here
 
     def _root(self) -> Any:
@@ -321,11 +326,16 @@ class DuckDB(Database):
                 name = table if schema == default else f"{schema}.{table}"
                 entries[name] = (f"{q(schema)}.{q(table)}", view, schema != default)
             order = _sorted([(name, view, other) for name, (_, view, other) in entries.items()])
+            self._views = {name for name, (_, view, _) in entries.items() if view}
             self._refs = {name: entries[name][0] for name in order}
         return self._refs
 
     def tables(self) -> list[str]:
         return list(self._tables())
+
+    def views(self) -> set[str]:
+        self._tables()
+        return self._views
 
     def read(
         self, table: str | None = None, *, query: str | None = None, lazy: bool = False
@@ -395,6 +405,7 @@ class SQLite(Database):
         except sqlite3.DatabaseError as e:
             raise ValueError(f"{self.path.name} isn't a SQLite or DuckDB database ({e})") from None
         self._names: list[str] | None = None
+        self._views: set[str] = set()
 
     def _connect(self, *, guard: bool = False) -> sqlite3.Connection:
         """A read-only connection; with `guard`, one that can only run SELECTs."""
@@ -409,6 +420,10 @@ class SQLite(Database):
             self._names = self._list()
         return self._names
 
+    def views(self) -> set[str]:
+        self.tables()
+        return self._views
+
     def _list(self) -> list[str]:
         with closing(self._connect()) as con:
             try:
@@ -421,7 +436,9 @@ class SQLite(Database):
                 rows = con.execute(
                     "SELECT name, type FROM sqlite_master WHERE type IN ('table', 'view')"
                 ).fetchall()
-        return _sorted([(n, k == "view", False) for n, k in rows if not n.startswith("sqlite_")])
+        rows = [(n, k) for n, k in rows if not n.startswith("sqlite_")]
+        self._views = {n for n, k in rows if k == "view"}
+        return _sorted([(n, k == "view", False) for n, k in rows])
 
     def read(
         self, table: str | None = None, *, query: str | None = None, lazy: bool = False
