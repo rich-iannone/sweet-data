@@ -723,7 +723,7 @@ def demo_cmd(
 @click.argument("target")
 @click.option("--rows", "-n", "show", type=click.IntRange(min=0), default=10, show_default=True, help="Rows to show")
 @click.option("--columns", "-c", help="Only these columns (comma-separated)")
-@click.option("--table", help="For a database, the table or view to peek at")
+@click.option("--table", help="For a database (or a workbook, or a bundle), the table to peek at")
 @click.option("--format", "input_format", help="The input's format (detected by default)")
 @click.option("--width", type=click.IntRange(min=20), help="Fit the table to this many characters (default: the terminal's, or 120)")
 @click.option("--budget", type=click.IntRange(min=0), default=2000, show_default=True, help="Stay under about this many tokens, showing fewer rows (then columns); 0 for no limit")
@@ -773,7 +773,8 @@ def peek_cmd(
         raise Failed(_message(e)) from e
     if len(opened) > 1:
         names = ", ".join(o.name for o in opened)
-        raise click.UsageError(f"{target} has {len(opened)} tables ({names}): pass --table")
+        what = "worksheets" if opened[0].source.get("format") == "excel" else "tables"
+        raise click.UsageError(f"{target} has {len(opened)} {what} ({names}): pass --table")
     (source,) = opened
     frame = source.frame.lazy()
     if columns:
@@ -837,7 +838,7 @@ def peek_cmd(
     "--format", "fmt", type=str, default=None, help="Force format (csv, parquet, json, etc.)"
 )
 @click.option("--query", "-q", type=str, default=None, help="SQL query (for database sources).")
-@click.option("--table", type=str, default=None, help="Table name (for database sources).")
+@click.option("--table", type=str, default=None, help="Table name (for a database, a workbook, or a bundle).")
 @click.option("--selector", type=int, default=0, help="Table index (for web pages with multiple tables).")
 @click.option("--export", "-e", "export_path", type=click.Path(), help="Export result to file.")
 @click.option("--show", type=int, default=5, show_default=True, help="Rows to preview when not exporting")
@@ -2077,7 +2078,7 @@ def _schema_drift(expected: dict[str, str] | None, frame) -> list[str]:
 @click.argument("steps", nargs=-1)
 @output_options
 @click.option("--save", "save_path", help="Save the steps as a .sweet.yaml pipeline")
-@click.option("--table", help="For a database, run on this table or view")
+@click.option("--table", help="For a database (or a workbook, or a bundle), run on this table")
 @click.option("--format", "input_format", help="The input's format (detected by default)")
 @click.option(
     "--lazy/--eager",
@@ -2148,8 +2149,9 @@ def do_cmd(
             union_by_name=union_by_name,
         )
         if len(sheets) > 1:
+            what = "worksheets" if ws._sources[sheets[0]].get("format") == "excel" else "tables"
             raise click.UsageError(
-                f"{target} has {len(sheets)} tables ({', '.join(sheets)}): pass --table"
+                f"{target} has {len(sheets)} {what} ({', '.join(sheets)}): pass --table"
             )
         ws.do("\n".join(steps))
         table_steps = ws.table_steps()
