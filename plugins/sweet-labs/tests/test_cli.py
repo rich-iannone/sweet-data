@@ -48,10 +48,12 @@ def output_json(result):
 def test_the_commands_are_back():
     listed = sweet("--help").stdout
     commands = {line.split()[0] for line in listed.partition("Commands:")[2].splitlines() if line}
-    assert cli.LABS <= commands
-    lines = sweet("plugins", "list").stdout.splitlines()
-    labs = next(i for i, line in enumerate(lines) if line.strip().startswith("✓ labs (sweet-labs "))
-    assert lines[labs + 1].strip().startswith("commands: scan, serve, memory, pipeline")
+    assert cli.LABS <= commands  # (Importing sweet_labs, as these tests do, adds them)
+    listed = sweet("plugins", "list").stdout
+    lines = listed.splitlines()
+    labs = [i for i, line in enumerate(lines) if line.strip().startswith("✓ labs (sweet-labs ")]
+    assert labs, listed  # (Sweet loaded it: not ✗, as when this Sweet's too old for it)
+    assert lines[labs[0] + 1].strip().startswith("commands: scan, serve, memory, pipeline")
 
 
 def test_scan_labels_text_lengths(orders):
