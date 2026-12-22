@@ -209,6 +209,15 @@ class Database:
     def close(self) -> None:
         """Let go of the database (it reconnects if read again)."""
 
+    def default_table(self) -> str | None:
+        """The table it's read as when one is wanted and none is named (None: if it has
+        several, one has to be)."""
+        return None
+
+    def sheet_name(self, table: str) -> str:
+        """What a sheet of `table` is named."""
+        return table
+
     def _no_table(self, table: str | None) -> ValueError:
         tables = self.tables()
         listed = ", ".join(tables[:12]) + (", …" if len(tables) > 12 else "")
