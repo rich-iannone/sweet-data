@@ -51,7 +51,8 @@ A line is the step's verb, then its parts.
   SQL, as DuckDB writes it: `revenue > 0 and region in ('North', 'West')`, `upper(name)`,
   `sum(revenue)`. Columns in them are named exactly. A number with a decimal point is a float,
   so `revenue * 0.1` is a `Float64` column. (The code a step makes writes it as `0.1e0`, which
-  Polars and DuckDB both read that way.)
+  Polars and DuckDB both read that way.) A filter compares a date or a time in text to a date,
+  datetime, or time column as one: `filter order_date >= '2026-03-01'`.
 - **Types** are Polars' names: `String`, `Int64`, `Float64`, `Boolean`, `Date`, `Datetime`,
   `Time`, `Duration`, `Categorical`, `Decimal`, and the other sizes of integer and float.
 - **Words** of a form (`by`, `into`, `keep last`, `nulls last`) can be in any case.
