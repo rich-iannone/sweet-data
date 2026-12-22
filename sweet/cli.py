@@ -1163,8 +1163,8 @@ def query(file: str, sql: str, export_path: str | None, show: int, as_json: bool
 def detect_types(file: str, as_json: bool):
     """Detect semantic types and suggest casts for string columns (no TUI).
 
-    Identifies dates, emails, URLs, integers, booleans in string columns.
-    Also flags potential PII columns. Exits 1 when it finds any, so a script can stop on
+    Identifies dates, emails, URLs, integers, booleans, and numbers written as text
+    ($1,234.50, 15%, 1,250 g) in string columns. Also flags potential PII columns. Exits 1 when it finds any, so a script can stop on
     it.
 
     \b
