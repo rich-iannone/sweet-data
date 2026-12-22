@@ -721,6 +721,7 @@ class Session:
                         "null_count",
                         "null_fraction",
                         "n_unique",
+                        "distinct_exact",
                     )
                 }
                 entry["masked"] = masked[column]
