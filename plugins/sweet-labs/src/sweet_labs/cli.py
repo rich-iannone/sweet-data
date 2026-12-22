@@ -10,6 +10,7 @@ import click
 
 from sweet import plugin
 from sweet.cli import Failed, _head, _message, _preview, _schema, json_option, print_json
+from sweet.core.display import shape_text
 
 from . import workspace as labs
 
@@ -40,7 +41,7 @@ def scan(file: str, as_json: bool):
         print_json(result)
     else:
         click.echo(f"  Sheet: {result['name']}")
-        click.echo(f"  Shape: {result['shape'][0]:,} rows × {result['shape'][1]} columns")
+        click.echo(f"  Shape: {shape_text(*result['shape'])}")
         click.echo("  Column Profiles:")
         for col in result["columns"]:
             col_name = col.get("colname", "?")
@@ -609,7 +610,7 @@ def augment(file: str, kind: str, output: str | None, as_json: bool):
     elif output:
         click.echo(f"  ✓ Added '{col_name}' column → {output}")
     else:
-        click.echo(f"  ✓ Added '{col_name}' column ({ws.df.height:,} rows × {ws.df.width} columns)")
+        click.echo(f"  ✓ Added '{col_name}' column ({shape_text(*ws.df.shape)})")
         click.echo(_preview(ws.df, 5))
 
 
@@ -777,7 +778,7 @@ def nl_transform(file: str, text: str, dry_run: bool, output: str | None, as_jso
         click.echo(f"  ✓ Applied → {output} ({ws.df.height:,} rows)")
     else:
         click.echo(f"  ✓ Applied: {text}")
-        click.echo(f"    Result: {ws.df.height:,} rows × {ws.df.width} columns")
+        click.echo(f"    Result: {shape_text(*ws.df.shape)}")
 
 
 @plugin.command
@@ -807,7 +808,7 @@ def nl_pipeline(file: str, text: str, output: str | None, as_json: bool):
     elif output:
         click.echo(f"  ✓ Pipeline applied → {output} ({ws.df.height:,} rows)")
     else:
-        click.echo(f"  ✓ Pipeline applied: {ws.df.height:,} rows × {ws.df.width} columns")
+        click.echo(f"  ✓ Pipeline applied: {shape_text(*ws.df.shape)}")
 
 
 # =============================================================================
@@ -919,9 +920,9 @@ def auto_join_cmd(left_file: str, right_file: str, output: str | None, join_type
     if as_json:
         print_json(_made(ws.df, output))
     elif output:
-        click.echo(f"  ✓ Auto-joined → {output} ({ws.df.height:,} rows × {ws.df.width} cols)")
+        click.echo(f"  ✓ Auto-joined → {output} ({shape_text(*ws.df.shape)})")
     else:
-        click.echo(f"  ✓ Auto-joined: {ws.df.height:,} rows × {ws.df.width} columns")
+        click.echo(f"  ✓ Auto-joined: {shape_text(*ws.df.shape)}")
 
 
 # ---------------------------------------------------------------------------
