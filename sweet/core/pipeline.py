@@ -409,9 +409,7 @@ class Pipeline:
         if load_lines:
             body = load_lines
         elif self.source and "path" in self.source:
-            path = self.source["path"]
-            fmt = self.source.get("format") or format_for_path(path)
-            body = [f"df_0 = {READERS.get(fmt).code(path)}"]
+            body = [f"df_0 = {self._read_code()}"]
         else:
             body = ["df_0 = pl.DataFrame()  # replace with your input data"]
         out += cell(modules, [*body, "df_0"], "df_0")
@@ -433,9 +431,7 @@ class Pipeline:
         if any(s.kind in DUCKDB_STEPS for s in steps):
             imports.append("import duckdb")
         if not lines and self.source and "path" in self.source:
-            path = self.source["path"]
-            fmt = self.source.get("format") or format_for_path(path)
-            lines = [f"df = {READERS.get(fmt).code(path)}"]
+            lines = [f"df = {self._read_code()}"]
         elif not lines:
             lines = ["df = ...  # input DataFrame"]
         for i, step in enumerate(steps, 1):
@@ -452,7 +448,19 @@ class Pipeline:
         if not loads_itself and self.source and "path" in self.source:
             fmt = self.source.get("format") or format_for_path(self.source["path"])
             imports += READERS.get(fmt).imports if fmt in READERS else []
+            imports += ["import glob"] if self.source.get("union_by_name") else []
         return imports
+
+    def _read_code(self) -> str:
+        """Polars code reading the pipeline's file source (its files, matched by column
+        name, if it read them so)."""
+        path = self.source["path"]
+        fmt = self.source.get("format") or format_for_path(path)
+        if self.source.get("union_by_name"):
+            from .sources import union_code
+
+            return union_code(path, fmt)
+        return READERS.get(fmt).code(path)
 
     def _load_code(self, var: str) -> tuple[list[str], list[str]]:
         """(imports, statements) reading a database source (or making the data a pipeline
@@ -476,6 +484,8 @@ class Pipeline:
               "ndjson": "read_json_auto"}.get(fmt)  # fmt: skip
         if fn is None:
             return q("input")
+        if self.source.get("union_by_name"):
+            return f"{fn}('{path}', union_by_name = true)"
         return f"{fn}('{path}')"
 
     def _empty_input(self) -> pl.DataFrame | None:
