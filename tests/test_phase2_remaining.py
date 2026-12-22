@@ -78,6 +78,23 @@ class TestDetectPII:
         found = {c["column"]: c["pii_type"] for c in result["pii_columns"]}
         assert found == {"customer": "name", "annual_income": "salary"}
 
+    def test_a_mac_address_or_an_id_isnt_personal_data(self):
+        """`mac_address` was a postal address, and `ref` a phone (detect-types said so too)."""
+        df = pl.DataFrame(
+            {
+                "mac_address": ["00:1A:2B:3C:4D:5E", "00:1A:2B:3C:4D:5F"],
+                "ref": ["00012345", "00012346"],
+                "ship_address": ["1 Main St", "2 Elm St"],
+            }
+        )
+        ws = Workspace()
+        ws.load_df(df, name="test")
+
+        found = {c["column"]: c["pii_type"] for c in ws.detect_pii()["pii_columns"]}
+        assert found == {"ship_address": "address"}
+        flagged = {s["column"] for s in ws.detect_types()["suggestions"] if s["pii"]}
+        assert flagged == {"ship_address"}
+
     def test_no_pii(self):
         """No PII detected in clean data."""
         df = pl.DataFrame({"x": [1, 2, 3], "category": ["a", "b", "c"]})
