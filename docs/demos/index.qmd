@@ -110,7 +110,7 @@ joined in one query.
 ::: {.sw-demo data-src="../assets/termshow/demo-files-and-folders.termshow.json"}
 [Workbooks and folders](04-other-sources/02-files-and-folders.qmd)
 
-An Excel workbook, a file opened from inside the viewer, and a folder of CSVs read as one table.
+An Excel workbook, a sheet per worksheet, a file opened from inside the viewer, and a folder of CSVs read as one table.
 :::
 
 :::
