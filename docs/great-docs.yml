@@ -203,6 +203,24 @@ reference:
       - StepError
       - NotExportable
 
+# Demos
+# -----
+# A page for each demo (its recording, and what happens in it), in a folder for each group, and
+# an index that plays them all one after another (`assets/kiosk.js`)
+sections:
+  - title: Demos
+    dir: demos
+    navbar_after: User Guide
+    dir_titles:
+      getting-in: Getting in
+      cleaning: Cleaning
+      exploring: Exploring
+      other-sources: Other sources
+      checks-and-history: Checks and history
+      sharing: Sharing
+      live-data: Live data
+      agents: Agents
+
 # Community Pages
 # ---------------
 # ROADMAP.md is a private, gitignored plan, so it gets no page (and the homepage no link to it)
@@ -216,11 +234,13 @@ skill:
 
 # Navigation Icons
 # ----------------
-# Lucide icons, matched by an entry's text: the user-guide sections and pages, and the
-# reference sections. `tests/test_docs.py` checks that each key names an entry.
+# Lucide icons, matched by an entry's text: the user-guide sections and pages, the demos' groups
+# and pages, and the reference sections. `tests/test_docs.py` checks that each key names an
+# entry.
 nav_icons:
   navbar:
     User Guide: book-open
+    Demos: clapperboard
     Reference: code-2
   sidebar:
     # User-guide sections
@@ -266,6 +286,35 @@ nav_icons:
     "Keys": keyboard
     "Plugins": puzzle
     "First-party plugins": package
+    # The demos, their groups (Live data and Agents are the guide's), and their pages
+    "Demos": clapperboard
+    "Getting in": log-in
+    "Cleaning": sparkles
+    "Exploring": compass
+    "Other sources": layers
+    "Checks and history": history
+    "Sharing": share-2
+    "The first run": power
+    "Looking around": binoculars
+    "A messy export": brush-cleaning
+    "Numbers stored as text": calculator
+    "The command line": text-cursor-input
+    "Reshaping a table": table-properties
+    "A sheet from scratch": file-plus-2
+    "Counts, plots, and SQL": chart-pie
+    "Ten million rows": zap
+    "Two databases at once": combine
+    "Workbooks and folders": folder-tree
+    "Checking against rules": shield-check
+    "Versions of a file": git-commit-horizontal
+    "Answers from the shell": scan-search
+    "A pipeline as a lesson": graduation-cap
+    "A presentation table": sheet
+    "Following a live feed": radio
+    "An agent reviews the data": search-check
+    "An agent demonstrates": wand-sparkles
+    "Masking personal data": lock
+    "A session of its own": bot-message-square
     # Reference sections that no guide page shares
     "Changing data": pencil
     "Agents and sessions": bot
