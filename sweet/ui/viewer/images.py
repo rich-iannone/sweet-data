@@ -15,6 +15,7 @@ doesn't say so, as through some multiplexers).
 from __future__ import annotations
 
 import io
+import logging
 import os
 import sys
 from typing import Any
@@ -46,12 +47,18 @@ def probe() -> str | None:
     try:
         if not _terminal():
             return None
-        from textual_image._terminal import TerminalError, probe_terminal
+        from textual_image import _terminal as asked
 
+        # (A terminal that doesn't answer is one without images: textual-image warns, with
+        # a traceback, which Python prints, there being no logging set up)
+        log = logging.getLogger(asked.__name__)
+        quiet, log.disabled = log.disabled, True
         try:
-            found = probe_terminal()  # (Kept: textual-image's widgets use its cell size)
-        except TerminalError:
+            found = asked.probe_terminal()  # (Kept: textual-image's widgets use its cell size)
+        except asked.TerminalError:
             return None
+        finally:
+            log.disabled = quiet
     except (OSError, ValueError):  # (A closed stream, say)
         return None
     if said in MODES:
