@@ -267,6 +267,9 @@ $ sweet detect-types signups.parquet
                            Suggestion: Cast to pl.Int64
 ```
 
+The `detect-` commands exit 1 when they find something, as `sweet validate` does when a rule
+fails, so a script can stop on personal data in a file meant to have none.
+
 In the viewer, `C` changes a column's type, with a preview (see
 [Editing in steps](20-editing-in-steps.qmd)), and `--mask-pii` keeps what looks like personal data
 from agents (see [Privacy and masks](42-privacy-and-masks.qmd)). The
