@@ -340,7 +340,7 @@ PARAM_HELP: dict[str, dict[str, tuple[str, Any]]] = {
     "diff": {
         "before": ("The sheet before", None),
         "after": ("The sheet after", None),
-        "key": ("Columns naming each row (without them, only the schema and row counts)", None),
+        "key": ("Columns naming each row (without them, rows are matched whole)", None),
     },
     "highlight": {
         "row": ("A row, by its id in view's # column", None),

@@ -329,6 +329,34 @@ class TestSuggestCasts:
         assert len(suggestions) == 1
         assert "Boolean" in suggestions[0]["to_type"]
 
+    def test_suggest_numbers_in_text(self):
+        """Numbers with a currency, a % or a unit are cast as `numbers in text` reads them."""
+        df = pl.DataFrame(
+            {
+                "amount": ["$1,234.50", "$9.50", "($14.25)", "$3"],
+                "discount": ["15%", "0%", "10%", "5%"],
+                "weight": ["1,250 g", "310 g", "980 g", "45 g"],
+                "code": ["A1", "B2", "C3", "D4"],
+                "version": ["1.2.3", "1.2.4", "2.0.0", "3.1.0"],
+                "seats": ["1", "2", "3", "4"],
+            }
+        )
+        ws = Workspace()
+        ws.load_df(df, name="test")
+
+        found = {s["column"]: s["to_type"] for s in ws.suggest_casts()}
+        assert found == {
+            "amount": "Cast to pl.Float64 (numbers in text)",
+            "discount": "Cast to pl.Int64 (numbers in text)",
+            "weight": "Cast to pl.Int64 (numbers in text)",
+            "seats": "Cast to pl.Int64",
+        }
+        ws.apply_casts()
+        cast = ws._require_active_sheet().df
+        assert cast["amount"].to_list() == [1234.5, 9.5, -14.25, 3.0]
+        assert cast["discount"].to_list() == [15, 0, 10, 5]
+        assert cast["weight"].to_list() == [1250, 310, 980, 45]
+
     def test_no_suggestions_for_typed_data(self):
         """No suggestions for already-typed columns."""
         df = pl.DataFrame({"x": [1, 2, 3], "y": [1.0, 2.0, 3.0]})
