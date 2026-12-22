@@ -1,0 +1,41 @@
+---
+title: "Ten million rows"
+description: "Ten million taxi trips, opened at once, sorted, counted, filtered, inspected, and gone through to the last row."
+bread-crumbs: false
+---
+
+# Ten million rows
+
+A year of taxi trips is ten million rows, more than a spreadsheet will open. Sweet doesn't read
+the file in to show it: it scans it lazily, reading the rows a chunk at a time as you get to
+them, and a sort, a count, or a filter is a query that runs over all of them. So the keys are
+the same as for 400 rows, and each answer comes back in a second or two.
+
+{{< termshow file="assets/termshow/demo-big-data.termshow.json" autoplay="false" loop="true" poster="24" >}}
+
+## What happens
+
+1. `sweet trips.parquet` opens the ten million trips at once, with `lazy` in the top bar: each
+   trip's pickup time, borough, passengers, distance, fare, tip, and how it was paid.
+2. `S` on the fares sorts them, largest first, over all ten million: the largest is 177.80.
+3. `#` on the boroughs counts them, as a sheet of its own: Manhattan has 5,499,098 trips, and
+   4% of them have no borough. `f` on Brooklyn filters the trips to its 1,800,536, and keeps the
+   sort.
+4. `i` opens the inspector on the fares that are left: the smallest and largest, the mean and
+   the quartiles, and how they're spread. The number of distinct fares, over so many rows, is an
+   estimate (`~2,979`).
+5. `G` goes to the last row, 1,800,536, and `Ctrl+G` to any row: row 900,000, halfway down the
+   sorted fares, has the median, 8.12.
+
+Nothing here read the trips into memory: the filter is a step, which adds to a query plan
+rather than making a copy, and the inspector's numbers are worked out over every row as they
+stream past.
+
+## Read more
+
+- [Big data](../../user_guide/14-big-data.qmd), for what Sweet scans lazily, and what's read
+  in.
+- [Frequency and pivot sheets](../../user_guide/16-frequency-and-pivot-sheets.qmd), for counts,
+  and filtering back from them.
+- [Inspector and overview](../../user_guide/13-inspector-and-overview.qmd), for what the
+  inspector shows.
