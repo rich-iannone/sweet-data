@@ -58,12 +58,13 @@ how many cells change.
 
 - **Text** (the usual way) replaces the search wherever it's in a value, in text columns.
 - **Whole cell** replaces whole values, in any column that can hold the replacement: `n/a` with
-  `∅`, or `-1` with `0` in a column of numbers.
+  nothing (a blank replacement is null), or `-1` with `0` in a column of numbers.
 - **Regex** replaces each match of the regular expression, and `$1`, `$2`, and so on in the
   replacement are its groups: replace `^(\w+)@(\w+)\.io$` with `$1@$2.dev`.
 
-`∅` as the replacement means null. With text or a regular expression, that makes each value the
-search is in null, not just the part that matched.
+With text or a regular expression, a blank replacement removes what matched. To make each value
+the search is in null, not just the part that matched, replace it with `∅` (as a null is shown),
+or write the step with `with null` (see below).
 
 The step replaces in the columns the search was in, that can take it: the text columns, for text
 and regular expressions, and for whole cells, the columns the value fits. When you've selected
