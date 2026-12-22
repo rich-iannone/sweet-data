@@ -1,0 +1,43 @@
+---
+title: "An agent demonstrates"
+description: "An agent makes a table of orders and shows five steps on it, each one waiting for you to press Space."
+bread-crumbs: false
+---
+
+# An agent demonstrates
+
+Asked to show how something's done, rather than to do it, an agent can demonstrate it in your
+view, a step at a time: each step shows what it changes, with what it did and the agent's note
+on why, and waits for you to press `Space`. Here it's asked how it would clean up a table of
+orders and total it by region, on a small one it makes itself.
+
+{{< termshow file="assets/termshow/agent-demonstrate.termshow.json" autoplay="false" loop="true" poster="16.2" >}}
+
+## What happens
+
+1. The agent opens an empty viewer beside the chat, and `create_sheet` makes seven orders in it,
+   with the mistakes it means to show: one order entered twice, a refund, and two regions
+   written `N`.
+2. `demo` starts a demonstration in step mode, and the strip says `demo (space: next)`.
+3. Its first proposal, `dedupe`, shows as a preview of its diff: Bo's second order struck
+   through, `dedupe: removes 1 of 7 rows`, and the note, `Bo's order was entered twice.`
+4. Each `Space` accepts the step shown, and the agent goes on to the next.
+   `filter amount > 0` removes Cy's refund, and `replace 'N' with 'North' in region` changes 2
+   cells, marked in the grid. `mutate total = amount * qty` adds a column, marked as new.
+5. The last, `aggregate by region: revenue = sum(total)`, says what it turns the rows into:
+   `turns 5 rows into 3 with region and revenue`. North is 85.0, and East and South 38.0 each.
+6. The agent's `wait` hears that the five were accepted, and `export`{.gd-no-link} saves them,
+   with their notes, as `clean-orders.sweet.yaml`, a lesson that `sweet demo` plays again at
+   your pace.
+
+Any other key takes control from the agent, to look around in the middle of it, and `Ctrl+R`
+gives it back. An agent can demonstrate at its own pace, too, going on by itself after a moment
+at each thing it does, with `+` and `-` for its speed (its proposals still wait for you). The
+agent here is a script, calling Sweet's MCP tools as Claude Code would.
+
+## Read more
+
+- [Demonstrations](../../user_guide/43-demonstrations.qmd), for asking for one, taking over, and
+  playing the lesson it saves.
+- [Proposals](../../user_guide/41-proposals.qmd), for what accepting and rejecting a step does,
+  and what the agent hears.
