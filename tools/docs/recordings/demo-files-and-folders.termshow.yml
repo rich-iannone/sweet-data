@@ -1,39 +1,43 @@
 # Demos page: a workbook, a file opened from inside, and a folder of CSVs whose columns drifted
 title: "Sweet Data opens a workbook, a file from inside the viewer, and a folder of CSVs as one table"
-files: [orders.xlsx, customers.csv, logs]
+files: [orders.xlsx, logs]
 record:
   cols: 104
 steps:
-  - marker: "A workbook, a CSV, and a folder of a web server's logs, a CSV a month"
+  - marker: "A workbook of orders and customers, and a folder of a web server's logs, a CSV a month"
   - sleep: 0.5
   - type: ls -F . logs
   - sleep: 0.3
   - enter
   - sleep: 3
-  - marker: "A workbook opens at its first worksheet"
+  - marker: "A workbook opens a sheet per worksheet"
   - type: sweet orders.xlsx
   - sleep: 0.3
   - enter
   - wait_for: "15 rows"
     screen: true
   - sleep: 2.6
-  - marker: "Ctrl+O opens another file, as a sheet beside the first"
-  - key: ctrl+o
-  - sleep: 1.6
-  - key: down
-    count: 2
-    delay: 0.5
-  - sleep: 0.6
-  - enter
-  - sleep: 1.2
-  - enter
+  - type: "]"
   - wait_for: "10 rows"
     screen: true
   - sleep: 2.4
   - type: "["
   - sleep: 1.6
-  - type: "]"
+  - marker: "Ctrl+O opens another file, as a sheet beside them"
+  - key: ctrl+o
   - sleep: 1.6
+  - key: down
+  - sleep: 0.5
+  - enter
+  - sleep: 0.8
+  - key: down
+  - sleep: 0.6
+  - enter
+  - sleep: 1.2
+  - enter
+  - wait_for: "4 rows"
+    screen: true
+  - sleep: 2.4
   - type: q
   - sleep: 0.8
   - run: clear
@@ -44,12 +48,7 @@ steps:
   - wait_for: "union-by-name"
     screen: true
   - sleep: 4.4
-  - type: q
-  - sleep: 0.8
-  - run: clear
-  - marker: "--union-by-name lines them up by name, with nulls where a file hasn't the column"
-  - type: sweet logs --union-by-name
-  - sleep: 0.3
+  - marker: "Opened anyway, the columns line up by name, with nulls where a file hasn't one"
   - enter
   - wait_for: "12 rows"
     screen: true
