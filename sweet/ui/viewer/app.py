@@ -22,6 +22,7 @@ import polars as pl
 from textual import events, work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.containers import Horizontal
+from textual.content import Content
 from textual.events import Resize
 from textual.notifications import Notification
 from textual.screen import Screen
@@ -70,7 +71,7 @@ from ...core.view import ROW_ID, TableView
 from ...core.workspace import Workspace
 from ...core.policy import Policy
 from ...core.session import Selection, Session
-from ...core.sources import open_sources
+from ...core.sources import ColumnsDiffer, open_sources
 from ...core.stream import LIVE_SEQ, is_stream_target
 from ...session.server import SessionServer
 from ..html import HtmlView
@@ -150,6 +151,9 @@ class ViewerApp(App):
     }
     #agent-strip { height: 1; background: $primary-darken-2; color: $text; padding: 0 1; }
     #agent-strip.hidden { display: none; }
+    /* An unticked box is empty (Textual's has a dark X, which looks ticked) */
+    Checkbox > .toggle--button { color: $panel; }
+    Checkbox.-on > .toggle--button { color: $text-success; }
     """
 
     #: Below 100 columns, the screen has the class "-narrow" (else "-wide"): the find bar
@@ -389,6 +393,8 @@ class ViewerApp(App):
         self._say_failed_plugins()
         for target in self.targets:
             self.open_target(target, follow=self.follow)
+        if len(self.targets) > 1 and self.views:
+            self.show_sheet(next(iter(self.views)))  # (The first named, as a database's)
         if self.rules_file is not None:
             self._start_rules(self.rules_file)
         if self.new_sheet is not None:
@@ -507,12 +513,23 @@ class ViewerApp(App):
 
     # -- sheets -------------------------------------------------------------------
 
-    def open_target(self, target: str, follow: bool = False, table: str | None = None) -> bool:
+    def open_target(
+        self,
+        target: str,
+        follow: bool = False,
+        table: str | None = None,
+        *,
+        union_by_name: bool | None = None,
+    ) -> bool:
         """Open `target` as a new sheet and show it. Returns False on failure.
 
         With `follow` (or a ws:// URL), the sheet is live and keeps updating. A database
-        opens a sheet for each table and view (or just `table`), showing the first.
+        opens a sheet for each table and view (or just `table`), showing the first. A glob's
+        or a folder's files are read by their columns' names with `union_by_name` (by
+        default, as the viewer was started); whose columns differ without it, it asks to.
         """
+        if union_by_name is None:
+            union_by_name = self.union_by_name
         if follow or is_stream_target(target):
             try:
                 name = self.session.start_stream(
@@ -533,8 +550,11 @@ class ViewerApp(App):
                 stdin=stdin,
                 table=table,
                 on_skip=lambda t, e: skipped.update({t: str(e)}),
-                union_by_name=self.union_by_name,
+                union_by_name=union_by_name,
             )
+        except ColumnsDiffer as e:
+            self._offer_union(target, e)
+            return False
         except Exception as e:
             self.notify(
                 f"Couldn't open {escape(redact(target))}: {escape(redact(str(e)))}",
@@ -547,6 +567,24 @@ class ViewerApp(App):
             return True
         self._show_opened(names, skipped)
         return True
+
+    def _offer_union(self, target: str, error: ColumnsDiffer) -> None:
+        """Ask to open a glob's or a folder's files whose columns differ by the columns'
+        names (as `--union-by-name` does)."""
+
+        def opened(ok: bool | None) -> None:
+            if ok:
+                self.open_target(target, union_by_name=True)
+
+        self.push_screen(
+            ConfirmScreen(
+                f"{escape(error.why)}.\n\nOpen the files as one table anyway, matching their "
+                "columns by name? A column is null in the rows of a file without it. "
+                "([b]--union-by-name[/b] opens them so.)",
+                "Open",
+            ),
+            opened,
+        )
 
     def _show_bundle(self, target: str, names: list[str]) -> None:
         """Add views of a bundle's sheets, showing the one it was saved on."""
@@ -628,7 +666,10 @@ class ViewerApp(App):
         tabs = self.query_one("#sheets", Tabs)
         tab_id = f"sheet-{len(self.views)}"
         self._tab_sheets[tab_id] = name
-        tabs.add_tab(Tab(name, id=tab_id))
+        label = Content(name)  # (As it's named, not as markup)
+        if self.workspace.is_view(name):
+            label = Content.assemble(name, (" (view)", "dim"))
+        tabs.add_tab(Tab(label, id=tab_id))
         tabs.set_class(len(self.views) < 2, "hidden")
         if show:
             self.show_sheet(name)
@@ -637,8 +678,13 @@ class ViewerApp(App):
     def show_sheet(self, name: str) -> None:
         """Show sheet `name` and select its tab."""
         self._activate_sheet(name)
-        # A just-added tab isn't mounted yet, so select it after the next refresh
-        self.call_after_refresh(self._sync_tab, name)
+        # (In the same paint as the sheet, or the old tab shows over it; a just-added tab
+        # isn't mounted yet, so it's selected after the next refresh)
+        tab_id = next((t for t, n in self._tab_sheets.items() if n == name), None)
+        if tab_id is not None and self.query(f"#sheets #{tab_id}"):
+            self._sync_tab(name)
+        else:
+            self.call_after_refresh(self._sync_tab, name)
 
     def _activate_sheet(self, name: str) -> None:
         if name != self.sheet:
@@ -720,6 +766,8 @@ class ViewerApp(App):
         if view is None:
             return
         where = _source_where(self.workspace._sources.get(view.sheet, {}), view.sheet)
+        if self.workspace.is_view(view.sheet):
+            where = f"a view in {where}"
         source = self.workspace.derived_from(view.sheet)
         if source is not None:  # (A frequency or pivot sheet)
             where = f"from {source} · f or ! filters {source}"
@@ -1030,6 +1078,7 @@ class ViewerApp(App):
         if self.view is not None and self.view.sort:
             self.view.set_sort([])
             self.grid.reload()
+            self._update_status()  # (The rows may be cached from before the sort: no load)
 
     def action_filter_value(self, exclude: bool) -> None:
         column = self.grid.current_column
@@ -1964,17 +2013,13 @@ class ViewerApp(App):
         if not self._require_live():
             return
         try:
-            getattr(self.workspace, which)()
+            getattr(self.workspace, which)(self.view.sheet)  # (Each sheet's history is its own)
         except ValueError as e:
-            self.notify(str(e), severity="warning")
+            self.notify(escape(str(e)), severity="warning")
             return
-        sheet = self.workspace.history()[-1].sheet if which == "redo" else None
         for view in self.views.values():
             view.invalidate()
-        if sheet and sheet in self.views and sheet != self.sheet:
-            self.show_sheet(sheet)
-        else:
-            self._data_changed()
+        self._data_changed()
 
     def action_open_file(self) -> None:
         from ..file_browser import FileBrowserModal
@@ -2279,6 +2324,7 @@ class ViewerApp(App):
             return
         source = self.workspace._sources.get(view.sheet, {})
         where = _source_where(source, view.sheet, 34, detail=True)
+        where += " (view)" if self.workspace.is_view(view.sheet) else ""
         proposals = [
             (p.id, p.step, p.author) for p in self.workspace.proposals if p.sheet == view.sheet
         ]
@@ -3759,7 +3805,7 @@ class ViewerApp(App):
 
     def _column_badge(self, column: str) -> str:
         view = self.view
-        if view is None or view.read_only:
+        if view is None:  # (A preview's or an earlier step's columns are the sheet's too)
             return ""
         masked = self.session.masked_columns(view.sheet)
         if column in masked:
