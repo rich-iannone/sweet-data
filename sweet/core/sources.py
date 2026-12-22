@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import glob
 import io as _io
+import json
 import sys
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -94,6 +95,7 @@ def open_sources(
     table: str | None = None,
     query: str | None = None,
     on_skip: Callable[[str, Exception], None] | None = None,
+    union_by_name: bool = False,
 ) -> list[OpenedSource]:
     """Open `target` as frames: one, or one per table and view of a database.
 
@@ -109,7 +111,12 @@ def open_sources(
     fmt = _database_format(target, format)
     if fmt is None:
         opened = open_source(
-            target, format=format, lazy=lazy, stdin=stdin, eager_threshold=eager_threshold
+            target,
+            format=format,
+            lazy=lazy,
+            stdin=stdin,
+            eager_threshold=eager_threshold,
+            union_by_name=union_by_name,
         )
         return [opened]
     return _open_database(
@@ -132,6 +139,7 @@ def open_source(
     eager_threshold: int = EAGER_THRESHOLD_BYTES,
     table: str | None = None,
     query: str | None = None,
+    union_by_name: bool = False,
 ) -> OpenedSource:
     """Open `target` as a frame.
 
@@ -144,11 +152,14 @@ def open_source(
         eager_threshold: Size below which local files are read eagerly.
         table: For a database, the table or view to open (needed if it has several).
         query: For a database, a SELECT to run there (in its own SQL), opened instead.
+        union_by_name: For a local glob or directory, read files whose columns differ, matching
+            them by name (see `union_by_name`). The source records it, for a pipeline's replay.
 
     Raises:
         FileNotFoundError: If a local target doesn't exist.
         ValueError: If the format can't be determined or isn't supported, or a
-            database has several tables and none was picked.
+            database has several tables and none was picked, or the files of a glob have
+            different columns (without `union_by_name`).
     """
     if target == "-":
         return _open_stdin(stdin or sys.stdin.buffer, format)
@@ -165,15 +176,33 @@ def open_source(
         )
         return opened[0]
     if is_remote(target):
+        if union_by_name and GLOB_CHARS & set(urlparse(target).path):
+            raise ValueError(f"Union by name reads local files (a glob or a folder), not {target}")
         return _open_remote(target, format, lazy)
+    scheme = urlparse(target).scheme.lower()
+    if scheme and "://" in target:  # (As a path, its "//" would fold into "/")
+        from .stream import is_stream_target
+
+        if is_stream_target(target):
+            raise ValueError(
+                f"{target} is a live feed, not a table to read: follow it in the viewer, "
+                f"with sweet {target}"
+            )
+        raise ValueError(
+            f"Sweet can't read {scheme}:// URLs (it reads s3://, gs://, az://, hf://, and "
+            "https:// ones)"
+        )
 
     path = Path(target).expanduser()
     if path.is_dir():
-        return _open_directory(path, format)
+        return _open_directory(path, format, union_by_name)
     if GLOB_CHARS & set(target):
         fmt = format or format_for_path(target)
         name = path.parent.name if path.parent.name else "data"
-        return OpenedSource(_scan(target, fmt), name, {"path": target, "format": fmt})
+        source = {"path": target, "format": fmt}
+        if union_by_name:
+            source["union_by_name"] = True
+        return OpenedSource(_scan(target, fmt, union_by_name), name, source)
     if not path.exists():
         raise FileNotFoundError(f"File not found: {path}")
 
@@ -244,15 +273,43 @@ def _format_or_csv(path: Path) -> str:
         return "csv"  # e.g. .txt, .dat, or no extension
 
 
-def _scan(target: str, fmt: str) -> pl.LazyFrame:
+def _scan(target: str, fmt: str, by_name: bool = False) -> pl.LazyFrame:
     reader = READERS.get(fmt)
     if reader.scan is None:
         raise ValueError(f"Format '{fmt}' can't be scanned lazily; open a single file instead")
     files = sorted(glob.glob(str(Path(target).expanduser()), recursive=True))
     if not files:
         raise FileNotFoundError(f"No files match {target}")
+    if by_name:
+        return union_by_name(files, fmt)
     same_columns(files, fmt)
     return reader.scan(target)
+
+
+def union_by_name(files: list[str], fmt: str, **options: Any) -> pl.LazyFrame:
+    """`files` read as one table, their columns matched by name: a file without a column
+    has nulls in it, and a column whose type differs from file to file has a type that holds
+    each (an integer and a float are a float). The columns are in the order they first come.
+
+    (DuckDB's `union_by_name`, which a pipeline's SQL reads them with; `options` go to each
+    file's scan.)
+    """
+    reader = READERS.get(fmt)
+    return pl.concat([reader.scan(f, **options) for f in files], how="diagonal_relaxed")
+
+
+# (Stands for each file's path in a reader's code: see `union_code`)
+_EACH = "\0sweet-each-file\0"
+
+
+def union_code(pattern: str, fmt: str) -> str:
+    """Polars code reading the files `pattern` matches as `union_by_name` does (it needs
+    `import glob`)."""
+    read = READERS.get(fmt).code(_EACH)
+    for quoted in (json.dumps(_EACH), repr(_EACH)):
+        read = read.replace(quoted, "path")
+    files = f"sorted(glob.glob({json.dumps(pattern)}, recursive=True))"
+    return f'pl.concat([{read} for path in {files}], how="diagonal_relaxed")'
 
 
 # (Formats whose files are matched by column name, not position, when they're read as one)
@@ -287,7 +344,10 @@ def same_columns(files: list[str], fmt: str) -> None:
                 f"{path} has the columns {files[0]} has in another order: {_some(names)}, "
                 f"where {files[0]} has {_some(first)}"
             )
-        raise ValueError(f"{why}. (The files are read as one table, so they need the same columns)")
+        raise ValueError(
+            f"{why}. (The files are read as one table, so they need the same columns: "
+            "--union-by-name reads them by the columns' names, with nulls where a file hasn't one)"
+        )
 
 
 def _some(names: list[str], most: int = 6) -> str:
@@ -316,8 +376,9 @@ def _open_remote(target: str, format: str | None, lazy: bool | None) -> OpenedSo
     return OpenedSource(reader.read(target), name, source)
 
 
-def _open_directory(path: Path, format: str | None) -> OpenedSource:
-    """Scan every file of the directory's dominant (scannable) format."""
+def _open_directory(path: Path, format: str | None, by_name: bool = False) -> OpenedSource:
+    """Scan every file of the directory's dominant (scannable) format (matching their columns
+    by name, with `by_name`)."""
     counts: dict[str, int] = {}
     for name in READERS:
         reader = READERS.get(name)
@@ -330,10 +391,16 @@ def _open_directory(path: Path, format: str | None) -> OpenedSource:
     fmt = max(counts, key=counts.get)
     ext = READERS.get(fmt).extensions[0]
     pattern = str(path / "**" / f"*{ext}")
-    same_columns(sorted(glob.glob(pattern, recursive=True)), fmt)
+    files = sorted(glob.glob(pattern, recursive=True))
     opts = {"hive_partitioning": True} if fmt == "parquet" else {}
+    source = {"path": pattern, "format": fmt}
+    if by_name:
+        return OpenedSource(
+            union_by_name(files, fmt, **opts), path.name, {**source, "union_by_name": True}
+        )
+    same_columns(files, fmt)
     lf = READERS.get(fmt).scan(pattern, **opts)
-    return OpenedSource(lf, path.name, {"path": pattern, "format": fmt})
+    return OpenedSource(lf, path.name, source)
 
 
 def sniff_format(data: bytes) -> str:
