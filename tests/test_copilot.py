@@ -1,6 +1,7 @@
 """Tests for the live co-pilot: policy, sessions, the session server, and `sweet mcp`."""
 
 import asyncio
+import datetime as dt
 import json
 import shutil
 import sys
@@ -72,11 +73,26 @@ class TestPolicy:
             ("email_address", "email"), ("IPAddress", "ip_address"), ("clientIP", "ip_address"),
             ("phone2", "phone"), ("work_mobile", "phone"), ("birthDate", "date_of_birth"),
             ("social_security_number", "ssn"), ("card_no", "credit_card"),
+            # A machine's address isn't a place
+            *[(c, None) for c in ["mac_address", "macAddr", "server_address", "wallet_address"]],
+            ("home_address", "address"), ("billing_address", "address"),
         ],
     )
     def test_detect_pii_by_the_words_of_a_name(self, column, kind):
         """A name's words say what it holds, not the letters in it."""
         assert detect_pii(pl.DataFrame({column: [1, 2]})).get(column) == kind
+
+    def test_digits_alone_arent_a_phone(self):
+        """An ID, or a date, written as digits was a phone."""
+        frame = pl.DataFrame(
+            {
+                "ref": ["00012345", "00012346", "00012347"],
+                "day": ["20260302", "20260303", "20260304"],
+                "amount": ["123456.789", "1.234.567", "98765.4321"],
+                "contact": ["+1-555-0100", "(555) 123-4567", "+44 20 7946 0958"],
+            }
+        )
+        assert detect_pii(frame) == {"contact": "phone"}
 
     @pytest.mark.parametrize(
         "method,first", [("redact", "•••"), ("partial", "•••6789"), ("null", None)]
@@ -397,6 +413,17 @@ class TestPermissions:
     def test_view_options(self, session):
         out = session.view(where="amount > 0", sort=["-amount"], columns=["name"], author=AGENT)
         assert out["total_rows"] == 2 and [r["name"] for r in out["rows"]] == ["Cy", "Ann"]
+
+    def test_view_where_compares_a_date_to_text(self, tmp_path):
+        """As a filter step does: it failed with "cannot compare 'date/datetime/time' to a string
+        value"."""
+        path = tmp_path / "days.parquet"
+        days = [dt.date(2026, 3, 1), dt.date(2026, 3, 2), dt.date(2026, 3, 3)]
+        pl.DataFrame({"day": days, "n": [1, 2, 3]}).write_parquet(path)
+        s = Session()
+        s.open(str(path))
+        out = s.view(where="day >= '2026-03-02'", author=AGENT)
+        assert out["total_rows"] == 2 and [r["n"] for r in out["rows"]] == [2, 3]
 
     def test_markdown_budget(self, session):
         out = session.view(max_chars=120)
