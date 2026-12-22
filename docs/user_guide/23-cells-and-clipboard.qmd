@@ -16,8 +16,8 @@ undoes it, and the file you opened is never changed.
 ## Setting cells
 
 `Enter` (or `e`) opens the cell under the cursor, with its value ready to change. `Enter` again
-sets it, and `Esc` leaves it as it was. Type `∅` for null. In a column of numbers, dates, or
-true and false, a blank value is null too.
+sets it, and `Esc` leaves it as it was. A blank value is null, in any column (and so is `∅`, as
+Sweet shows a null).
 
 If what you type doesn't fit the column (`n/a` in a column of whole numbers, say), Sweet offers
 to change the column's type to one that fits:
