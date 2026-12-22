@@ -42,7 +42,7 @@ from .policy import (
     is_agent,
     references_any,
 )
-from .steps import Step, StepError, frame_schema, parse_dtype, sql_expr
+from .steps import Step, StepError, filter_sql, frame_schema, parse_dtype
 from .renderers import png_size, render, table_text
 from .rules import RuleChange
 from .table_steps import TableStep, any_step, build_table
@@ -666,7 +666,7 @@ class Session:
         name = self._sheet_name(sheet)
         lf = self.frame_for(name, author).with_row_index(ROW_ID)
         if where:
-            lf = lf.filter(sql_expr(where))
+            lf = filter_sql(lf, where)
         if sort:
             lf = lf.sort(
                 [s.lstrip("-") for s in sort],
