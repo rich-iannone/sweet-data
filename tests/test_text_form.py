@@ -436,7 +436,7 @@ def sweet(*args, input=None):
 def test_sweet_do(sales_csv, tmp_path):
     result = sweet("do", sales_csv, "filter revenue > 0", "sort revenue | select region, revenue")
     assert result.exit_code == 0, result.output
-    assert f"✓ 3 step(s) on {sales_csv}: 2 rows × 2 cols" in result.output
+    assert f"✓ 3 steps on {sales_csv}: 2 rows × 2 columns" in result.output
     assert "┌" in result.output and "East" in result.output  # (The rows)
     out, saved = tmp_path / "out.parquet", tmp_path / "clean.sweet.yaml"
     result = sweet("do", sales_csv, "mutate margin = revenue - cost", "-o", out, "--save", saved)
@@ -452,7 +452,7 @@ def test_sweet_do(sales_csv, tmp_path):
 def test_sweet_do_from_stdin():
     result = sweet("do", "-", "filter n > 1", "--format", "csv", input="n,m\n1,a\n2,b\n3,c\n")
     assert result.exit_code == 0, result.output
-    assert "✓ 1 step(s) on -: 2 rows × 2 cols" in result.output
+    assert "✓ 1 step on -: 2 rows × 2 columns" in result.output
 
 
 def test_sweet_do_errors(sales_csv, tmp_path):
