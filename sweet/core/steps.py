@@ -399,6 +399,16 @@ def float_literals(sql: str) -> str:
     return _QUOTED_OR_DECIMAL.sub(as_float, sql)
 
 
+# A quoted string or name, or `mean` called (for `aggregate_sql`)
+_QUOTED_OR_MEAN = re.compile(r"'(?:[^']|'')*'|\"(?:[^\"]|\"\")*\"|\b(mean)(?=\s*\()", re.IGNORECASE)
+
+
+def aggregate_sql(sql: str) -> str:
+    """An aggregate as Polars' SQL reads it: `mean(...)` (as DuckDB and `pivot` take it) as
+    `avg(...)`, Polars' only name for it."""
+    return _QUOTED_OR_MEAN.sub(lambda m: "avg" if m.group(1) else m.group(0), sql)
+
+
 # A quoted date or time (`'1973-07-01'`, `'1973-07-01 12:00'`, `'12:30'`)
 _QUOTED_TEMPORAL = re.compile(r"'(?:\d{4}-\d{2}-\d{2}|\d{1,2}:\d{2})[^']*'")
 
@@ -2180,7 +2190,7 @@ class WindowAggStep(StepType):
         _require_columns(df, [time_col, *by])
         if frame_schema(df)[time_col] == pl.String:
             df = df.with_columns(pl.col(time_col).str.to_datetime())
-        aggs = [sql_expr(expr).alias(name) for name, expr in params["aggs"].items()]
+        aggs = [sql_expr(aggregate_sql(expr)).alias(name) for name, expr in params["aggs"].items()]
         grouped = df.sort(time_col).group_by_dynamic(
             time_col, every=params["every"], group_by=by or None
         )
@@ -2204,7 +2214,7 @@ class WindowAggStep(StepType):
     def _windows_code(self, params, df):
         time_col, by = params["time"], list(params.get("by") or [])
         aggs = ", ".join(
-            f"pl.sql_expr({json.dumps(float_literals(expr))}).alias({json.dumps(name)})"
+            f"pl.sql_expr({json.dumps(float_literals(aggregate_sql(expr)))}).alias({json.dumps(name)})"
             for name, expr in params["aggs"].items()
         )
         group = f", group_by={_cols_py(by)}" if by else ""
@@ -2373,7 +2383,7 @@ class AggregateStep(StepType):
     def apply(self, df, params):
         by = _list_param(params, "by")
         _require_columns(df, by)
-        aggs = [sql_expr(expr).alias(name) for name, expr in params["aggs"].items()]
+        aggs = [sql_expr(aggregate_sql(expr)).alias(name) for name, expr in params["aggs"].items()]
         _check_aggregates(df, params["aggs"], aggs)
         if not by:
             return df.select(aggs)
@@ -2382,7 +2392,7 @@ class AggregateStep(StepType):
     def to_polars(self, params):
         by = _list_param(params, "by")
         aggs = ", ".join(
-            f"pl.sql_expr({json.dumps(float_literals(expr))}).alias({json.dumps(name)})"
+            f"pl.sql_expr({json.dumps(float_literals(aggregate_sql(expr)))}).alias({json.dumps(name)})"
             for name, expr in params["aggs"].items()
         )
         if not by:
