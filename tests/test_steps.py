@@ -449,6 +449,42 @@ def test_a_decimal_literal_is_a_float():
     assert filtered["revenue"].to_list() == [25.5]
 
 
+def test_a_filter_compares_a_date_to_a_date_in_text():
+    """`Date >= '1973-07-01'` failed on a date column: "cannot compare 'date/datetime/time' to
+    a string value", as Polars' SQL expressions don't cast the text (DuckDB does)."""
+    frame = pl.DataFrame(
+        {
+            "Date": [dt.date(1973, 6, 1), dt.date(1973, 8, 1), dt.date(1973, 9, 1)],
+            "ts": [dt.datetime(1973, 6, 1, 9), dt.datetime(1973, 8, 1, 9), dt.datetime(1973, 9, 1)],
+            "time": [dt.time(9), dt.time(13), dt.time(18)],
+            "text": ["1973-06-01", "1973-08-01", "1973-09-01"],
+            "v": [1.5, 2.5, 3.5],
+        }
+    )
+    wheres = {
+        "Date >= '1973-07-01' AND v > 0.5": [2.5, 3.5],
+        "'1973-07-01' > Date": [1.5],
+        "ts BETWEEN '1973-07-01' AND '1973-08-01T12:00:00'": [2.5],
+        "Date IN ('1973-06-01', '1973-09-01')": [1.5, 3.5],
+        "time > '12:30'": [2.5, 3.5],
+        "text >= '1973-08-01'": [2.5, 3.5],  # (Text, compared as text)
+    }
+    for where, kept in wheres.items():
+        step = Step("filter", {"sql": where})
+        expected = step.apply(frame)
+        assert expected["v"].to_list() == kept, where
+        assert_frame_equal(step.apply(frame.lazy()).collect(), expected)
+        assert_frame_equal(run_code(step.to_polars(), frame), expected)
+        conn = duckdb.connect()
+        conn.register("input", frame.to_arrow())
+        actual = pl.from_arrow(conn.sql(step.to_sql('"input"', frame.columns)).to_arrow_table())
+        assert_frame_equal(actual, expected)
+    # (A filter without one is as it was, and a condition is still one expression)
+    assert Step("filter", {"sql": "v > 2"}).to_polars() == 'df.filter(pl.sql_expr("v > 2"))'
+    with pytest.raises(StepError, match="expected an expression"):
+        Step("filter", {"sql": "Date > '1973-07-01' ORDER BY v"}).apply(frame)
+
+
 def test_window_agg_reads_times_in_text():
     """As a CSV's are read: it used to fail with `unsupported data type: str for temporal/index
     column`."""
