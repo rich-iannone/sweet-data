@@ -32,7 +32,8 @@ class Reader:
     imports: tuple[str, ...] = ()
     #: For a format whose files hold several tables (a graph's nodes and edges): path ->
     #: {table: DataFrame or LazyFrame}. Such a file opens as a database does (see
-    #: `sweet.core.table_sets`), and `read` says to open it
+    #: `sweet.core.table_sets`), and `read` says to open it (or, for a workbook, reads its
+    #: first worksheet)
     tables: Callable[[Path], dict[str, pl.DataFrame | pl.LazyFrame]] | None = None
 
 
@@ -134,13 +135,28 @@ READERS.register(
         lambda p: f"pl.read_avro({_lit(p)})",
     ),
 )
+def _excel_tables(path: Path) -> dict[str, pl.DataFrame]:
+    """A workbook's worksheets, by name (but the empty ones, unless all are)."""
+    sheets = pl.read_excel(path, sheet_id=0, raise_if_empty=False)
+    return {name: df for name, df in sheets.items() if df.width} or dict([next(iter(sheets.items()))])
+
+
+def _excel_code(path: str, table: str | None = None) -> str:
+    if table is None:
+        return f"pl.read_excel({_lit(path)})"
+    return f"pl.read_excel({_lit(path)}, sheet_name={_lit(table)})"
+
+
+# A workbook opens as a database does, a sheet per worksheet. Read as one table, it's its first
+# worksheet, unless another is named (see `TableSet.default_table`)
 READERS.register(
     "excel",
     Reader(
         "excel",
         (".xlsx", ".xls"),
         lambda p, **o: pl.read_excel(p, **o),
-        lambda p: f"pl.read_excel({_lit(p)})",
+        _excel_code,
+        tables=_excel_tables,
     ),
 )
 
