@@ -1,8 +1,8 @@
 """Table diffs: what changed between two versions of a table.
 
 `diff_frames()` compares a *before* and an *after* frame, matching rows by key
-columns (or by lineage: the row ids Sweet carries through a step), and returns
-a `TableDiff` with:
+columns (or by lineage: the row ids Sweet carries through a step, or whole, by
+their values), and returns a `TableDiff` with:
 
 - schema changes (added, removed, and retyped columns)
 - row counts by status: added, removed, changed, unchanged
@@ -36,6 +36,8 @@ _IN_BEFORE = "__sweet_in_before"
 _IN_AFTER = "__sweet_in_after"
 _SUFFIX = "__sweet_after"
 _EMPTIED = "__sweet_emptied::"
+_ROW = "__sweet_row"
+_SEEN = "__sweet_seen"
 
 
 def old_column(name: str) -> str:
@@ -57,7 +59,8 @@ class TableDiff:
 
     Attributes:
         key: Columns used to match rows (``[ROW_ID]`` for lineage diffs), or
-            None if rows couldn't be matched (only schema and counts compared).
+            None if rows weren't matched by a key (whole, with `whole_rows`, or not at all:
+            only schema and counts compared).
         added_columns / removed_columns: Column names (after-only / before-only).
         type_changes: {column: (before dtype, after dtype)}.
         rows_before / rows_after: Row counts.
@@ -65,7 +68,9 @@ class TableDiff:
         changed_by_column: Changed-cell counts per shared column.
         emptied_by_column: Per retyped column, the cells its new type left empty (values
             that don't fit it, as a cast "or null" makes them).
-        reordered: Whether matched rows changed order (lineage diffs).
+        reordered: Whether matched rows changed order (lineage diffs, and whole rows).
+        whole_rows: Whether rows were matched whole, by their values, without a key: a
+            changed row is one removed and one added.
         frame: The display frame (see module docs); None if rows aren't matched.
         after: The after frame (for display when rows aren't matched).
     """
@@ -83,6 +88,7 @@ class TableDiff:
     changed_by_column: dict[str, int] = field(default_factory=dict)
     emptied_by_column: dict[str, int] = field(default_factory=dict)
     reordered: bool = False
+    whole_rows: bool = False
     frame: pl.LazyFrame | None = field(default=None, repr=False)
     after: pl.LazyFrame | None = field(default=None, repr=False)
 
@@ -96,8 +102,13 @@ class TableDiff:
             or self.rows_removed
             or self.rows_changed
             or self.reordered
-            or (self.key is None and self.rows_before != self.rows_after)
+            or (self.counted_only and self.rows_before != self.rows_after)
         )
+
+    @property
+    def counted_only(self) -> bool:
+        """Whether rows weren't matched at all (only counted)."""
+        return self.key is None and not self.whole_rows
 
     @property
     def cells_changed(self) -> int:
@@ -106,7 +117,7 @@ class TableDiff:
     def summary(self) -> str:
         """One line, e.g. "−312 rows · +1 col · 2 cols changed (1,204 cells)"."""
         parts = []
-        if self.key is None and self.rows_before != self.rows_after:
+        if self.counted_only and self.rows_before != self.rows_after:
             delta = self.rows_after - self.rows_before
             parts.append(f"{'+' if delta > 0 else '−'}{abs(delta):,} row{'s' * (abs(delta) > 1)}")
         if self.rows_added:
@@ -141,7 +152,7 @@ class TableDiff:
         """
         renamed = {a: b for a, b in (renamed or {}).items() if a in self.removed_columns}
         renamed = {a: b for a, b in renamed.items() if b in self.added_columns}
-        if self.key is None:
+        if self.counted_only:
             # Rows aren't matched (an aggregate, say): it's a new table, so say what it is
             names = self.after.collect_schema().names() if self.after is not None else []
             names = [c for c in names if not is_internal(c)]
@@ -215,6 +226,7 @@ class TableDiff:
                 **({"emptied_cells": self.emptied_by_column} if self.emptied_by_column else {}),
             },
             "reordered": self.reordered,
+            "whole_rows": self.whole_rows,
         }
         if sample:
             d["samples"] = self.samples(sample)
@@ -235,6 +247,8 @@ class TableDiff:
                 entry["key"] = {k: row.get(k) for k in self.key}
             elif ROW_ID in row:
                 entry["row"] = row[ROW_ID]
+            elif _ROW in row:  # (Whole rows: where it is in its table, from 0)
+                entry["row"] = row[_ROW]
             changes = {
                 name[len(CHANGED_PREFIX) :]: {
                     "from": row.get(old_column(name[len(CHANGED_PREFIX) :])),
@@ -267,10 +281,39 @@ class TableDiff:
             lines += [f"| {c} | {n:,} |" for c, n in sorted(changed.items(), key=lambda kv: -kv[1])]
         examples = self.samples(sample)
         if examples:
-            lines.append("\nExamples:")
-            for ex in examples:
-                lines.append(f"- `{ex['status']}` {json.dumps(ex, default=str)}")
+            lines.append("\nExamples:\n")
+            lines += [f"- `{example_text(ex, width=None)}`" for ex in examples]
         return "\n".join(lines)
+
+
+def example_text(example: dict[str, Any], width: int | None = 110) -> str:
+    """One of `TableDiff.samples()` on a line: `~ sale_id 1: revenue 100 → 101`, `+ sale_id 7:
+    region 'North', …`, or `− row 3: …` (counting from 1), cut off at `width`."""
+    if "key" in example:
+        where = ", ".join(f"{k} {_value_text(v)}" for k, v in example["key"].items())
+    else:
+        row = example.get("row")
+        where = f"row {row + 1:,}" if isinstance(row, int) else "row ?"
+    if example["status"] == "~":
+        what = ", ".join(
+            f"{c} {_value_text(ch['from'])} → {_value_text(ch['to'])}"
+            for c, ch in example["changes"].items()
+        )
+    else:
+        keys = example.get("key", {})
+        what = ", ".join(
+            f"{c} {_value_text(v)}" for c, v in example["values"].items() if c not in keys
+        )
+    status = {"-": "−"}.get(example["status"], example["status"])
+    line = f"{status} {where}: {what}" if what else f"{status} {where}"
+    return line if width is None or len(line) <= width else line[: width - 1] + "…"
+
+
+def _value_text(value: Any) -> str:
+    """A sample's value: text quoted, so that spaces show; null as null."""
+    if value is None:
+        return "null"
+    return repr(value) if isinstance(value, str) else str(value)
 
 
 def _rows(n: int) -> str:
@@ -383,15 +426,20 @@ def diff_frames(
     *,
     key: list[str] | str | None = None,
     reordered: bool | None = None,
+    whole_rows: bool = False,
 ) -> TableDiff:
     """Compare `before` and `after`.
 
     Args:
         key: Column(s) identifying rows in both frames (one row each, or it raises
             ValueError). Without a key, only schema and row counts are compared
-            (`frame` is None).
+            (`frame` is None), unless `whole_rows`.
         reordered: Whether matched rows changed order. Computed for lineage
             (ROW_ID) diffs if not given.
+        whole_rows: Without a key, match rows whole, by the values of the columns both
+            frames have (read as `after`'s types): a row only `before` has is removed, and
+            one only `after` has is added, so a changed row is both. A row repeated is
+            matched as many times as both have it.
     """
     b, a = before.lazy(), after.lazy()
     b_schema, a_schema = b.collect_schema(), a.collect_schema()
@@ -407,6 +455,11 @@ def diff_frames(
         c: (str(b_schema[c]), str(a_schema[c])) for c in shared if b_schema[c] != a_schema[c]
     }
 
+    if keys is None and whole_rows:
+        matched = [c for c in shared if c not in result.type_changes]
+        matched += [c for c in result.type_changes if _converts(b_schema[c], a_schema[c])]
+        if matched:
+            return _diff_whole_rows(result, b, a, [c for c in shared if c in matched])
     if keys is None:
         counts = pl.concat(
             [b.select(pl.len().alias("n")), a.select(pl.len().alias("n"))]
@@ -535,6 +588,55 @@ def diff_frames(
     return result
 
 
+def _diff_whole_rows(
+    result: TableDiff, b: pl.LazyFrame, a: pl.LazyFrame, columns: list[str]
+) -> TableDiff:
+    """`diff_frames` without a key, matching rows whole by `columns` (see `whole_rows`)."""
+    b_schema, a_schema = b.collect_schema(), a.collect_schema()
+    retyped = [_as_type(pl.col(c), b_schema[c], a_schema[c]).alias(c) for c in columns if b_schema[c] != a_schema[c]]  # fmt: skip
+
+    def side(frame: pl.LazyFrame, row: str) -> pl.LazyFrame:
+        # Each row's place, and which of the rows with its values it is (the first, say)
+        return frame.select(columns).with_row_index(row).with_columns(
+            pl.int_range(pl.len()).over(columns).alias(_SEEN)
+        )
+
+    before = f"{_ROW}::before"
+    joined = side(b.with_columns(retyped), before).join(
+        side(a, _ROW), on=[*columns, _SEEN], how="full", coalesce=True, nulls_equal=True,
+        maintain_order="left_right",
+    )  # fmt: skip
+    status = (
+        pl.when(pl.col(before).is_null())
+        .then(pl.lit("+"))
+        .when(pl.col(_ROW).is_null())
+        .then(pl.lit("-"))
+        .otherwise(pl.lit("="))
+    )
+    frame = joined.select(
+        *columns, status.alias(STATUS), pl.coalesce(_ROW, before).alias(_ROW), pl.col(_ROW).alias("__sweet_after_row")
+    )  # fmt: skip
+    stats = (
+        frame.select(
+            *[(pl.col(STATUS) == s).sum().alias(s) for s in "+-="],
+            # (The rows both have, in the first's order, are in the second's order too)
+            (pl.col("__sweet_after_row").filter(pl.col(STATUS) == "=").diff() < 0)
+            .any()
+            .alias("reordered"),
+        )
+        .collect(engine="streaming")
+        .row(0, named=True)
+    )
+    result.whole_rows = True
+    result.rows_added, result.rows_removed = int(stats["+"]), int(stats["-"])
+    result.rows_unchanged = int(stats["="])
+    result.rows_before = result.rows_removed + result.rows_unchanged
+    result.rows_after = result.rows_added + result.rows_unchanged
+    result.reordered = bool(stats["reordered"])
+    result.frame = frame.drop("__sweet_after_row")
+    return result
+
+
 def diff_step(frame: pl.DataFrame | pl.LazyFrame, step: Step) -> TableDiff:
     """Preview the effect of `step` on `frame`, matching rows by lineage.
 
@@ -581,6 +683,7 @@ __all__ = [
     "diff_frames",
     "diff_lineage",
     "diff_step",
+    "example_text",
     "is_internal",
     "old_column",
 ]
