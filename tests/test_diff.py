@@ -6,7 +6,7 @@ import json
 import polars as pl
 import pytest
 
-from sweet.core.diff import OLD_PREFIX, STATUS, diff_frames, diff_step, old_column
+from sweet.core.diff import OLD_PREFIX, STATUS, diff_frames, diff_step, example_text, old_column
 from sweet.core.steps import Step
 from sweet.core.view import ROW_ID
 
@@ -128,6 +128,27 @@ class TestKeyedDiff:
         assert d.summary() == "−1 row"  # The same minus as when rows are matched
         assert d.has_changes
 
+    def test_whole_rows_without_a_key(self):
+        """Rows matched by their values: a changed row is one removed and one added, a row
+        repeated is matched as often as both have it, and nulls match nulls."""
+        before = pl.DataFrame({"id": [1, 2, 3, 4, 4], "x": ["a", None, "c", "d", "d"]})
+        after = pl.DataFrame({"id": [1, 2, 3, 4, 5], "x": ["a", None, "C", "d", "e"]})
+        d = diff_frames(before, after, whole_rows=True)
+        assert d.whole_rows and d.key is None and d.has_changes
+        assert (d.rows_added, d.rows_removed, d.rows_unchanged) == (2, 2, 3)
+        assert d.summary() == "+2 rows · −2 rows"
+        assert d.samples(1) == [{"status": "-", "row": 2, "values": {"id": 3, "x": "c"}}]
+        assert example_text(d.samples(1)[0]) == "− row 3: id 3, x 'c'"
+        assert diff_frames(before, before.lazy(), whole_rows=True).summary() == "no changes"
+        reversed = diff_frames(before, before.reverse(), whole_rows=True)
+        assert reversed.summary() == "rows reordered" and reversed.has_changes
+        # (A row added at the start doesn't reorder the rest; a retyped column is matched
+        # as the second table's type)
+        grown = pl.concat([pl.DataFrame({"id": [0], "x": ["z"]}), before])
+        d = diff_frames(before, grown.with_columns(pl.col("id").cast(pl.Float64)), whole_rows=True)
+        assert d.summary() == "+1 row · 1 type change" and not d.reordered
+        assert d.to_dict()["whole_rows"]
+
     def test_lazy_inputs(self):
         before = pl.LazyFrame({"k": [1, 2], "x": [1, 2]})
         after = pl.LazyFrame({"k": [1], "x": [5]})
@@ -182,6 +203,7 @@ class TestReports:
         md = d.to_markdown()
         assert md.startswith("**Diff:** 1 col changed (1 cell)")
         assert "| x | 1 |" in md
+        assert md.endswith("Examples:\n\n- `~ k 1: x 1 → 2`")
 
 
 class TestStepDiffs:
