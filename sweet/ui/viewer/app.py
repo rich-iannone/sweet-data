@@ -565,7 +565,7 @@ class ViewerApp(App):
         source = self.workspace._sources.get(names[0], {})
         if is_database_source(source):
             where = Path(source["path"]).name if "path" in source else source["uri"]
-            tables = "datasets" if source["format"] == "trialforge" else "tables"
+            tables = {"trialforge": "datasets", "excel": "worksheets"}.get(source["format"], "tables")
             opened = f"{len(names)} {tables}" if len(names) > 1 else f"[b]{escape(names[0])}[/b]"
             self.notify(
                 f"Opened {opened} from {escape(where)}"
@@ -2063,8 +2063,10 @@ class ViewerApp(App):
         if not self._require_live():
             return
         source = self.workspace._sources.get(view.sheet, {})
-        # (Data from a database saves as Parquet: Sweet doesn't write into databases)
-        path = "" if is_database_source(source) else source.get("path", "")
+        # (Data from a database saves as Parquet: Sweet doesn't write into databases. It
+        # does write workbooks)
+        database = is_database_source(source) and source.get("format") != "excel"
+        path = "" if database else source.get("path", "")
         suffix = Path(path).suffix if path and "*" not in path else ".parquet"
         default = f"{view.sheet}_sweet{suffix or '.parquet'}"
         prompt = "Save data as"
@@ -4209,7 +4211,8 @@ def _source_where(
     if source.get("query") is not None:
         query = " ".join(source["query"].split())
         return f"SQL on {where}" + (f"\n   {query}" if detail else "")
-    return f"{where} › {source['table']}" if detail else where
+    table = source.get("table")  # (None for a workbook of one worksheet)
+    return f"{where} › {table}" if detail and table is not None else where
 
 
 def _short_path(path: str, limit: int = 60) -> str:
