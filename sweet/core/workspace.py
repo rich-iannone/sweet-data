@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -31,6 +31,7 @@ from .steps import (
     drill_keys,
     frame_schema,
     rows_filter_step,
+    sql_name,
 )
 from .table_steps import TableStep, any_step, check_step, check_table
 from .transforms import TransformStep, compute_dataframe_hash, generate_polars_code
@@ -850,6 +851,12 @@ class Workspace:
             return None
         on = any(s.id == origin["step"] and s.enabled for s in self.steps(name))
         return origin["from"] if on else None
+
+    def is_view(self, sheet_name: str | None = None) -> bool:
+        """Whether a sheet (default: active) is of a database's view, not a table."""
+        source = self._sources.get(sheet_name or self.current_sheet_name or "") or {}
+        db = self._databases.get(source.get("path") or source.get("uri") or "")
+        return db is not None and source.get("table") in db.views()
 
     def linked_sheets(self, sheet_name: str | None = None) -> dict[str, str]:
         """The sheets of the other tables of the file, URL, or database a sheet's table is
@@ -1801,7 +1808,7 @@ class Workspace:
                 step = None
                 sheet = self._require_active_sheet()
                 schema = frame_schema(sheet.frame) if sheet.has_data() else None
-                step = parse_step(line, schema)
+                step = self._sheet_as_file(parse_step(line, schema))
                 self.apply_step(step, author=author)
                 applied += 1
         except ValueError as e:
@@ -1809,15 +1816,49 @@ class Workspace:
                 self.undo()
             if applied:
                 del self._redo_stack[-applied:]  # (Undone, so they were never done)
+            why = str(e)  # (Without the step, which is the line, as it was written)
+            if step is not None:
+                why = why.removeprefix(f"Step '{step.label}' failed: ")
+                why = why.removeprefix(f"Table step '{step.label}' failed: ")
             if len(lines) > 1:
                 where = f"Step {applied + 1} of {len(lines)} ({lines[applied]})"
-                why = str(e)
-                if step is not None:
-                    why = why.removeprefix(f"Step '{step.label}' failed: ")
-                    why = why.removeprefix(f"Table step '{step.label}' failed: ")
                 raise StepError(f"{where}: {why}") from e
-            raise StepError(str(e)) from e
+            raise StepError(why) from e
         return self
+
+    def _sheet_as_file(self, step: Step | TableStep) -> Step | TableStep:
+        """A join or a concat of an open sheet, by its name (``join customers on id``), as
+        one of the file it was opened from, which a pipeline reads again. A sheet that isn't
+        a file as it was (with steps, say, or a database's table) can't be read so."""
+        if not isinstance(step, Step) or step.kind not in ("join", "concat"):
+            return step
+        name = step.params.get("path")
+        if not isinstance(name, str) or name not in self.sheet_names or Path(name).suffix:
+            return step
+        if Path(name).exists():
+            return step  # (A file of that name, as it was read before)
+        from .io import READERS, format_for_path
+
+        source = self._sources.get(name) or {}
+        path, fmt = source.get("path"), source.get("format")
+        plain = set(source) <= {"path", "format", "schema"} and fmt in READERS
+        if plain and Path(path).is_file() and not self.pipeline(name).active_steps:
+            try:
+                said = None if format_for_path(path) == fmt else fmt  # (`as csv`, if it's needed)
+            except ValueError:
+                said = fmt
+            return replace(step, params={**step.params, "path": path, "format": said})
+        why = "has steps" if plain and Path(path).is_file() else "isn't one file as it was"
+        this, that = sql_name(self.current_sheet_name or "data"), sql_name(name)
+        sql = (
+            f"select * from {this} left join {that} using (...)"
+            if step.kind == "join"
+            else f"select * from {this} union all by name select * from {that}"
+        )
+        raise StepError(
+            f"{step.kind} reads a file, and the sheet {name} {why}. Q writes SQL over the "
+            f"sheets, which reads it as it is: {sql}"
+        )
 
     # -------------------------------------------------------------------------
     # Branching & Sheets
@@ -3145,12 +3186,16 @@ class Workspace:
     # Undo / Redo
     # -------------------------------------------------------------------------
 
-    def undo(self) -> "Workspace":
+    def undo(self, sheet_name: str | None = None) -> "Workspace":
         """Undo the most recent operation that changed data.
 
         Any journaled operation with a snapshot can be undone (transforms, SQL,
         checkouts, manual edits...). Loads, exports, and sheet switches
         are skipped.
+
+        Args:
+            sheet_name: Undo this sheet's most recent operation (as the viewer's `u` does,
+                for the sheet it shows), rather than the workspace's.
 
         Returns:
             self (for method chaining).
@@ -3161,6 +3206,8 @@ class Workspace:
         for i in range(len(self._journal) - 1, -1, -1):
             op = self._journal[i]
             if op.snapshot is None and op.table_snapshot is None and op.kind != OperationKind.PLOT:
+                continue
+            if sheet_name is not None and op.sheet != sheet_name:
                 continue
             sheet = self._workbook.sheets.get(op.sheet)
             if sheet is not None and op.kind == OperationKind.PLOT:
@@ -3182,13 +3229,17 @@ class Workspace:
             self._audit("undo", op.sheet, {"operation": op.id, "step": op.step})
             return self
 
-        raise ValueError("Nothing to undo")
+        raise ValueError(f"Nothing to undo in '{sheet_name}'" if sheet_name else "Nothing to undo")
 
-    def redo(self) -> "Workspace":
+    def redo(self, sheet_name: str | None = None) -> "Workspace":
         """Redo the most recently undone operation.
 
         Restores the exact post-operation state rather than re-running it, so
         redo is correct for every kind of operation (including SQL and checkouts).
+
+        Args:
+            sheet_name: Redo this sheet's most recently undone operation, rather than the
+                workspace's.
 
         Returns:
             self (for method chaining).
@@ -3196,16 +3247,19 @@ class Workspace:
         Raises:
             ValueError: If there is nothing to redo.
         """
-        if not self._redo_stack:
-            raise ValueError("Nothing to redo")
+        undone = [
+            i for i, op in enumerate(self._redo_stack) if sheet_name in (None, op.sheet)
+        ]
+        if not undone:
+            raise ValueError(f"Nothing to redo in '{sheet_name}'" if sheet_name else "Nothing to redo")
 
-        op = self._redo_stack[-1]
+        op = self._redo_stack[undone[-1]]
         sheet = self._workbook.sheets.get(op.sheet)
         if sheet is None:
             raise ValueError(f"Sheet '{op.sheet}' no longer exists")
         if not sheet.has_data():
             raise ValueError(f"Sheet '{op.sheet}' has no data")
-        self._redo_stack.pop()
+        self._redo_stack.pop(undone[-1])
 
         if op.kind in (OperationKind.TABLE, OperationKind.PLOT):
             if op.kind == OperationKind.PLOT:
@@ -3687,9 +3741,10 @@ class Workspace:
             target = self._workbook.sheets.get(sheet)
             if target is not None:
                 target.base = None
-        # Any new data change invalidates the redo stack (standard undo/redo behavior)
+        # A new change to a sheet invalidates what was undone in it (standard undo/redo
+        # behavior), as each sheet's undo is its own
         if snapshot is not None or table_snapshot is not None or kind == OperationKind.PLOT:
-            self._redo_stack.clear()
+            self._redo_stack = [done for done in self._redo_stack if done.sheet != sheet]
 
         payload: dict[str, Any] = {"operation": op.id, "metadata": op.metadata}
         if expr is not None:
