@@ -1,0 +1,41 @@
+---
+title: "An agent reviews the data"
+description: "An agent finds refunds among taxi fares, marks them in your view, and proposes a step for you to accept."
+bread-crumbs: false
+---
+
+# An agent reviews the data
+
+An agent like Claude Code can work in Sweet with you, through `sweet mcp`: it reads the sheet
+you're looking at, points at rows in your view, and its changes come to you as proposals, so
+nothing changes until you say so. Here it's asked if anything's odd in 5,000 taxi fares, with
+the chat on the left and the viewer it opens on the right.
+
+{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="14.6" >}}
+
+## What happens
+
+1. Asked to open `fares.parquet` beside it, the agent calls `launch_session`, and the viewer
+   opens in a pane beside the chat. The strip at its foot says the agent is attached, and its
+   mode: `agent:claude (propose)`.
+2. It calls `view` for the fares below zero, and finds six, none of them with a tip.
+3. It calls `highlight` for each, and they're marked in red in the grid, each with a note that
+   the status line shows with the cursor on it: `A refund, recorded as a fare`.
+4. It calls `propose_step` with `filter fare >= 0`, and why, then `wait`. A toast says
+   `agent:claude proposes`, with the keys for it: `a` accepts, `r` rejects, and `t` reviews.
+5. `t` opens the steps panel with the proposal in it, and `Enter` previews it: the six rows
+   struck through, and `removes 6 of 5,000 rows`, with the agent's note.
+6. `a` accepts it, and it's a step like any other, with the Polars code under it and
+   `agent:claude` beside it. The agent's `wait` hears that it was accepted, and it says that
+   4,994 trips are left.
+
+The agent here is a script, so the recording is the same each time, but its calls are the MCP
+tools that Claude Code, Cursor, or any MCP client would make. `M` sets what an agent may do,
+from looking only to making steps itself, and `Ctrl+X` stops every agent at once.
+
+## Read more
+
+- [Agents in your view](../../user_guide/40-agents-in-your-view.qmd), for setting up an agent,
+  what you see while it works, and its modes.
+- [Proposals](../../user_guide/41-proposals.qmd), for previewing, accepting, and rejecting an
+  agent's steps, and what it hears back.

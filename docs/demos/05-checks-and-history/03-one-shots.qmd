@@ -1,0 +1,46 @@
+---
+title: "Answers from the shell"
+description: "A peek at a file and at a database's view, a description, a SQL query, the types kept as text, and an export, each one command."
+bread-crumbs: false
+---
+
+# Answers from the shell
+
+Some questions about a table don't need the viewer: what's in it, how many of each, which
+columns are the wrong type. Sweet's commands answer them in the shell, each in one line and
+without opening anything, so they fit a script or a Makefile as well as a quick look. Here
+they're asked of 400 support tickets, a shop's DuckDB database, and a team's sign-ups.
+
+{{< termshow file="assets/termshow/demo-one-shots.termshow.json" autoplay="false" loop="true" poster="6.4" >}}
+
+## What happens
+
+1. `sweet peek tickets.csv` prints the first ten rows, with the shape (400 rows and 7 columns)
+   and, under each column's name, its type, how much of it is null, and a small histogram.
+   The priority is null for 2% of the tickets, and the hours for 13%.
+2. `sweet peek shop.duckdb --table big_spenders` reads a table or a view from a database the
+   same way: the six customers who've spent the most.
+3. `sweet describe tickets.csv` says what's in the table in a paragraph: its types, its missing
+   values and where they are, the range and mean of each number, and how many values each of
+   the others has.
+4. `sweet query tickets.csv "…"` runs SQL on the file, with the file a table by its name. A
+   count of the tickets of each kind, with their average hours, says that logins are the most,
+   148 of them, and that the 18 others take the longest, 25 hours.
+5. `sweet detect-types signups.parquet` finds the columns kept as text that are something else:
+   `joined` is dates, and `seats` is whole numbers, for 97% of its values. It says what each
+   would be cast to, and that `email` is personal data.
+6. `sweet export tickets.csv tickets.parquet` writes the tickets as Parquet, at a third of the
+   size.
+
+Each of them takes `--json`, for a script or an agent to read the answer. And `sweet peek`, like
+the viewer, opens globs, folders, and URLs as well as files.
+
+## Read more
+
+- [In the shell](../../user_guide/32-in-the-shell.qmd), for Sweet's commands without the viewer,
+  and using them in scripts.
+- [`sweet peek`](../../reference/cli/peek.qmd),
+  [`sweet describe`](../../reference/cli/describe.qmd),
+  [`sweet query`](../../reference/cli/query.qmd),
+  [`sweet detect-types`](../../reference/cli/detect_types.qmd), and
+  [`sweet export`](../../reference/cli/export.qmd), for each command's options.

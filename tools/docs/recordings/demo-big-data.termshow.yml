@@ -1,0 +1,60 @@
+# Demos page: ten million rows, sorted, counted, filtered, inspected, and gone through
+title: "Sweet Data on ten million taxi trips: sorted, counted, filtered, inspected, and scrolled to the end"
+files: [trips.parquet]
+record:
+  cols: 120
+  timeout: 60
+steps:
+  - marker: "Ten million taxi trips: Sweet scans the file lazily, so it opens at once"
+  - sleep: 0.5
+  - type: sweet trips.parquet
+  - sleep: 0.4
+  - enter
+  - wait_for: "10,000,000 rows"
+    screen: true
+  - sleep: 3
+  - marker: "S sorts by fare, largest first, over all ten million"
+  - key: right
+    count: 5
+    delay: 0.3
+  - sleep: 0.6
+  - type: S
+  - wait_for: "fare f64 = 177.8"
+    screen: true
+  - sleep: 3
+  - marker: "# counts the boroughs, and f on one filters the trips to it"
+  - key: left
+    count: 3
+    delay: 0.3
+  - sleep: 0.6
+  - type: "#"
+  - wait_for: "Staten Island"
+    screen: true
+  - sleep: 2.6
+  - key: down
+  - sleep: 0.8
+  - type: f
+  - wait_for: "1,800,536 rows"
+    screen: true
+  - sleep: 2.6
+  - marker: "i: the inspector, on fare, over the 1.8 million trips that are left"
+  - key: end
+  - sleep: 0.3
+  - key: left
+    count: 2
+    delay: 0.3
+  - sleep: 0.4
+  - type: i
+  - sleep: 4.4
+  - type: i
+  - sleep: 0.8
+  - marker: "G goes to the last row, and Ctrl+G to any row"
+  - type: G
+  - sleep: 2.4
+  - key: ctrl+g
+  - sleep: 1.2
+  - type: "900000"
+    delay: 0.12
+  - sleep: 0.6
+  - enter
+  - sleep: 3

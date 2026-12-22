@@ -1,0 +1,50 @@
+# Demos page: a pipeline with notes played as a lesson, read as text, and compiled to Polars
+title: "Sweet Data plays a pipeline as a lesson, a step at a time with its notes, then prints it and compiles it to Polars"
+files: [signups.parquet, tidy-signups.sweet.yaml]
+record:
+  cols: 104
+  rows: 30
+steps:
+  - marker: "A lesson is a pipeline whose steps have notes saying why"
+  - sleep: 0.5
+  - run: cat tidy-signups.sweet.yaml
+  - sleep: 4.4
+  - marker: "sweet demo plays it, from the data as it came"
+  - run: clear
+  - type: sweet demo tidy-signups.sweet.yaml
+  - sleep: 0.3
+  - enter
+  - wait_for: "0/5"
+    screen: true
+  - sleep: 2.6
+  - marker: "Space shows each step's change, under what it did and why"
+  - type: " "
+  - sleep: 3.4
+  - type: " "
+  - sleep: 3.4
+  - type: " "
+  - sleep: 3.4
+  - marker: "Backspace takes a step back"
+  - key: backspace
+  - sleep: 2.6
+  - type: " "
+  - sleep: 2.6
+  - marker: "Esc leaves the lesson, and the sheet keeps the steps it played"
+  - key: escape
+  - sleep: 2.6
+  - type: t
+  - sleep: 3
+  - type: t
+  - sleep: 0.6
+  - type: q
+  - sleep: 1
+  - enter
+  - sleep: 0.8
+  - run: clear
+  - marker: "--print reads the lesson as text, each step's caption worked out on the data"
+  - run: sweet demo tidy-signups.sweet.yaml --print
+  - sleep: 5
+  - marker: "sweet compile makes it a Polars script, the notes as comments"
+  - run: clear
+  - run: sweet compile tidy-signups.sweet.yaml
+  - sleep: 5

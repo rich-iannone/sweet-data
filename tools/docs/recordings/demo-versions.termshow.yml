@@ -1,0 +1,23 @@
+# Demos page: a file's data committed, changed, compared with its commit, and its log
+title: "Sweet Data keeps versions of a file's data: committed, compared with what came next, row by row, and logged"
+files: [sales.csv, sales-v2.csv]
+record:
+  cols: 104
+steps:
+  - marker: "sweet commit snapshots a file's data as it is now, with a message"
+  - sleep: 0.5
+  - run: sweet commit sales.csv -m "June's sales, as loaded"
+  - sleep: 3.4
+  - marker: "Next month's export lands on top of it"
+  - run: cp sales-v2.csv sales.csv
+  - sleep: 2
+  - marker: "sweet diff compares the file with its last commit, matching rows by a key"
+  - run: clear
+  - run: sweet diff sales.csv -k sale_id; echo "exit $?"
+  - sleep: 5.4
+  - marker: "Committed again, sweet log lists the commits, the most recent first"
+  - run: clear
+  - run: 'sweet commit sales.csv -m "July''s sales: one in, one out, a rep fixed"'
+  - sleep: 2.4
+  - run: sweet log sales.csv
+  - sleep: 4

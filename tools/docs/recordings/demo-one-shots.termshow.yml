@@ -1,0 +1,35 @@
+# Demos page: Sweet's commands that answer at once, without the viewer
+title: "Sweet Data answers from the shell: a peek, a description, a query, the types kept as text, and an export"
+files: [tickets.csv, shop.duckdb, signups.parquet]
+record:
+  cols: 104
+steps:
+  - marker: "sweet peek prints a table's first rows, each column's type, nulls, and shape"
+  - sleep: 0.5
+  - run: sweet peek tickets.csv
+  - sleep: 4.4
+  - marker: "It reads a database's tables and views too"
+  - run: clear
+  - run: sweet peek shop.duckdb --table big_spenders
+  - sleep: 3.4
+  - marker: "sweet describe says what's in a table in a paragraph"
+  - run: clear
+  - run: sweet describe tickets.csv | fold -s -w 100
+  - sleep: 4.4
+  - marker: "sweet query runs SQL on a file, by the file's name"
+  - run: clear
+  - type: 'sweet query tickets.csv "select kind, count(*) as tickets, round(avg(hours), 1) as hours from tickets group by kind order by tickets desc"'
+    delay: 0.03
+  - sleep: 0.4
+  - enter
+  - sleep: 4.4
+  - marker: "sweet detect-types finds the dates and numbers kept as text"
+  - run: clear
+  - run: sweet detect-types signups.parquet
+  - sleep: 4.4
+  - marker: "sweet export writes a table as another format"
+  - run: clear
+  - run: sweet export tickets.csv tickets.parquet
+  - sleep: 1.6
+  - run: wc -c tickets.*
+  - sleep: 3.4

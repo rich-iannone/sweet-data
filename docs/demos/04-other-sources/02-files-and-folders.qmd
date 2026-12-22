@@ -1,0 +1,39 @@
+---
+title: "Workbooks and folders"
+description: "An Excel workbook, a CSV opened from inside the viewer, and a folder of monthly CSVs read as one table, though their columns drifted."
+bread-crumbs: false
+---
+
+# Workbooks and folders
+
+Data doesn't always come as one tidy file. Here there's an Excel workbook of orders, a CSV of
+customers, and a folder of a web server's logs, a CSV for each month. The logging changed over
+the three months, so the files don't quite agree. Sweet opens each of them with the same
+command, and says what's wrong when it can't.
+
+{{< termshow file="assets/termshow/demo-files-and-folders.termshow.json" autoplay="false" loop="true" poster="34.5" >}}
+
+## What happens
+
+1. `ls` shows the three: `orders.xlsx`, `customers.csv`, and `logs/`, with a CSV in it for each
+   month from January to March.
+2. `sweet orders.xlsx` opens the workbook at its first worksheet, 15 orders, with the dates
+   read as dates.
+3. `Ctrl+O` opens the file browser, where the arrow keys and `Enter` pick `customers.csv`. It
+   opens as a sheet beside the orders, with a tab for each, and `[` and `]` go between them.
+4. `sweet logs` opens a folder as one table, with the rows of each file after the last, when the
+   files have the same columns. These don't: February's log has a `region` column that
+   January's hasn't, and Sweet says so, and what to do about it.
+5. `sweet logs --union-by-name` matches the files' columns by name instead. The 12 requests are
+   one table, with every column any of the files has, and nulls in `region` for January's. The
+   times are whole milliseconds in two of the files and fractions of one in March's, so they're
+   decimals in all of them.
+
+A folder, like a big file, is scanned lazily (the top bar says `lazy`), so it can hold many more
+files than these three.
+
+## Read more
+
+- [Opening data](../../user_guide/10-opening-data.qmd), for the formats Sweet reads, globs and
+  folders, and data in the cloud.
+- [`sweet`](../../reference/cli/sweet.qmd), for `--union-by-name` and the other options.

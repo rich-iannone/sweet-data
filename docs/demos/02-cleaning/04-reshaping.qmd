@@ -1,0 +1,38 @@
+---
+title: "Reshaping a table"
+description: "A column split in two, four quarter columns unpivoted into rows, and pivoted back by city into a sheet of its own."
+bread-crumbs: false
+---
+
+# Reshaping a table
+
+A table is often the wrong shape for the question. This one has five stores, with the city and
+the branch in one column (`Lisbon / Baixa`) and the sales in a column for each quarter. That's
+easy to read, but hard to total by city or chart by quarter. Three steps reshape it: a split, an
+unpivot, and a pivot back into the shape the question wants.
+
+{{< termshow file="assets/termshow/demo-reshaping.termshow.json" autoplay="false" loop="true" poster="29.3" >}}
+
+## What happens
+
+1. `sweet stores.csv` opens the five stores, with columns `store` and `q1` to `q4`.
+2. `split store by ' / ' into city, area` makes two columns of one: `Lisbon` and `Baixa`.
+3. `unpivot q1..q4 into quarter, sales` turns the four quarter columns into rows, so each store
+   has a row for each quarter: 20 rows of a city, an area, a quarter, and its sales.
+4. `W` opens the pivot form, which makes a new sheet and leaves `stores` as it is. A row for
+   each `city`, a column for each `quarter`, the cells from `sales`, combined by `sum`, and the
+   line it will be (`pivot city by quarter: sum(sales)`) is shown before it's made. The new
+   sheet, `stores_quarter_pivot`, has three rows, one for each city. `f` on one of its cells
+   filters `stores` to the rows that went into it, by the cell's city and quarter.
+5. `[` goes back to `stores`, as it was, and `t` shows its two steps, each with the Polars code
+   it runs.
+
+The pivot sheet is a branch of `stores`: its steps are the split and the unpivot, then the pivot.
+So `p` on it saves all three as a pipeline, which makes the pivot again from the CSV.
+
+## Read more
+
+- [Summarizing and reshaping](../../user_guide/26-reshaping.qmd), for splits, unpivots, pivots,
+  and the other steps that change a table's shape.
+- [Frequency and pivot sheets](../../user_guide/16-frequency-and-pivot-sheets.qmd), for the
+  sheets made from another one, and filtering back to it.

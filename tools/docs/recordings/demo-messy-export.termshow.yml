@@ -1,0 +1,83 @@
+# Demos page: the core loop, a previewed step at a time, saved as a pipeline and replayed
+title: "Sweet Data tidies a spreadsheet export a previewed step at a time, and replays the steps"
+files: [signups.parquet]
+record:
+  cols: 104
+  rows: 30
+steps:
+  - marker: "A spreadsheet export: teams named once, rows pasted twice, numbers as text"
+  - sleep: 0.5
+  - type: sweet signups.parquet
+  - sleep: 0.3
+  - enter
+  - wait_for: "32 rows"
+    screen: true
+  - sleep: 3
+  - marker: "F fills each team down into the empty cells, as a preview: a accepts it"
+  - key: right
+  - sleep: 0.5
+  - type: F
+  - sleep: 1.6
+  - key: tab
+  - sleep: 0.6
+  - enter
+  - sleep: 2.8
+  - type: a
+  - sleep: 1.4
+  - marker: "D drops the rows pasted twice"
+  - type: D
+  - sleep: 1.6
+  - enter
+  - sleep: 2.8
+  - type: a
+  - sleep: 1.4
+  - marker: "C makes the dates stored as text dates"
+  - key: right
+    count: 2
+    delay: 0.3
+  - sleep: 0.4
+  - type: C
+  - sleep: 1.8
+  - enter
+  - sleep: 2.6
+  - type: a
+  - sleep: 1.4
+  - marker: "C on seats: one says n/a, so it can't be strict, and n/a is left empty"
+  - key: right
+  - sleep: 0.4
+  - type: C
+  - sleep: 1.4
+  - key: up
+  - sleep: 0.6
+  - enter
+  - sleep: 2.6
+  - key: tab
+    count: 2
+    delay: 0.4
+  - sleep: 0.4
+  - type: " "
+  - sleep: 1
+  - key: ctrl+s
+  - sleep: 2.8
+  - type: a
+  - sleep: 1.4
+  - marker: "t: the steps, each with its code; u undoes one, and U does it again"
+  - type: t
+  - sleep: 3
+  - type: u
+  - sleep: 2
+  - type: U
+  - sleep: 2
+  - type: t
+  - sleep: 0.4
+  - marker: "p saves the steps as a pipeline"
+  - type: p
+  - sleep: 1.6
+  - enter
+  - sleep: 2.4
+  - marker: "sweet run replays it, on this export or on next month's"
+  - type: q
+  - sleep: 1
+  - run: clear
+  - run: sweet run signups.sweet.yaml --show 5
+  - sleep: 5

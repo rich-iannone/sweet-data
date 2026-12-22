@@ -1,0 +1,57 @@
+# Demos page: Sweet with nothing open, the file browser, and a second sheet
+title: "Sweet Data from nothing: the start screen, the file browser, a second sheet, and an empty one"
+files: [shop.duckdb, stores.csv, teams.csv, tickets.csv]
+record:
+  cols: 112
+steps:
+  - marker: "sweet on its own: a start screen that says how to begin"
+  - sleep: 0.6
+  - type: sweet
+  - sleep: 0.4
+  - enter
+  - wait_for: "an empty sheet to type into"
+    screen: true
+  - sleep: 3.4
+  - marker: "Ctrl+O browses for a file: the arrows to it, then Enter"
+  - key: ctrl+o
+  - wait_for: "Open a file"
+    screen: true
+  - sleep: 1.6
+  - key: down
+    count: 4
+    delay: 0.4
+  - sleep: 0.8
+  - enter
+  - sleep: 1.4
+  - enter
+  - wait_for: "400 rows"
+    screen: true
+  - sleep: 3
+  - marker: "Open another, and it's a second sheet: ] and [ go between them"
+  - key: ctrl+o
+  - wait_for: "Open a file"
+    screen: true
+  - sleep: 0.8
+  - key: down
+    count: 3
+    delay: 0.4
+  - sleep: 0.4
+  - enter
+  - sleep: 1
+  - enter
+  - wait_for: "3 rows"
+    screen: true
+  - sleep: 2.2
+  - type: "["
+  - sleep: 2
+  - type: "]"
+  - sleep: 2
+  - marker: "Ctrl+N starts an empty sheet, to type into"
+  - key: ctrl+n
+  - sleep: 1.6
+  - enter
+  - sleep: 0.6
+  - type: North
+    delay: 0.1
+  - enter
+  - sleep: 3

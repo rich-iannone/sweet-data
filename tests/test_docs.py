@@ -2,6 +2,7 @@
 cover every command, tool, key, and step."""
 
 import inspect
+import json
 import re
 from pathlib import Path
 
@@ -16,10 +17,12 @@ from sweet.ui.viewer.commands import COMMANDS
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
 GUIDES = sorted((DOCS / "user_guide").glob("*.qmd"))
+DEMOS = sorted((DOCS / "demos").rglob("*.qmd"))
 CONFIG = yaml.safe_load((DOCS / "great-docs.yml").read_text())
 
 LINK = re.compile(r"\]\(([^)\s]+?\.qmd)(#[^)]*)?\)")
-BUNDLE = re.compile(r'(?:file|data-src)="(assets/termshow/[^"]+)"')
+BUNDLE = re.compile(r'(?:file|data-src)="(?:\.\./)*(assets/termshow/[^"]+)"')
+PAGES = [*GUIDES, *DEMOS, DOCS / "index.qmd"]
 
 
 def front_matter(path: Path) -> dict:
@@ -42,19 +45,74 @@ def test_guides_have_titles_sections_and_headings():
         )
 
 
+def demos_section() -> dict:
+    return next(s for s in CONFIG["sections"] if s["dir"] == "demos")
+
+
 def test_nav_icons_name_entries():
-    """Each sidebar icon is for a guide, a guide section, or a reference section, and each guide
-    and section has one."""
+    """Each sidebar icon is for a guide, a guide section, a demo, a group of demos, or a
+    reference section, and each guide, demo, and section has one."""
     icons = CONFIG["nav_icons"]["sidebar"]
     guides = {front_matter(p)["title"] for p in GUIDES}
     sections = {front_matter(p)["guide-section"] for p in GUIDES}
+    demos = {front_matter(p)["title"] for p in DEMOS} | {demos_section()["title"]}
+    groups = set(demos_section()["dir_titles"].values())
     reference = (
         set(cli_sections())
         | set(CONFIG["mcp"]["categories"])
         | {r["title"] for r in CONFIG["reference"]}
     )
-    assert set(icons) - (guides | sections | reference) == set()
-    assert (guides | sections) - set(icons) == set()
+    assert set(icons) - (guides | sections | demos | groups | reference) == set()
+    assert (guides | sections | demos | groups) - set(icons) == set()
+
+
+def test_demos_have_titles_descriptions_and_headings():
+    for path in DEMOS:
+        meta, text = front_matter(path), path.read_text()
+        name = str(path.relative_to(DOCS))
+        assert meta.get("bread-crumbs") is False, name
+        # The description is the page's summary, and the index's, where a backtick shows as is
+        assert meta.get("description") and "`" not in meta["description"], name
+        assert f"\n# {meta['title']}\n" in text, f"{name}'s heading isn't its title"
+        if path.name != "index.qmd":
+            assert "\n## What happens\n" in text and "\n## Read more\n" in text, name
+
+
+def test_demo_groups_have_titles():
+    """Each folder of demos is a group in the sidebar, named in `dir_titles` without its
+    number."""
+    folders = {p.parent.name for p in DEMOS if p.parent != DOCS / "demos"}
+    titled = set(demos_section()["dir_titles"])
+    assert {re.sub(r"^\d+-", "", folder) for folder in folders} == titled
+
+
+CARD = re.compile(
+    r'::: \{\.sw-demo data-src="\.\./(assets/termshow/[^"]+)"\}\n\[([^\]]+)\]\(([^)]+)\)'
+)
+
+
+def test_demos_index_has_a_card_for_each_demo():
+    """The index has a card for each demo: its page's title, linked to it, with the page's first
+    recording, and the player above the cards starts at the first."""
+    index = DOCS / "demos/index.qmd"
+    text = index.read_text()
+    cards = CARD.findall(text)
+    assert sorted(index.parent / link for _, _, link in cards) == [p for p in DEMOS if p != index]
+    for bundle, title, link in cards:
+        page = index.parent / link
+        assert front_matter(page)["title"] == title, link
+        assert BUNDLE.search(page.read_text()).group(1) == bundle, link
+    kiosk = re.search(r"::: \{\.sw-kiosk\}\n\{\{< termshow file=\"([^\"]+)\"", text)
+    assert kiosk and kiosk.group(1) == cards[0][0]
+
+
+def test_demo_posters_are_in_their_recordings():
+    """A poster is the second the player shows before it plays, so it's in the recording."""
+    players = re.compile(r'file="(assets/termshow/[^"]+)"[^}]*?poster="([^"]+)"')
+    for path in DEMOS:
+        for bundle, poster in players.findall(path.read_text()):
+            duration = json.loads((DOCS / bundle).read_text())["duration"]
+            assert 0 <= float(poster) < duration, f"{path.relative_to(DOCS)}: {poster}"
 
 
 def test_tags_have_icons():
@@ -156,7 +214,7 @@ def _link_ok(page: Path, target: str) -> bool:
     return False
 
 
-@pytest.mark.parametrize("page", [*GUIDES, DOCS / "index.qmd"], ids=lambda p: p.name)
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
 def test_links_go_to_pages(page):
     broken = [m.group(1) for m in LINK.finditer(page.read_text()) if not _link_ok(page, m.group(1))]
     assert broken == []
@@ -165,7 +223,7 @@ def test_links_go_to_pages(page):
 SPLIT_LINK = re.compile(r"\[[^\]\[\n]*\n[^\]\[\n]*\]\(")
 
 
-@pytest.mark.parametrize("page", [*GUIDES, DOCS / "index.qmd"], ids=lambda p: p.name)
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
 def test_link_text_is_on_one_line(page):
     """Great Docs points a link at the page's published name (`13-inspector-and-overview.qmd`
     is published as `inspector-and-overview.html`) only when the link's text is on one line."""
@@ -175,8 +233,7 @@ def test_link_text_is_on_one_line(page):
 
 
 def test_recordings_exist_and_are_used():
-    pages = [*GUIDES, DOCS / "index.qmd"]
-    used = {m.group(1) for page in pages for m in BUNDLE.finditer(page.read_text())}
+    used = {m.group(1) for page in PAGES for m in BUNDLE.finditer(page.read_text())}
     bundles = {f"assets/termshow/{p.name}" for p in (DOCS / "assets/termshow").glob("*.json")}
     assert used - bundles == set(), "A page plays a recording that isn't there"
     assert bundles - used == set(), "A recording no page plays"

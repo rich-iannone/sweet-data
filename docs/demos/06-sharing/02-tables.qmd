@@ -1,0 +1,43 @@
+---
+title: "A presentation table"
+description: "Revenue by store as a table with a title, euros, groups, a spanner, and labels, saved for Word."
+bread-crumbs: false
+---
+
+# A presentation table
+
+Once the data is in shape, it often goes into a report, and there it's a table: a title, the
+numbers as money, the rows in groups, and the columns named for a reader. Table steps make that
+table, beside the data, and they leave the data as it is. Here they make one of five stores'
+revenue in each quarter, and save it for Word.
+
+{{< termshow file="assets/termshow/demo-tables.termshow.json" autoplay="false" loop="true" poster="45.6" >}}
+
+## What happens
+
+1. `sweet stores.csv` opens the five stores, each named for its city and its area, like
+   `Lisbon / Baixa`, with its revenue in `q1` to `q4`.
+2. `:split store by ' / ' into city, area` is a step, and it makes the store two columns.
+3. `:title 'Revenue by store' subtitle 'In euros, each quarter of 2026'` is a table step, and the
+   table panel opens on the right, with the table drawn in text. Then
+   `:format q1..q4 currency EUR decimals 0` makes the quarters euros, like `€18,400`.
+4. `T` on the `city` column lists the table steps for a column, each with its key: a label, a
+   format, a spanner over it, a footnote, and so on. `g` groups the rows by city, so Lisbon,
+   Porto, and Braga are rows of their own, over their stores.
+5. With the four quarters selected (`Shift` and `→`), `T` and then `o` asks for a spanner's
+   label, and `Quarter` goes over the four of them.
+6. `:label area 'Store', q1 'Q1', …` names the columns as the table shows them. That's five
+   table steps, and the grid is the same as it was after the split.
+7. `p` saves the pipeline as `stores.sweet.yaml`, with the table steps after the steps.
+   `sweet run stores.sweet.yaml -o revenue.docx` makes the table again, for Word, and without
+   `-o`, `sweet run` draws it in the terminal.
+
+A table's file can be a web page, a PNG or PDF, RTF, or a Typst or LaTeX document as well, and
+`w` in the viewer saves one too. Since the pipeline keeps the table steps, `-i` makes the same
+table of next quarter's export.
+
+## Read more
+
+- [Tables](../../user_guide/27-tables.qmd), for every table step, the table panel, and the files
+  a table is saved as.
+- [`sweet run`](../../reference/cli/run.qmd), for running a pipeline, and its options.

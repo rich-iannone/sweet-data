@@ -1,0 +1,35 @@
+---
+title: "The first run"
+description: "Sweet with nothing open: the start screen, the file browser, a second sheet, and an empty one to type into."
+bread-crumbs: false
+---
+
+# The first run
+
+You don't need a file to start: `sweet` on its own opens on a start screen that says how to
+begin. Here it's run in a folder with a few small files in it: a DuckDB database of a shop, and
+CSVs of stores, support teams, and their support tickets.
+
+{{< termshow file="assets/termshow/demo-first-run.termshow.json" autoplay="false" loop="true" poster="4.9" >}}
+
+## What happens
+
+1. `sweet` on its own opens the start screen. `Ctrl+O` opens a file, `Ctrl+N` starts an empty
+   sheet, and the palette's **Open database…** connects to Postgres or MySQL.
+2. `Ctrl+O` browses for a file, starting in the folder Sweet was run in. The arrows go to
+   `tickets.csv`, `Enter` picks it, and `Enter` again opens it: 400 tickets.
+3. Another file opened the same way, `teams.csv`, is a second sheet, with a tab for each one.
+   `[` and `]` go to the sheet before and the next one.
+4. `Ctrl+N` starts an empty sheet of ten rows and five columns, and `Enter` types into a cell.
+   The first value in a column sets its type, so `North` makes the first one text.
+
+Every way in ends in a sheet like these, and each open file, database table, or query result is
+a sheet of its own, with its tab above the grid.
+
+## Read more
+
+- [Quick start](../../user_guide/02-quick-start.qmd), for the keys you'll use most.
+- [Opening data](../../user_guide/10-opening-data.qmd), for every format Sweet reads, and the
+  ways to open them.
+- [New sheets](../../user_guide/25-new-sheets.qmd), for sheets made from nothing, from the
+  clipboard, or from `sweet new`.

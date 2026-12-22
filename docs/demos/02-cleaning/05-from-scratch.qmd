@@ -1,0 +1,46 @@
+---
+title: "A sheet from scratch"
+description: "A sheet made from column names, rows pasted from a spreadsheet, typed, computed, copied out, and kept as a pipeline."
+bread-crumbs: false
+---
+
+# A sheet from scratch
+
+Not every table starts as a file. Some start as a few rows in a spreadsheet, or a list you're
+about to type. `sweet new` makes an empty sheet from column names and types, and the rest is the
+keys for editing: paste, delete, add a row or a column, rename. Here it's the year's targets for
+four regions, with the day each one was closed.
+
+{{< termshow file="assets/termshow/demo-from-scratch.termshow.json" autoplay="false" loop="true" poster="39.7" >}}
+
+## What happens
+
+1. `sweet new region "target: Int64" "closed: Date" -n targets` makes a sheet named `targets`
+   with three columns, each of its type, and ten empty rows.
+2. `Ctrl+V` pastes three rows copied from a spreadsheet. The paste form shows them first, and
+   asks where they go: at the cursor, after the last row, or as a new sheet. At the cursor, they
+   fill rows 1 to 3.
+3. `Shift` and `↓` select the seven empty rows left, and `x` deletes them.
+4. `+` adds a row, and `Enter` types into a cell: `South`, then `140` for its target. Its date is
+   left empty.
+5. `=` adds a column, from a name and the SQL to compute it:
+   `share = round(100.0 * target / sum(target) over (), 1)` is each region's share of the total,
+   as a percentage.
+6. `R` renames `target` to `goal`.
+7. `Shift` and the arrows select the regions and their goals, and `y` copies the 8 cells as
+   tab-separated text, ready to paste into a spreadsheet.
+8. `p` keeps the sheet as a pipeline, `targets.sweet.yaml`, with the rows in it. After `q`,
+   `sweet run targets.sweet.yaml` makes the same four rows again: its 7 steps, on the data it
+   holds.
+9. `pbpaste` shows what `y` copied: a row per line, the columns separated by tabs.
+
+Each edit is a step, as on a file, so `u` undoes them one at a time, and the pipeline is the
+sheet's whole history, from the empty rows on.
+
+## Read more
+
+- [New sheets](../../user_guide/25-new-sheets.qmd), for sheets made from nothing, from the
+  clipboard, or from `sweet new`.
+- [Cells and the clipboard](../../user_guide/23-cells-and-clipboard.qmd), for editing cells,
+  selecting, copying, and pasting.
+- [`sweet new`](../../reference/cli/new.qmd), for its options.

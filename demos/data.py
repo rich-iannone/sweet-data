@@ -397,6 +397,18 @@ def stores(path: Path) -> None:
     ).write_csv(path)
 
 
+def workbook(path: Path) -> None:
+    """A workbook of two worksheets, Orders and Customers (the evals' orders and customers);
+    Sweet opens the first."""
+    import xlsxwriter
+
+    folder = Path(__file__).parents[1] / "evals" / "datasets"
+    with xlsxwriter.Workbook(path) as book:
+        for name in ("Orders", "Customers"):
+            frame = pl.read_csv(folder / f"{name.lower()}.csv", try_parse_dates=True)
+            frame.write_excel(book, worksheet=name)
+
+
 def evals_dataset(name: str):
     """A writer of one of the evals' datasets, as it is there (made-up people)."""
     source = Path(__file__).parents[1] / "evals" / "datasets" / name
@@ -540,6 +552,7 @@ FILES = {
     "contacts.csv": evals_dataset("contacts_pii.csv"),
     "orders.csv": evals_dataset("orders.csv"),
     "customers.csv": evals_dataset("customers.csv"),
+    "orders.xlsx": workbook,
     "airquality.csv": launch_file("airquality.csv"),
     "airquality.parquet": airquality,
     "airquality.psv": airquality_psv,

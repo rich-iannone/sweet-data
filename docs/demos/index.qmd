@@ -1,0 +1,204 @@
+---
+title: "Demos"
+description: "Sweet Data at work, a minute or less at a time: opening data, cleaning it, exploring it, checking it, sharing it, following it live, and working on it with an agent."
+bread-crumbs: false
+---
+
+# Demos
+
+Each demo is a minute or less of Sweet at work on a small, made-up table, recorded in a terminal
+as it ran. The screen below plays them all, one after another, and the first again after the
+last. `Space` pauses it, `N` and `P` go to the next demo and the one before, and `F` shows it full
+screen. Each demo has a page of its own, with its recording, what happens in it, and where the
+user guide says more.
+
+```{=html}
+<link rel="stylesheet" href="../assets/demos.css">
+<script src="../assets/kiosk.js" defer></script>
+```
+
+::: {.sw-kiosk}
+{{< termshow file="assets/termshow/demo-first-run.termshow.json" autoplay="false" >}}
+:::
+
+## Getting in
+
+::: {.sw-demos}
+
+::: {.sw-demo data-src="../assets/termshow/demo-first-run.termshow.json"}
+[The first run](01-getting-in/01-first-run.qmd)
+
+Sweet with nothing open: the start screen, the file browser, a second sheet, and an empty one to
+type into.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/demo-looking-around.termshow.json"}
+[Looking around](01-getting-in/02-looking-around.qmd)
+
+400 support tickets: moving, finding, sorting, the inspector, and the overview.
+:::
+
+:::
+
+## Cleaning
+
+::: {.sw-demos}
+
+::: {.sw-demo data-src="../assets/termshow/demo-messy-export.termshow.json"}
+[A messy export](02-cleaning/01-messy-export.qmd)
+
+A spreadsheet's export tidied a previewed step at a time, saved as a pipeline, and replayed from
+the shell.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/demo-text-to-numbers.termshow.json"}
+[Numbers stored as text](02-cleaning/02-text-to-numbers.qmd)
+
+Money, percentages, and weights kept as text, read as numbers, a refund in parentheses and all.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/demo-steps-as-lines.termshow.json"}
+[The command line](02-cleaning/03-command-line.qmd)
+
+Steps typed as lines, with `Tab` to complete them and typos caught, and the same lines run from
+the shell.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/demo-reshaping.termshow.json"}
+[Reshaping a table](02-cleaning/04-reshaping.qmd)
+
+A column split in two, quarters unpivoted into rows, and pivoted back by city into a new sheet.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/demo-from-scratch.termshow.json"}
+[A sheet from scratch](02-cleaning/05-from-scratch.qmd)
+
+A sheet made from column names, pasted into, edited, copied out, and kept as a pipeline.
+:::
+
+:::
+
+## Exploring
+
+::: {.sw-demos}
+
+::: {.sw-demo data-src="../assets/termshow/demo-summaries.termshow.json"}
+[Counts, plots, and SQL](03-exploring/01-summaries.qmd)
+
+Counts as a sheet of their own, a filter from them, a histogram, and SQL over two sheets.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/demo-big-data.termshow.json"}
+[Ten million rows](03-exploring/02-big-data.qmd)
+
+Ten million taxi trips, sorted, counted, filtered, inspected, and gone through to the last row.
+:::
+
+:::
+
+## Other sources
+
+::: {.sw-demos}
+
+::: {.sw-demo data-src="../assets/termshow/demo-databases.termshow.json"}
+[Two databases at once](04-other-sources/01-databases.qmd)
+
+A DuckDB database and a SQLite one, opened together, their tables and views as sheets, and
+joined in one query.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/demo-files-and-folders.termshow.json"}
+[Workbooks and folders](04-other-sources/02-files-and-folders.qmd)
+
+An Excel workbook, a file opened from inside the viewer, and a folder of CSVs read as one table.
+:::
+
+:::
+
+## Checks and history
+
+::: {.sw-demos}
+
+::: {.sw-demo data-src="../assets/termshow/demo-rules.termshow.json"}
+[Checking against rules](05-checks-and-history/01-rules.qmd)
+
+Data quality rules checked from the shell, then beside the data as it's fixed.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/demo-versions.termshow.json"}
+[Versions of a file](05-checks-and-history/02-versions.qmd)
+
+A file's data committed, compared row by row with the next month's export, and logged.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/demo-one-shots.termshow.json"}
+[Answers from the shell](05-checks-and-history/03-one-shots.qmd)
+
+A peek, a description, a query, the types kept as text, and an export, each one a command.
+:::
+
+:::
+
+## Sharing
+
+::: {.sw-demos}
+
+::: {.sw-demo data-src="../assets/termshow/demo-lessons.termshow.json"}
+[A pipeline as a lesson](06-sharing/01-lessons.qmd)
+
+A pipeline with notes, played a step at a time, printed as text, and compiled to Polars.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/demo-tables.termshow.json"}
+[A presentation table](06-sharing/02-tables.qmd)
+
+Revenue by store as a table with a title, euros, groups, a spanner, and labels, saved for Word.
+:::
+
+:::
+
+## Live data
+
+::: {.sw-demos}
+
+::: {.sw-demo data-src="../assets/termshow/demo-live-feed.termshow.json"}
+[Following a live feed](07-live-data/01-live-feed.qmd)
+
+A sensor feed followed as it arrives, alerted on, filtered as it streams, and kept running from
+the shell.
+:::
+
+:::
+
+## Agents
+
+::: {.sw-demos}
+
+::: {.sw-demo data-src="../assets/termshow/agent-review.termshow.json"}
+[An agent reviews the data](08-agents/01-review.qmd)
+
+An agent finds refunds among taxi fares, marks them in your view, and proposes a step for you to
+accept.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/agent-demonstrate.termshow.json"}
+[An agent demonstrates](08-agents/02-demonstrate.qmd)
+
+An agent makes a table of orders and shows five steps on it, each one waiting for you to press
+`Space`.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/demo-personal-data.termshow.json"}
+[Masking personal data](08-agents/03-personal-data.qmd)
+
+Personal data found from the shell and masked from agents in the viewer, and a mask an agent
+can't loosen.
+:::
+
+::: {.sw-demo data-src="../assets/termshow/agent-headless.termshow.json"}
+[A session of its own](08-agents/04-headless.qmd)
+
+With no viewer open, an agent tidies a table in a session of its own and saves the pipeline.
+:::
+
+:::

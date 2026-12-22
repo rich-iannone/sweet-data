@@ -1,0 +1,46 @@
+# Demos page: money, percentages, and weights stored as text, read as numbers
+title: "Sweet Data reads money, percentages, and weights stored as text as numbers, in a step"
+files: [invoice.csv]
+record:
+  cols: 104
+steps:
+  - hide
+  - type: sweet invoice.csv
+  - enter
+  - wait_for: "8 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "An invoice, its money, percentages, and weights stored as text"
+  - sleep: 2.6
+  - marker: "C sees they're numbers in text, and previews them as numbers"
+  - key: right
+  - sleep: 0.5
+  - type: C
+  - sleep: 2.6
+  - enter
+  - sleep: 3
+  - type: r
+  - sleep: 1.4
+  - marker: "Or as a line on the : command line, for all three columns at once"
+  - type: ":"
+  - sleep: 0.6
+  - type: "cast amount: Float64, discount: Float64, weight: Int64 numbers in text"
+    delay: 0.05
+  - sleep: 1.2
+  - enter
+  - sleep: 3.4
+  - marker: "The refund in parentheses is a negative amount"
+  - type: G
+  - sleep: 1
+  - type: i
+  - sleep: 3.6
+  - marker: "The same step from the shell, with sweet do"
+  - type: i
+  - type: q
+  - sleep: 0.8
+  - type: q
+  - sleep: 1
+  - run: clear
+  - run: "sweet do invoice.csv \"cast amount: Float64, discount: Float64, weight: Int64 numbers in text\" --show 8"
+  - sleep: 5

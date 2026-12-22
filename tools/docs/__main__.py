@@ -115,10 +115,18 @@ def _folder(name: str, files: list[str], write: dict[str, str]) -> Path:
         if "/" in file:
             shutil.copy2(ROOT / file, folder / Path(file).name)
             continue
-        try:
-            os.link(tables / file, folder / file)  # (The trips are big, and only read)
-        except OSError:
-            shutil.copy2(tables / file, folder / file)
+        if (tables / file).is_dir():  # (A sample folder, like the logs)
+            shutil.copytree(tables / file, folder / file)
+            continue
+        # (The trips are big, and only read, so they're linked; the rest are copied, since a
+        # recording that writes over one, as `cp` does, would write over the shared table too)
+        if (tables / file).stat().st_size > 50_000_000:
+            try:
+                os.link(tables / file, folder / file)
+                continue
+            except OSError:
+                pass
+        shutil.copy2(tables / file, folder / file)
     for file, text in write.items():
         (folder / file).write_text(text)
     return folder
@@ -174,6 +182,9 @@ def script_as_run(name: str, folder: Path | None, recording: Path | None) -> dic
         "LANG": "en_US.UTF-8",
         "HOME": str(home),
         "SWEET_SESSIONS_DIR": str(home / "sessions"),
+        # (The recorder doesn't answer the viewer's question about images, and textual-image
+        # prints a traceback when it isn't answered)
+        "SWEET_IMAGES": "0",
         **record.get("env", {}),
     }
     if folder:

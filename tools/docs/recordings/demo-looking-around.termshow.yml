@@ -1,0 +1,62 @@
+# Demos page: getting around a table, finding, sorting, and the inspector and overview
+title: "Sweet Data looks around 400 support tickets: moving, finding, sorting, and inspecting"
+files: [tickets.csv]
+record:
+  cols: 112
+steps:
+  - hide
+  - type: sweet tickets.csv
+  - enter
+  - wait_for: "400 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "The arrows and Page Down, as anywhere, and Ctrl+G goes to a row"
+  - sleep: 1.4
+  - key: down
+    count: 4
+    delay: 0.2
+  - key: pagedown
+    count: 2
+    delay: 0.7
+  - sleep: 0.6
+  - key: ctrl+g
+  - sleep: 0.8
+  - type: "300"
+    delay: 0.15
+  - sleep: 0.4
+  - enter
+  - sleep: 2.2
+  - type: g
+  - sleep: 1
+  - marker: "/ finds text in every column, and ↓ goes to the next match"
+  - type: /
+  - sleep: 0.8
+  - type: refund
+    delay: 0.12
+  - sleep: 1.6
+  - key: down
+    count: 3
+    delay: 0.7
+  - sleep: 1
+  - key: escape
+  - sleep: 0.6
+  - marker: "S sorts by the column under the cursor, largest first, and c clears it"
+  - key: end
+  - sleep: 0.6
+  - type: S
+  - sleep: 2.6
+  - type: c
+  - sleep: 1.6
+  - marker: "i: the inspector, on the column under the cursor, which it follows"
+  - type: i
+  - sleep: 3
+  - key: left
+  - sleep: 2.2
+  - key: left
+  - sleep: 2.2
+  - type: i
+  - sleep: 0.4
+  - marker: "o: an overview, every column at once"
+  - type: o
+  - sleep: 4.5

@@ -1,0 +1,58 @@
+# Demos page: split a column, unpivot, and pivot into a new sheet with the W dialog
+title: "Sweet Data reshapes a table: a column split in two, quarters unpivoted into rows, and pivoted back by city"
+files: [stores.csv]
+record:
+  cols: 104
+steps:
+  - hide
+  - type: sweet stores.csv
+  - enter
+  - wait_for: "5 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "A store per row, a column per quarter, and the city and branch in one column"
+  - sleep: 3
+  - marker: "split makes two columns of one"
+  - type: ":"
+  - sleep: 0.6
+  - type: "split store by ' / ' into city, area"
+  - sleep: 0.8
+  - enter
+  - sleep: 2.6
+  - marker: "unpivot turns the four quarter columns into rows: a row per store and quarter"
+  - type: ":"
+  - sleep: 0.6
+  - type: "unpivot q1..q4 into quarter, sales"
+  - sleep: 0.8
+  - enter
+  - sleep: 3
+  - marker: "W pivots into a new sheet: a row per city, a column per quarter, the sales summed"
+  - type: W
+  - sleep: 2
+  - type: city
+    delay: 0.12
+  - sleep: 0.6
+  - key: tab
+  - sleep: 0.5
+  - key: down
+    count: 2
+    delay: 0.4
+  - sleep: 0.6
+  - key: tab
+  - sleep: 0.5
+  - key: down
+    count: 4
+    delay: 0.4
+  - sleep: 2.4
+  - enter
+  - sleep: 3.4
+  - marker: "[ goes back to stores, as it was: t shows its two steps, each with its code"
+  - type: "["
+  - sleep: 1.6
+  - type: t
+  - sleep: 3.4
+  - type: t
+  - sleep: 0.8
+  - type: "]"
+  - sleep: 2.4

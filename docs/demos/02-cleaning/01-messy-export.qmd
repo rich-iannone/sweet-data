@@ -1,0 +1,44 @@
+---
+title: "A messy export"
+description: "A spreadsheet's export tidied a previewed step at a time, saved as a pipeline, and replayed from the shell."
+bread-crumbs: false
+---
+
+# A messy export
+
+A team's sign-ups, exported from a spreadsheet, as these things often are: each team is named on
+its first row only, two rows were pasted in twice, and the dates and seat counts came out as
+text, one of the counts as `n/a`. Every fix here is a step: Sweet shows it as a preview first,
+with the cells it changes marked, and does nothing until you accept it.
+
+{{< termshow file="assets/termshow/demo-messy-export.termshow.json" autoplay="false" loop="true" poster="12.6" >}}
+
+## What happens
+
+1. `sweet signups.parquet` opens the 32 sign-ups. Most of the team column is empty (84% of it, as
+   its header says), and `joined` and `seats` are text.
+2. `F` on the team column fills each team down into the empty cells below it. The preview marks
+   the 27 cells it fills, and `a` accepts it (`r` would reject it).
+3. `D` drops the rows that are exact copies of another: 32 rows become 30.
+4. `C` on `joined` changes its type. Sweet sees the text is dates, so `Enter` previews it as dates.
+5. `C` on `seats`, as whole numbers, fails at first: Strict is on, and `n/a` isn't a number.
+   Unchecking Strict makes it `cast seats: Int64 or null`, so the `n/a` becomes empty, and the
+   preview says that's one cell.
+6. `t` opens the steps panel: the four steps, in order, each with the Polars code it runs. `u`
+   undoes the last one, and `U` does it again.
+7. `p` saves the steps as a pipeline, `signups.sweet.yaml`.
+8. From the shell, `sweet run signups.sweet.yaml` replays them on the file, and would on next
+   month's export too.
+
+The file itself is never changed. The steps are what's kept, so the fixes can be read, undone one
+at a time, and run again.
+
+## Read more
+
+- [Editing in steps](../../user_guide/20-editing-in-steps.qmd), for the keys that make steps, and
+  how a preview works.
+- [The steps panel](../../user_guide/22-steps-panel.qmd), for turning steps off, moving them, and
+  branching from one.
+- [Pipelines](../../user_guide/30-pipelines.qmd), for what a `.sweet.yaml` holds, and how
+  `sweet run` replays it.
+- [`sweet run`](../../reference/cli/run.qmd), for its options.

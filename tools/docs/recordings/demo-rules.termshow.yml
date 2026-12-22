@@ -1,0 +1,57 @@
+# Demos page: data quality rules, checked from the shell and beside the data while fixing it
+title: "Sweet Data checks sign-ups against data quality rules, fixes them with each fix's effect on the rules shown, and checks again"
+files: [signups.parquet, checks.yaml]
+record:
+  cols: 112
+  rows: 30
+steps:
+  - marker: "Data quality rules, in YAML: four checks on a team's sign-ups"
+  - sleep: 0.5
+  - run: cat checks.yaml
+  - sleep: 4
+  - marker: "sweet validate checks a file against them, and exits 1 when one fails"
+  - run: clear
+  - run: sweet validate signups.parquet -r checks.yaml; echo "exit $?"
+  - sleep: 4.4
+  - marker: "--rules opens the file with its rules beside it"
+  - run: clear
+  - type: sweet signups.parquet --rules checks.yaml
+  - sleep: 0.3
+  - enter
+  - wait_for: "2 of 4 fail"
+    screen: true
+  - sleep: 3.4
+  - marker: "D removes the duplicate rows, and the preview says which rule that fixes"
+  - type: D
+  - sleep: 1.8
+  - enter
+  - sleep: 4
+  - type: a
+  - sleep: 1.6
+  - marker: "F fills each team down; in the preview, all four rules hold"
+  - key: right
+  - sleep: 0.4
+  - type: F
+  - sleep: 1.8
+  - key: tab
+  - sleep: 0.6
+  - enter
+  - sleep: 4
+  - type: a
+  - sleep: 2
+  - marker: "w writes the fixed sign-ups, which sweet validate passes"
+  - type: w
+  - sleep: 1.2
+  - key: ctrl+u
+  - type: signups-clean.parquet
+    delay: 0.05
+  - sleep: 0.6
+  - enter
+  - sleep: 2
+  - type: q
+  - sleep: 1
+  - enter
+  - sleep: 0.8
+  - run: clear
+  - run: sweet validate signups-clean.parquet -r checks.yaml; echo "exit $?"
+  - sleep: 4
