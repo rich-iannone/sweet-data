@@ -700,7 +700,7 @@ async def test_the_plot_is_saved_with_the_pipeline(parquet, tmp_path):
         path = tmp_path / "weather.sweet.yaml"
         app._save_pipeline_to(str(path))
         await settle(pilot)
-        assert toasts(app, f"Saved 0 step(s) and the plot to {path}")
+        assert toasts(app, f"Saved 0 steps and the plot to {path}")
         assert app._unsaved() == [] and Pipeline.load(path).plot == Plot("histogram", "temp")
         await pilot.press("P", "s", "enter")
         await settle(pilot)
