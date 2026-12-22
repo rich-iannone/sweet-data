@@ -36,6 +36,13 @@ def _num(value: Any) -> str:
     return format_value(value)
 
 
+def _distinct(stats: ColumnStats) -> str:
+    """The distinct values, with a `~` if they're an estimate."""
+    if stats.n_unique is None:
+        return "–"
+    return f"{'' if stats.distinct_exact else '~'}{stats.n_unique:,}"
+
+
 def _bar(count: int, peak: int, width: int = BAR_WIDTH) -> str:
     if peak <= 0 or count <= 0:
         return ""
@@ -120,7 +127,7 @@ class Inspector(VerticalScroll):
         rows = [
             ("Rows", _num(stats.count)),
             ("Nulls", f"{_num(stats.null_count)} ({stats.null_fraction:.1%})"),
-            ("Distinct", f"~{_num(stats.n_unique)}" if stats.n_unique is not None else "–"),
+            ("Distinct", _distinct(stats)),
         ]
         if stats.min is not None:
             rows += [("Min", _num(stats.min)), ("Max", _num(stats.max))]
@@ -211,7 +218,7 @@ class OverviewScreen(ModalScreen[str | None]):
                 Text(name, style="bold"),
                 dtype,
                 f"{st.null_fraction:.1%}",
-                f"~{st.n_unique:,}" if st.n_unique is not None else "–",
+                _distinct(st),
                 _num(st.min)[:19],
                 _num(st.max)[:19],
                 _num(st.mean)[:12] if st.mean is not None else "",
@@ -226,9 +233,10 @@ class OverviewScreen(ModalScreen[str | None]):
 
 class TablePanel(VerticalScroll):
     """The sheet's table beside the grid: as its table steps make it, as of one of them, or
-    with a table step proposed. The app builds the table (`show`), and the panel draws it
-    to fit its width: in text (cutting a cell too wide for it short, with "…"), or, in a
-    terminal that shows images, as a PNG of it, as it's published (`sweet.ui.viewer.images`).
+    with a table step proposed. The app builds the table (`show`), and the panel draws it:
+    in text, whole (scrolling sideways, if it's wider than the panel), or, in a terminal
+    that shows images, as a PNG of it to fit its width, as it's published
+    (`sweet.ui.viewer.images`).
     """
 
     #: Smallest width beside the grid, and the most it takes: a narrower table takes its
@@ -244,6 +252,7 @@ class TablePanel(VerticalScroll):
         border-left: tall $panel-lighten-1;
         padding: 0 1;
         background: $panel;
+        overflow-x: auto;
     }
     TablePanel.hidden { display: none; }
     TablePanel.-drawer { dock: right; border-left: none; }
@@ -310,7 +319,8 @@ class TablePanel(VerticalScroll):
             self._show_image(width)
             return
         self._show_image(0)
-        text = table_text(self._table, width=width, color=True)
+        # (Whole: squeezed to fit, a text column's values are cut short, and look alike)
+        text = table_text(self._table, color=True)
         self.query_one("#table-text", Static).update(Text.from_ansi(text))
 
     def _show_image(self, room: int) -> None:
