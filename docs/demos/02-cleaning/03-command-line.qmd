@@ -1,0 +1,40 @@
+---
+title: "The command line"
+description: "Steps typed as lines, with Tab to complete them and typos caught, and the same lines run from the shell."
+bread-crumbs: false
+---
+
+# The command line
+
+Every step Sweet makes from a key or a form can also be typed as a line, and a line is often the
+quicker way: `filter hours is not null` says what it does, and a few of them in a row say what
+was done to a table. The `:` key opens a command line under the grid for them. Here it's used on
+400 support tickets, where the hours are empty for the tickets still open.
+
+{{< termshow file="assets/termshow/demo-steps-as-lines.termshow.json" autoplay="false" loop="true" poster="32" >}}
+
+## What happens
+
+1. `:` opens the command line, and the hint under it says how the step is written
+   (`filter <condition>`). `Tab` completes `hou` to `hours`, and
+   `filter hours is not null` leaves the 349 tickets that are closed.
+2. A line with a typo isn't run, and says what was probably meant: `srot` is
+   `Unknown step 'srot'. Did you mean sort?`. Fixed, the line still has `huors`, which is
+   `Column(s) not found: huors (did you mean hours?)`. The line stays where it was typed, to be
+   fixed, and `sort -hours` sorts by hours, largest first.
+3. `aggregate by team: tickets = count(), hours = avg(hours)` makes a row for each team, with a
+   count of its tickets and their average hours.
+4. `t` opens the steps panel, where each line is a step. `L` shows each step's SQL, and `L`
+   again its Polars.
+5. `q` asks before quitting with three steps not saved. Then, in the shell, `sweet do` runs the
+   same three lines, joined by `|`, on the file, and prints the three teams.
+
+The same lines go in a pipeline file, in `sweet do`, and in the steps an agent proposes, so a
+step written once can be used anywhere.
+
+## Read more
+
+- [Steps as lines](../../user_guide/21-steps-as-lines.qmd), for every step and how it's written.
+- [Pipelines as code](../../user_guide/31-pipelines-as-code.qmd), for the SQL and Polars a
+  pipeline turns into.
+- [`sweet do`](../../reference/cli/do.qmd), for running lines on a file from the shell.
