@@ -22,6 +22,17 @@ def short_type(dtype: pl.DataType) -> str:
     return _SHORT_TYPES.get(name, name.lower())
 
 
+def counted(count: int, word: str, words: str | None = None) -> str:
+    """A count and its noun: "1 row", "2,400 rows" (`words` when the plural isn't `word`
+    and an s)."""
+    return f"{count:,} {word if count == 1 else words or word + 's'}"
+
+
+def shape_text(rows: int, columns: int) -> str:
+    """A table's size: "240 rows × 5 columns", or "1 row × 1 column"."""
+    return f"{counted(rows, 'row')} × {counted(columns, 'column')}"
+
+
 def share(fraction: float) -> str:
     """A fraction as a whole percentage, which reads 0% or 100% only if it is."""
     percent = round(fraction * 100)
