@@ -51,6 +51,36 @@ EAGER_THRESHOLD_BYTES = 64 * 1024 * 1024
 COMPRESSED_FORMATS = {"parquet": 8, "ipc": 4, "duckdb": 8, "sqlite": 4}  # format -> divisor
 
 
+class ManyTables(ValueError):
+    """A database (or another file of tables) has several, and none was picked: what to do
+    ends the message (the command line's way, say, as `saying()` has it)."""
+
+    def __init__(self, label: str, tables: list[str], hint: str = "pick one"):
+        self.label, self.tables = label, list(tables)
+        super().__init__(self.saying(hint))
+
+    def saying(self, hint: str) -> str:
+        listed = ", ".join(self.tables[:12]) + (", …" if len(self.tables) > 12 else "")
+        return f"{self.label} has {len(self.tables)} tables ({listed}): {hint}"
+
+
+class ColumnsDiffer(ValueError):
+    """The files of a glob or folder, read as one table, don't have the same columns: `why`
+    says which file, and how; `target` is the glob or folder."""
+
+    def __init__(self, why: str, target: str = ""):
+        self.why, self.target = why, target
+        super().__init__(
+            self.saying(
+                "--union-by-name reads them by the columns' names, with nulls where a file "
+                "hasn't one"
+            )
+        )
+
+    def saying(self, hint: str) -> str:
+        return f"{self.why}. (The files are read as one table, so they need the same columns: {hint})"  # fmt: skip
+
+
 @dataclass
 class OpenedSource:
     """The result of opening a target.
@@ -246,8 +276,7 @@ def _open_database(
         if not tables:
             raise ValueError(f"{db.label} has no tables")
         if only and len(tables) > 1:
-            listed = ", ".join(tables[:12]) + (", …" if len(tables) > 12 else "")
-            raise ValueError(f"{db.label} has {len(tables)} tables ({listed}); pick one")
+            raise ManyTables(db.label, tables)
     opened = []
     for name in tables:
         try:
@@ -282,7 +311,7 @@ def _scan(target: str, fmt: str, by_name: bool = False) -> pl.LazyFrame:
         raise FileNotFoundError(f"No files match {target}")
     if by_name:
         return union_by_name(files, fmt)
-    same_columns(files, fmt)
+    same_columns(files, fmt, target)
     return reader.scan(target)
 
 
@@ -316,14 +345,15 @@ def union_code(pattern: str, fmt: str) -> str:
 BY_NAME = {"parquet", "ipc"}
 
 
-def same_columns(files: list[str], fmt: str) -> None:
-    """Check that `files` (read as one table) have the same columns, as the first has.
+def same_columns(files: list[str], fmt: str, target: str = "") -> None:
+    """Check that `files` (read as one table: those of `target`, a glob or folder) have the
+    same columns, as the first has.
 
     Polars says only `schema lengths differ`, or `did not find column b`. This says which
     file, and how.
 
     Raises:
-        ValueError: Naming the first file that differs.
+        ColumnsDiffer: Naming the first file that differs.
     """
     if len(files) < 2:
         return
@@ -344,10 +374,7 @@ def same_columns(files: list[str], fmt: str) -> None:
                 f"{path} has the columns {files[0]} has in another order: {_some(names)}, "
                 f"where {files[0]} has {_some(first)}"
             )
-        raise ValueError(
-            f"{why}. (The files are read as one table, so they need the same columns: "
-            "--union-by-name reads them by the columns' names, with nulls where a file hasn't one)"
-        )
+        raise ColumnsDiffer(why, target)
 
 
 def _some(names: list[str], most: int = 6) -> str:
@@ -398,7 +425,7 @@ def _open_directory(path: Path, format: str | None, by_name: bool = False) -> Op
         return OpenedSource(
             union_by_name(files, fmt, **opts), path.name, {**source, "union_by_name": True}
         )
-    same_columns(files, fmt)
+    same_columns(files, fmt, str(path))
     lf = READERS.get(fmt).scan(pattern, **opts)
     return OpenedSource(lf, path.name, source)
 
