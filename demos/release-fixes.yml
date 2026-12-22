@@ -1,15 +1,17 @@
 title: "Before 1.0: the last bug fixes"
 summary: >
-  The bugs found last (N1 to N6 and N10 in BUGS.md), fixed for the release. A glob or a folder
-  of files whose columns differ opens with `--union-by-name`, matched by the columns' names, as
-  DuckDB's `union_by_name` reads them, and a pipeline saved from it reads them so again, in
-  `sweet run` and as Polars or SQL. A filter compares a date column to a date written as text. A
-  MAC address isn't a postal address, and digits alone aren't a phone number. The `detect-`
-  commands exit 1 when they find something, as the help says. One step is "1 step", one column
-  "1 column", and one row "1 row". And a live feed's URL, given to `sweet peek`, says it's a
-  feed, not a file not found. (A PNG's text is gray on Linux too, as Chrome draws it on macOS:
-  that one shows only on Linux.) "Before" is `main`; the scenes were recorded live, in a scratch
-  Rex session, with a scripted agent's shell.
+  The bugs found last (N1 to N6, N10, and N11 in BUGS.md), fixed for the release. A glob or a
+  folder of files whose columns differ opens with `--union-by-name`, matched by the columns'
+  names, as DuckDB's `union_by_name` reads them, and a pipeline saved from it reads them so
+  again, in `sweet run` and as Polars or SQL. A filter compares a date column to a date written
+  as text. A MAC address isn't a postal address, and digits alone aren't a phone number. The
+  `detect-` commands exit 1 when they find something, as the help says. One step is "1 step",
+  one column "1 column", and one row "1 row". And a live feed's URL, given to `sweet peek`, says
+  it's a feed, not a file not found. A filter to the value under the cursor (`f`) says `u`
+  undoes it, and the footer has room for `u`. (A PNG's text is gray on Linux too, as Chrome
+  draws it on macOS: that one shows only on Linux.) "Before" is `main`; the agent's scenes were
+  recorded live, in a scratch Rex session, with a scripted agent's shell, and the last in the
+  viewer.
 base: main
 data: data.py
 
@@ -190,3 +192,23 @@ scenes:
       - turn: 3
         hold: 3
         still: false
+
+  - id: undo
+    title: "A filter says how to undo it"
+    note: >
+      400 support tickets, in a terminal 100 columns wide. On the kind column, `f` keeps the
+      tickets of the kind under the cursor.
+    size: [100, 26]
+    open: [tickets.csv]
+    compare: true
+    steps:
+      - press: right right right
+        still: false
+      - press: f
+        caption: >
+          `f` keeps the tickets of one kind, and says so, with `u` to undo it, and the footer
+          lists `u Undo` after `f`. Before, the filter said nothing, and the footer had no room
+          for `u` in a terminal narrower than 190 columns
+        highlight:
+          - match: "filter kind = '[a-z]+' · u undoes it"
+          - match: "u Undo"
