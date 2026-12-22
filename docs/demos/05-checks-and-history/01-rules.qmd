@@ -1,0 +1,44 @@
+---
+title: "Checking against rules"
+description: "Data quality rules in a YAML file, checked from the shell, then beside the data as it's fixed, with what each fix does to them shown before it's made."
+bread-crumbs: false
+---
+
+# Checking against rules
+
+A table that's fine to look at can still break what's downstream of it: an id that turns up
+twice, a column that should always be filled. Rules for those go in a YAML file beside the data,
+and Sweet checks them in two places. In the shell, `sweet validate` checks them, as a job
+before a load might. In the viewer, they sit beside the grid while you fix the data, and each
+fix says what it does to them before you make it.
+
+{{< termshow file="assets/termshow/demo-rules.termshow.json" autoplay="false" loop="true" poster="35" >}}
+
+## What happens
+
+1. `checks.yaml` has four rules for a team's sign-ups: the ids are unique, and every sign-up has
+   an email, seats, and a team. The last is only a warning.
+2. `sweet validate signups.parquet -r checks.yaml` checks the file against them. Two of the
+   sign-up ids are on two rows each (112 and 120), and 27 sign-ups have no team, so it exits
+   with 1, as a failed error rule should.
+3. `sweet signups.parquet --rules checks.yaml` opens the 32 sign-ups with the rules panel beside
+   them, `2 of 4 fail`. As in the spreadsheet they came from, each team is named on its first
+   sign-up only, and the rows under it are empty.
+4. `D` removes the rows that are duplicates on every column. The preview says what that does to
+   the rules before it's made: it fixes the unique ids, from 2 rows to 0, and makes the team
+   rule better, from 27 rows to 25, since two of the duplicates had no team. `a` accepts it.
+5. `F` on the team column fills its nulls, here down, so that each takes the team above it. In
+   the preview, `all 4 hold`, and `a` accepts that too.
+6. `w` writes the 30 sign-ups as `signups-clean.parquet`, and `q` quits. `sweet validate` on the
+   new file says `All 4 rules passed.`, and exits with 0.
+
+The same rules check the file in a job and the sheet in the viewer, so a fix made by eye is one
+the job will pass. Each fix is a step, too, so `p` would save the two of them as a pipeline that
+cleans next month's sign-ups the same way.
+
+## Read more
+
+- [Checks and comparisons](../../user_guide/33-checks.qmd), for the checks a rule can make, its
+  severity, and the rules panel.
+- [`sweet validate`](../../reference/cli/validate.qmd), for checking from the shell, and its
+  exit codes.
