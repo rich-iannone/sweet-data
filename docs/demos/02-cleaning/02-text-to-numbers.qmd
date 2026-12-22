@@ -1,0 +1,38 @@
+---
+title: "Numbers stored as text"
+description: "Money, percentages, and weights kept as text, read as numbers, a refund in parentheses and all."
+bread-crumbs: false
+---
+
+# Numbers stored as text
+
+An invoice of eight items, as an accounting system might export it: the amounts are written as
+money (`$1,234.50`, and a refund as `($14.25)`), the discounts as percentages, and the weights
+with their unit (`1,250 g`). All three columns are text, so none of them can be summed or sorted
+as numbers. A cast with `numbers in text` reads them as the numbers they show.
+
+{{< termshow file="assets/termshow/demo-text-to-numbers.termshow.json" autoplay="false" loop="true" poster="10.1" >}}
+
+## What happens
+
+1. The invoice opens with every column as `str`.
+2. `C` on the amounts sees they're numbers in text, so the form has **Numbers in text** checked,
+   and `Enter` previews them as `Float64`. The status bar shows each cell as it was
+   (`was $1,234.50`). `r` rejects the preview, since a line can do all three columns at once.
+3. `:` opens the command line, and
+   `cast amount: Float64, discount: Float64, weight: Int64 numbers in text` casts the three: the
+   currency sign, the thousands separators, the `%`, and the `g` go, and the numbers stay.
+4. `G` goes to the last row, and `i` opens the inspector on the amounts: the refund in
+   parentheses is the smallest of them, at -14.25, as an accountant would read it.
+5. From the shell, `sweet do` runs the same line on the file and prints the result.
+
+A percentage reads as the number written, so 15% is 15.0, not 0.15. If a fraction is what you
+need, `mutate rate = discount / 100` makes one.
+
+## Read more
+
+- [Editing in steps](../../user_guide/20-editing-in-steps.qmd), for the cast form and the other
+  forms a key opens.
+- [Steps as lines](../../user_guide/21-steps-as-lines.qmd), for `cast` and every other step
+  written as a line.
+- [`sweet do`](../../reference/cli/do.qmd), for running lines on a file from the shell.
