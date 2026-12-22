@@ -771,10 +771,13 @@ def peek_cmd(
         )
     except (FileNotFoundError, ValueError) as e:
         raise Failed(_message(e)) from e
+    worksheets = 0
+    if len(opened) > 1 and opened[0].database.default_table() is not None:
+        # (A workbook is read at its first worksheet, as a command reading one table reads it)
+        worksheets, opened = len(opened), opened[:1]
     if len(opened) > 1:
         names = ", ".join(o.name for o in opened)
-        what = "worksheets" if opened[0].source.get("format") == "excel" else "tables"
-        raise click.UsageError(f"{target} has {len(opened)} {what} ({names}): pass --table")
+        raise click.UsageError(f"{target} has {len(opened)} tables ({names}): pass --table")
     (source,) = opened
     frame = source.frame.lazy()
     if columns:
@@ -791,7 +794,7 @@ def peek_cmd(
     except pl.exceptions.PolarsError as e:
         raise Failed(f"Couldn't read {target}: {_message(e)}") from e
     label = "stdin" if target == "-" else target
-    if source.database is not None:
+    if source.database is not None and source.name != source.database.name:
         label = f"{source.name} in {label}"
 
     if as_json:
@@ -825,10 +828,10 @@ def peek_cmd(
             text = json_text(payload)
         click.echo(text)
         return
-    count = f"{rows:,} row{'s' * (rows != 1)} × {head.width} column{'s' * (head.width != 1)}"
-    click.echo(
-        draw(head, total=rows, stats=stats, title=f"{label}: {count}", width=width, budget=budget or None)
-    )
+    title = f"{label}: {shape_text(rows, head.width)}"
+    if worksheets:
+        title += f" (the first of {worksheets} worksheets: --table reads another)"
+    click.echo(draw(head, total=rows, stats=stats, title=title, width=width, budget=budget or None))
 
 
 @main.command()
@@ -2148,10 +2151,10 @@ def do_cmd(
             stdin=stdin,
             union_by_name=union_by_name,
         )
-        if len(sheets) > 1:
-            what = "worksheets" if ws._sources[sheets[0]].get("format") == "excel" else "tables"
+        # (A workbook is read at its first worksheet, the sheet that's active)
+        if len(sheets) > 1 and ws._sources[sheets[0]].get("format") != "excel":
             raise click.UsageError(
-                f"{target} has {len(sheets)} {what} ({', '.join(sheets)}): pass --table"
+                f"{target} has {len(sheets)} tables ({', '.join(sheets)}): pass --table"
             )
         ws.do("\n".join(steps))
         table_steps = ws.table_steps()
