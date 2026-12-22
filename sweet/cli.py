@@ -292,7 +292,36 @@ class SweetGroup(click.Group):
                 raise
             if os.environ.get("SWEET_DEBUG", "") not in ("", "0"):
                 raise
-            raise Failed(_message(e)) from e
+            name = ctx.invoked_subcommand
+            command = self.get_command(ctx, name) if name else None
+            raise Failed(_for_command(e, name, command)) from e
+
+
+def _for_command(error: BaseException, name: str | None, command: click.Command | None) -> str:
+    """An error's message, saying what to do as command `name` can: open one of a
+    database's tables (with --table, or, without it, from a file of its own), or read a
+    glob's files whose columns differ (with --union-by-name, or into one file)."""
+    import shlex
+
+    from .core.sources import ColumnsDiffer, ManyTables
+
+    params = {p.name for p in command.params} if command is not None else set()
+    if isinstance(error, ManyTables):
+        # (`export`'s --table is the table it writes to)
+        if "table" in params and name != "export":
+            return error.saying("pass --table")
+        first = error.tables[0]
+        return error.saying(
+            f"sweet {name} reads one, from a file of its own (sweet load "
+            f"{shlex.quote(error.label)} --table {shlex.quote(first)} -e {shlex.quote(first + '.parquet')})"
+        )
+    if isinstance(error, ColumnsDiffer) and "union_by_name" not in params:
+        where = shlex.quote(error.target or "FILES")
+        return error.saying(
+            f"sweet load {where} --union-by-name -e all.parquet makes one file of them, "
+            f"matching the columns by their names, for sweet {name} to read"
+        )
+    return _message(error)
 
 
 def _broken_pipe(e: BaseException | None) -> bool:
@@ -1099,16 +1128,19 @@ def profile(file: str, as_json: bool):
 def query(file: str, sql: str, export_path: str | None, show: int, as_json: bool):
     """Run a SQL query against a data file via DuckDB (no TUI).
 
-    Without --export, the result's first rows show (--show of them).
+    The table is named after the file (`orders` for orders.csv); a database's tables
+    (and a workbook's worksheets, and a bundle's sheets) each have their own name. Without
+    --export, the result's first rows show (--show of them).
 
     \b
     Examples:
-        sweet query data.csv "SELECT name, COUNT(*) as n FROM data GROUP BY name"
+        sweet query orders.csv "SELECT region, COUNT(*) AS n FROM orders GROUP BY region"
+        sweet query shop.duckdb "SELECT * FROM orders JOIN customers USING (customer_id)"
     """
     from .core.workspace import Workspace
 
     ws = Workspace()
-    ws.load(file)
+    ws.read_sheets(file)
     ws.query(sql)
 
     if export_path:
@@ -1218,23 +1250,32 @@ def detect_outliers(file: str, method: str, threshold: float, as_json: bool):
 
 @main.command()
 @click.argument("file", type=click.Path(exists=True))
+@click.option("--table", help="For a database (or a workbook, or a bundle), the table to describe")
+@click.option("--width", type=click.IntRange(min=20), help="Wrap to this many characters (default: the terminal's, or 120)")
+@union_option
 @json_option()
-def describe(file: str, as_json: bool):
-    """Generate a plain-English description of a data file (no TUI).
+def describe(file: str, table: str | None, width: int | None, union_by_name: bool, as_json: bool):
+    """Describe a table in plain English: its shape, types, missing values, numbers'
+    ranges, categories, and duplicates (no TUI).
+
+    Each sentence starts a line, and lines wrap to the terminal (or --width). With
+    --json, the description is one line.
 
     \b
     Examples:
         sweet describe data.csv
+        sweet describe shop.duckdb --table orders
     """
+    from .core.text_table import output_width
     from .core.workspace import Workspace
 
     ws = Workspace()
-    ws.load(file)
-    description = ws.describe()
+    ws.load(file, table=table, union_by_name=union_by_name)
     if as_json:
+        description = ws.describe()
         print_json({"rows": ws.df.height, "columns": ws.df.width, "description": description})
     else:
-        click.echo(description)
+        click.echo(ws.describe(width=width or output_width()))
 
 
 @main.command()
@@ -1616,8 +1657,9 @@ def vc_diff(
 
     Inputs can be any files, globs, or URLs Sweet can open. With one file,
     it's compared with its last commit (see `sweet commit`). Without --key,
-    only schema and row counts are compared. Exits 1 if the data changed, 0
-    if not, and 2 if they can't be compared.
+    rows are compared whole, so a changed row is one removed and one added
+    (and the same rows in another order are reordered). Exits 1 if the data
+    changed, 0 if not, and 2 if they can't be compared.
 
     \b
     Examples:
@@ -1639,7 +1681,7 @@ def vc_diff(
             after = read(file1)
         else:
             before, after = read(file1), read(file2)
-        result = diff_frames(before, after, key=list(key) or None)
+        result = diff_frames(before, after, key=list(key) or None, whole_rows=not key)
     except (FileNotFoundError, ValueError) as e:
         raise Failed(str(e)) from e
 
@@ -1653,6 +1695,8 @@ def vc_diff(
 
 
 def _print_diff(result, sample: int) -> None:
+    from .core.diff import example_text
+
     click.echo(f"  {result.summary()}")
     click.echo(f"  rows: {result.rows_before:,} → {result.rows_after:,}")
     if result.key:
@@ -1660,6 +1704,16 @@ def _print_diff(result, sample: int) -> None:
             f"  added {result.rows_added:,} · removed {result.rows_removed:,} · "
             f"changed {result.rows_changed:,} · unchanged {result.rows_unchanged:,}"
         )
+    elif result.whole_rows:
+        click.echo(
+            f"  added {result.rows_added:,} · removed {result.rows_removed:,} · "
+            f"unchanged {result.rows_unchanged:,}"
+        )
+        if result.rows_added or result.rows_removed:
+            click.echo(
+                "  (rows are compared whole: a changed row is one removed and one added; "
+                "--key matches them)"
+            )
     for col in result.added_columns:
         click.echo(f"  + column {col}")
     for col in result.removed_columns:
@@ -1675,26 +1729,7 @@ def _print_diff(result, sample: int) -> None:
     if examples:
         click.echo("\n  examples:")
         for ex in examples:
-            click.echo(f"    {_example(ex)}")
-
-
-def _example(ex: dict, width: int = 110) -> str:
-    """An example row of a diff on one line: `~ sale_id 1: revenue 100 → 101`, `+ sale_id 7:
-    region 'North', …`, or `− row 3: …`."""
-    if "key" in ex:
-        where = ", ".join(f"{k} {_sample(v)}" for k, v in ex["key"].items())
-    else:
-        where = f"row {ex.get('row', '?')}"
-    if ex["status"] == "~":
-        what = ", ".join(
-            f"{c} {_sample(ch['from'])} → {_sample(ch['to'])}" for c, ch in ex["changes"].items()
-        )
-    else:
-        keys = ex.get("key", {})
-        what = ", ".join(f"{c} {_sample(v)}" for c, v in ex["values"].items() if c not in keys)
-    status = {"-": "−"}.get(ex["status"], ex["status"])
-    line = f"{status} {where}: {what}" if what else f"{status} {where}"
-    return line if len(line) <= width else line[: width - 1] + "…"
+            click.echo(f"    {example_text(ex)}")
 
 
 def _last_commit(file: str):
@@ -2288,17 +2323,26 @@ def _plugin_export(target: str, exporter, pipeline) -> str:
 @click.option("--no-journal", is_flag=True, help="Exclude operation history")
 @json_option()
 def share(file: str, output: str, description: str, no_journal: bool, as_json: bool):
-    """Save a dataset as a shareable .sweet bundle.
+    """Save a dataset, or a pipeline with its data, as a shareable .sweet bundle.
+
+    A pipeline (a .sweet.yaml file) reads its data as `sweet run` does, and the
+    bundle keeps the data with the pipeline's steps, to be edited again when
+    `sweet open` opens it. In the viewer, saving as .sweet keeps every sheet.
 
     \b
     Examples:
         sweet share sales.csv sales-analysis
         sweet share data.csv my-bundle -d "Cleaned Q4 data"
+        sweet share orders.sweet.yaml orders
     """
+    from .core.pipeline import PIPELINE_SUFFIX
     from .core.workspace import Workspace
 
     ws = Workspace()
-    ws.load(file)
+    if file.endswith(PIPELINE_SUFFIX):
+        ws.read_pipeline(file)
+    else:
+        ws.load(file)
     result = ws.save(output, description=description, include_journal=not no_journal)
     size = result.stat().st_size
     if as_json:
@@ -2313,19 +2357,23 @@ def share(file: str, output: str, description: str, no_journal: bool, as_json: b
 
 @main.command(name="open")
 @click.argument("bundle", type=click.Path(exists=True))
-@click.option("--info", "info_only", is_flag=True, help="Just show bundle info, don't open TUI")
+@click.option("--info", "info_only", is_flag=True, help="Just show bundle info, don't open the viewer")
 @json_option()
 def open_bundle(bundle: str, info_only: bool, as_json: bool):
-    """Open a .sweet bundle (inspect or launch TUI).
+    """Open a .sweet bundle in the viewer, each sheet with its steps (or describe it).
+
+    A bundle is what `sweet share` (or saving as .sweet in the viewer) makes. Its sheets'
+    steps can be edited again, and the sheet it was saved on is shown. With --json, it
+    says what it holds instead (and with --info, without reading its data).
 
     \b
     Examples:
-        sweet open analysis.sweet --info
         sweet open analysis.sweet
+        sweet open analysis.sweet --info
     """
-    if info_only:
-        from .core.workspace import Workspace
+    from .core.workspace import Workspace
 
+    if info_only:
         info = Workspace.inspect_bundle(bundle)
         if as_json:
             print_json(info)
@@ -2337,18 +2385,19 @@ def open_bundle(bundle: str, info_only: bool, as_json: bool):
         click.echo(f"  File size: {info['file_size'] / 1024:.1f} KB")
         click.echo(f"  Sheets ({len(manifest['sheets'])}):")
         for s in manifest["sheets"]:
-            shape = f"{s['shape'][0]}×{s['shape'][1]}"
-            click.echo(f"    • {s['name']} ({shape}, {s['n_transforms']} transforms)")
-    else:
-        from .core.workspace import Workspace
-
+            shape = shape_text(*s["shape"])
+            click.echo(f"    • {s['name']} ({shape}, {counted(s['n_transforms'], 'step')})")
+    elif as_json:
         ws = Workspace.open(bundle)
-        if as_json:
-            print_json({"bundle": bundle, "sheets": list(ws.sheet_names), "active": ws.current_sheet_name})
-            return
-        click.echo(f"  ✓ Restored workspace from {bundle}")
-        click.echo(f"    Sheets: {', '.join(ws.sheet_names)}")
-        click.echo(f"    Active: {ws.current_sheet_name}")
+        print_json({"bundle": bundle, "sheets": list(ws.sheet_names), "active": ws.current_sheet_name})
+    else:
+        Workspace.inspect_bundle(bundle)  # (A file that isn't a bundle fails here, not in the viewer)
+        from .ui.viewer import run_viewer
+
+        try:
+            run_viewer([bundle])
+        except KeyboardInterrupt:
+            click.echo("\nGoodbye!")
 
 
 # =============================================================================
