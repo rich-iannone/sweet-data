@@ -36,8 +36,11 @@ sweet diff sales.csv sales-v2.csv -k sale_id -n 0
 
 The first line sums it up. Here, two sales are gone and 27 have a new `rep`; the other 211 are
 as they were. A key of more than one column takes a `-k` for each (`-k region -k month`). The
-key has to be unique in each table, or Sweet says which value repeats. Without a key, `sweet
-diff` compares only the columns and how many rows there are.
+key has to be unique in each table, or Sweet says which value repeats.
+
+Without a key, `sweet diff` compares the rows whole: a row only the first file has is removed,
+and one only the second has is added, so a changed row is one of each. The same rows in another
+order are "rows reordered". A key says which rows changed, and how.
 
 New and missing columns are listed too, and so is a column whose type changed:
 
@@ -251,7 +254,7 @@ These look for what you might not have thought to write a rule for:
 
 | Command | Does |
 |---------|------|
-| `sweet detect-types` | Finds text columns that hold numbers, dates, or emails, and says how to cast them |
+| `sweet detect-types` | Finds text columns that hold numbers (even written `$1,234.50` or `15%`), dates, or emails, and says how to cast them |
 | `sweet suggest-casts` | The casts alone, each with its Polars expression |
 | `sweet detect-pii` | Finds columns that look like personal data: emails, phone and card numbers, addresses, and the like |
 | `sweet detect-outliers` | Finds numbers far from the rest of their column (`--method zscore` to measure it another way) |
