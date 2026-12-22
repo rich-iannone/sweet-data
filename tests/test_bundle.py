@@ -380,11 +380,14 @@ def test_save_while_destination_is_open_on_windows(workspace, tmp_path):
 
 
 @pytest.mark.parametrize("read", [load_bundle, inspect_bundle])
-@pytest.mark.parametrize("name", ["manifest.json", "transforms.json", "journal.json", "tables.json"])
+@pytest.mark.parametrize(
+    "name", ["manifest.json", "transforms.json", "journal.json", "tables.json", "plots.json"]
+)
 def test_rejects_duplicate_metadata(workspace, tmp_path, read, name):
     path = workspace.save(tmp_path / "ambiguous")
     with zipfile.ZipFile(path, "a") as archive:
-        if name == "tables.json":
+        # (A bundle has tables.json and plots.json only if a sheet has table steps or a plot)
+        if name not in archive.namelist():
             archive.writestr(name, "{}")
         with pytest.warns(UserWarning, match="Duplicate name"):
             archive.writestr(name, archive.read(name))
@@ -392,14 +395,15 @@ def test_rejects_duplicate_metadata(workspace, tmp_path, read, name):
         read(path)
 
 
-def test_inspection_rejects_missing_required_metadata(workspace, tmp_path):
+@pytest.mark.parametrize("dropped", [["transforms.json"], ["manifest.json", "transforms.json"]])
+def test_inspection_rejects_missing_required_metadata(workspace, tmp_path, dropped):
     path = workspace.save(tmp_path / "original")
     incomplete = tmp_path / "incomplete.sweet"
     with zipfile.ZipFile(path) as src, zipfile.ZipFile(incomplete, "w") as dst:
         for name in src.namelist():
-            if name != "transforms.json":
+            if name not in dropped:
                 dst.writestr(name, src.read(name))
-    with pytest.raises(ValueError, match="transforms.json"):
+    with pytest.raises(ValueError, match=f"missing {', '.join(dropped)}$"):
         inspect_bundle(incomplete)
 
 
@@ -413,6 +417,18 @@ def test_atomic_save_preserves_an_existing_symlink_and_target_mode(workspace, tm
     assert link.is_symlink()
     assert target.stat().st_mode & 0o777 == 0o640
     assert load_bundle(target)["manifest"]["description"] == "updated"
+
+
+@pytest.mark.skipif(os.name == "nt", reason="POSIX modes")
+def test_a_new_bundle_has_the_mode_a_new_file_gets(workspace, tmp_path):
+    """0o666 less the umask, as when the bundle was written in place (a temporary file's is
+    0o600, which made a bundle for sharing its owner's alone)."""
+    umask = os.umask(0o027)
+    try:
+        path = workspace.save(tmp_path / "shared")
+    finally:
+        os.umask(umask)
+    assert path.stat().st_mode & 0o777 == 0o640
 
 
 @pytest.mark.skipif(os.name == "nt", reason="POSIX special files")
