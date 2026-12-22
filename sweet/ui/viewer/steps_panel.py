@@ -52,8 +52,13 @@ def step_code(step: Step | TableStep, language: str, columns: list[str] | None =
         return ""
 
 
-#: The steps panel's keys, shown above the steps
-HELP = ["⏎ view", "space toggle", "x remove", "K/J move", "e edit", "b branch", "L SQL"]
+#: The steps panel's keys, shown above the steps (with `L`'s, which says what it shows)
+HELP = ["⏎ view", "space toggle", "x remove", "K/J move", "e edit", "b branch"]
+
+
+def help_for(language: str) -> list[str]:
+    """The steps panel's keys, with the code shown in `language`."""
+    return [*HELP, "L as Polars" if language == "sql" else "L as SQL"]
 
 
 class KeyHints(Static):
@@ -155,7 +160,7 @@ class StepsPanel(Vertical):
 
     def compose(self) -> ComposeResult:
         yield Static("Steps", id="steps-title")
-        yield KeyHints(HELP, id="steps-help")
+        yield KeyHints(help_for(self.language), id="steps-help")
         yield OptionList(id="steps-list")
 
     @property
@@ -332,6 +337,7 @@ class StepsPanel(Vertical):
 
     def action_toggle_language(self) -> None:
         self.language = "sql" if self.language == "polars" else "polars"
+        self.query_one("#steps-help", KeyHints).set_hints(help_for(self.language))
         self.post_message(self.Action("refresh", 0))
 
     def action_decide(self, accept: bool) -> None:
