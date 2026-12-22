@@ -1,0 +1,42 @@
+---
+title: "Following a live feed"
+description: "A sensor feed followed as it arrives, alerted on, filtered as it streams, and kept running from the shell."
+bread-crumbs: false
+---
+
+# Following a live feed
+
+Some data doesn't sit still: a log that's still being written, or readings that arrive a few
+times a second. Sweet follows it, and the sheet grows as the rows come in, with the same steps
+as on any sheet. Here five sensors each write a reading every 0.6 seconds, to `feed.ndjson`
+(the feed is `examples/sensor_feed.py`, in Sweet's repository), and one of them, `s3`, has
+begun to go wrong.
+
+{{< termshow file="assets/termshow/demo-live-feed.termshow.json" autoplay="false" loop="true" poster="22.1" >}}
+
+## What happens
+
+1. `sweet --follow feed.ndjson` opens the feed and keeps reading it. The header says it's
+   `LIVE`, how many rows a second arrive, and how many have so far, and with the cursor on the
+   last row, the grid keeps to the newest.
+2. `A` adds an alert, a condition in SQL that each new row should meet: `temp_c < 30`, since no
+   sensor should read 30 °C.
+3. `:filter sensor = 's3'` is a step, and it runs on the rows as they arrive, so the sheet is
+   only `s3`'s readings, and stays that way. Its temperature is null for 37% of them, and more
+   each second, and the readings it does send are climbing. When one reads 30.03, the alert
+   says so: `feed: 1 new row(s) violate temp_c < 30`.
+4. `p` saves the filter as `s3.sweet.yaml`, and `q` quits.
+5. `sweet run s3.sweet.yaml --follow -i feed.ndjson -o s3.ndjson` runs the filter on the feed
+   without the viewer, adding each `s3` row to `s3.ndjson` as it comes, and counting them: 315
+   rows in, and 63 out. `Ctrl+C` stops it, and the last of them in the file are 47 °C and 49 °C,
+   or null.
+
+`Space` in the viewer freezes the grid, to look at a row before it scrolls away, while the
+header counts the rows still arriving. A feed can be data piped in, too, or a WebSocket, and an
+agent can watch one, with alerts of its own for when a column's nulls or its mean drift.
+
+## Read more
+
+- [Live data](../../user_guide/50-live-data.qmd), for following a file, a pipe, or a WebSocket,
+  freezing the view, alerts, and running a pipeline on a stream.
+- [`sweet run`](../../reference/cli/run.qmd), for `--follow` and the other options for a stream.
