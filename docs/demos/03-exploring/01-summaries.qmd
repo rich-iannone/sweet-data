@@ -1,0 +1,41 @@
+---
+title: "Counts, plots, and SQL"
+description: "Counts as a sheet of their own, a filter made from them, a histogram, and SQL over two sheets at once."
+bread-crumbs: false
+---
+
+# Counts, plots, and SQL
+
+The first questions about a table are often the same: how often each value turns up, how a number
+is spread, and how it compares with something in another table. Here that's 400 support tickets
+and the three teams that take them, from two CSVs. Each answer is a sheet, or a plot beside one,
+and the tickets stay as they were.
+
+{{< termshow file="assets/termshow/demo-summaries.termshow.json" autoplay="false" loop="true" poster="20.7" >}}
+
+## What happens
+
+1. `sweet tickets.csv teams.csv` opens both files, each as a sheet with its tab, and `[` goes to
+   the tickets.
+2. `#` on the `kind` column counts its values, as a sheet of its own, `tickets_kind_count`: login
+   148 times (37% of the tickets), shipping 81, and so on down to other, 18.
+3. `f` on the `shipping` row filters the tickets to those 81, and goes back to them. `u` undoes
+   the filter.
+4. `P` on the hours opens a plot beside the grid, and `h` makes it a histogram. Most tickets take
+   under 20 hours, two take over 100, and the 51 still open, with no hours, are left out.
+5. `Q` writes SQL over the sheets, with each sheet a table. A join of the tickets to the teams,
+   by team, counts each team's tickets and how many hours over its target they take on average.
+   `Ctrl+S` runs it, and the rows are a new sheet, `query`{.gd-no-link}: Porto is 4.9 hours
+   over, and Braga 0.4.
+6. `[` and `]` go through the sheets: the two files, the counts, and the query.
+
+A count and a query are sheets like any other, so they can be sorted, filtered, plotted, and
+counted again, and the count leads back to the rows it counted.
+
+## Read more
+
+- [Frequency and pivot sheets](../../user_guide/16-frequency-and-pivot-sheets.qmd), for counts
+  of one column or several, and filtering back from them.
+- [Plots](../../user_guide/18-plots.qmd), for the kinds of plot, and plots of two columns.
+- [SQL over the sheets](../../user_guide/17-sql-over-the-sheets.qmd), for the query editor, and
+  what a query over the sheets can read.
