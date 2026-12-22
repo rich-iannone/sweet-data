@@ -19,6 +19,7 @@ import polars as pl
 if TYPE_CHECKING:
     from .recipes import Recipe
 
+from ..core.display import shape_text
 from ..core.workspace import Workspace
 
 
@@ -574,8 +575,7 @@ class DataAgent:
 
         if self.workspace.df is not None:
             parts.append(
-                f"Final data: {self.workspace.df.height:,} rows × "
-                f"{self.workspace.df.width} columns."
+                f"Final data: {shape_text(*self.workspace.df.shape)}."
             )
 
         result.summary = " ".join(parts)
