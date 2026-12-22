@@ -736,7 +736,7 @@ def _format_profile(r: dict[str, Any]) -> str:
     for name, st in r["columns"].items():
         parts = [f"{st['dtype']}", f"nulls {st['null_fraction']:.1%}"]
         if st.get("n_unique") is not None:
-            parts.append(f"~{st['n_unique']:,} distinct")
+            parts.append(f"{'' if st.get('distinct_exact') else '~'}{st['n_unique']:,} distinct")
         if st.get("masked"):
             parts.append(f"MASKED ({st['masked']})")
         else:
