@@ -7,6 +7,7 @@ from pathlib import Path
 
 import click
 
+from .core.display import counted, shape_text
 from .core.registry import Registry
 
 #: Subcommands plugins add (with `sweet.plugin.command`): `sweet NAME` runs one, beside
@@ -76,6 +77,16 @@ def json_option(legacy: str | None = None):
         return run
 
     return decorate
+
+
+def union_option(command):
+    """`--union-by-name`: read the files of a glob or folder whose columns differ."""
+    return click.option(
+        "--union-by-name",
+        is_flag=True,
+        help="Read a glob's or folder's files by their columns' names, with nulls where a "
+        "file hasn't a column (their columns can differ)",
+    )(command)
 
 
 def json_text(data) -> str:
@@ -369,6 +380,7 @@ def _keep_piped_stdin() -> int | None:
     type=click.Path(exists=True, dir_okay=False),
     help="Check the sheets against data quality rules from a YAML file (V shows them)",
 )
+@union_option
 @click.pass_context
 def main(
     ctx,
@@ -380,6 +392,7 @@ def main(
     mask_pii: bool,
     follow: bool,
     rules_file: str | None,
+    union_by_name: bool,
 ):
     """Sweet: look at, understand, and reshape data in your terminal.
 
@@ -432,6 +445,7 @@ def main(
             follow=follow,
             stdin_fd=stdin_fd,
             rules=rules_file,
+            union_by_name=union_by_name,
         )
     except KeyboardInterrupt:
         click.echo("\nGoodbye!")
@@ -684,6 +698,7 @@ def demo_cmd(
 @click.option("--format", "input_format", help="The input's format (detected by default)")
 @click.option("--width", type=click.IntRange(min=20), help="Fit the table to this many characters (default: the terminal's, or 120)")
 @click.option("--budget", type=click.IntRange(min=0), default=2000, show_default=True, help="Stay under about this many tokens, showing fewer rows (then columns); 0 for no limit")
+@union_option
 @json_option()
 def peek_cmd(
     target: str,
@@ -693,6 +708,7 @@ def peek_cmd(
     input_format: str | None,
     width: int | None,
     budget: int,
+    union_by_name: bool,
     as_json: bool,
 ):
     """Print a table's columns and first rows as text: a look without the viewer.
@@ -721,7 +737,9 @@ def peek_cmd(
 
     try:
         stdin = sys.stdin.buffer if target == "-" else None
-        opened = open_sources(target, format=input_format, table=table, stdin=stdin)
+        opened = open_sources(
+            target, format=input_format, table=table, stdin=stdin, union_by_name=union_by_name
+        )
     except (FileNotFoundError, ValueError) as e:
         raise Failed(_message(e)) from e
     if len(opened) > 1:
@@ -794,8 +812,9 @@ def peek_cmd(
 @click.option("--selector", type=int, default=0, help="Table index (for web pages with multiple tables).")
 @click.option("--export", "-e", "export_path", type=click.Path(), help="Export result to file.")
 @click.option("--show", type=int, default=5, show_default=True, help="Rows to preview when not exporting")
+@union_option
 @json_option()
-def load(source: str, name: str | None, fmt: str | None, query: str | None, table: str | None, selector: int, export_path: str | None, show: int, as_json: bool):
+def load(source: str, name: str | None, fmt: str | None, query: str | None, table: str | None, selector: int, export_path: str | None, show: int, union_by_name: bool, as_json: bool):
     """Load data from a file, URL, database, or web page.
 
     SOURCE can be a local file path, HTTP(S) URL, database connection string,
@@ -812,7 +831,15 @@ def load(source: str, name: str | None, fmt: str | None, query: str | None, tabl
     from .core.workspace import Workspace
 
     ws = Workspace()
-    ws.load(source, name=name, format=fmt, query=query, table=table, selector=selector)
+    ws.load(
+        source,
+        name=name,
+        format=fmt,
+        query=query,
+        table=table,
+        selector=selector,
+        union_by_name=union_by_name,
+    )
     df = ws.df
     if export_path:
         ws.export(export_path)
@@ -822,7 +849,7 @@ def load(source: str, name: str | None, fmt: str | None, query: str | None, tabl
              "output": export_path, "head": [] if export_path else _head(df, show)}
         )  # fmt: skip
         return
-    click.echo(f"  ✓ Loaded: {ws.current_sheet.name} ({df.height:,} rows × {df.width} cols)")
+    click.echo(f"  ✓ Loaded: {ws.current_sheet.name} ({shape_text(df.height, df.width)})")
     if export_path:
         click.echo(f"  ✓ Exported to: {export_path}")
     else:
@@ -863,7 +890,7 @@ def export(source: str, dest: str, fmt: str | None, table: str | None, mode: str
     if as_json:
         print_json({"source": source, "output": dest, "rows": ws.shape[0], "columns": ws.shape[1]})
         return
-    click.echo(f"  ✓ Exported {ws.shape[0]:,} rows × {ws.shape[1]} cols to: {dest}")
+    click.echo(f"  ✓ Exported {shape_text(*ws.shape)} to: {dest}")
 
 
 @main.command()
@@ -1015,7 +1042,7 @@ def transform(file: str, transform: tuple[str, ...], export_path: str | None, fm
     for expr in transform:
         ws.transform(expr)
         if not as_json:
-            click.echo(f"  ✓ {expr} → {ws.shape[0]:,} rows × {ws.shape[1]} cols")
+            click.echo(f"  ✓ {expr} → {shape_text(*ws.shape)}")
 
     if export_path:
         ws.export(export_path, format=fmt)
@@ -1054,7 +1081,7 @@ def profile(file: str, as_json: bool):
         print_json(info)
         return
     click.echo(f"  Sheet: {info['name']}")
-    click.echo(f"  Shape: {info['shape'][0]:,} rows × {info['shape'][1]} columns")
+    click.echo(f"  Shape: {shape_text(*info['shape'])}")
     click.echo("  Schema:")
     for col, dtype in info["schema"].items():
         nulls = info["null_counts"].get(col, 0)
@@ -1105,7 +1132,8 @@ def detect_types(file: str, as_json: bool):
     """Detect semantic types and suggest casts for string columns (no TUI).
 
     Identifies dates, emails, URLs, integers, booleans in string columns.
-    Also flags potential PII columns.
+    Also flags potential PII columns. Exits 1 when it finds any, so a script can stop on
+    it.
 
     \b
     Examples:
@@ -1117,28 +1145,28 @@ def detect_types(file: str, as_json: bool):
     ws = Workspace()
     ws.load(file)
     result = ws.detect_types()
+    found = [s for s in result["suggestions"] if s["detected_type"] or s["pii"]]
 
     if as_json:
         print_json(result)
     else:
         click.echo(f"  Type Detection: {result['name']}")
-        has_suggestions = False
-        for s in result["suggestions"]:
-            if s["detected_type"] or s["pii"]:
-                has_suggestions = True
-                pii_flag = " ⚠ PII" if s["pii"] else ""
-                if s["detected_type"]:
-                    click.echo(
-                        f"    {s['column']:<20} {s['current_type']:<10} → "
-                        f"detected: {s['detected_type']} "
-                        f"(confidence: {s['confidence']:.0%}){pii_flag}"
-                    )
-                    if s["suggestion"]:
-                        click.echo(f"      {'':20} Suggestion: {s['suggestion']}")
-                elif s["pii"]:
-                    click.echo(f"    {s['column']:<20} {s['current_type']:<10}{pii_flag}")
-        if not has_suggestions:
+        for s in found:
+            pii_flag = " ⚠ PII" if s["pii"] else ""
+            if s["detected_type"]:
+                click.echo(
+                    f"    {s['column']:<20} {s['current_type']:<10} → "
+                    f"detected: {s['detected_type']} "
+                    f"(confidence: {s['confidence']:.0%}){pii_flag}"
+                )
+                if s["suggestion"]:
+                    click.echo(f"      {'':20} Suggestion: {s['suggestion']}")
+            else:
+                click.echo(f"    {s['column']:<20} {s['current_type']:<10}{pii_flag}")
+        if not found:
             click.echo("    No type suggestions or PII flags detected.")
+    if found:
+        raise SystemExit(1)
 
 
 @main.command(name="detect-outliers")
@@ -1152,7 +1180,7 @@ def detect_outliers(file: str, method: str, threshold: float, as_json: bool):
     """Detect statistical outliers in numeric columns (no TUI).
 
     Rows are counted from 1, as in the viewer (in --json, `outlier_indices` count from
-    0).
+    0). Exits 1 when it finds an outlier, so a script can stop on it.
 
     \b
     Examples:
@@ -1164,6 +1192,7 @@ def detect_outliers(file: str, method: str, threshold: float, as_json: bool):
     ws = Workspace()
     ws.load(file)
     result = ws.detect_outliers(method=method, threshold=threshold)
+    found = [col for col in result["columns"] if col["n_outliers"] > 0]
 
     if as_json:
         print_json(result)
@@ -1171,20 +1200,20 @@ def detect_outliers(file: str, method: str, threshold: float, as_json: bool):
         click.echo(
             f"  Outlier Detection: {result['name']} (method={result['method']}, threshold={result['threshold']})"
         )
-        if not result["columns"]:
+        if not found:
             click.echo("    No outliers detected.")
-        else:
-            for col in result["columns"]:
-                if col["n_outliers"] > 0:
-                    click.echo(
-                        f"    {col['column']:<20} {col['n_outliers']} outlier(s) "
-                        f"[bounds: {col['lower_bound']:.4g} – {col['upper_bound']:.4g}]"
-                    )
-                    if col["outlier_indices"]:  # (Counted from 1, as in the viewer)
-                        rows = col["outlier_indices"]
-                        idx_str = ", ".join(f"{i + 1:,}" for i in rows[:10])
-                        more = f", and {len(rows) - 10:,} more" if len(rows) > 10 else ""
-                        click.echo(f"      {'':20} rows: {idx_str}{more}")
+        for col in found:
+            click.echo(
+                f"    {col['column']:<20} {counted(col['n_outliers'], 'outlier')} "
+                f"[bounds: {col['lower_bound']:.4g} – {col['upper_bound']:.4g}]"
+            )
+            if col["outlier_indices"]:  # (Counted from 1, as in the viewer)
+                rows = col["outlier_indices"]
+                idx_str = ", ".join(f"{i + 1:,}" for i in rows[:10])
+                more = f", and {len(rows) - 10:,} more" if len(rows) > 10 else ""
+                click.echo(f"      {'':20} rows: {idx_str}{more}")
+    if found:
+        raise SystemExit(1)
 
 
 @main.command()
@@ -1288,7 +1317,8 @@ def generate(
 @click.argument("file", type=click.Path(exists=True))
 @json_option(legacy="format")
 def detect_pii(file: str, as_json: bool):
-    """Detect columns likely containing PII (no TUI).
+    """Detect columns likely containing PII (no TUI). Exits 1 when it finds any, so a
+    script can stop on it.
 
     \b
     Examples:
@@ -1313,6 +1343,8 @@ def detect_pii(file: str, as_json: bool):
                 )
         else:
             click.echo("  ✓ No PII detected.")
+    if result["has_pii"]:
+        raise SystemExit(1)
 
 
 @main.command()
@@ -1514,7 +1546,7 @@ def vc_commit(file: str, message: str, as_json: bool):
         print_json(result)
         return
     click.echo(f"  ✓ Committed [{result['id']}] \"{result['message']}\"")
-    click.echo(f"    {result['shape'][0]:,} rows × {result['shape'][1]} columns")
+    click.echo(f"    {shape_text(*result['shape'])}")
 
 
 @main.command(name="log")
@@ -1569,9 +1601,16 @@ def vc_log(file: str, limit: int | None, as_json: bool):
     "--format", "fmt", type=click.Choice(["text", "json", "markdown"]), default="text"
 )
 @click.option("--sample", "-n", type=int, default=5, help="Example changed rows to show")
+@union_option
 @json_option()
 def vc_diff(
-    file1: str, file2: str | None, key: tuple[str, ...], fmt: str, sample: int, as_json: bool
+    file1: str,
+    file2: str | None,
+    key: tuple[str, ...],
+    fmt: str,
+    sample: int,
+    union_by_name: bool,
+    as_json: bool,
 ):
     """Diff two datasets (schema, added/removed/changed rows, changed cells).
 
@@ -1592,12 +1631,14 @@ def vc_diff(
     from .core.sources import open_source
 
     try:
+        def read(target):
+            return open_source(target, lazy=True, union_by_name=union_by_name).frame
+
         if file2 is None:
             before = _last_commit(file1).snapshot.lazy()
-            after = open_source(file1, lazy=True).frame
+            after = read(file1)
         else:
-            before = open_source(file1, lazy=True).frame
-            after = open_source(file2, lazy=True).frame
+            before, after = read(file1), read(file2)
         result = diff_frames(before, after, key=list(key) or None)
     except (FileNotFoundError, ValueError) as e:
         raise Failed(str(e)) from e
@@ -1693,6 +1734,7 @@ def _last_commit(file: str):
     help="The pipeline's plot: -o saves it (.png, .svg, .pdf, .html, or .txt) even with table "
     "steps, or else it's drawn alone",
 )
+@union_option
 def run(
     target: str,
     steps: tuple[str, ...],
@@ -1709,6 +1751,7 @@ def run(
     duration: float | None,
     append: bool,
     plot_only: bool,
+    union_by_name: bool,
 ):
     """Replay a .sweet.yaml pipeline, or run agent steps on a data file.
 
@@ -1754,7 +1797,17 @@ def run(
         output_path = None if output_path == "-" else output_path  # (NDJSON to stdout)
         _follow_pipeline(target, input_path, output_path, as_json, max_rows, duration, append)
         return
-    _replay_pipeline(target, input_path, output_path, as_json, show, output_format, lazy, plot_only)
+    _replay_pipeline(
+        target,
+        input_path,
+        output_path,
+        as_json,
+        show,
+        output_format,
+        lazy,
+        plot_only,
+        union_by_name,
+    )
 
 
 def _follow_pipeline(
@@ -1815,6 +1868,7 @@ def _replay_pipeline(
     output_format: str | None = None,
     lazy: bool | None = None,
     plot_only: bool = False,
+    union_by_name: bool = False,
 ) -> None:
     import time
 
@@ -1859,12 +1913,15 @@ def _replay_pipeline(
         else:
             # A database input is read at the pipeline's table (or query), even a new one
             database = is_database(target)
+            # (And a glob's files by their columns' names, as the pipeline's were read)
+            by_name = union_by_name or (not input_path and bool(source.get("union_by_name")))
             frame = open_source(
                 target,
                 format=None if input_path else source.get("format"),
                 lazy=lazy,
                 table=source.get("table") if database else None,
                 query=source.get("query") if database else None,
+                union_by_name=by_name,
             ).frame
             drift = _schema_drift(pipeline.schema, frame)
     except FileNotFoundError as e:
@@ -1932,7 +1989,7 @@ def _replay_pipeline(
         click.echo(f"  ⚠ {message}", err=True)
     click.echo(
         f"  ✓ {_counted(len(steps), len(table_steps))} on {target or 'the data it holds'}: "
-        f"{rows:,} rows × {first.width} cols in {elapsed:.2f}s",
+        f"{shape_text(rows, first.width)} in {elapsed:.2f}s",
         err=aside,
     )
     if saves_plot:
@@ -1945,8 +2002,9 @@ def _replay_pipeline(
 
 
 def _counted(steps: int, table_steps: int) -> str:
-    """"3 step(s)", or with table steps, "3 step(s) and 2 table step(s)"."""
-    return f"{steps} step(s)" + (f" and {table_steps} table step(s)" if table_steps else "")
+    """"3 steps", or with table steps, "3 steps and 2 table steps"."""
+    said = counted(steps, "step")
+    return said + (f" and {counted(table_steps, 'table step')}" if table_steps else "")
 
 
 def _say_output(
@@ -1992,6 +2050,7 @@ def _schema_drift(expected: dict[str, str] | None, frame) -> list[str]:
     help="Force lazy scanning or in-memory loading (default: lazy for large or remote data)",
 )
 @click.option("--show", type=int, default=10, help="Rows to preview when not writing output")
+@union_option
 @json_option()
 def do_cmd(
     target: str,
@@ -2003,6 +2062,7 @@ def do_cmd(
     input_format: str | None,
     lazy: bool | None,
     show: int,
+    union_by_name: bool,
     as_json: bool,
 ):
     """Run steps, written as lines, on a file, URL, database, or stdin (-).
@@ -2044,7 +2104,14 @@ def do_cmd(
     text = warning = None
     try:
         stdin = sys.stdin.buffer if target == "-" else None
-        sheets = ws.read_sheets(target, format=input_format, lazy=lazy, table=table, stdin=stdin)
+        sheets = ws.read_sheets(
+            target,
+            format=input_format,
+            lazy=lazy,
+            table=table,
+            stdin=stdin,
+            union_by_name=union_by_name,
+        )
         if len(sheets) > 1:
             raise click.UsageError(
                 f"{target} has {len(sheets)} tables ({', '.join(sheets)}): pass --table"
@@ -2079,8 +2146,8 @@ def do_cmd(
     if warning:
         click.echo(f"  ⚠ {warning}", err=True)
     click.echo(
-        f"  ✓ {_counted(applied, len(table_steps))} on {target}: {rows:,} rows × "
-        f"{first.width} cols in {elapsed:.2f}s",
+        f"  ✓ {_counted(applied, len(table_steps))} on {target}: "
+        f"{shape_text(rows, first.width)} in {elapsed:.2f}s",
         err=aside,
     )
     if save_path:

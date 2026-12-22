@@ -319,6 +319,12 @@ _WHOSE = {
     "home", "work", "office", "personal", "business", "private", "primary", "secondary",
     "alt", "alternate", "other", "main", "emergency", "contact", "billing", "shipping",
 }
+# The words before an address that make it a machine's, not a place (`mac_address`)
+_MACHINE_WORDS = {
+    "mac", "hardware", "hw", "memory", "mem", "web", "url", "server", "host", "network", "net",
+    "wifi", "bluetooth", "bt", "ethernet", "eth", "device", "node", "socket", "wallet",
+    "contract",
+}
 # The words before `name` that make it a person's (`product_name` and `file_name` aren't)
 _PERSON_WORDS = {
     "first", "last", "full", "given", "family", "middle", "maiden", "sur", "fore", "nick",
@@ -341,7 +347,7 @@ def pii_name_kind(column: str, endings: dict[str, list[str]] | None = None) -> s
     The name has to end with the kind's words, as whole words, so `hotel_id`, `cancelled`,
     `zip_count`, and `adobe_version` aren't phones, addresses, or birth dates. A `name` is a
     person's alone or after a word for one (`first_name`, `customer_name`), not a
-    `product_name`.
+    `product_name`, and an address is a place unless a machine's (`mac_address`).
     """
     words = name_words(column)
     plain = list(words)
@@ -358,16 +364,24 @@ def pii_name_kind(column: str, endings: dict[str, list[str]] | None = None) -> s
                     continue
                 if phrase in _ALONE and before and before[-1] not in _WHOSE:
                     continue
+                if kind == "address" and before and before[-1] in _MACHINE_WORDS:
+                    continue
                 return kind
     return None
 
 
-_VALUE_PATTERNS: dict[str, re.Pattern[str]] = {
+# What a value looks like, for each kind (in order: a card number isn't also a phone). A phone
+# has 7 to 15 digits, and a `+`, a bracket, or a separator, so an ID or a date written as digits
+# (`00012345`, `20260302`) isn't one, and nor is a number (`123456.789`, `1.234.567`)
+PII_VALUE_PATTERNS: dict[str, re.Pattern[str]] = {
     "ssn": re.compile(r"^\d{3}-\d{2}-\d{4}$"),
     "credit_card": re.compile(r"^\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}$"),
     "email": re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$"),
     "ip_address": re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$"),
-    "phone": re.compile(r"^\+?\(?\d{1,4}\)?[\s.-]?\d{2,4}[\s.-]?\d{3,4}[\s.-]?\d{0,4}$"),
+    "phone": re.compile(
+        r"^(?=(?:\D*\d){7,15}\D*$)(?=.*[\s.()+-])(?!\d+\.\d+$)(?!\d{1,3}(?:\.\d{3})+$)"
+        r"\+?\(?\d{1,4}\)?[\s.-]?\d{2,4}[\s.-]?\d{3,4}[\s.-]?\d{0,4}$"
+    ),
 }
 
 
@@ -385,7 +399,7 @@ def detect_pii(frame: pl.DataFrame | pl.LazyFrame, *, sample: int = 200) -> dict
         if column in values.columns:
             non_null = [str(v) for v in values[column].drop_nulls().to_list()]
             if non_null:
-                for kind, pattern in _VALUE_PATTERNS.items():
+                for kind, pattern in PII_VALUE_PATTERNS.items():
                     if sum(1 for v in non_null if pattern.match(v)) / len(non_null) >= 0.7:
                         found[column] = kind
                         break

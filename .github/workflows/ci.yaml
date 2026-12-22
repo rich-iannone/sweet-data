@@ -101,7 +101,8 @@ jobs:
     name: "Release to PyPI"
     runs-on: ubuntu-latest
     if: github.event_name == 'release'
-    needs: test
+    # (The plugins' tests too: a release that breaks them breaks every plugin's install)
+    needs: [test, plugins]
       
     steps:
       - uses: actions/checkout@v4

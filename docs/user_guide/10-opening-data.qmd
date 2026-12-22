@@ -63,15 +63,29 @@ when you save one.
 A glob (quoted, so your shell passes it to Sweet as it is) opens every file it matches as one table,
 the rows of each file after the last. So the files need the same columns (in the same order, but
 for Parquet and Arrow): if one doesn't have them, Sweet says which file, and what it has or lacks.
-For files with different columns, open them as sheets and `concat` them, as in
-[Summarizing and reshaping](26-reshaping.qmd). A folder opens the same way: Sweet looks for the
-format most of its files are in and reads all of those, in every folder below it. Parquet folders
-written with partitions in their paths (`year=2026/month=03/...`) get a column for each partition.
+A folder opens the same way: Sweet looks for the format most of its files are in and reads all of
+those, in every folder below it. Parquet folders written with partitions in their paths
+(`year=2026/month=03/...`) get a column for each partition.
 
 ```bash
 sweet 'logs/2026-*.csv'
 sweet warehouse/events/
 ```
+
+Files whose columns differ (a log that gained a column in March, say) open with
+`--union-by-name`, which matches their columns by name, as DuckDB's `union_by_name` does. The
+table has every column any of the files has, in the order they first come, with nulls where a
+file hasn't one. A column that's whole numbers in one file and decimals in another is decimals in
+all of them:
+
+```bash
+sweet 'logs/2026-*.csv' --union-by-name
+```
+
+A pipeline saved from it reads its files by name again, in `sweet run` and as code. `sweet peek`,
+`sweet do`, `sweet load`, and `sweet diff` take `--union-by-name` too, and `load` in Python takes
+`union_by_name=True`. To join files of different kinds, open them as sheets and `concat` them, as
+in [Summarizing and reshaping](26-reshaping.qmd).
 
 ## Remote data
 

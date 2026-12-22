@@ -226,7 +226,7 @@ sweet do sales.csv "aggregate by region: revenue = sum(revenue), sales = count()
 ```
 
 ```text
-  ✓ 2 step(s) and 4 table step(s) on sales.csv: 4 rows × 3 cols in 0.17s
+  ✓ 2 steps and 4 table steps on sales.csv: 4 rows × 3 columns in 0.17s
 Revenue by region
 January to June 2026
 ┌────────────┬────────────┬────────────┐

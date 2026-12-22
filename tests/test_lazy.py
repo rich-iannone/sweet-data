@@ -88,6 +88,46 @@ class TestSources:
         with pytest.raises(FileNotFoundError, match=r"No files match .*\*\.tsv"):
             open_source(str(tmp_path / "*.tsv"))
 
+    def test_files_that_differ_read_by_name(self, tmp_path, df):
+        """With `union_by_name`, as DuckDB's: there was no way to read them."""
+        df.head(2).write_csv(tmp_path / "a.csv")
+        df.head(2).drop("value").with_columns(note=pl.lit("x")).write_csv(tmp_path / "b.csv")
+        df.head(1).select("value", "id").write_csv(tmp_path / "c.csv")
+        with pytest.raises(ValueError, match="--union-by-name reads them"):
+            open_source(str(tmp_path / "*.csv"))
+        for target in (tmp_path / "*.csv", tmp_path):
+            opened = open_source(str(target), union_by_name=True)
+            assert opened.source["union_by_name"] is True
+            out = opened.frame.collect()
+            assert out.columns == ["id", "group", "value", "note"]
+            assert out["value"].to_list() == [5.0, None, None, None, 5.0]
+            assert out["note"].to_list() == [None, None, "x", "x", None]
+        # (Parquet's partitions are columns still, and a column of two types takes one for both)
+        for year, value in ((2024, 1), (2025, 2.5)):
+            part = tmp_path / "events" / f"year={year}"
+            part.mkdir(parents=True)
+            pl.DataFrame({"value": [value]}).write_parquet(part / "0.parquet")
+        out = open_source(str(tmp_path / "events"), union_by_name=True).frame.collect()
+        assert out.to_dicts() == [{"value": 1.0, "year": 2024}, {"value": 2.5, "year": 2025}]
+        with pytest.raises(ValueError, match="local files"):
+            open_source("s3://bucket/*.parquet", union_by_name=True)
+
+    def test_a_pipeline_reads_them_by_name_again(self, tmp_path, df):
+        """Its source says so, and its Polars and SQL read them so."""
+        df.head(2).write_csv(tmp_path / "a.csv")
+        df.head(2).drop("value").write_csv(tmp_path / "b.csv")
+        ws = Workspace().read(str(tmp_path / "*.csv"), union_by_name=True)
+        ws.do("filter id >= 0")
+        pipeline = ws.pipeline()
+        assert pipeline.source["union_by_name"] is True
+        expected = ws.lazy.collect()
+        assert expected.height == 4
+        scope = {"pl": pl}
+        exec(pipeline.to_polars_script(), scope)
+        assert_frame_equal(scope["df"], expected)
+        actual = duckdb.sql(pipeline.to_sql()).pl()
+        assert_frame_equal(actual, expected, check_dtypes=False)
+
     def test_parquet_files_are_matched_by_name(self, tmp_path, df):
         df.write_parquet(tmp_path / "a.parquet")
         df.select("value", "id", "group").write_parquet(tmp_path / "b.parquet")
@@ -116,6 +156,13 @@ class TestSources:
     def test_missing_file(self, tmp_path):
         with pytest.raises(FileNotFoundError):
             open_source(str(tmp_path / "nope.csv"))
+
+    def test_a_url_it_cant_read_isnt_a_missing_file(self):
+        # (As a path, "wss://host/x" was "wss:/host/x", a file not found)
+        with pytest.raises(ValueError, match=r"wss://host/x is a live feed, .* sweet wss://host/x"):  # fmt: skip
+            open_source("wss://host/x")
+        with pytest.raises(ValueError, match=r"Sweet can't read ftp:// URLs"):
+            open_source("ftp://host/x.csv")
 
     def test_database_file(self, tmp_path):
         path = tmp_path / "x.duckdb"

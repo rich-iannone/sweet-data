@@ -25,7 +25,7 @@ class TestKeyedDiff:
         assert (d.rows_before, d.rows_after) == (3, 3)
         assert d.added_columns == ["y"]
         assert d.changed_by_column == {"x": 1}
-        assert d.summary() == "+1 rows · −1 rows · +1 col · 1 col changed (1 cell)"
+        assert d.summary() == "+1 row · −1 row · +1 col · 1 col changed (1 cell)"
 
     def test_frame_has_status_and_old_values(self):
         before = pl.DataFrame({"k": [1, 2], "x": [1, 2]})
@@ -125,7 +125,7 @@ class TestKeyedDiff:
     def test_without_key_counts_only(self):
         d = diff_frames(pl.DataFrame({"a": [1, 2]}), pl.DataFrame({"a": [1]}))
         assert d.key is None and d.frame is None
-        assert d.summary() == "−1 rows"  # The same minus as when rows are matched
+        assert d.summary() == "−1 row"  # The same minus as when rows are matched
         assert d.has_changes
 
     def test_lazy_inputs(self):
@@ -196,8 +196,8 @@ class TestStepDiffs:
             ),
             (Step("sort", {"columns": ["v"], "descending": True}), "rows reordered"),
             (Step("select", {"columns": ["name"]}), "−2 cols"),
-            (Step("insert_row", {"values": {"id": 9}}), "+1 rows"),
-            (Step("delete_rows", {"rows": [0]}), "−1 rows"),
+            (Step("insert_row", {"values": {"id": 9}}), "+1 row"),
+            (Step("delete_rows", {"rows": [0]}), "−1 row"),
             (Step("mutate", {"column": "w", "sql": "v + 1"}), "+1 col"),
             (Step("rename", {"mapping": {"name": "label"}}), "+1 col · −1 col"),
         ],

@@ -9,8 +9,10 @@
                                 (default 2) of its result
     {"bash": command}           a shell command, run as an agent's shell tool runs one (with
                                 no terminal, and `sweet` this Python's), and the first
-                                `lines` (default 2) of its output; it's stopped after
-                                `timeout` seconds (default 10)
+                                `lines` (default 2) of its output, cut to the pane (or,
+                                with `wrap: true`, wrapped if it fails, as an error's prose
+                                is best shown); it's stopped after `timeout` seconds
+                                (default 10)
     {"reply": text}             the agent's answer
     {"person": [args]}          the person runs `sweet args` in a pane beside the agent's
     {"pause": seconds}          a wait (every turn is followed by one, of 1.5 s by default)
@@ -86,11 +88,14 @@ def show_running(head: str) -> None:
     sys.stdout.flush()
 
 
-def show_call(head: str, result: str, error: bool, lines: int, *, output: bool = False) -> None:
+def show_call(
+    head: str, result: str, error: bool, lines: int, *, output: bool = False, wrapped: bool = False
+) -> None:
     """A call's head and the first `lines` of its result: wrapped, and dimmed, or, for a
-    command's `output` (a table, say), as it is, cut to the pane."""
+    command's `output` (a table, say), as it is, cut to the pane (or `wrapped`)."""
     print(f"\r\x1b[2K{RED if error else GREEN}●{RESET} {BOLD}{head}{RESET}")
-    body = [line[: width() - 5] for line in result.splitlines()] if output else wrap(result, 5)
+    cut = output and not wrapped
+    body = [line[: width() - 5] for line in result.splitlines()] if cut else wrap(result, 5)
     if len(body) > lines:
         body = [*body[: lines - 1], f"… +{len(body) - lines + 1} lines"]
     for n, line in enumerate(body):
@@ -179,7 +184,10 @@ async def main(path: Path) -> None:
                         printed, failed = await asyncio.to_thread(
                             run_bash, turn["bash"], turn.get("timeout", 10)
                         )
-                        show_call(head, printed, failed, turn.get("lines", 2), output=True)
+                        show_call(
+                            head, printed, failed, turn.get("lines", 2), output=True,
+                            wrapped=failed and turn.get("wrap", False),
+                        )  # fmt: skip
                     elif "reply" in turn:
                         reply(turn["reply"])
                     elif "person" in turn:

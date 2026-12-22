@@ -34,8 +34,10 @@ Personal data, here, means columns whose values look like emails, phone numbers,
 Social Security numbers, or IP addresses, or whose names say what they hold (`name`,
 `first_name`, `customer`, `ship_address`, `dob`, `passport`, and the like). A name says it in
 its last words, so `phone_no` is a phone, but `hotel_id` and `zip_count` aren't, and a `name`
-is a person's alone or after a word for one (`customer_name`), not a `product_name`. A mask
-applies to a column of its name on every sheet.
+is a person's alone or after a word for one (`customer_name`), not a `product_name`. An
+address is a place's, not a machine's (`mac_address`). A phone number has 7 to 15 digits and a
+`+`, a bracket, or a separator, so a column of IDs written as digits (`00012345`) isn't taken for
+one. A mask applies to a column of its name on every sheet.
 
 ## What the agent reads
 

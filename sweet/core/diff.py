@@ -108,11 +108,11 @@ class TableDiff:
         parts = []
         if self.key is None and self.rows_before != self.rows_after:
             delta = self.rows_after - self.rows_before
-            parts.append(f"{'+' if delta > 0 else '−'}{abs(delta):,} rows")
+            parts.append(f"{'+' if delta > 0 else '−'}{abs(delta):,} row{'s' * (abs(delta) > 1)}")
         if self.rows_added:
-            parts.append(f"+{self.rows_added:,} rows")
+            parts.append(f"+{self.rows_added:,} row{'s' * (self.rows_added > 1)}")
         if self.rows_removed:
-            parts.append(f"−{self.rows_removed:,} rows")
+            parts.append(f"−{self.rows_removed:,} row{'s' * (self.rows_removed > 1)}")
         if self.added_columns:
             parts.append(f"+{len(self.added_columns)} col{'s' * (len(self.added_columns) > 1)}")
         if self.removed_columns:

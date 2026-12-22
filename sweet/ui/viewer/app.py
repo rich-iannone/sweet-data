@@ -206,9 +206,12 @@ class ViewerApp(App):
         lesson: tuple[Pipeline, str | None, str | None] | None = None,
         images: str | None = None,
         rules: str | None = None,
+        union_by_name: bool = False,
     ) -> None:
         super().__init__()
         self.targets = list(targets or [])
+        # Read a glob's (or a folder's) files by their columns' names (`--union-by-name`)
+        self.union_by_name = union_by_name
         # How the terminal shows images ("sixel", "tgp", or "halfcell", as
         # `images.probe` found before the viewer started), or None: the table is in text
         self.images = images
@@ -528,6 +531,7 @@ class ViewerApp(App):
                 stdin=stdin,
                 table=table,
                 on_skip=lambda t, e: skipped.update({t: str(e)}),
+                union_by_name=self.union_by_name,
             )
         except Exception as e:
             self.notify(
@@ -706,7 +710,7 @@ class ViewerApp(App):
         if source is not None:  # (A frequency or pivot sheet)
             where = f"from {source} · f or ! filters {source}"
         rows = view.known_row_count
-        shape = f"{rows:,}" if rows is not None else "counting…"
+        shape = _plural(rows, "row") if rows is not None else "counting… rows"
         mode = "lazy" if view.is_lazy else "in memory"
         steps = len(self.workspace._workbook.sheets[view.sheet].transform_steps)
         step_text = f" · {steps} step{'s' if steps != 1 else ''}" if steps else ""
@@ -720,7 +724,7 @@ class ViewerApp(App):
             keys = "[b]space[/b] next · [b]⌫[/b] back · [b]Esc[/b] leave"
             if done == total:
                 keys = "[b]space[/b] finish · [b]⌫[/b] back"
-            summary = view.diff.summary() if view.diff is not None else f"{shape} rows"
+            summary = view.diff.summary() if view.diff is not None else shape
             topbar.update(
                 f"[b reverse] LESSON {done}/{total} [/] {keys}   "
                 f"[b]{escape(lesson.name)}[/b]  {summary}"
@@ -751,7 +755,7 @@ class ViewerApp(App):
             total = len(self.workspace.steps(view.sheet))
             topbar.update(
                 f"[b reverse] AS OF STEP {view.at_step}/{total} [/] [b]Esc[/b] back to live data"
-                f"   [b]{view.sheet}[/b]  {shape} rows · read-only"
+                f"   [b]{view.sheet}[/b]  {shape} · read-only"
             )
             return
         table = self.workspace.live_table(view.sheet)
@@ -764,12 +768,12 @@ class ViewerApp(App):
                 live = f"{state} {table.rate:,.0f} rows/s"
             error = f"  [b $error]{table.error}[/]" if table.error else ""
             topbar.update(
-                f"{live}  [b]{view.sheet}[/b]  {shape} rows × {len(self.grid.columns)} cols"
+                f"{live}  [b]{view.sheet}[/b]  {shape} × {_plural(len(self.grid.columns), 'col')}"
                 f"  [dim]{table.total:,} ingested{step_text}   {escape(where)}[/dim]{error}"
             )
             return
         topbar.update(
-            f"[b]{view.sheet}[/b]  {shape} rows × {len(self.grid.columns)} cols"
+            f"[b]{view.sheet}[/b]  {shape} × {_plural(len(self.grid.columns), 'col')}"
             f"  [dim]{mode}{step_text}   {escape(where)}[/dim]"
         )
 
@@ -1031,6 +1035,7 @@ class ViewerApp(App):
             return
         if self.apply_step(step):
             self.grid.move_cursor(row=0)
+            self.notify(f"[b]{escape(self.view.sheet)}[/b]: {escape(step.label)} · u undoes it")
 
     def on_inspector_filter_requested(self, event: Inspector.FilterRequested) -> None:
         self._filter_on(event.column, event.value)
@@ -2140,9 +2145,9 @@ class ViewerApp(App):
             return
         self._mark_saved(self.view.sheet, "pipeline")
         manual = sum(1 for s in pipeline.steps if s.kind == "manual")
-        note = f" ({manual} manual edit(s) can't be replayed)" if manual else ""
-        kept = [f"{len(pipeline.steps)} step(s)"]
-        kept += [f"{len(pipeline.table)} table step(s)"] if pipeline.table else []
+        note = f" ({_plural(manual, 'manual edit')} can't be replayed)" if manual else ""
+        kept = [_plural(len(pipeline.steps), "step")]
+        kept += [_plural(len(pipeline.table), "table step")] if pipeline.table else []
         kept += ["the plot"] if pipeline.plot else []
         self.notify(f"Saved {_listed(kept)} to {path}{note}")
 
@@ -3483,6 +3488,7 @@ class ViewerApp(App):
                     format=source.get("format") if own else None,
                     table=source.get("table") if own else None,
                     query=source.get("query") if own else None,
+                    union_by_name=bool(source.get("union_by_name")) if own else False,
                 )
             except Exception as e:
                 return f"Couldn't read {redact(target)}: {redact(str(e))}"
@@ -4233,9 +4239,11 @@ def run_viewer(
     new_sheet: tuple[str, pl.DataFrame | None] | None = None,
     lesson: tuple[Pipeline, str | None, str | None] | None = None,
     rules: str | None = None,
+    union_by_name: bool = False,
 ) -> None:
     """Open the viewer on `targets` (checking each against the rules in the file at
-    `rules`, if given).
+    `rules`, if given; reading a glob's files by their columns' names, with
+    `union_by_name`).
 
     Raises:
         BadPolicy: When `.sweet/policy.yaml` can't be read.
@@ -4265,6 +4273,7 @@ def run_viewer(
         lesson=lesson,
         images=images,
         rules=rules,
+        union_by_name=union_by_name,
     ).run()
 
 

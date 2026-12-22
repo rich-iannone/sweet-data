@@ -141,7 +141,7 @@ def test_do_and_run_write_to_stdout(orders, tmp_path):
     result = sweet("do", orders, "filter amount > 37", "-o", "-", "--save", saved)
     assert result.exit_code == 0, result.output
     assert result.stdout == "id,region,amount\n39,,38.0\n40,North,39.0\n"
-    assert result.stderr.startswith("  ✓ 1 step(s) on orders.csv: 2 rows × 3 cols")
+    assert result.stderr.startswith("  ✓ 1 step on orders.csv: 2 rows × 3 columns")
     result = sweet("do", orders, "filter amount > 37", "-o", "-", "--to", "ndjson", "--json")
     rows = [json.loads(line) for line in result.stdout.splitlines()]
     assert rows == [{"id": 39, "region": None, "amount": 38.0}, {"id": 40, "region": "North", "amount": 39.0}]  # fmt: skip
@@ -168,7 +168,7 @@ def test_a_preview_reads_only_the_rows_it_shows(monkeypatch):
     steps = ("filter n >= 10", "--lazy", "--show", 2)
     result = sweet("do", "many.csv", *steps, "--save", "p.sweet.yaml")
     assert result.exit_code == 0, result.output
-    assert "4,990 rows × 1 cols" in result.stdout
+    assert "4,990 rows × 1 column" in result.stdout
     assert result.stdout.endswith("  … 4,988 more rows\n")
     assert collected and max(collected) <= 1000  # (A step is tried on the first 1,000)
     collected.clear()
@@ -221,6 +221,26 @@ def test_run_reads_a_source_beside_the_pipeline(orders):
     Path("sub/orders.csv").unlink()
     result = sweet("run", "sub/p.sweet.yaml")
     assert result.exit_code == 2 and ", here or beside sub/p.sweet.yaml" in result.output
+
+
+def test_files_that_differ_read_by_name(tmp_path):
+    """`--union-by-name` reads a glob's files whose columns differ, and a pipeline replays it."""
+    Path("logs").mkdir()
+    pl.DataFrame({"at": [1, 2], "level": ["info", "warn"]}).write_csv("logs/a.csv")
+    pl.DataFrame({"at": [3], "message": ["disk full"]}).write_csv("logs/b.csv")
+    result = sweet("peek", "logs/*.csv")
+    assert result.exit_code == 2 and "--union-by-name reads them" in result.output
+    peeked = output_json(sweet("peek", "logs/*.csv", "--union-by-name", "--json"))
+    assert (peeked["rows"], peeked["columns"]) == (3, 3)
+    saved = tmp_path / "logs.sweet.yaml"
+    steps = ("logs/*.csv", "filter at > 1", "--union-by-name", "--save", saved, "--json")
+    assert output_json(sweet("do", *steps))["rows"] == 2
+    ran = output_json(sweet("run", saved, "--json"))
+    assert ran["rows"] == 2 and ran["head"][1] == {"at": 3, "level": None, "message": "disk full"}
+    assert output_json(sweet("load", "logs", "--union-by-name", "--json"))["rows"] == 3
+    diff = sweet("diff", "logs/*.csv", "logs/a.csv", "--union-by-name", "--json")
+    assert diff.exit_code == 1 and json.loads(diff.stdout)["rows"]["before"] == 3
+    assert json.loads(diff.stdout)["summary"] == "−1 row · −1 col"
 
 
 def test_agent_steps(orders):
@@ -277,14 +297,30 @@ def test_outlier_rows_count_from_1(tmp_path):
     """As the viewer counts them (they used to count from 0)."""
     pl.DataFrame({"v": [10, 11, 9, 12, 500, 10, 11]}).write_csv("out.csv")
     result = sweet("detect-outliers", "out.csv")
-    assert result.exit_code == 0, result.output
+    assert result.exit_code == 1, result.output  # (It found one)
     assert result.stdout.splitlines()[-1].split() == ["rows:", "5"]
-    found = output_json(sweet("detect-outliers", "out.csv", "--json"))
+    result = sweet("detect-outliers", "out.csv", "--json")
+    assert result.exit_code == 1, result.output
+    found = json.loads(result.stdout)
     assert found["columns"][0]["outlier_indices"] == [4]  # (Still from 0 there)
     values = [10, 11] * 40 + [500 + i for i in range(12)]
     pl.DataFrame({"v": values}).write_csv("many.csv")
     result = sweet("detect-outliers", "many.csv")
     assert result.stdout.splitlines()[-1].split()[-4:] == ["90,", "and", "2", "more"]
+
+
+def test_the_detect_commands_exit_1_when_they_find_something():
+    """As the other commands that find something do (a failed check, changes)."""
+    pl.DataFrame({"v": [10, 11, 9, 12, 10, 11]}).write_csv("even.csv")
+    result = sweet("detect-outliers", "even.csv")
+    assert result.exit_code == 0, result.output
+    assert result.stdout.splitlines()[-1] == "    No outliers detected."
+    pl.DataFrame({"email": ["a@example.com", "b@example.org"], "n": [1, 2]}).write_csv("pii.csv")
+    assert sweet("detect-pii", "pii.csv").exit_code == 1
+    assert sweet("detect-pii", "pii.csv", "--json").exit_code == 1
+    assert sweet("detect-types", "pii.csv").exit_code == 1  # (email is flagged as PII)
+    assert sweet("detect-pii", "even.csv").exit_code == 0
+    assert sweet("detect-types", "even.csv").exit_code == 0
 
 
 def test_query(orders, tmp_path):

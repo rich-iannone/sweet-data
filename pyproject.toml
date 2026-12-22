@@ -100,6 +100,7 @@ test = [
 
 [project.urls]
 homepage = "https://github.com/rich-iannone/sweet-data"
+documentation = "https://rich-iannone.github.io/sweet-data/"
 repository = "https://github.com/rich-iannone/sweet-data"
 issues = "https://github.com/rich-iannone/sweet-data/issues"
 releases = "https://github.com/rich-iannone/sweet-data/releases"

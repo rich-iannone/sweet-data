@@ -13,6 +13,8 @@ from typing import Any
 
 import polars as pl
 
+from .core.display import shape_text
+
 
 class SweetWidget:
     """Interactive Sweet widget for notebook environments.
@@ -70,7 +72,7 @@ class SweetWidget:
             f'<div style="margin-bottom: 8px;">'
             f'<span style="background: #e8f4fd; color: #1a73e8; padding: 2px 8px; '
             f'border-radius: 4px; font-size: 12px; font-weight: 500;">'
-            f'{self.df.height:,} rows × {self.df.width} cols</span>'
+            f'{shape_text(self.df.height, self.df.width)}</span>'
             f'</div>'
         )
 

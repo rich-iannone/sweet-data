@@ -39,9 +39,9 @@ shape: (6, 3)
 
 ## Loading data
 
-`load` opens a file, a glob of files (as one table, as `sweet peek` reads them), a URL
-(`https://`, `s3://`, and the like), or a table in a database, by its file or its URL, as a new
-sheet named for it. A database with more than one table needs `table=` (or `query=`, for a
+`load` opens a file, a glob of files (as one table, as `sweet peek` reads them, and with
+`union_by_name=True` when their columns differ), a URL (`https://`, `s3://`, and the like), or a
+table in a database, by its file or its URL, as a new sheet named for it. A database with more than one table needs `table=` (or `query=`, for a
 SELECT in its own SQL). `load_df` makes a sheet from a Polars DataFrame you have already:
 
 ```python

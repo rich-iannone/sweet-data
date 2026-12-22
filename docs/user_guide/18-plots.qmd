@@ -150,7 +150,7 @@ says why there too. See [The HTML view](15-html-view.qmd).
 ## Pipelines
 
 `p` saves the plot with the sheet's pipeline, under `plot:`, and the toast says so:
-`Saved 0 step(s) and the plot to airquality.sweet.yaml`. The plot is the kind and the columns,
+`Saved 0 steps and the plot to airquality.sweet.yaml`. The plot is the kind and the columns,
 not what it drew, so it's drawn again from the data each time:
 
 ```yaml
@@ -185,7 +185,7 @@ sweet run ozone.sweet.yaml -o ozone.png   # or .svg, .pdf, .html, or .txt (in br
 ```
 
 ```text
-  ✓ 0 step(s) on airquality.parquet: 153 rows × 5 cols in 0.01s
+  ✓ 0 steps on airquality.parquet: 153 rows × 5 columns in 0.01s
   → ozone.png (the plot)
 ```
 

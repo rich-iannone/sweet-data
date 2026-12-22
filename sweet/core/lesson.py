@@ -84,6 +84,7 @@ def load_input(
             format=None if input else source.get("format"),
             table=source.get("table") if database else None,
             query=source.get("query") if database else None,
+            union_by_name=bool(source.get("union_by_name")) and input is None,
         ).frame
     except (OSError, ValueError) as e:
         raise StepError(f"Couldn't read {target}: {e}") from e

@@ -59,7 +59,7 @@ sweet do sales.csv "filter region = 'West' | aggregate by month: revenue = sum(r
 ```
 
 ```text
-  ✓ 2 step(s) on sales.csv: 6 rows × 2 cols in 0.00s
+  ✓ 2 steps on sales.csv: 6 rows × 2 columns in 0.00s
 ```
 
 It shows the result's first rows (`--show 20` for more), or writes it to a file with `-o`, in the
@@ -71,7 +71,7 @@ sweet do sales.csv "filter region = 'West' | aggregate by month: revenue = sum(r
 ```
 
 ```text
-  ✓ 2 step(s) on sales.csv: 6 rows × 2 cols in 0.01s
+  ✓ 2 steps on sales.csv: 6 rows × 2 columns in 0.01s
   ✓ Pipeline saved: west.sweet.yaml (replay it with `sweet run west.sweet.yaml`)
   → west.csv
 ```
@@ -144,7 +144,7 @@ read. And every command exits with:
 | Code | Means |
 |------|-------|
 | `0` | It did its job |
-| `1` | It ran, and found something: differences, a failed check, or a step that fails in a lesson (`sweet demo --print`) |
+| `1` | It ran, and found something: differences, a failed check, what a `detect-` command looks for (personal data, outliers, columns to cast), or a step that fails in a lesson (`sweet demo --print`) |
 | `2` | It couldn't run: an input that wouldn't read, or a step that can't run on it |
 
 So a script can stop when a pipeline no longer runs on the day's data, or when a check fails.

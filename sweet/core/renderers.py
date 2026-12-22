@@ -21,10 +21,12 @@ one for it (`missing` says when there's none).
 
 from __future__ import annotations
 
+import os
 import re
 import tempfile
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -237,6 +239,32 @@ def _html_save(table: Any, path: Path) -> None:
 #: One render at a time: nokap's browser, which every render shares, takes one at a time
 _BROWSER = threading.Lock()
 
+#: Chrome's switch to draw text's edges in gray. On Linux it draws them in color, for the red,
+#: green, and blue of an LCD's pixels, which shows when the image is scaled or seen on another
+#: screen (macOS draws them gray)
+GRAY_TEXT = "--disable-lcd-text"
+_gray = False
+
+
+@contextmanager
+def _browser() -> Iterator[None]:
+    """The browser, to render in, one render at a time, drawing text in gray (see GRAY_TEXT).
+
+    nokap starts its browser with the switches in NOKAP_CHROME_ARGS, for every render that
+    shares it: Great Tables' (a table's `gtsave`) as well as Sweet's own.
+    """
+    global _gray
+    import nokap
+
+    with _BROWSER:
+        if not _gray:
+            _gray = True
+            switches = os.environ.get("NOKAP_CHROME_ARGS", "")
+            if GRAY_TEXT not in switches.split():
+                os.environ["NOKAP_CHROME_ARGS"] = f"{switches} {GRAY_TEXT}".strip()
+                nokap.close()  # (A browser started without it starts again, with it)
+        yield
+
 
 def _no_chrome() -> str | None:
     import nokap
@@ -256,7 +284,7 @@ def _browser_save(table: Any, path: Path) -> None:
     problem = _no_chrome()
     if problem:
         raise RenderError(problem)
-    with _BROWSER:
+    with _browser():
         try:
             table.gtsave(str(path))
         except nokap.ChromeNotFoundError as e:
@@ -290,7 +318,7 @@ def _browser_draw(suffix: str) -> Callable[[Any], bytes]:
         options = {"zoom": 2} if suffix == ".png" else {}
         with tempfile.TemporaryDirectory(prefix="sweet-plot-") as folder:
             path = Path(folder) / f"plot{suffix}"
-            with _BROWSER:
+            with _browser():
                 try:
                     nokap.from_html(page(figure), path, selector="svg", base_url=None, **options)
                 except nokap.ChromeNotFoundError as e:
@@ -320,7 +348,7 @@ def svg_png(svg: str) -> bytes:
     )
     with tempfile.TemporaryDirectory(prefix="sweet-image-") as folder:
         path = Path(folder) / "image.png"
-        with _BROWSER:
+        with _browser():
             try:
                 nokap.from_html(page, path, selector="svg", base_url=None, zoom=2)
             except nokap.ChromeNotFoundError as e:

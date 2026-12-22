@@ -21,7 +21,7 @@ month's file.
 sheet you made, for the sheet. Sweet says how many steps it saved:
 
 ```text
-Saved 3 step(s) to sales.sweet.yaml
+Saved 3 steps to sales.sweet.yaml
 ```
 
 `sweet do` saves one from the shell, with `--save` (see [In the shell](32-in-the-shell.qmd)).
@@ -109,7 +109,7 @@ sweet run tidy-signups.sweet.yaml --show 4
 ```
 
 ```text
-  ✓ 5 step(s) on signups.parquet: 30 rows × 6 cols in 0.00s
+  ✓ 5 steps on signups.parquet: 30 rows × 6 columns in 0.00s
 ```
 
 `-i` runs it on other data, and `-o` writes the result to a file, in the format its extension

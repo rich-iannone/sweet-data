@@ -602,7 +602,7 @@ def test_do_prints_the_table(cwd):
     steps = ("filter units > 50", "title 'Sales'", "format revenue currency USD")
     result = sweet("do", "sales.csv", *steps)
     assert result.exit_code == 0, result.output
-    assert result.output.startswith("  ✓ 1 step(s) and 2 table step(s) on sales.csv: 5 rows")
+    assert result.output.startswith("  ✓ 1 step and 2 table steps on sales.csv: 5 rows")
     assert "Sales" in result.output and "$1,200.50" in result.output
     assert "\x1b[" not in result.output
     result = sweet("do", "sales.csv", "title 'Sales'", "--show", 2)
@@ -663,7 +663,7 @@ def test_run_and_compile(cwd):
     assert result.exit_code == 0, result.output
     result = sweet("run", "p.sweet.yaml")
     assert result.exit_code == 0, result.output
-    assert "Sales" in result.output and "1 step(s) and 1 table step(s)" in result.output
+    assert "Sales" in result.output and "1 step and 1 table step" in result.output
     result = sweet("run", "p.sweet.yaml", "-o", "t.rtf")
     assert result.exit_code == 0 and "→ t.rtf (the table)" in result.output
     result = sweet("compile", "p.sweet.yaml", "--to", "python", "--save-as", "t.docx")

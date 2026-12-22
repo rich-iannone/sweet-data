@@ -46,8 +46,7 @@ class TestSweetWidget:
         html = widget._repr_html_()
         assert "sweet-widget" in html
         assert "Test Table" in html
-        assert "4 rows" in html
-        assert "3 cols" in html
+        assert "4 rows × 3 columns" in html
 
     def test_repr_html_shape_badge(self):
         widget = SweetWidget(SAMPLE_DF)

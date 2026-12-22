@@ -15,11 +15,13 @@
 
 <p align="center">
   <a href="#quick-start"><strong>Quick Start</strong></a> ·
+  <a href="https://rich-iannone.github.io/sweet-data/"><strong>Docs</strong></a> ·
   <a href="#open-anything-fast">Open</a> ·
   <a href="#edit-in-steps-you-can-see">Edit</a> ·
   <a href="#your-agent-in-your-view">Agents</a> ·
   <a href="#live-data">Live data</a> ·
   <a href="#pipelines-and-the-command-line">Pipelines</a> ·
+  <a href="#tables-rules-and-plugins">Tables</a> ·
   <a href="https://github.com/rich-iannone/sweet-data/blob/main/integrations/README.md">Agent setup</a>
 </p>
 
@@ -48,6 +50,10 @@ A few extras add what not everyone needs:
 |-------|------|
 | `sweet-data[mcp]` | `sweet mcp`, the server agents connect through |
 | `sweet-data[stream]` | WebSocket feeds (`sweet wss://...`) |
+| `sweet-data[trialforge]` | Mock clinical studies (`sweet trialforge://...`) |
+| `sweet-data[kaggle]` | Kaggle datasets (`sweet kaggle://owner/dataset`) |
+
+Plugins add more, as packages of their own: see [Tables, rules, and plugins](#tables-rules-and-plugins).
 
 ## Quick Start
 
@@ -217,7 +223,7 @@ sweet peek sales.csv -n 5 -c region,revenue
 sweet peek shop.duckdb --table orders --budget 500
 ```
 
-`sweet do`, `sweet run`, and `sweet query` print their results the same way. Every command takes `--json` and prints what it did as JSON, and every command has the same exit codes: 0 when it did its job, 1 when it ran and found something (a rule that failed in `sweet validate`, changes in `sweet diff`, a step that failed), and 2 when it couldn't run (a missing file or a bad option, say). An error is one line; set `SWEET_DEBUG=1` to see its traceback.
+`sweet do`, `sweet run`, and `sweet query` print their results the same way. Every command takes `--json` and prints what it did as JSON, and every command has the same exit codes: 0 when it did its job, 1 when it ran and found something (a rule that failed in `sweet validate`, changes in `sweet diff`, personal data in `sweet detect-pii`, a step that failed), and 2 when it couldn't run (a missing file or a bad option, say). An error is one line; set `SWEET_DEBUG=1` to see its traceback.
 
 There's more for scripts and CI: `sweet profile`, `sweet validate` (exiting 1 when a rule with the severity `error` fails), `sweet detect-pii`, `sweet gt` for a [Great Tables](https://posit-dev.github.io/great-tables/) HTML table, and others in `sweet --help`.
 
@@ -228,6 +234,18 @@ steps:
   - do: "aggregate by region, month: total = sum(revenue)"
   - do: "pivot region by month: total"
 ```
+
+## Tables, rules, and plugins
+
+Steps get the data into shape, and table steps then make it a presentation table for a report, with [Great Tables](https://posit-dev.github.io/great-tables/): a title, column labels, numbers formatted as money or percentages, colors, and notes. The table panel shows it beside the grid (as it's published, in a terminal that shows images), and `sweet do` or `sweet run` saves it for Word or RTF, as a web page, a PNG or PDF, or a Typst or LaTeX document. The `tabulate` step makes a clinical study's tables, a column for each arm and a row for each statistic, as Table 14.1.1 is.
+
+```bash
+sweet do sales.csv "aggregate by region: revenue = sum(revenue)" "title 'Revenue by region'" "format revenue currency USD" -o revenue.docx
+```
+
+`sweet sales.csv --rules checks.yaml` checks each sheet against data quality rules as you work (`V` shows them), and each preview says what its change would do to them: which rule it fixes, and which it breaks, before you accept it. `B` opens the sheet in your browser, as a page that follows the viewer: the grid, the steps and proposals, the rules, the table, and the plot.
+
+A plugin is a package that adds steps, file formats, sources, panels, or commands, and Sweet finds it once it's installed. Four come from the same place as Sweet: `sweet-greenwood` (survival models), `sweet-whittaker` (GAMs), `sweet-edgecase` (graphs), and `sweet-glassdelta` (meta-analyses), each with its results as sheets and a panel that draws them. `sweet-labs` has Sweet's older, experimental commands (`sweet scan`, `sweet synthesize`, `sweet nl`, and the rest). `sweet plugins list` shows what's installed, and the [docs](https://rich-iannone.github.io/sweet-data/user-guide/plugins.html) show how to write one.
 
 ## From Python
 
@@ -279,11 +297,15 @@ print(ws.pipeline().to_sql())         # One DuckDB query, step by step
 | **Command line** | `:` to write steps as lines (`filter revenue > 0 \| sort -revenue`), with completion; the same lines in pipelines, `sweet do`, agents' proposals, and Python |
 | **Reshaping** | Aggregate, pivot and unpivot, split and combine columns, bin, slice, sample, and stack files, as steps |
 | **Code** | Any pipeline as a Polars script, DuckDB SQL, a dbt model, or a marimo notebook |
+| **Tables** | Presentation tables made with Great Tables, saved as Word, RTF, HTML, PNG, PDF, Typst, or LaTeX; clinical tables with `tabulate` |
+| **Rules** | Data quality checks in the viewer and in `sweet validate`; previews say what each change does to them |
+| **HTML view** | `B` for the sheet in your browser, following the viewer |
 | **Live data** | Follow files, stdin, and WebSockets; freeze and catch up; alerts on new rows, and drift alerts |
 | **Agents** | An MCP server that attaches to your viewer, in read-only, propose, or auto mode |
 | **Privacy** | Mask columns from agents by hand, or everything that looks like personal data |
 | **Headless** | `sweet run`, `do`, `compile`, `diff`, `profile`, `validate`, and more, for scripts and CI |
 | **Python API** | `Workspace`, with the same steps, previews, and pipelines |
+| **Plugins** | Steps, formats, sources, panels, and commands, as packages: survival models, GAMs, graphs, and meta-analyses from the first-party ones |
 
 Sweet Data is built on [Polars](https://pola.rs), [DuckDB](https://duckdb.org), and [Textual](https://textual.textualize.io).
 

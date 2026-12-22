@@ -76,6 +76,8 @@ async def settle(pilot, seconds: float = 0.3):
     # the screenshot could catch it either way; hold it on
     for box in pilot.app.screen.query("Input, TextArea"):
         box.cursor_blink = False
+    # And a toast goes after a few seconds (so it could be caught either way): clear them
+    pilot.app.clear_notifications()
     await pilot.pause(0.05)
 
 

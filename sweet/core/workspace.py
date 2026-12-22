@@ -19,6 +19,7 @@ from typing import Any
 
 import polars as pl
 
+from .display import shape_text
 from .journal import Journal
 from .pipeline import Pipeline
 from .plots import Figure, Plot, check_plot, figure
@@ -45,6 +46,15 @@ _TABLE_NOT_DATA = "A table step changes how the table looks, not the data: see t
 def _copies(steps: list[TableStep]) -> list[TableStep]:
     """Copies of table steps (so one list's changes don't reach another's)."""
     return copy.deepcopy(steps)
+
+
+def _pii_name(column: str) -> str | None:
+    """The kind of personal data a column's name says it holds (see pii_name_kind), with pay
+    as well."""
+    from .policy import PII_NAME_ENDINGS, pii_name_kind
+
+    pay = ["salary", "income", "wage", "wages", "compensation"]
+    return pii_name_kind(column, {**PII_NAME_ENDINGS, "salary": pay})
 
 
 def _enabled(transform_steps: list[TransformStep]) -> list[TransformStep]:
@@ -1201,16 +1211,19 @@ class Workspace:
         query: str | None = None,
         table: str | None = None,
         selector: int = 0,
+        union_by_name: bool = False,
     ) -> "Workspace":
         """Load data from a file, URL, database, or web page into a new sheet.
 
         Args:
-            source: Data source — file path, URL, or database connection string.
+            source: Data source — file path, glob, URL, or database connection string.
             name: Name for the sheet. Auto-derived from source if None.
             format: File format ("csv", "parquet", "json"). Auto-detected if None.
             query: SQL query (for database sources).
             table: Table name (for database sources).
             selector: Table index when source contains multiple tables (web pages).
+            union_by_name: For a glob or a folder, read files with different columns,
+                matching them by name (see `sources.union_by_name`).
 
         Returns:
             self (for method chaining).
@@ -1226,10 +1239,18 @@ class Workspace:
         source_str = str(source)
         source_type = detect_source_type(source_str)
         globbed = GLOB_CHARS & set(source_str) and not Path(source_str).exists()
+        globbed = globbed or Path(source_str).is_dir()
 
         if (source_type == "file" and globbed) or is_database(source_str):
             # (As `read` and the CLI open them: files as one table, a database by a table)
-            self._load_opened(source_str, name=name, format=format, table=table, query=query)
+            self._load_opened(
+                source_str,
+                name=name,
+                format=format,
+                table=table,
+                query=query,
+                union_by_name=union_by_name,
+            )
         elif source_type == "file":
             # Preserve original file-loading path for local files
             path = Path(source_str)
@@ -1296,6 +1317,7 @@ class Workspace:
         format: str | None,
         table: str | None,
         query: str | None,
+        union_by_name: bool = False,
     ) -> None:
         """`load` a glob, or a database's table (or query), into memory, as a new sheet."""
         from dataclasses import replace
@@ -1303,7 +1325,14 @@ class Workspace:
         from .sources import open_sources
 
         # (Lazily at first, so a database's tables aren't read just to count them)
-        opened = open_sources(target, format=format, lazy=True, table=table, query=query)
+        opened = open_sources(
+            target,
+            format=format,
+            lazy=True,
+            table=table,
+            query=query,
+            union_by_name=union_by_name,
+        )
         if len(opened) > 1:
             opened[0].database.close()
             listed = ", ".join(o.name for o in opened)
@@ -1329,6 +1358,7 @@ class Workspace:
         stdin: Any = None,
         table: str | None = None,
         query: str | None = None,
+        union_by_name: bool = False,
     ) -> "Workspace":
         """Open a file, glob, directory, remote URL, database, or stdin ("-") as new sheets.
 
@@ -1344,12 +1374,21 @@ class Workspace:
             stdin: Binary stream to read when `target` is "-".
             table: For a database, open only this table or view.
             query: For a database, open the rows of this SELECT (in its own SQL) instead.
+            union_by_name: For a glob or a folder, read files with different columns,
+                matching them by name (see `sources.union_by_name`).
 
         Returns:
             self (for method chaining).
         """
         self.read_sheets(
-            target, name=name, format=format, lazy=lazy, stdin=stdin, table=table, query=query
+            target,
+            name=name,
+            format=format,
+            lazy=lazy,
+            stdin=stdin,
+            table=table,
+            query=query,
+            union_by_name=union_by_name,
         )
         return self
 
@@ -1364,6 +1403,7 @@ class Workspace:
         table: str | None = None,
         query: str | None = None,
         on_skip: Callable[[str, Exception], None] | None = None,
+        union_by_name: bool = False,
     ) -> list[str]:
         """Open `target` (as `read()` does) and return the new sheets' names.
 
@@ -1381,6 +1421,7 @@ class Workspace:
             table=table,
             query=query,
             on_skip=on_skip,
+            union_by_name=union_by_name,
         )
         return self.add_sheets(opened, name)
 
@@ -2014,35 +2055,18 @@ class Workspace:
         Raises:
             ValueError: If no sheet is active or no data loaded.
         """
-        import re
-
-        from sweet.core.policy import PII_NAME_ENDINGS, pii_name_kind
+        from sweet.core.policy import PII_VALUE_PATTERNS as value_patterns
 
         sheet = self._require_active_sheet()
 
         if sheet.df is None:
             raise ValueError("No data loaded in active sheet")
 
-        # Name-based (from the name's words: see pii_name_kind), with pay as well
-        endings = {
-            **PII_NAME_ENDINGS,
-            "salary": ["salary", "income", "wage", "wages", "compensation"],
-        }
-
-        # Value-based patterns (ordered: more specific first)
-        value_patterns: dict[str, re.Pattern[str]] = {
-            "ssn": re.compile(r"^\d{3}-\d{2}-\d{4}$"),
-            "credit_card": re.compile(r"^\d{4}[\s-]?\d{4}[\s-]?\d{4}[\s-]?\d{4}$"),
-            "email": re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$"),
-            "ip_address": re.compile(r"^\d{1,3}\.\d{1,3}\.\d{1,3}\.\d{1,3}$"),
-            "phone": re.compile(r"^[\+]?[(]?\d{1,4}[)]?[\s-]?\d{2,4}[\s-]?\d{3,4}[\s-]?\d{0,4}$"),
-        }
-
         pii_columns: list[dict[str, Any]] = []
 
         for col_name in sheet.df.columns:
             # Check column name
-            name_match = pii_name_kind(col_name, endings)
+            name_match = _pii_name(col_name)
 
             # Check values for string columns
             value_match = None
@@ -2591,6 +2615,8 @@ class Workspace:
 
         suggestions: list[dict[str, Any]] = []
 
+        from sweet.core.policy import PII_VALUE_PATTERNS
+
         # Patterns for semantic type detection
         patterns = {
             "email": re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$"),
@@ -2602,7 +2628,7 @@ class Workspace:
             "integer": re.compile(r"^-?\d+$"),
             "float": re.compile(r"^-?\d+\.\d+$"),
             "boolean": re.compile(r"^(true|false|yes|no|1|0)$", re.IGNORECASE),
-            "phone": re.compile(r"^[\+]?[\d\s\-\(\)]{7,15}$"),
+            "phone": PII_VALUE_PATTERNS["phone"],
             "uuid": re.compile(
                 r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
             ),
@@ -2610,11 +2636,6 @@ class Workspace:
 
         # PII-indicating patterns
         pii_patterns = {"email", "phone", "ipv4"}
-        pii_column_names = re.compile(
-            r"(ssn|social.?security|passport|credit.?card|phone|email|address|"
-            r"zip.?code|postal|birth.?date|dob|salary|income)",
-            re.IGNORECASE,
-        )
 
         for col_name in sheet.df.columns:
             dtype = sheet.df[col_name].dtype
@@ -2627,8 +2648,8 @@ class Workspace:
                 "pii": False,
             }
 
-            # Check column name for PII indicators
-            if pii_column_names.search(col_name):
+            # Check column name for PII indicators (its words, as detect_pii does)
+            if _pii_name(col_name):
                 col_suggestion["pii"] = True
 
             # Only analyze string columns for type suggestions
@@ -2777,7 +2798,7 @@ class Workspace:
         parts: list[str] = []
 
         # Opening summary
-        parts.append(f"Dataset '{sheet.name}': {n_rows:,} rows × {n_cols} columns.")
+        parts.append(f"Dataset '{sheet.name}': {shape_text(n_rows, n_cols)}.")
 
         # Column type breakdown
         type_counts: dict[str, int] = {}

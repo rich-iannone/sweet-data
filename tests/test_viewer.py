@@ -20,6 +20,7 @@ from sweet.ui.viewer.data_view import (
     share,
     short_type,
 )
+from sweet.ui.viewer.footer import Footer
 from sweet.ui.viewer.panels import ConfirmScreen, KeyMenu, OverviewScreen, PromptScreen
 
 SIZE = (120, 32)
@@ -137,12 +138,22 @@ async def test_filter_and_exclude_value(trips):
         await settle(pilot)
         assert app.view.known_row_count == 1667
         assert app.screen_state()["steps"] == ["filter vendor = 'CMT'"]
+        assert toasts(app, "filter vendor = 'CMT' · u undoes it")
         await pilot.press("u")
         await settle(pilot)
         assert app.view.known_row_count == N
         await pilot.press("exclamation_mark")
         await settle(pilot)
         assert app.view.known_row_count == N - 1667  # Nulls are kept
+
+
+async def test_the_footer_shows_undo(trips):
+    """In a terminal 100 columns wide (it was cut off below 190)."""
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=(100, 32)) as pilot:
+        await settle(pilot)
+        shown = [key.key for key in app.query_one(Footer).children if key.display]
+        assert shown[:5] == ["enter", "slash", "s", "f", "u"]
 
 
 async def test_edit_cell_in_sorted_view(trips):

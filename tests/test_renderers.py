@@ -2,6 +2,9 @@
 a file. A PNG or PDF is drawn in Chrome (with nokap): those tests are skipped where there's
 no Chrome or Chromium."""
 
+import io
+import os
+
 import polars as pl
 import pytest
 from click.testing import CliRunner
@@ -113,6 +116,37 @@ def test_a_browser_problem_is_a_render_error(tmp_path, monkeypatch):
     monkeypatch.setattr(t, "gtsave", gtsave)
     with pytest.raises(RenderError, match="The browser couldn't draw the table: it didn't"):
         save_table(t, tmp_path / "t.png")
+
+
+def test_the_browser_draws_text_in_gray(monkeypatch):
+    """Its switch is added to any you give nokap, once, and the browser starts again with it."""
+    import nokap
+
+    closed = []
+    monkeypatch.setattr(nokap, "close", lambda: closed.append(True))
+    monkeypatch.setenv("NOKAP_CHROME_ARGS", "--lang=fr")
+    for _ in range(2):
+        monkeypatch.setattr(renderers, "_gray", False)
+        with renderers._browser():
+            pass
+    assert os.environ["NOKAP_CHROME_ARGS"] == "--lang=fr --disable-lcd-text" and closed == [True]
+
+
+@needs_chrome
+def test_a_pngs_text_is_gray():
+    """Chrome on Linux drew text's edges in red and blue (CI found them in a plot's PNG), for
+    an LCD's pixels, and they show when the image is scaled or seen on another screen."""
+    from PIL import Image
+
+    svg = (
+        '<svg xmlns="http://www.w3.org/2000/svg" width="240" height="60">'
+        '<text x="10" y="40" font-size="28" fill="#000000">Sweet Data 1.0</text></svg>'
+    )
+    rgb = Image.open(io.BytesIO(renderers.svg_png(svg))).convert("RGB").tobytes()
+    pixels = [tuple(rgb[i : i + 3]) for i in range(0, len(rgb), 3)]
+    assert any(max(p) < 100 for p in pixels)  # (The text is there)
+    tinted = [p for p in pixels if max(p) - min(p) > 24]
+    assert tinted == [], f"{len(tinted)} of the text's pixels are in color: {tinted[:5]}"
 
 
 def test_png_size_needs_a_png():
