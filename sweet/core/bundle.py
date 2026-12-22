@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import os
+import secrets
 import stat
 import zipfile
 from collections import Counter
@@ -20,7 +21,6 @@ from contextlib import contextmanager
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
-from tempfile import NamedTemporaryFile
 from typing import Any
 
 import polars as pl
@@ -28,7 +28,7 @@ import polars as pl
 BUNDLE_VERSION = 1
 BUNDLE_EXTENSION = ".sweet"
 _REQUIRED_METADATA = {"manifest.json", "transforms.json"}
-_OPTIONAL_METADATA = {"journal.json", "tables.json"}
+_OPTIONAL_METADATA = {"journal.json", "tables.json", "plots.json"}
 
 
 @contextmanager
@@ -49,11 +49,18 @@ def _new_archive(path: Path) -> Iterator[zipfile.ZipFile]:
         previous_mode = stat.S_IMODE(mode)
     # The same directory keeps replacement on one filesystem. Close both the
     # archive (so its directory is written) and the file before replacing on Windows.
-    tmp = NamedTemporaryFile(dir=target.parent, suffix=".tmp", delete=False)
-    pending = Path(tmp.name)
+    # The name is hidden and says whose it is, in case a save is killed outright, and the
+    # mode is 0o666 less the umask, as a new file's is (mkstemp's would be 0o600).
+    pending = target.with_name(f".{target.name}.{secrets.token_hex(4)}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    tmp = os.fdopen(os.open(pending, flags, 0o666), "wb")
     try:
-        with tmp, zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as archive:
-            yield archive
+        with tmp:
+            with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as archive:
+                yield archive
+            # On disk before the rename, so a power cut can't publish an empty file
+            tmp.flush()
+            os.fsync(tmp.fileno())
         if previous_mode is not None and os.name != "nt":
             pending.chmod(previous_mode)
         pending.replace(target)
@@ -64,8 +71,9 @@ def _new_archive(path: Path) -> Iterator[zipfile.ZipFile]:
 def _sheet_inventory(archive: zipfile.ZipFile) -> tuple[dict[str, Any], dict[str, zipfile.ZipInfo]]:
     """Match the declared sheets to ZIP entries without reading any Parquet data."""
     counts = Counter(archive.namelist())
-    for name in sorted(_REQUIRED_METADATA - counts.keys()):
-        raise ValueError(f"Invalid .sweet bundle: missing {name}")
+    missing = sorted(_REQUIRED_METADATA - counts.keys())
+    if missing:
+        raise ValueError(f"Invalid .sweet bundle: missing {', '.join(missing)}")
     for name in sorted(_REQUIRED_METADATA | _OPTIONAL_METADATA):
         if counts[name] > 1:
             raise ValueError(f"Invalid .sweet bundle: duplicate metadata entry {name}")
