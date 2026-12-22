@@ -1035,6 +1035,7 @@ class ViewerApp(App):
             return
         if self.apply_step(step):
             self.grid.move_cursor(row=0)
+            self.notify(f"[b]{escape(self.view.sheet)}[/b]: {escape(step.label)} · u undoes it")
 
     def on_inspector_filter_requested(self, event: Inspector.FilterRequested) -> None:
         self._filter_on(event.column, event.value)
