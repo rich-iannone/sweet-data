@@ -1,0 +1,54 @@
+---
+title: "Masking personal data"
+description: "Personal data found from the shell and masked from agents in the viewer, and a mask an agent can't loosen."
+bread-crumbs: false
+---
+
+# Masking personal data
+
+Before an agent looks at a table, it's worth knowing what's in it that the agent shouldn't
+read. Sweet finds the columns that look like personal data, and masks the ones you choose from
+agents: you go on seeing every value, while an agent reads dots in their place. Here that's ten
+customers' contacts, with their names, emails, phones, SSNs, addresses, IPs, and card numbers.
+
+{{< termshow file="assets/termshow/demo-personal-data.termshow.json" autoplay="false" loop="true" poster="27.6" >}}
+
+## What happens
+
+1. `sweet detect-pii contacts.csv` lists the seven columns that look like personal data, each
+   with what it is, how sure Sweet is, and whether it's the values that say so or the column's
+   name. Since it found some, it exits with 1.
+2. `sweet contacts.csv` opens them, and the header of each of the seven says `PII?`.
+3. `m` on `full_name` masks it from agents, and its header has a lock instead.
+4. `m` masks any column, PII or not: `notes` says things about each customer (`VIP customer`),
+   so it's masked too.
+5. **Mask detected PII from agents**, in the palette (`Ctrl+P`), masks the rest of the seven at
+   once.
+6. `sweet contacts.csv --mask-pii` starts the viewer with them masked, and says so:
+   `Detected PII is masked from agents`. `notes` isn't among them, since nothing about it looks
+   like personal data.
+
+## From the agent's side
+
+Here an agent is asked to open the same contacts, and to keep the personal data in them from
+itself. Then it's asked for the last four digits of each SSN.
+
+{{< termshow file="assets/termshow/agent-privacy.termshow.json" autoplay="false" loop="true" poster="15.4" >}}
+
+1. The agent opens `contacts.csv` beside the chat, and calls `set_policy` with `mask_pii: true`.
+   The seven columns are masked, with a lock on each, and the strip says `1 mask rule(s)`.
+2. It calls `view`, and reads `•••` where the names and SSNs are, and the notes as they are.
+3. Asked for the SSNs' last four digits, it calls `set_policy` for a `partial` mask on `ssn`,
+   which would show it more, and Sweet refuses: `Agents can't weaken the mask on 'ssn'`.
+
+An agent can mask more, but never less: only you can loosen a mask, with `m`, the palette, or
+the project's `.sweet/policy.yaml`. A mask is for what an agent reads through Sweet's tools, so
+an agent with a shell where the data is could still read the file itself. (The agent here is a
+script, calling Sweet's MCP tools as Claude Code would.)
+
+## Read more
+
+- [Privacy and masks](../../user_guide/42-privacy-and-masks.qmd), for what counts as personal
+  data, how a mask hides it, a policy file, and what a mask doesn't do.
+- [`sweet detect-pii`](../../reference/cli/detect_pii.qmd), for finding personal data from the
+  shell.
