@@ -1,0 +1,40 @@
+---
+title: "Looking around"
+description: "400 support tickets: moving, finding, sorting, the inspector, and the overview."
+bread-crumbs: false
+---
+
+# Looking around
+
+A table you haven't seen before is a lot of rows to take in. This one has 400 support tickets,
+each with the day it was opened, its kind, its priority, the team that took it, and the hours it
+took to close (empty while it's still open). Sweet's keys for getting around it are the ones
+you'd guess, and a few more say what's in a column without your scrolling through it.
+
+{{< termshow file="assets/termshow/demo-looking-around.termshow.json" autoplay="false" loop="true" poster="29.6" >}}
+
+## What happens
+
+1. The arrows and `Page Down` move as they do anywhere. `Ctrl+G` goes to a row by its number,
+   here row 300, and `g` goes back to the first.
+2. `/` finds text in every column as you type it, here `refund`, and counts the matches (55 of
+   them). `↓` goes to the next one, `↑` to the one before, and `Esc` closes the search.
+3. `S` sorts by the column under the cursor, largest first (`s` sorts smallest first), and `c`
+   clears the sort.
+4. `i` opens the inspector on the column under the cursor: its type, how many are empty, and how
+   many are distinct. For the hours, a number, it adds the range, the mean, the quartiles, and a
+   histogram. It follows the cursor, so two columns over, on the teams, it lists the most common
+   values, and `Enter` on one filters to it.
+5. `o` opens the overview, with every column summarized at once.
+
+A sort, like a search, only changes how you see the table: the file is as it was. Changes are
+steps, which the next demos make.
+
+## Read more
+
+- [Moving around](../../user_guide/12-moving-around.qmd), for every key that moves, and the
+  palette.
+- [Find and replace](../../user_guide/24-find-and-replace.qmd), for searching in a column or all
+  of them, and replacing.
+- [Inspector and overview](../../user_guide/13-inspector-and-overview.qmd), for what they show,
+  and the HTML view.
