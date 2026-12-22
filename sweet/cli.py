@@ -748,8 +748,9 @@ def peek_cmd(
 
     The output stays under --budget tokens (about four bytes each), for an agent
     reading it: with too many rows for that, fewer show, then fewer columns. With
-    --json, it gives each column's type, nulls, distinct values (about), range,
-    and sparkline, and the first rows (as many as the budget allows).
+    --json, it gives each column's type, nulls, distinct values (estimated past a
+    million rows), range, and sparkline, and the first rows (as many as the budget
+    allows).
 
     \b
     Examples:
@@ -807,7 +808,8 @@ def peek_cmd(
                     "name": name,
                     "type": str(dtype),
                     "nulls": stats[name].null_count,
-                    "approx_distinct": stats[name].n_unique,
+                    "distinct": stats[name].n_unique,
+                    "distinct_exact": stats[name].distinct_exact,
                     "min": stats[name].min,
                     "max": stats[name].max,
                     "sparkline": stats[name].sparkline(SPARK_WIDTH),
@@ -1284,26 +1286,6 @@ def describe(file: str, table: str | None, width: int | None, union_by_name: boo
 
 @main.command()
 @click.argument("file", type=click.Path(exists=True))
-@json_option()
-def codegen(file: str, as_json: bool):
-    """Generate Polars Python code from a data file's inferred operations.
-
-    This is primarily useful after an interactive session — shows the
-    reproducible code for all transforms applied.
-    """
-    from .core.workspace import Workspace
-
-    ws = Workspace()
-    ws.load(file)
-    code = ws.generate_code()
-    if as_json:
-        print_json({"code": code})
-    else:
-        click.echo(code)
-
-
-@main.command()
-@click.argument("file", type=click.Path(exists=True))
 @click.option(
     "--format",
     "-f",
@@ -1314,7 +1296,10 @@ def codegen(file: str, as_json: bool):
 )
 @click.option("--output", "-o", type=str, default=None, help="Output file path for the pipeline.")
 @click.option("--name", "-n", type=str, default=None, help="Pipeline/model name.")
-@click.option("--steps", "-s", multiple=True, help="Steps to run before generating (repeatable).")
+@click.option(
+    "--steps", "-s", multiple=True,
+    help="An agent step to run first, by name, as `sweet run FILE STEPS` takes them (repeatable)",
+)
 @click.option("--recipe", "-r", type=str, default=None, help="Recipe to run before generating.")
 @json_option()
 def generate(
@@ -1323,8 +1308,10 @@ def generate(
 ):  # fmt: skip
     """Generate production-ready pipeline code from data transforms.
 
-    Optionally run a recipe or steps first, then export the transform
-    history as a standalone script.
+    Optionally run a recipe or agent steps (detect_and_cast_types,
+    trim_whitespace, ...) first, then export the transform history as a
+    standalone script. For steps written as lines, as `sweet do` takes
+    them, `sweet codegen` prints their code.
 
     \b
     Examples:
@@ -1340,16 +1327,24 @@ def generate(
     ws.load(file)
 
     # Run transforms if requested
+    result = None
     if recipe:
         registry = RecipeRegistry()
         r = registry.get(recipe)
         if r is None:
             raise Failed(f"Unknown recipe: '{recipe}'")
         agent = DataAgent(workspace=ws, validate_between_steps=False)
-        agent.run_recipe(r)
+        result = agent.run_recipe(r)
     elif steps:
         agent = DataAgent(workspace=ws, validate_between_steps=False)
-        agent.run_steps(list(steps))
+        result = agent.run_steps(list(steps))
+    if result is not None and not result.success:
+        # (A step it doesn't know, or one that failed, isn't left out of the code unsaid)
+        failed = [s for s in result.steps if s.status.value in ("failed", "rolled_back")]
+        said = [(s.error or s.message or "failed").strip() for s in failed]
+        said = [e if s.step_name in e else f"{s.step_name}: {e}" for s, e in zip(failed, said)]
+        hint = " (`sweet codegen FILE STEPS` takes steps written as lines, as `sweet do` does)"
+        raise Failed("; ".join(said) + hint * bool(steps))
 
     code = ws.generate_pipeline(format=fmt, source=file, output=output, name=name)
     if as_json:
@@ -2142,20 +2137,7 @@ def do_cmd(
     ws = Workspace()
     text = warning = None
     try:
-        stdin = sys.stdin.buffer if target == "-" else None
-        sheets = ws.read_sheets(
-            target,
-            format=input_format,
-            lazy=lazy,
-            table=table,
-            stdin=stdin,
-            union_by_name=union_by_name,
-        )
-        # (A workbook is read at its first worksheet, the sheet that's active)
-        if len(sheets) > 1 and ws._sources[sheets[0]].get("format") != "excel":
-            raise click.UsageError(
-                f"{target} has {len(sheets)} tables ({', '.join(sheets)}): pass --table"
-            )
+        _read_one(ws, target, input_format, table, union_by_name, lazy=lazy)
         ws.do("\n".join(steps))
         table_steps = ws.table_steps()
         saves_table = _saves_table(output_path, output_format, table_steps)
@@ -2195,6 +2177,21 @@ def do_cmd(
             f"  ✓ Pipeline saved: {save_path} (replay it with `sweet run {save_path}`)", err=aside
         )
     _say_output(output_path, saves_table, text, first, show, rows)
+
+
+def _read_one(
+    ws, target: str, fmt: str | None, table: str | None, union_by_name: bool, *, lazy=None
+) -> None:
+    """Read `target` (or stdin, for -) into `ws`: one table of it, for steps to run on."""
+    stdin = sys.stdin.buffer if target == "-" else None
+    sheets = ws.read_sheets(
+        target, format=fmt, lazy=lazy, table=table, stdin=stdin, union_by_name=union_by_name
+    )
+    # (A workbook is read at its first worksheet, the sheet that's active)
+    if len(sheets) > 1 and ws._sources[sheets[0]].get("format") != "excel":
+        raise click.UsageError(
+            f"{target} has {len(sheets)} tables ({', '.join(sheets)}): pass --table"
+        )
 
 
 class _Targets(click.Choice):
@@ -2245,27 +2242,13 @@ def compile_pipeline_cmd(
         sweet compile report.sweet.yaml --to r --save-as table.docx -o report.R
         sweet compile clean.sweet.yaml --to dbt -o models/clean_orders.sql
     """
-    from .core.pipeline import EXPORTERS, TARGETS, Pipeline
-    from .core.steps import NotExportable
+    from .core.pipeline import Pipeline
     from .core.table_steps import r_save, r_untranslated
 
     if save_as and target not in ("polars", "python", "r"):
         raise click.UsageError("--save-as is for --to polars, python, or r")
     pipeline = Pipeline.load(pipeline_file)
-    try:
-        if target in TARGETS:
-            code = {
-                "polars": lambda: pipeline.to_polars_script(output=save_as),
-                "python": lambda: pipeline.to_python_script(output=save_as),
-                "r": lambda: pipeline.to_r_script(output=save_as),
-                "sql": pipeline.to_sql,
-                "dbt": lambda: pipeline.to_dbt(source_name=source_name),
-                "marimo": pipeline.to_marimo,
-            }[target]()
-        else:
-            code = _plugin_export(target, EXPORTERS.get(target), pipeline)
-    except NotExportable as e:
-        raise Failed(str(e)) from e
+    code = _compiled(pipeline, target, save_as=save_as, source_name=source_name)
     untranslated = [s.label for s in r_untranslated(pipeline.table)] if target == "r" else []
     if untranslated and not as_json:
         click.echo(
@@ -2297,6 +2280,26 @@ def compile_pipeline_cmd(
         click.echo(code, nl=not code.endswith("\n"))
 
 
+def _compiled(pipeline, target: str, *, save_as: str | None = None, source_name: str = "raw") -> str:
+    """A pipeline's code for `sweet compile --to` `target`."""
+    from .core.pipeline import EXPORTERS, TARGETS
+    from .core.steps import NotExportable
+
+    try:
+        if target in TARGETS:
+            return {
+                "polars": lambda: pipeline.to_polars_script(output=save_as),
+                "python": lambda: pipeline.to_python_script(output=save_as),
+                "r": lambda: pipeline.to_r_script(output=save_as),
+                "sql": pipeline.to_sql,
+                "dbt": lambda: pipeline.to_dbt(source_name=source_name),
+                "marimo": pipeline.to_marimo,
+            }[target]()
+        return _plugin_export(target, EXPORTERS.get(target), pipeline)
+    except NotExportable as e:
+        raise Failed(str(e)) from e
+
+
 def _plugin_export(target: str, exporter, pipeline) -> str:
     """The pipeline as a plugin's target writes it (a plugin's bug said as Sweet's errors
     are, naming the plugin)."""
@@ -2314,6 +2317,57 @@ def _plugin_export(target: str, exporter, pipeline) -> str:
     if not isinstance(code, str):
         raise Failed(f"{what} gave a {type(code).__name__}, not text")
     return code
+
+
+@main.command()
+@click.argument("target")
+@click.argument("steps", nargs=-1)
+@click.option(
+    "--to", "to", type=_Targets(), default="polars",
+    help="The code to write, as `sweet compile --to` does (by default, a Polars script)",
+)  # fmt: skip
+@click.option("--table", help="For a database (or a workbook, or a bundle), read this table")
+@click.option("--format", "input_format", help="The input's format (detected by default)")
+@union_option
+@json_option()
+def codegen(
+    target: str,
+    steps: tuple[str, ...],
+    to: str,
+    table: str | None,
+    input_format: str | None,
+    union_by_name: bool,
+    as_json: bool,
+):
+    """Print the code that reads a file, URL, or database, and runs steps on it.
+
+    The steps are written as lines, as `sweet do` takes them; without any, the
+    code reads the data, as Sweet does. It's a Polars script, or what --to says.
+    To keep the steps, `sweet do --save` saves them as a pipeline, which `sweet
+    run` replays and `sweet compile` writes as code.
+
+    \b
+    Examples:
+        sweet codegen orders.csv
+        sweet codegen orders.csv "filter revenue > 0" "sort revenue desc"
+        sweet codegen orders.csv "aggregate by region: revenue = sum(revenue)" --to sql
+        sweet codegen shop.duckdb --table orders "dedupe on order_id"
+    """
+    from .core.steps import StepError
+    from .core.workspace import Workspace
+
+    ws = Workspace()
+    try:
+        _read_one(ws, target, input_format, table, union_by_name, lazy=True)
+        if steps:
+            ws.do("\n".join(steps))
+    except (StepError, ValueError, FileNotFoundError) as e:
+        raise Failed(str(e)) from e
+    code = _compiled(ws.pipeline(), to)
+    if as_json:
+        print_json({"to": to, "steps": len(ws.pipeline().active_steps), "code": code})
+    else:
+        click.echo(code, nl=not code.endswith("\n"))
 
 
 # =============================================================================
