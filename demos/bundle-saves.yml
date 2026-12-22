@@ -1,0 +1,108 @@
+title: "PR #57: a failed save keeps the last good bundle, and an incomplete one is refused"
+summary: >
+  A `.sweet` bundle used to be written in place, so a save that failed partway through
+  (data Parquet can't store, a full disk, an interrupted write) had already replaced the
+  last good bundle with a partial one, and `sweet open` restored what was left without a
+  word. Now a save writes a temporary file beside the bundle and moves it over the old one
+  only once it's complete, and opening or inspecting a bundle checks that every sheet its
+  manifest lists has its data (and that nothing is listed twice). The follow-up changes
+  aren't on screen: the new file gets the usual mode (0o666 less the umask, as a file
+  written in place did, where a temporary file's was 0o600), the temporary file's name is
+  hidden and says whose it is, it's synced to disk before the move, and plots.json counts
+  as metadata. Both scenes were recorded live in a scratch Rex session, with a scripted
+  agent running `sweet` commands.
+base: main
+data: bundle_data.py
+
+scenes:
+  - id: failed-save
+    title: This week's export fails to save over last week's bundle
+    note: >
+      The agent shares last week's orders as weekly.sweet, then saves this week's over it.
+      This week's export (NDJSON) has a `meta` object that's empty in every row, which
+      Parquet can't store, so that save fails.
+    rex: true
+    compare: true
+    files: [orders_w50.csv, orders_w51.ndjson]
+    panes: [[112, 34]]
+    chat:
+      - say: >-
+          Share orders_w50.csv as weekly.sweet, then save this week's orders_w51.ndjson over
+          it, and tell me what weekly.sweet holds.
+      - bash: sweet share orders_w50.csv weekly.sweet -d "Week 50 orders"
+        lines: 2
+        pause: 1
+      - bash: sweet share orders_w51.ndjson weekly.sweet -d "Week 51 orders"
+        lines: 2
+        pause: 2
+      - bash: sweet open weekly.sweet --info
+        lines: 6
+        pause: 2
+      - bash: sweet open weekly.sweet
+        lines: 3
+        pause: 2
+      - reply: >-
+          The second save failed: this week's export has a `meta` field that's an empty
+          object in every row, and Parquet can't store that. Drop or fill `meta` and share it
+          again.
+        pause: 3
+    steps:
+      - turn: 3
+        settle: 1
+        caption: >
+          Parquet can't store a struct with no fields, so the second save fails partway
+          through, before and after. What it leaves at weekly.sweet is what changed
+        highlight:
+          - match: "Exit code 2"
+          - match: "Unable to write struct type with no child field to Parquet"
+      - turn: 4
+        settle: 1
+        caption: >
+          weekly.sweet is still last week's bundle: Week 50 orders, six rows. Before, the
+          failed save had already written over it in place, so it says Week 51 and lists a
+          sheet it has no data for
+        highlight:
+          - match: "(?<!\\| )Description: Week 5\\d orders"
+          - match: "• orders_w5\\d \\(\\d×\\d, 0 transforms\\)"
+      - turn: 5
+        settle: 1
+        caption: >
+          Opening it restores last week's sheet. Before, it "restored" no sheets at all and
+          exited 0, so nothing said last week's bundle was gone
+        highlight:
+          - match: "Sheets: (?:orders_w50|(?=\\s*$))"
+          - match: "Active: (?:orders_w50|None)"
+      - turn: 6
+        settle: 2
+        hold: 3
+        still: false
+
+  - id: incomplete-bundle
+    title: A bundle missing a sheet's data is refused, not opened short
+    note: >
+      handoff.sweet is what a failed save left behind before this change: its manifest lists
+      orders and receipts, but the save stopped before receipts' data was written.
+    rex: true
+    compare: true
+    files: [handoff.sweet]
+    panes: [[112, 30]]
+    chat:
+      - say: handoff.sweet came from a colleague. What's in it? Then open it.
+      - bash: sweet open handoff.sweet --info
+        lines: 7
+        pause: 2
+      - bash: sweet open handoff.sweet
+        lines: 3
+        pause: 3
+    steps:
+      - turn: 3
+        settle: 1
+        caption: >
+          `--info` and `open` both check that each sheet the manifest lists has its data, and
+          name the one that doesn't (exit 2). Before, `--info` listed receipts as 4×3, and
+          `open` restored orders alone without mentioning receipts
+        highlight:
+          - match: "Invalid \\.sweet bundle: missing data for sheet 'receipts'"
+          - match: "• receipts \\(4×3, 0 transforms\\)"
+          - match: "Sheets: orders\\b"
+        hold: 4

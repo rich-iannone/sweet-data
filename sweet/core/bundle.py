@@ -12,7 +12,13 @@ A .sweet bundle is a ZIP archive containing:
 from __future__ import annotations
 
 import json
+import os
+import secrets
+import stat
 import zipfile
+from collections import Counter
+from collections.abc import Iterator
+from contextlib import contextmanager
 from datetime import datetime, timezone
 from io import BytesIO
 from pathlib import Path
@@ -22,6 +28,83 @@ import polars as pl
 
 BUNDLE_VERSION = 1
 BUNDLE_EXTENSION = ".sweet"
+_REQUIRED_METADATA = {"manifest.json", "transforms.json"}
+_OPTIONAL_METADATA = {"journal.json", "tables.json", "plots.json"}
+
+
+@contextmanager
+def _new_archive(path: Path) -> Iterator[zipfile.ZipFile]:
+    """Publish a complete ZIP, leaving any previous save in place on failure."""
+    # Follow existing symlinks as writing to the destination directly would.
+    target = path.resolve() if path.is_symlink() else path
+    try:
+        mode = target.stat().st_mode
+    except FileNotFoundError:
+        previous_mode = None
+    else:
+        if not stat.S_ISREG(mode):
+            raise OSError(f"Bundle destination is not a regular file: {path}")
+        # Directory write permission alone can allow replacing a read-only file
+        # on POSIX. Preserve the write check without truncating the old archive.
+        os.close(os.open(target, os.O_WRONLY))
+        previous_mode = stat.S_IMODE(mode)
+    # The same directory keeps replacement on one filesystem. Close both the
+    # archive (so its directory is written) and the file before replacing on Windows.
+    # The name is hidden and says whose it is, in case a save is killed outright, and the
+    # mode is 0o666 less the umask, as a new file's is (mkstemp's would be 0o600).
+    pending = target.with_name(f".{target.name}.{secrets.token_hex(4)}.tmp")
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | getattr(os, "O_BINARY", 0)
+    tmp = os.fdopen(os.open(pending, flags, 0o666), "wb")
+    try:
+        with tmp:
+            with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as archive:
+                yield archive
+            # On disk before the rename, so a power cut can't publish an empty file
+            tmp.flush()
+            os.fsync(tmp.fileno())
+        if previous_mode is not None and os.name != "nt":
+            pending.chmod(previous_mode)
+        pending.replace(target)
+    finally:
+        pending.unlink(missing_ok=True)
+
+
+def _sheet_inventory(archive: zipfile.ZipFile) -> tuple[dict[str, Any], dict[str, zipfile.ZipInfo]]:
+    """Match the declared sheets to ZIP entries without reading any Parquet data."""
+    counts = Counter(archive.namelist())
+    missing = sorted(_REQUIRED_METADATA - counts.keys())
+    if missing:
+        raise ValueError(f"Invalid .sweet bundle: missing {', '.join(missing)}")
+    for name in sorted(_REQUIRED_METADATA | _OPTIONAL_METADATA):
+        if counts[name] > 1:
+            raise ValueError(f"Invalid .sweet bundle: duplicate metadata entry {name}")
+
+    manifest = json.loads(archive.read("manifest.json"))
+    if not isinstance(manifest, dict) or not isinstance(manifest.get("sheets"), list):
+        raise ValueError("Invalid .sweet bundle: expected a list of sheets in manifest.json")
+
+    entries = {}
+    for info in archive.infolist():
+        if info.filename.startswith("data/") and info.filename.endswith(".parquet"):
+            name = info.filename[len("data/") : -len(".parquet")]
+            if name in entries:
+                raise ValueError(f"Invalid .sweet bundle: duplicate data for sheet {name!r}")
+            entries[name] = info
+
+    ordered = {}
+    for sheet in manifest["sheets"]:
+        if not isinstance(sheet, dict) or not isinstance(sheet.get("name"), str):
+            raise ValueError("Invalid .sweet bundle: missing or invalid sheet name in manifest")
+        name = sheet["name"]
+        if name in ordered:
+            raise ValueError(f"Invalid .sweet bundle: duplicate sheet {name!r} in manifest")
+        if name not in entries:
+            raise ValueError(f"Invalid .sweet bundle: missing data for sheet {name!r}")
+        ordered[name] = entries[name]
+    extra = entries.keys() - ordered.keys()
+    if extra:
+        raise ValueError(f"Invalid .sweet bundle: undeclared sheet data: {sorted(extra)!r}")
+    return manifest, ordered
 
 
 def save_bundle(
@@ -125,7 +208,7 @@ def save_bundle(
             )
 
     # Write ZIP
-    with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as zf:
+    with _new_archive(path) as zf:
         zf.writestr("manifest.json", json.dumps(manifest, indent=2))
         zf.writestr("transforms.json", json.dumps(transforms, indent=2))
         zf.writestr("journal.json", json.dumps(journal_data, indent=2))
@@ -171,8 +254,7 @@ def load_bundle(path: str | Path) -> dict[str, Any]:
 
     try:
         with zipfile.ZipFile(path, "r") as zf:
-            # Read manifest
-            manifest = json.loads(zf.read("manifest.json"))
+            manifest, entries = _sheet_inventory(zf)
 
             # Read transforms
             transforms = json.loads(zf.read("transforms.json"))
@@ -189,13 +271,10 @@ def load_bundle(path: str | Path) -> dict[str, Any]:
             if "plots.json" in zf.namelist():
                 plots = json.loads(zf.read("plots.json"))
 
-            # Read data files
-            sheets: dict[str, pl.DataFrame] = {}
-            for entry in zf.namelist():
-                if entry.startswith("data/") and entry.endswith(".parquet"):
-                    sheet_name = entry.removeprefix("data/").removesuffix(".parquet")
-                    buf = BytesIO(zf.read(entry))
-                    sheets[sheet_name] = pl.read_parquet(buf)
+            sheets = {
+                name: pl.read_parquet(BytesIO(zf.read(entry)))
+                for name, entry in entries.items()
+            }
 
     except (zipfile.BadZipFile, KeyError) as e:
         raise ValueError(f"Invalid .sweet bundle: {e}") from e
@@ -227,15 +306,8 @@ def inspect_bundle(path: str | Path) -> dict[str, Any]:
 
     try:
         with zipfile.ZipFile(path, "r") as zf:
-            manifest = json.loads(zf.read("manifest.json"))
-
-            # Calculate data sizes
-            data_sizes: dict[str, int] = {}
-            for entry in zf.namelist():
-                if entry.startswith("data/") and entry.endswith(".parquet"):
-                    sheet_name = entry.removeprefix("data/").removesuffix(".parquet")
-                    info = zf.getinfo(entry)
-                    data_sizes[sheet_name] = info.file_size
+            manifest, entries = _sheet_inventory(zf)
+            data_sizes = {name: entry.file_size for name, entry in entries.items()}
 
     except (zipfile.BadZipFile, KeyError) as e:
         raise ValueError(f"Invalid .sweet bundle: {e}") from e
