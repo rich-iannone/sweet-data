@@ -460,7 +460,7 @@ def test_cli_run_replays_pipeline(saved_pipeline, tmp_path):
     out = tmp_path / "out.parquet"
     result = invoke("run", path, "-o", out)
     assert result.exit_code == 0, result.output
-    assert "4 step(s)" in result.output
+    assert "4 steps" in result.output
     assert_frame_equal(pl.read_parquet(out), expected)
 
 
@@ -483,7 +483,7 @@ def test_cli_run_replays_a_made_sheet(tmp_path):
     path = ws.pipeline().save(tmp_path / "sales.sweet.yaml")
     result = invoke("run", path)
     assert result.exit_code == 0, result.output
-    assert "1 step(s) on the data it holds: 2 rows × 2 cols" in result.output
+    assert "1 step on the data it holds: 2 rows × 2 columns" in result.output
     data = json.loads(invoke("run", path, "--format", "json").output)
     assert data["input"] is None and data["rows"] == 2 and data["schema_drift"] == []
     # It still replays on other data, as any pipeline does
@@ -543,7 +543,7 @@ def test_cli_diff(tmp_path):
     pl.DataFrame({"id": [2, 3, 4], "x": [2, 30, 4]}).write_parquet(b)
     text = CliRunner().invoke(main, ["diff", str(a), str(b), "-k", "id"])
     assert text.exit_code == 1  # Differences found
-    assert "+1 rows · −1 rows · 1 col changed (1 cell)" in text.output
+    assert "+1 row · −1 row · 1 col changed (1 cell)" in text.output
     data = json.loads(
         CliRunner().invoke(main, ["diff", str(a), str(b), "-k", "id", "--format", "json"]).output
     )
