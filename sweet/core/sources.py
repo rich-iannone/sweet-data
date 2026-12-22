@@ -276,7 +276,9 @@ def _open_database(
         if not tables:
             raise ValueError(f"{db.label} has no tables")
         if only and len(tables) > 1:
-            raise ManyTables(db.label, tables)
+            if db.default_table() is None:
+                raise ManyTables(db.label, tables)
+            tables = [db.default_table()]
     opened = []
     for name in tables:
         try:
@@ -287,7 +289,8 @@ def _open_database(
             on_skip(name, e)
             continue
         source = db.source(name, query=query)
-        opened.append(OpenedSource(frame, name or "query", source, database=db))
+        sheet = db.sheet_name(name) if name is not None else "query"
+        opened.append(OpenedSource(frame, sheet, source, database=db))
     if not opened:
         raise ValueError(f"None of the tables in {db.label} could be read")
     if not lazy:
