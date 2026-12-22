@@ -221,9 +221,9 @@ class TestUndoRedoFixes:
         assert len(ws.current_sheet.transform_steps) == 1
         assert len(ws.pipeline().steps) == 1
 
-    def test_undo_impute_and_augment(self, ws):
+    def test_undo_a_manual_edit(self, ws):
         before = ws.df
-        ws.augment("row_number")
+        ws.record_manual(ws.df.with_row_index("_row_number"), description="Add a column")
         assert ws.shape[1] == 4
         ws.undo()
         assert_frame_equal(ws.df, before)

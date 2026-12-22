@@ -1,17 +1,15 @@
 """Tests for Phase 3.5: Specialized Agents and Pipeline Orchestration."""
 
 import polars as pl
-import pytest
 
-from sweet.agents import (
+from sweet.core.workspace import Workspace
+from sweet_labs.pipeline import (
     ExportAgent,
     IngestionAgent,
     Pipeline,
-    PipelineResult,
     QualityAgent,
     TransformAgent,
 )
-from sweet.core.workspace import Workspace
 
 
 # =============================================================================
@@ -387,3 +385,13 @@ class TestPipeline:
         result = pipe.run()
 
         assert result.stages[0]["n_passed"] == 1  # Only ran validate
+
+
+def test_removing_duplicates_keeps_the_order():
+    """It used to reorder the rows it kept."""
+    from sweet_labs.pipeline import _step_remove_all_duplicates
+
+    ws = Workspace()
+    ws.load_df(pl.DataFrame({"id": [3, 1, 2, 1, 0] * 20}))
+    _step_remove_all_duplicates(ws)
+    assert ws.df["id"].to_list() == [3, 1, 2, 0]

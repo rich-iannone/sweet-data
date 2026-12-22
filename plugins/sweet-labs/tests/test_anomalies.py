@@ -1,11 +1,11 @@
-"""Tests for sweet.core.anomalies — Anomaly detection and explanation."""
+"""Tests for sweet_labs.anomalies — Anomaly detection and explanation."""
 
 from __future__ import annotations
 
 import polars as pl
-import pytest
 
-from sweet.core.anomalies import Anomaly, explain_anomalies
+import sweet_labs as labs
+from sweet_labs.anomalies import Anomaly, explain_anomalies
 
 
 # ---------------------------------------------------------------------------
@@ -291,7 +291,7 @@ class TestWorkspaceAnomalies:
             }),
             name="data",
         )
-        results = ws.explain_anomalies()
+        results = labs.explain_anomalies(ws)
         assert isinstance(results, list)
         assert any(r["column"] == "price" for r in results)
         for r in results:
@@ -309,7 +309,7 @@ class TestWorkspaceAnomalies:
             pl.DataFrame({"x": list(range(100))}),
             name="clean",
         )
-        results = ws.explain_anomalies(z_threshold=10.0)
+        results = labs.explain_anomalies(ws, z_threshold=10.0)
         outliers = [r for r in results if r["kind"] == "outlier"]
         assert len(outliers) == 0
 
@@ -322,6 +322,6 @@ class TestWorkspaceAnomalies:
             pl.DataFrame({"v": [10.0] * 50 + [30.0, 35.0, 40.0]}),
             name="test",
         )
-        results_low = ws.explain_anomalies(z_threshold=1.5)
-        results_high = ws.explain_anomalies(z_threshold=5.0)
+        results_low = labs.explain_anomalies(ws, z_threshold=1.5)
+        results_high = labs.explain_anomalies(ws, z_threshold=5.0)
         assert len(results_low) >= len(results_high)

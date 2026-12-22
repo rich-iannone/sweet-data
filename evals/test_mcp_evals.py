@@ -16,6 +16,9 @@ from pathlib import Path
 
 import pytest
 
+# (The legacy tools these drive are the sweet-labs plugin's now)
+pytest.importorskip("sweet_labs")
+
 from evals.conftest import (
     ASSISTANT_MODELS,
     SCENARIOS_DIR,

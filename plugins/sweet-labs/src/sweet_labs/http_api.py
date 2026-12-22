@@ -18,7 +18,9 @@ from starlette.requests import Request
 from starlette.responses import JSONResponse
 from starlette.routing import Route
 
-from .core.workspace import Workspace
+from sweet.core.workspace import Workspace
+
+from . import workspace as labs
 
 # ---------------------------------------------------------------------------
 # Workspace singleton
@@ -339,7 +341,7 @@ async def profile(request: Request) -> JSONResponse:
     """Profile the active sheet (deep statistical scan)."""
     ws = _get_workspace()
     try:
-        result = ws.scan()
+        result = labs.scan(ws)
         return JSONResponse(result)
     except Exception as e:
         return _error(f"{type(e).__name__}: {e}")
@@ -368,7 +370,8 @@ async def recipe_run(request: Request) -> JSONResponse:
         return _error("'recipe' is required")
 
     try:
-        result = ws.run_recipe(
+        result = labs.run_recipe(
+            ws,
             recipe_name,
             params=data.get("params"),
             stop_on_error=data.get("stop_on_error", True),
@@ -386,7 +389,7 @@ async def recipe_list(request: Request) -> JSONResponse:
     ws = _get_workspace()
     recipe_dir = request.query_params.get("recipe_dir")
     try:
-        result = ws.list_recipes(recipe_dir=recipe_dir)
+        result = labs.list_recipes(ws, recipe_dir=recipe_dir)
         return JSONResponse(result)
     except Exception as e:
         return _error(f"{type(e).__name__}: {e}")

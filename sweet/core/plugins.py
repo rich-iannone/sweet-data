@@ -60,6 +60,7 @@ WHAT = {
     "stream source": "stream sources",
     "renderer": "renderers",
     "table step type": "table steps",
+    "command": "commands",
 }
 
 _LOCK = threading.RLock()
@@ -561,7 +562,8 @@ def check(plugin: Plugin) -> Checkup:
     if not adds:
         found.problems.append(
             f"It adds nothing: importing {plugin.target} registered no step type, reader, "
-            "source, writer, exporter, panel, or stream source (with sweet.plugin's decorators)"
+            "source, writer, exporter, panel, stream source, or command (with sweet.plugin's "
+            "decorators)"
         )
     for kind in adds.get("steps", []):
         step_type = STEP_TYPES.get(kind)

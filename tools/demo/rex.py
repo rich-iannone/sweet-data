@@ -13,6 +13,9 @@ Scene keys, besides `id`, `title`, `note`, and `compare`:
     panes: [[cols, rows], ...]  each pane's size, left to right
     chat: [turns]               the agent's turns (see tools/demo/agent.py)
     server_env: {name: value}   changes to the agent's server's environment (null: unset)
+    server_args: [args]         more of `sweet mcp`'s arguments, for the agent's server
+    plugins: [folders]          plugins to install, as in other scenes, for the agent's
+                                server and shell and the panes it or the person opens
     steps[]:
       send: keys                first, the person types these in the rightmost pane (the
                                 viewer, say): characters, or names like enter, escape, and down,
@@ -47,6 +50,7 @@ from .capture import (
     _cell_style,
     _keys,
     key_label,
+    plugin_paths,
     resolve_highlights,
     row_line,
     row_text,
@@ -100,8 +104,9 @@ def vt_cells(vt: str, cols: int, rows: int) -> list[list[list[Any]]]:
     return out
 
 
-def _python(source: Path, tmp: Path) -> str:
-    """A Python that imports `sweet` from `source`, and the rest from this one's packages.
+def _python(source: Path, tmp: Path, plugins: list[str] = ()) -> str:
+    """A Python that imports `sweet` from `source`, its `plugins` from theirs (their src
+    folders), and the rest from this one's packages.
 
     A pane gets none of its opener's environment (PYTHONPATH included), and
     `launch_session` runs the `sweet` script beside the server's Python, so under this
@@ -114,7 +119,7 @@ def _python(source: Path, tmp: Path) -> str:
     subprocess.run([sys.executable, "-m", "venv", "--without-pip", str(venv)], check=True)
     site = next((venv / "lib").glob("python*/site-packages"))
     packages = [p for p in sys.path if Path(p).name == "site-packages"]
-    (site / "demo.pth").write_text("\n".join([str(source), *packages]) + "\n")
+    (site / "demo.pth").write_text("\n".join([str(source), *plugins, *packages]) + "\n")
     return str(venv / "bin" / "python")
 
 
@@ -146,7 +151,16 @@ def run_rex_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
     tmp = Path(tempfile.mkdtemp(dir="/tmp", prefix="swd"))  # (Short, for unix sockets)
     (tmp / "sessions").mkdir()
     chat = tmp / "chat.json"
-    chat.write_text(json.dumps({"turns": scene["chat"], "server_env": scene.get("server_env", {})}))
+    chat.write_text(
+        json.dumps(
+            {
+                "turns": scene["chat"],
+                "server_env": scene.get("server_env", {}),
+                "server_args": scene.get("server_args", []),
+            }
+        )
+    )
+    plugins = plugin_paths(scene.get("plugins", []), workdir)
     progress = tmp / "progress"
     env = {
         "PYTHONPATH": str(source),  # This `sweet` (a base's may come with older demo tools)
@@ -158,7 +172,7 @@ def run_rex_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
             # (Kept open, so an agent that fails leaves its error on screen)
             "new", f"sweet-demo-{scene['id']}", "--json", "--keep-open", "--cwd", str(workdir),
             *[f"--env={name}={value}" for name, value in env.items()],
-            "--", _python(source, tmp), str(Path(__file__).with_name("agent.py")), str(chat),
+            "--", _python(source, tmp, plugins), str(Path(__file__).with_name("agent.py")), str(chat),
         )
     )  # fmt: skip
     session = created["session_id"]

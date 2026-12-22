@@ -281,7 +281,7 @@ TYPE_COLUMNS = {
 
 
 def _check_types(df: pl.DataFrame, types: TypeConventions, sheet_name: str) -> list[Violation]:
-    from .rules import types_named
+    from sweet.core.rules import types_named
 
     violations: list[Violation] = []
     for kind, pattern in TYPE_COLUMNS.items():

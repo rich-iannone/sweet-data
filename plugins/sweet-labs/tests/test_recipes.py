@@ -7,7 +7,8 @@ from pathlib import Path
 import polars as pl
 import pytest
 
-from sweet.core.recipes import (
+import sweet_labs as labs
+from sweet_labs.recipes import (
     BUILTIN_RECIPES,
     Parameter,
     Recipe,
@@ -545,7 +546,7 @@ class TestWorkspaceIntegration:
 
         ws = Workspace()
         ws.load_df(sample_df, name="test")
-        result = ws.run_recipe("clean-csv")
+        result = labs.run_recipe(ws, "clean-csv")
         assert result["success"] is True
         assert result["steps_completed"] == 3
         # Verify data was modified
@@ -556,7 +557,7 @@ class TestWorkspaceIntegration:
 
         ws = Workspace()
         ws.load_df(numeric_df, name="numbers")
-        result = ws.run_recipe("quick-profile", params={"sample_size": 3})
+        result = labs.run_recipe(ws, "quick-profile", params={"sample_size": 3})
         assert result["success"] is True
         assert len(ws.df) <= 3
 
@@ -573,7 +574,7 @@ steps:
 
         ws = Workspace()
         ws.load_df(sample_df, name="test")
-        result = ws.run_recipe(str(recipe_file))
+        result = labs.run_recipe(ws, str(recipe_file))
         assert result["success"] is True
         assert ws.df["name"][0] == "Alice"
 
@@ -584,18 +585,18 @@ steps:
         ws.load_df(numeric_df, name="test")
         original_len = len(ws.df)
 
-        result = ws.run_recipe("clean-csv")
+        result = labs.run_recipe(ws, "clean-csv")
         # clean-csv tries standardize_nulls which won't fail but let's test
         # with a recipe that will fail
         recipe = Recipe(
             name="bad",
             steps=[Step(action="select", args={"columns": "nonexistent"})],
         )
-        from sweet.core.recipes import BUILTIN_RECIPES
+        from sweet_labs.recipes import BUILTIN_RECIPES
 
         BUILTIN_RECIPES["_test_bad"] = recipe
         try:
-            result = ws.run_recipe("_test_bad")
+            result = labs.run_recipe(ws, "_test_bad")
             assert result["success"] is False
             # Data should not have changed
             assert len(ws.df) == original_len
@@ -606,7 +607,7 @@ steps:
         from sweet.core.workspace import Workspace
 
         ws = Workspace()
-        recipes = ws.list_recipes()
+        recipes = labs.list_recipes(ws)
         assert len(recipes) >= 3
         names = [r["name"] for r in recipes]
         assert "clean-csv" in names

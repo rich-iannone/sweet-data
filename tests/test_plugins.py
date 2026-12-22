@@ -1,7 +1,7 @@
 """Plugins (sweet.plugin, sweet.core.plugins): a package with an entry point adds steps,
-readers, writers, `sweet compile` targets, and viewer panels, with no change to Sweet;
-`sweet plugins list` and `doctor` say what's installed and what's wrong with it; and a
-pipeline names the plugins it needs, so a Sweet without them says what to install."""
+readers, writers, `sweet compile` targets, viewer panels, and subcommands, with no change
+to Sweet; `sweet plugins list` and `doctor` say what's installed and what's wrong with it;
+and a pipeline names the plugins it needs, so a Sweet without them says what to install."""
 
 import json
 import runpy
@@ -188,6 +188,70 @@ def test_a_plugins_stream_source(install_plugin, tmp_path):
     result = sweet("run", saved, "--follow", "-i", "tick://here")
     assert result.exit_code == 0, result.output
     assert [json.loads(line)["n"] for line in result.output.splitlines()] == [1]
+
+
+GREET = '''
+import click
+
+from sweet import plugin
+
+
+@plugin.command
+@click.command()
+@click.argument("name")
+@click.option("--loud", is_flag=True, help="In capitals")
+def greet(name, loud):
+    """Say hello to NAME."""
+    text = f"Hello, {name}!"
+    click.echo(text.upper() if loud else text)
+
+
+@plugin.command
+@click.group(name="geo-tools")
+def tools():
+    """The plugin's other commands."""
+
+
+@tools.command()
+def where():
+    click.echo("here")
+'''
+
+
+def test_a_plugins_commands(install_plugin):
+    site = install_plugin("sweet-greet", {"sweet_greet/__init__.py": GREET})
+    result = sweet("greet", "Ann", "--loud")
+    assert result.exit_code == 0 and result.output == "HELLO, ANN!\n"
+    assert sweet("geo-tools", "where").output == "here\n"
+    assert "--loud  In capitals" in sweet("greet", "--help").output
+    listed = sweet("--help").output.split("Commands:")[1].splitlines()
+    assert "  greet            Say hello to NAME." in listed
+    assert any(line.split()[0] == "geo-tools" for line in listed if line.strip())
+    assert plugins.get("greet").adds() == {"commands": ["greet", "geo-tools"]}
+    assert "      commands: greet, geo-tools\n" in sweet("plugins", "list").output
+    # (Sweet's own still come first, and a word that's no command is still a file to open)
+    assert sweet("peek", "--help").exit_code == 0
+    assert sweet("nope").output == "Error: There's no command nope (sweet --help lists them)\n"
+    sys.path.remove(str(site))  # (Uninstalled: its commands go with it)
+    sys.modules.pop("sweet_greet", None)
+    plugins.reset()
+    result = sweet("greet", "Ann")
+    assert result.exit_code == 2 and "no command greet" in result.output
+    assert "greet" not in cli.CLI_COMMANDS
+
+
+def test_a_plugins_command_names():
+    import click
+
+    from sweet import plugin
+
+    with pytest.raises(TypeError, match="goes on a click command"):
+        plugin.command(lambda: None)
+    with pytest.raises(ValueError, match="one of Sweet's own commands"):
+        plugin.command(click.Command("peek"))
+    with pytest.raises(ValueError, match="a lowercase word"):
+        plugin.command(click.Command("Geo Code"))
+    assert "Geo Code" not in cli.CLI_COMMANDS and "peek" not in cli.CLI_COMMANDS
 
 
 def test_a_plugins_step_reads_runs_and_writes_its_line(geo):
@@ -446,7 +510,8 @@ def test_a_lazy_sheets_panel_data_collects():
 # -----------------------------------------------------------------------------
 
 
-def test_plugins_list_says_what_each_adds(geo):
+def test_plugins_list_says_what_each_adds(geo, monkeypatch):
+    monkeypatch.setenv("COLUMNS", "120")
     result = sweet("plugins", "list")
     assert result.exit_code == 0
     assert result.output == (
@@ -454,6 +519,12 @@ def test_plugins_list_says_what_each_adds(geo):
         "      steps: zscore · readers: psv · writers: psv · exporters: steps-list · "
         "panels: spread\n" + BUILTINS_LISTED
     )
+    # (Wrapped to the terminal, between names)
+    monkeypatch.setenv("COLUMNS", "60")
+    assert sweet("plugins", "list").output.splitlines()[1:3] == [
+        "      steps: zscore · readers: psv · writers: psv ·",
+        "        exporters: steps-list · panels: spread",
+    ]
     out = json.loads(sweet("plugins", "list", "--json").output)
     assert out["enabled"] is True
     entry, *builtins = out["plugins"]

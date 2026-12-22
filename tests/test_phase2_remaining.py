@@ -1,5 +1,5 @@
-"""Tests for Phase 2 remaining features: PII detection, relationships,
-schema contracts, suggested casts, and correlations."""
+"""Tests for Phase 2 remaining features: PII detection, schema contracts, suggested casts,
+and correlations. (Relationships are in the sweet-labs plugin now.)"""
 
 import polars as pl
 import pytest
@@ -117,81 +117,6 @@ class TestDetectPII:
         ws = Workspace()
         with pytest.raises(ValueError):
             ws.detect_pii()
-
-
-# =============================================================================
-# Relationship Detection
-# =============================================================================
-
-
-class TestDetectRelationships:
-    """Tests for Workspace.detect_relationships()."""
-
-    def test_basic_fk_detection(self):
-        """Detect customer_id as a foreign key."""
-        ws = Workspace()
-        ws.load_df(
-            pl.DataFrame({"customer_id": [1, 2, 3], "name": ["A", "B", "C"]}),
-            name="customers",
-        )
-        ws.load_df(
-            pl.DataFrame(
-                {"order_id": [10, 20, 30], "customer_id": [1, 2, 1], "amount": [5.0, 10.0, 3.0]}
-            ),
-            name="orders",
-        )
-
-        result = ws.detect_relationships()
-
-        assert len(result["relationships"]) >= 1
-        rel = result["relationships"][0]
-        assert rel["column_a"] == "customer_id" or rel["column_b"] == "customer_id"
-        assert rel["confidence"] >= 0.5
-
-    def test_one_to_many_type(self):
-        """Relationship type is identified as one-to-many."""
-        ws = Workspace()
-        ws.load_df(
-            pl.DataFrame({"id": [1, 2, 3, 4, 5], "name": ["A", "B", "C", "D", "E"]}),
-            name="users",
-        )
-        ws.load_df(
-            pl.DataFrame(
-                {
-                    "id": [10, 20, 30, 40, 50, 60],
-                    "id": [1, 2, 1, 3, 5, 2],
-                    "val": [1, 2, 3, 4, 5, 6],
-                }
-            ),
-            name="events",
-        )
-
-        result = ws.detect_relationships()
-        # Should find at least some relationship
-        assert isinstance(result["relationships"], list)
-
-    def test_no_relationships_single_sheet(self):
-        """Raises error with fewer than 2 sheets."""
-        ws = Workspace()
-        ws.load_df(pl.DataFrame({"x": [1, 2, 3]}))
-
-        with pytest.raises(ValueError, match="at least 2 sheets"):
-            ws.detect_relationships()
-
-    def test_no_relationships_unrelated(self):
-        """No relationships found for unrelated sheets."""
-        ws = Workspace()
-        ws.load_df(
-            pl.DataFrame({"color": ["red", "blue", "green"]}),
-            name="colors",
-        )
-        ws.load_df(
-            pl.DataFrame({"planet": ["mars", "venus", "earth"]}),
-            name="planets",
-        )
-
-        result = ws.detect_relationships()
-        assert result["relationships"] == []
 
 
 # =============================================================================

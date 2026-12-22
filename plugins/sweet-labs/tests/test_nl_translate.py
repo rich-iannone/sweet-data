@@ -1,11 +1,12 @@
-"""Tests for sweet.core.nl_translate — Natural language to Polars translation."""
+"""Tests for sweet_labs.nl — Natural language to Polars translation."""
 
 from __future__ import annotations
 
 import polars as pl
 import pytest
 
-from sweet.core.nl_translate import TranslationResult, translate, translate_multi
+import sweet_labs as labs
+from sweet_labs.nl import translate, translate_multi
 
 
 # ---------------------------------------------------------------------------
@@ -445,32 +446,32 @@ class TestWorkspaceNL:
         return ws
 
     def test_nl_transform_filter(self, ws):
-        ws.nl_transform("filter price greater than 20")
+        labs.nl_transform(ws, "filter price greater than 20")
         assert ws.df.shape[0] == 2  # Bob(25) and Dave(50)
 
     def test_nl_transform_sort(self, ws):
-        ws.nl_transform("sort by price descending")
+        labs.nl_transform(ws, "sort by price descending")
         assert ws.df["price"][0] == 50.0
 
     def test_nl_transform_error(self, ws):
         with pytest.raises(ValueError, match="Could not translate"):
-            ws.nl_transform("do something impossible")
+            labs.nl_transform(ws, "do something impossible")
 
     def test_nl_translate_preview(self, ws):
-        result = ws.nl_translate("filter price > 10")
+        result = labs.nl_translate(ws, "filter price > 10")
         assert result is not None
         assert "expression" in result
         assert result["confidence"] > 0
 
     def test_nl_translate_none(self, ws):
-        result = ws.nl_translate("xyzzy impossible")
+        result = labs.nl_translate(ws, "xyzzy impossible")
         assert result is None
 
     def test_nl_pipeline(self, ws):
-        ws.nl_pipeline("filter price > 5; sort by name")
+        labs.nl_pipeline(ws, "filter price > 5; sort by name")
         assert ws.df.shape[0] == 3  # Alice(10), Bob(25), Dave(50) pass; Carol(5) doesn't
         assert ws.df["name"][0] == "Alice"  # sorted alphabetically
 
     def test_nl_pipeline_error(self, ws):
         with pytest.raises(ValueError, match="Could not translate"):
-            ws.nl_pipeline("impossible nonsense")
+            labs.nl_pipeline(ws, "impossible nonsense")

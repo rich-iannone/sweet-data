@@ -1,14 +1,12 @@
 """Tests for Agent Memory: preferences, domain rules, run history, and suggestions."""
 
-import json
-from pathlib import Path
 
 import polars as pl
 import pytest
 
-from sweet.agents import AgentMemory, DataAgent, RecipeRegistry
-from sweet.agents.memory import DatasetFingerprint, RunRecord
+from sweet.agents import DataAgent, RecipeRegistry
 from sweet.core.workspace import Workspace
+from sweet_labs.memory import AgentMemory, DatasetFingerprint, RunRecord
 
 
 # =============================================================================

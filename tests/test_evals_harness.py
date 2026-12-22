@@ -248,6 +248,7 @@ def test_proposals_sheets_and_files():
 
 
 def test_the_legacy_surface():
+    pytest.importorskip("sweet_labs")  # (The older tool set is the sweet-labs plugin's)
     scenario = _scenario(
         "sales.csv",
         [{"type": "row_count", "value": 20}, {"type": "tool_was_used", "tool": "sweet_load"}],
@@ -264,8 +265,9 @@ def test_the_full_legacy_surface_keeps_out_of_the_home(tmp_path: Path, monkeypat
     """The comparison runs all 70 legacy tools; their memory store is the run's own."""
     import asyncio
 
-    from sweet.agents import memory
-    from sweet.mcp import list_tools
+    pytest.importorskip("sweet_labs")
+    from sweet_labs import memory
+    from sweet_labs.mcp import list_tools
 
     home = tmp_path / "home"
     monkeypatch.setattr(memory, "DEFAULT_MEMORY_DIR", home)

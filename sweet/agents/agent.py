@@ -17,7 +17,6 @@ from typing import TYPE_CHECKING, Any, Callable
 import polars as pl
 
 if TYPE_CHECKING:
-    from .memory import AgentMemory
     from .recipes import Recipe
 
 from ..core.workspace import Workspace
@@ -368,7 +367,7 @@ class DataAgent:
         validate_between_steps: bool = True,
         rollback_on_failure: bool = True,
         checkpoint_fn: Callable[[Checkpoint], CheckpointAction] | None = None,
-        memory: AgentMemory | None = None,
+        memory: Any = None,
     ) -> None:
         self.workspace = workspace
         self.validate_between_steps = validate_between_steps
@@ -629,26 +628,11 @@ class DataAgent:
         recipe_name: str | None,
     ) -> None:
         """Record a completed run to memory."""
-        from .memory import AgentMemory, RunRecord
-
-        fingerprint = AgentMemory.fingerprint_workspace(self.workspace)
         step_names = [
             s if isinstance(s, str) else getattr(s, "__name__", "custom")
             for s in steps
         ]
-
-        record = RunRecord(
-            timestamp=datetime.now(timezone.utc).isoformat(),
-            recipe_name=recipe_name,
-            steps=step_names,
-            dataset_fingerprint=fingerprint,
-            success=result.success,
-            n_passed=result.n_passed,
-            n_failed=result.n_failed,
-            n_rolled_back=result.n_rolled_back,
-            duration_s=result.total_duration_s,
-        )
-        self.memory.record_run(record)
+        self.memory.record_agent_run(self.workspace, result, step_names, recipe_name=recipe_name)
 
     def suggest_recipe(self) -> str | None:
         """Suggest a recipe based on memory of similar datasets.
@@ -658,7 +642,4 @@ class DataAgent:
         """
         if self.memory is None:
             return None
-        from .memory import AgentMemory
-
-        fingerprint = AgentMemory.fingerprint_workspace(self.workspace)
-        return self.memory.suggest_recipe(fingerprint)
+        return self.memory.suggest_recipe_for(self.workspace)

@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "sweet-labs"
+version = "0.1.0"
+description = "Sweet Data's older, experimental features: semantic types, synthetic data, conventions, natural-language transforms, recipes, agent memory, and more"
+readme = "README.md"
+license = "MIT"
+authors = [{ name = "Richard Iannone", email = "riannone@me.com" }]
+requires-python = ">=3.12"
+# (The Sweets it works with: one that isn't doesn't load it, and says why. It uses Sweet's
+# insides, not only sweet.plugin, so it's released with each Sweet)
+dependencies = [
+    "sweet-data[mcp]>=0.31",
+    # The older MCP tools (`sweet serve`, `sweet mcp --labs`) and HTTP API (`sweet serve --http`)
+    "mcp>=2.0.0",
+    "starlette>=0.27.0",
+    "uvicorn>=0.23.0",
+]
+
+[project.urls]
+Homepage = "https://rich-iannone.github.io/sweet-data/user-guide/first-party-plugins.html"
+Source = "https://github.com/rich-iannone/sweet-data/tree/main/plugins/sweet-labs"
+
+[project.optional-dependencies]
+test = ["pytest", "pytest-asyncio", "httpx"]
+
+# How Sweet finds the plugin: its name, and the module Sweet imports
+[project.entry-points."sweet.plugins"]
+labs = "sweet_labs"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"

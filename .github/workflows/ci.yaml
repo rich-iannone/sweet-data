@@ -57,7 +57,11 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
+      # (Full history, for setuptools-scm: a shallow clone builds Sweet as 0.1.dev1, and Sweet
+      # doesn't load a plugin that needs sweet-data>=0.31)
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Set up Python
         uses: actions/setup-python@v5
@@ -68,12 +72,18 @@ jobs:
         uses: astral-sh/setup-uv@v5
 
       # (With --no-deps: a dev build of Sweet doesn't meet their sweet-data>=0.31 for pip,
-      # though Sweet loads them)
+      # though Sweet loads them. sweet-labs needs the mcp extra, which evals has, and the HTTP
+      # API's starlette and uvicorn)
       - name: Install Sweet, the plugins, and their libraries
         run: |
-          uv sync --python 3.13
+          uv sync --python 3.13 --extra evals
           uv pip install "greenwood[pl]" "whittaker[pl]" edgecase "glassdelta[pl]" vl-convert-python
+          uv pip install starlette uvicorn
           for plugin in plugins/*/; do uv pip install --no-deps -e "$plugin"; done
+
+      # (A plugin's tests import it, so they can pass when Sweet didn't load it)
+      - name: Check that Sweet loads each plugin
+        run: .venv/bin/sweet plugins doctor
 
       - name: Run each plugin's tests
         run: |
@@ -82,6 +92,10 @@ jobs:
             .venv/bin/python -m pytest -q "$plugin" || failed=1
           done
           exit $failed
+
+      # (The test job's Sweet has no sweet-labs, so the evals' tests of the older tool set skip)
+      - name: Run the evals' tests with sweet-labs
+        run: .venv/bin/python -m pytest -q -o addopts="" tests/test_evals_harness.py
 
   release-pypi:
     name: "Release to PyPI"

@@ -1,4 +1,4 @@
-"""Tests for sweet.core.synthesis — Data synthesis & augmentation."""
+"""Tests for sweet_labs.synthesis — Data synthesis & augmentation."""
 
 from __future__ import annotations
 
@@ -7,7 +7,8 @@ from datetime import date
 import polars as pl
 import pytest
 
-from sweet.core.synthesis import (
+import sweet_labs as labs
+from sweet_labs.synthesis import (
     augment_fill_rate,
     augment_row_hash,
     augment_row_number,
@@ -248,7 +249,7 @@ class TestWorkspaceSynthesis:
 
         ws = Workspace()
         ws.load_df(SAMPLE_DF, name="data")
-        ws.synthesize(rows=20, seed=42)
+        labs.synthesize(ws, rows=20, seed=42)
         assert "data_synthetic" in ws.sheet_names
         assert ws.current_sheet_name == "data_synthetic"
         assert ws.df.shape[0] == 20
@@ -259,7 +260,7 @@ class TestWorkspaceSynthesis:
         ws = Workspace()
         ws.load_df(SAMPLE_DF.clone(), name="data")
         assert ws.df["score"].null_count() == 1
-        ws.impute("score", method="mean")
+        labs.impute(ws, "score", method="mean")
         assert ws.df["score"].null_count() == 0
 
     def test_augment_fill_rate(self):
@@ -267,7 +268,7 @@ class TestWorkspaceSynthesis:
 
         ws = Workspace()
         ws.load_df(SAMPLE_DF.clone(), name="data")
-        ws.augment("fill_rate")
+        labs.augment(ws, "fill_rate")
         assert "_fill_rate" in ws.df.columns
 
     def test_augment_row_hash(self):
@@ -275,7 +276,7 @@ class TestWorkspaceSynthesis:
 
         ws = Workspace()
         ws.load_df(SAMPLE_DF.clone(), name="data")
-        ws.augment("row_hash")
+        labs.augment(ws, "row_hash")
         assert "_row_hash" in ws.df.columns
 
     def test_augment_row_number(self):
@@ -283,7 +284,7 @@ class TestWorkspaceSynthesis:
 
         ws = Workspace()
         ws.load_df(SAMPLE_DF.clone(), name="data")
-        ws.augment("row_number")
+        labs.augment(ws, "row_number")
         assert "_row_number" in ws.df.columns
 
     def test_augment_invalid(self):
@@ -292,4 +293,4 @@ class TestWorkspaceSynthesis:
         ws = Workspace()
         ws.load_df(SAMPLE_DF.clone(), name="data")
         with pytest.raises(ValueError, match="Unknown augmentation"):
-            ws.augment("bogus")
+            labs.augment(ws, "bogus")

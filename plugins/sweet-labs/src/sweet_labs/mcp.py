@@ -4,8 +4,8 @@ This allows AI agents (Claude Desktop, VS Code Copilot, Cursor, etc.) to drive
 Sweet data operations through the Model Context Protocol.
 
 Usage:
-    sweet serve --mcp          # Via CLI
-    python -m sweet.mcp        # Directly
+    sweet serve --mcp               # On its own
+    sweet mcp --headless --labs     # Beside Sweet's own tools
 """
 
 from __future__ import annotations
@@ -17,18 +17,28 @@ from mcp.server import Server
 from mcp.server.stdio import stdio_server
 from mcp.types import CallToolResult, ListToolsResult, TextContent, Tool
 
-from .core.workspace import Workspace
+from sweet.core.workspace import Workspace
+
+from . import learning
+from . import workspace as labs
 
 # Global workspace instance for the MCP session
 _workspace: Workspace | None = None
 
 
 def _get_workspace() -> Workspace:
-    """Get or create the global workspace."""
+    """Get or create the global workspace (learned from, as it changes)."""
     global _workspace
     if _workspace is None:
-        _workspace = Workspace()
+        use_workspace(Workspace())
     return _workspace
+
+
+def use_workspace(ws: Workspace) -> None:
+    """Work on `ws` (the session's, for `sweet mcp --labs`), learning from its steps."""
+    global _workspace
+    _workspace = ws
+    learning.watch(ws)
 
 
 # ---------------------------------------------------------------------------
@@ -1470,7 +1480,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
 
         elif name == "sweet_scan":
-            scan_result = ws.scan()
+            scan_result = labs.scan(ws)
             return [
                 TextContent(
                     type="text",
@@ -1559,7 +1569,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
 
         elif name == "sweet_relationships":
-            rels = ws.detect_relationships()
+            rels = labs.detect_relationships(ws)
             return [
                 TextContent(
                     type="text",
@@ -1611,11 +1621,11 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
         elif name == "sweet_learned_suggestions":
             min_count = arguments.get("min_count")
-            learned = ws.learned_suggestions(min_count=min_count)
+            learned = learning.learned_suggestions(ws, min_count=min_count)
             return [TextContent(type="text", text=json.dumps(learned, default=str))]
 
         elif name == "sweet_patterns_summary":
-            summary = ws.patterns_summary()
+            summary = learning.patterns_summary(ws)
             return [TextContent(type="text", text=json.dumps(summary, default=str))]
 
         elif name == "sweet_correlations":
@@ -1633,11 +1643,11 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             recipe_name = arguments["recipe"]
             params = arguments.get("params")
             stop_on_error = arguments.get("stop_on_error", True)
-            result = ws.run_recipe(recipe_name, params=params, stop_on_error=stop_on_error)
+            result = labs.run_recipe(ws, recipe_name, params=params, stop_on_error=stop_on_error)
             return [TextContent(type="text", text=json.dumps(result, indent=2))]
 
         elif name == "sweet_run_steps":
-            from .agents import DataAgent
+            from sweet.agents import DataAgent
 
             steps = arguments["steps"]
             agent = DataAgent(workspace=ws)
@@ -1651,11 +1661,11 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
         elif name == "sweet_list_recipes":
             recipe_dir = arguments.get("recipe_dir")
-            recipes = ws.list_recipes(recipe_dir=recipe_dir)
+            recipes = labs.list_recipes(ws, recipe_dir=recipe_dir)
             return [TextContent(type="text", text=json.dumps(recipes, indent=2))]
 
         elif name == "sweet_memory_summary":
-            from .agents import AgentMemory
+            from .memory import AgentMemory
 
             memory = AgentMemory.load()
             return [
@@ -1666,7 +1676,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
 
         elif name == "sweet_memory_get_preferences":
-            from .agents import AgentMemory
+            from .memory import AgentMemory
 
             memory = AgentMemory.load()
             return [
@@ -1677,7 +1687,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
 
         elif name == "sweet_memory_set_preference":
-            from .agents import AgentMemory
+            from .memory import AgentMemory
 
             memory = AgentMemory.load()
             memory.set_preference(arguments["key"], arguments["value"])
@@ -1690,7 +1700,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
 
         elif name == "sweet_memory_add_rule":
-            from .agents import AgentMemory
+            from .memory import AgentMemory
 
             memory = AgentMemory.load()
             memory.add_rule(arguments["name"], arguments["rule"])
@@ -1703,7 +1713,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
 
         elif name == "sweet_memory_list_rules":
-            from .agents import AgentMemory
+            from .memory import AgentMemory
 
             memory = AgentMemory.load()
             return [
@@ -1714,7 +1724,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
 
         elif name == "sweet_memory_suggest_recipe":
-            from .agents import AgentMemory
+            from .memory import AgentMemory
 
             memory = AgentMemory.load()
             fingerprint = AgentMemory.fingerprint_workspace(ws)
@@ -1734,7 +1744,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
 
         elif name == "sweet_memory_find_similar_runs":
-            from .agents import AgentMemory
+            from .memory import AgentMemory
 
             memory = AgentMemory.load()
             fingerprint = AgentMemory.fingerprint_workspace(ws)
@@ -1749,7 +1759,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
 
         elif name == "sweet_run_pipeline":
-            from .agents import (
+            from .pipeline import (
                 ExportAgent,
                 IngestionAgent,
                 Pipeline,
@@ -1824,7 +1834,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
 
         elif name == "sweet_list_tables":
-            from .core.connectors import list_database_tables
+            from sweet.core.connectors import list_database_tables
 
             connection = arguments["connection"]
             tables = list_database_tables(connection)
@@ -1836,7 +1846,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
 
         elif name == "sweet_to_great_table":
-            from .core.gt_export import save_great_table, to_great_table
+            from sweet.core.gt_export import save_great_table, to_great_table
 
             dest = arguments.get("dest")
             kwargs = {
@@ -1903,7 +1913,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
         elif name == "sweet_open_bundle":
             global _workspace
-            from .core.workspace import Workspace as WS
+            from sweet.core.workspace import Workspace as WS
 
             _workspace = WS.open(arguments["path"])
             info = _workspace.inspect()
@@ -1917,26 +1927,26 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             ]
 
         elif name == "sweet_inspect_bundle":
-            from .core.workspace import Workspace as WS
+            from sweet.core.workspace import Workspace as WS
 
             info = WS.inspect_bundle(arguments["path"])
             return [TextContent(type="text", text=json.dumps(info, default=str))]
 
         elif name == "sweet_semantic_types":
             min_conf = arguments.get("min_confidence", 0.4)
-            results = ws.semantic_types(min_confidence=min_conf)
+            results = labs.semantic_types(ws, min_confidence=min_conf)
             return [TextContent(type="text", text=json.dumps(results, default=str))]
 
         elif name == "sweet_discover_joins":
             min_conf = arguments.get("min_confidence", 0.6)
             min_overlap = arguments.get("min_overlap", 0.3)
-            results = ws.discover_joins(min_confidence=min_conf, min_overlap=min_overlap)
+            results = labs.discover_joins(ws, min_confidence=min_conf, min_overlap=min_overlap)
             return [TextContent(type="text", text=json.dumps(results, default=str))]
 
         elif name == "sweet_synthesize":
             rows = arguments.get("rows", 1000)
             seed = arguments.get("seed")
-            ws.synthesize(rows=rows, seed=seed)
+            labs.synthesize(ws, rows=rows, seed=seed)
             info = ws.inspect()
             return [
                 TextContent(
@@ -1950,7 +1960,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             column = arguments["column"]
             method = arguments.get("method", "median")
             before = ws.df[column].null_count()
-            ws.impute(column, method=method)
+            labs.impute(ws, column, method=method)
             after = ws.df[column].null_count()
             return [
                 TextContent(
@@ -1961,7 +1971,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
         elif name == "sweet_augment":
             kind = arguments["kind"]
-            ws.augment(kind)
+            labs.augment(ws, kind)
             return [
                 TextContent(
                     type="text",
@@ -1971,18 +1981,18 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
         elif name == "sweet_load_conventions":
             path = arguments.get("path")
-            ws.load_conventions(path)
+            labs.load_conventions(ws, path)
             return [TextContent(type="text", text="Conventions loaded successfully.")]
 
         elif name == "sweet_check_conventions":
-            violations = ws.check_conventions()
+            violations = labs.check_conventions(ws)
             if not violations:
                 return [TextContent(type="text", text="All conventions pass. No violations.")]
             return [TextContent(type="text", text=json.dumps(violations, indent=2))]
 
         elif name == "sweet_nl_transform":
             text = arguments["text"]
-            ws.nl_transform(text)
+            labs.nl_transform(ws, text)
             info = ws.inspect()
             return [
                 TextContent(
@@ -1994,14 +2004,14 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
         elif name == "sweet_nl_translate":
             text = arguments["text"]
-            result = ws.nl_translate(text)
+            result = labs.nl_translate(ws, text)
             if result is None:
                 return [TextContent(type="text", text="Could not translate to a Polars expression.")]
             return [TextContent(type="text", text=json.dumps(result))]
 
         elif name == "sweet_nl_pipeline":
             text = arguments["text"]
-            ws.nl_pipeline(text)
+            labs.nl_pipeline(ws, text)
             info = ws.inspect()
             return [
                 TextContent(
@@ -2012,14 +2022,14 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
 
         elif name == "sweet_explain_anomalies":
             z_threshold = arguments.get("z_threshold", 3.0)
-            results = ws.explain_anomalies(z_threshold=z_threshold)
+            results = labs.explain_anomalies(ws, z_threshold=z_threshold)
             if not results:
                 return [TextContent(type="text", text="No anomalies detected.")]
             return [TextContent(type="text", text=json.dumps(results, indent=2))]
 
         elif name == "sweet_discover_relationships":
             min_match_rate = arguments.get("min_match_rate", 0.5)
-            results = ws.discover_relationships(min_match_rate=min_match_rate)
+            results = labs.discover_relationships(ws, min_match_rate=min_match_rate)
             if not results:
                 return [TextContent(type="text", text="No relationships discovered.")]
             return [TextContent(type="text", text=json.dumps(results, indent=2))]
@@ -2028,7 +2038,7 @@ async def call_tool(name: str, arguments: dict) -> list[TextContent]:
             left_sheet = arguments["left_sheet"]
             right_sheet = arguments["right_sheet"]
             join_type = arguments.get("join_type")
-            ws.auto_join(left_sheet, right_sheet, join_type=join_type)
+            labs.auto_join(ws, left_sheet, right_sheet, join_type=join_type)
             info = ws.inspect()
             return [
                 TextContent(

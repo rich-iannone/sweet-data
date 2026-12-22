@@ -378,7 +378,7 @@ def _do_sample(df: pl.DataFrame, args: dict, params: dict) -> tuple[pl.DataFrame
 @_action("nl")
 def _do_nl(df: pl.DataFrame, args: dict, params: dict) -> tuple[pl.DataFrame, str]:
     """Apply a natural language transform."""
-    from .nl_translate import translate
+    from .nl import translate
 
     text = _substitute_params(args.get("text", ""), params)
     if not text:
@@ -396,7 +396,7 @@ def _do_nl(df: pl.DataFrame, args: dict, params: dict) -> tuple[pl.DataFrame, st
 @_action("validate")
 def _do_validate(df: pl.DataFrame, args: dict, params: dict) -> tuple[pl.DataFrame, str]:
     """Run validation rules (does not modify data, just reports)."""
-    from .rules import parse_rules, validate
+    from sweet.core.rules import parse_rules, validate
 
     rules_raw = args.get("rules", [])
     if not rules_raw:

@@ -2,6 +2,7 @@
 results, `--json` on every command, and exit codes (0 done, 1 found something, 2 couldn't
 run)."""
 
+import importlib.util
 import json
 from pathlib import Path
 
@@ -267,13 +268,9 @@ def test_a_closed_pipe_ends_quietly(tmp_path):
             assert proc.stderr.read() == b""
 
 
-def test_scan_labels_text_lengths(orders):
-    """They used to print as the text's mean, min, and max."""
-    lines = sweet("scan", orders).stdout.splitlines()
-    region = lines.index(next(line for line in lines if line.strip().startswith("region")))
-    assert lines[region + 1].strip() == "length 4–5 (mean 4.33)"
-    assert lines[region + 3].strip().startswith("mean=19.5  std=11.69  min=0.0  max=39.0")
-    assert "For statistics, see `sweet scan`" in " ".join(sweet("profile", "--help").output.split())
+def test_profile_says_where_scan_went():
+    text = " ".join(sweet("profile", "--help").output.split())
+    assert "For each column's statistics, the sweet-labs plugin has `sweet scan`" in text
 
 
 def test_outlier_rows_count_from_1(tmp_path):
@@ -309,10 +306,6 @@ def test_every_command_speaks_json(orders, tmp_path):
     assert "SELECT" in output_json(sweet("generate", orders, "-f", "sql", "--json"))["code"]
     assert output_json(sweet("load", orders, "--json", "--show", 1))["head"][0]["id"] == 1
     assert output_json(sweet("infer-contract", orders, "--json"))["n_rows"] == 40
-    made = output_json(sweet("augment", orders, "row_number", "--json"))
-    assert made["column"] == "_row_number" and made["columns"] == 4
-    filled = output_json(sweet("impute", orders, "region", "-m", "mode", "--json"))
-    assert (filled["nulls_before"], filled["nulls_after"]) == (10, 0)
     out = tmp_path / "t.csv"
     written = output_json(sweet("new", "a", "b", "-r", "1,x", "-o", out, "--json"))
     assert written["rows"] == 1 and written["output"] == str(out)
@@ -320,7 +313,6 @@ def test_every_command_speaks_json(orders, tmp_path):
     assert sweet("do", orders, "filter amount > 30", "--save", "big.sweet.yaml").exit_code == 0
     compiled = output_json(sweet("compile", "big.sweet.yaml", "--json"))
     assert compiled["to"] == "polars" and "df.filter" in compiled["code"]
-    assert output_json(sweet("conventions", "show", "--json")) == {"path": None}
 
 
 def test_old_json_spellings_still_work(orders):
@@ -328,8 +320,6 @@ def test_old_json_spellings_still_work(orders):
         sweet("profile", orders, "--json")
     )
     assert sweet("profile", orders, "--format", "text").stdout.startswith("  Sheet: orders")
-    assert isinstance(output_json(sweet("semantic-types", orders, "--json-output")), list)
-    assert "--json-output" not in sweet("semantic-types", "--help").stdout
 
 
 def test_json_is_json_without_nans():
@@ -419,10 +409,24 @@ def test_the_viewer_needs_a_terminal(orders, monkeypatch):
 
 
 def test_usage_errors_exit_2(orders):
-    assert sweet("relationships", orders).exit_code == 2
-    assert sweet("pipeline", orders, "-s", "nope").exit_code == 2
     result = sweet("generate", orders, "-r", "no-such-recipe")
     assert result.exit_code == 2 and "Unknown recipe: 'no-such-recipe'" in result.output
+
+
+def test_the_labs_commands_say_where_they_went(orders):
+    """They're the sweet-labs plugin's now (its tests try them), and not Sweet's to list."""
+    if importlib.util.find_spec("sweet_labs"):
+        pytest.skip("sweet-labs is installed")
+    for args in (["semantic-types", orders], ["scan", "--help"], ["recipe", "list"]):
+        result = sweet(*args)
+        assert result.exit_code == 2
+        assert result.output.splitlines()[-1] == (
+            f"Error: `sweet {args[0]}` is in the sweet-labs plugin now, with Sweet's other older, "
+            "experimental features: pip install sweet-labs"
+        )
+    commands = sweet("--help").output.split("Commands:")[1].splitlines()
+    listed = {line.split()[0] for line in commands if line.strip()}
+    assert "profile" in listed and not cli.LABS & listed
 
 
 # -----------------------------------------------------------------------------

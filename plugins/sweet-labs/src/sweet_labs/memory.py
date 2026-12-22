@@ -12,6 +12,7 @@ from __future__ import annotations
 import hashlib
 import json
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -294,6 +295,30 @@ class AgentMemory:
         if not recipe_counts:
             return None
         return max(recipe_counts, key=recipe_counts.get)  # type: ignore[arg-type]
+
+    # (What a `DataAgent` given this memory calls: `sweet.agents` doesn't import it)
+
+    def record_agent_run(
+        self, workspace: Any, result: Any, steps: list[str], *, recipe_name: str | None = None
+    ) -> None:
+        """Record a `DataAgent`'s completed run (its `AgentResult`) on the workspace's data."""
+        self.record_run(
+            RunRecord(
+                timestamp=datetime.now(timezone.utc).isoformat(),
+                recipe_name=recipe_name,
+                steps=steps,
+                dataset_fingerprint=self.fingerprint_workspace(workspace),
+                success=result.success,
+                n_passed=result.n_passed,
+                n_failed=result.n_failed,
+                n_rolled_back=result.n_rolled_back,
+                duration_s=result.total_duration_s,
+            )
+        )
+
+    def suggest_recipe_for(self, workspace: Any) -> str | None:
+        """Suggest a recipe for the workspace's data (`suggest_recipe`, fingerprinting it)."""
+        return self.suggest_recipe(self.fingerprint_workspace(workspace))
 
     # -------------------------------------------------------------------------
     # Dataset Fingerprinting

@@ -1,8 +1,7 @@
-"""Tests for the HTTP REST API (sweet/http_api.py)."""
+"""Tests for the HTTP REST API (sweet_labs.http_api)."""
 
 from __future__ import annotations
 
-import json
 from pathlib import Path
 
 import polars as pl
@@ -11,7 +10,7 @@ import pytest
 starlette = pytest.importorskip("starlette", reason="starlette not installed")
 from starlette.testclient import TestClient  # noqa: E402
 
-from sweet.http_api import create_app, reset_workspace, _get_workspace  # noqa: E402
+from sweet_labs.http_api import create_app, reset_workspace  # noqa: E402
 
 
 # ---------------------------------------------------------------------------

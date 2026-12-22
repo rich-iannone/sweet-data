@@ -16,8 +16,9 @@
     {"pause": seconds}          a wait (every turn is followed by one, of 1.5 s by default)
 
 and optionally `server_env`, changes to the server's environment (a null removes a
-variable). The server is this Python's `sweet mcp`, given this process's environment, so it
-knows which terminal it's in as it would under a real agent. After each turn, the turn's
+variable), and `server_args`, more of its arguments (`--headless`, say). The server is this
+Python's `sweet mcp --client claude`, given this process's environment, so it knows which
+terminal it's in as it would under a real agent. After each turn, the turn's
 number is written to $SWEET_DEMO_PROGRESS, and after the last the script waits (staying
 attached) until the recorder closes its pane.
 """
@@ -151,9 +152,8 @@ async def main(path: Path) -> None:
             env.pop(name, None)
         else:
             env[name] = value
-    params = StdioServerParameters(
-        command=sys.executable, args=["-m", "sweet", "mcp", "--client", "claude"], env=env
-    )
+    args = ["-m", "sweet", "mcp", "--client", "claude", *chat.get("server_args", [])]
+    params = StdioServerParameters(command=sys.executable, args=args, env=env)
     progress = os.environ.get("SWEET_DEMO_PROGRESS")
     sys.stdout.write("\x1b[?25l")  # No cursor
     await asyncio.sleep(chat.get("intro", 0.8))

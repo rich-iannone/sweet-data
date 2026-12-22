@@ -256,7 +256,6 @@ These look for what you might not have thought to write a rule for:
 | `sweet detect-pii` | Finds columns that look like personal data: emails, phone and card numbers, addresses, and the like |
 | `sweet detect-outliers` | Finds numbers far from the rest of their column (`--method zscore` to measure it another way) |
 | `sweet infer-contract` | Writes what the table is now (each column's type, nulls, range, and values) as JSON |
-| `sweet conventions check` | Checks a table against your team's conventions, in `.sweet/conventions.yaml` (`sweet conventions init` writes a starter) |
 
 ```text
 $ sweet detect-types signups.parquet

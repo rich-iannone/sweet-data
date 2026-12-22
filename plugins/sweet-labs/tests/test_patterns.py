@@ -1,15 +1,14 @@
-"""Tests for sweet.core.patterns — Usage pattern learning."""
+"""Tests for sweet_labs.patterns — Usage pattern learning."""
 
 from __future__ import annotations
 
-import json
-import tempfile
-from pathlib import Path
 
 import polars as pl
 import pytest
 
-from sweet.core.patterns import (
+import sweet_labs as labs
+from sweet_labs import learning
+from sweet_labs.patterns import (
     PatternEntry,
     PatternStore,
     _glob_to_regex,
@@ -308,7 +307,7 @@ class TestWorkspacePatterns:
         from sweet.core.workspace import Workspace
 
         ws = Workspace()
-        ws._pattern_store = PatternStore(memory_dir=tmp_path)
+        learning.watch(ws, PatternStore(memory_dir=tmp_path))
         ws.load_df(
             pl.DataFrame({"name": ["Alice", "Bob"], "age": [30, 25]}),
             name="data",
@@ -318,7 +317,7 @@ class TestWorkspacePatterns:
             description="trim names",
         )
 
-        store = ws._pattern_store
+        store = learning.pattern_store(ws)
         assert store.pattern_count > 0
         patterns = store.query(kind="trim")
         assert len(patterns) == 1
@@ -331,10 +330,10 @@ class TestWorkspacePatterns:
         # Pre-populate with enough observations
         for _ in range(5):
             store.observe("trim", "all:string_columns", "trim whitespace")
-        ws._pattern_store = store
+        learning.pattern_store(ws, store)
 
         ws.load_df(pl.DataFrame({"x": ["a", "b"]}), name="test")
-        suggestions = ws.learned_suggestions()
+        suggestions = labs.learned_suggestions(ws)
         assert len(suggestions) > 0
         assert suggestions[0]["source"] == "learned"
 
@@ -342,10 +341,10 @@ class TestWorkspacePatterns:
         from sweet.core.workspace import Workspace
 
         ws = Workspace()
-        ws._pattern_store = PatternStore(memory_dir=tmp_path)
-        ws._pattern_store.observe("cast", "dtype:Utf8", "to Date")
+        learning.pattern_store(ws, PatternStore(memory_dir=tmp_path))
+        learning.pattern_store(ws).observe("cast", "dtype:Utf8", "to Date")
 
-        info = ws.patterns_summary()
+        info = labs.patterns_summary(ws)
         assert info["total_patterns"] == 1
 
     def test_forget_patterns_from_workspace(self, tmp_path):
@@ -355,22 +354,50 @@ class TestWorkspacePatterns:
         store = PatternStore(memory_dir=tmp_path)
         store.observe("cast", "dtype:Utf8", "to Date")
         store.observe("trim", "all:x", "y")
-        ws._pattern_store = store
+        learning.pattern_store(ws, store)
 
-        removed = ws.forget_patterns(kind="cast")
+        removed = labs.forget_patterns(ws, kind="cast")
         assert removed == 1
-        assert ws._pattern_store.pattern_count == 1
+        assert learning.pattern_store(ws).pattern_count == 1
 
-    def test_learning_disabled(self, tmp_path):
+    def test_unwatched_workspaces_dont_learn(self, tmp_path):
+        """Sweet doesn't learn from use: a workspace is learned from once it's watched."""
         from sweet.core.workspace import Workspace
 
         ws = Workspace()
-        ws._pattern_store = PatternStore(memory_dir=tmp_path)
-        ws._learning_enabled = False
+        learning.pattern_store(ws, PatternStore(memory_dir=tmp_path))
         ws.load_df(pl.DataFrame({"x": ["a", "b"]}), name="test")
         ws.transform("df.with_columns(pl.col('x').str.strip_chars())")
 
-        assert ws._pattern_store.pattern_count == 0
+        assert not learning.watched(ws)
+        assert learning.pattern_store(ws).pattern_count == 0
+
+    def test_stopping_and_what_isnt_learned(self, tmp_path):
+        """Watching twice watches once; SQL and data replaced by hand aren't learned from;
+        and once stopped, nothing is."""
+        import gc
+        import weakref
+
+        from sweet.core.workspace import Workspace
+
+        ws = Workspace()
+        store = PatternStore(memory_dir=tmp_path)
+        learning.watch(ws, store)
+        stop = learning.watch(ws)
+        assert learning.watched(ws) and len(ws._listeners) == 1
+        ws.load_df(pl.DataFrame({"x": [" a", "b "]}), name="test")
+        ws.record_manual(pl.DataFrame({"x": ["a", "b"]}), description="trim by hand")
+        assert store.pattern_count == 0
+        stop()
+        assert not learning.watched(ws) and ws._listeners == []
+        ws.transform("df.with_columns(pl.col('x').str.strip_chars())")
+        assert store.pattern_count == 0
+
+        learning.watch(ws)  # (Held weakly: a watched workspace can still go)
+        ref = weakref.ref(ws)
+        del ws
+        gc.collect()
+        assert ref() is None
 
 
 # ---------------------------------------------------------------------------

@@ -16,8 +16,10 @@ import time
 from dataclasses import dataclass, field
 from typing import TYPE_CHECKING, Any
 
-from ..core.workspace import Workspace
-from .agent import AgentResult, DataAgent
+from sweet.agents.agent import AgentResult, DataAgent
+from sweet.core.workspace import Workspace
+
+from . import workspace as labs
 
 if TYPE_CHECKING:
     from .memory import AgentMemory
@@ -178,7 +180,7 @@ def _step_check_pii(ws: Workspace) -> str:
 
 def _step_check_relationships(ws: Workspace) -> str:
     """Detect potential join keys and relationships."""
-    result = ws.detect_relationships()
+    result = labs.detect_relationships(ws)
     if not result.get("potential_keys"):
         return "No obvious key columns detected."
 
@@ -445,7 +447,7 @@ class Pipeline:
 
     Example:
         >>> from sweet.core.workspace import Workspace
-        >>> from sweet.agents.pipeline import Pipeline, IngestionAgent, QualityAgent, TransformAgent
+        >>> from sweet_labs.pipeline import Pipeline, IngestionAgent, QualityAgent, TransformAgent
         >>>
         >>> ws = Workspace()
         >>> ws.load("data.csv")

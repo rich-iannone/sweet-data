@@ -1,11 +1,13 @@
-"""Tests for sweet.core.relationships — Cross-dataset intelligence."""
+"""Tests for sweet_labs.relationships — Cross-dataset intelligence."""
 
 from __future__ import annotations
 
 import polars as pl
 import pytest
 
-from sweet.core.relationships import (
+from sweet.core.workspace import Workspace
+import sweet_labs as labs
+from sweet_labs.relationships import (
     JoinSuggestion,
     Relationship,
     auto_join,
@@ -322,7 +324,7 @@ class TestWorkspaceRelationships:
         return ws
 
     def test_discover_relationships(self, ws):
-        results = ws.discover_relationships()
+        results = labs.discover_relationships(ws)
         assert isinstance(results, list)
         assert len(results) >= 1
         # Should find customer_id relationship
@@ -333,28 +335,28 @@ class TestWorkspaceRelationships:
         assert id_rels
 
     def test_suggest_joins(self, ws):
-        results = ws.suggest_joins()
+        results = labs.suggest_joins(ws)
         assert isinstance(results, list)
         assert len(results) >= 1
         assert results[0]["join_type"] in ("inner", "left")
 
     def test_auto_join(self, ws):
-        ws.auto_join("orders", "customers")
+        labs.auto_join(ws, "orders", "customers")
         assert ws.df.shape[0] == 5
         assert "name" in ws.df.columns
         assert "total" in ws.df.columns
 
     def test_auto_join_creates_new_sheet(self, ws):
-        ws.auto_join("orders", "customers")
+        labs.auto_join(ws, "orders", "customers")
         assert "orders_customers_joined" in ws.sheet_names
 
     def test_auto_join_custom_name(self, ws):
-        ws.auto_join("orders", "customers", target_name="enriched")
+        labs.auto_join(ws, "orders", "customers", target_name="enriched")
         assert "enriched" in ws.sheet_names
 
     def test_auto_join_invalid_sheet(self, ws):
         with pytest.raises(ValueError, match="Sheet not found"):
-            ws.auto_join("orders", "nonexistent")
+            labs.auto_join(ws, "orders", "nonexistent")
 
     def test_discover_no_relationships(self):
         """Unrelated sheets should return empty."""
@@ -363,5 +365,80 @@ class TestWorkspaceRelationships:
         ws = Workspace()
         ws.load_df(pl.DataFrame({"x": [100, 200, 300]}), name="a")
         ws.load_df(pl.DataFrame({"y": [1, 2, 3]}), name="b")
-        results = ws.discover_relationships(min_match_rate=0.9)
+        results = labs.discover_relationships(ws, min_match_rate=0.9)
         assert results == []
+
+
+# =============================================================================
+# Relationship Detection
+# =============================================================================
+
+
+class TestDetectRelationships:
+    """Tests for `detect_relationships(ws)`: join keys across a workspace's sheets."""
+
+    def test_basic_fk_detection(self):
+        """Detect customer_id as a foreign key."""
+        ws = Workspace()
+        ws.load_df(
+            pl.DataFrame({"customer_id": [1, 2, 3], "name": ["A", "B", "C"]}),
+            name="customers",
+        )
+        ws.load_df(
+            pl.DataFrame(
+                {"order_id": [10, 20, 30], "customer_id": [1, 2, 1], "amount": [5.0, 10.0, 3.0]}
+            ),
+            name="orders",
+        )
+
+        result = labs.detect_relationships(ws)
+
+        assert len(result["relationships"]) >= 1
+        rel = result["relationships"][0]
+        assert rel["column_a"] == "customer_id" or rel["column_b"] == "customer_id"
+        assert rel["confidence"] >= 0.5
+
+    def test_one_to_many_type(self):
+        """Relationship type is identified as one-to-many."""
+        ws = Workspace()
+        ws.load_df(
+            pl.DataFrame({"id": [1, 2, 3, 4, 5], "name": ["A", "B", "C", "D", "E"]}),
+            name="users",
+        )
+        ws.load_df(
+            pl.DataFrame(
+                {
+                    "event_id": [10, 20, 30, 40, 50, 60],
+                    "id": [1, 2, 1, 3, 5, 2],
+                    "val": [1, 2, 3, 4, 5, 6],
+                }
+            ),
+            name="events",
+        )
+
+        result = labs.detect_relationships(ws)
+        # Should find at least some relationship
+        assert isinstance(result["relationships"], list)
+
+    def test_no_relationships_single_sheet(self):
+        """Raises error with fewer than 2 sheets."""
+        ws = Workspace()
+        ws.load_df(pl.DataFrame({"x": [1, 2, 3]}))
+
+        with pytest.raises(ValueError, match="at least 2 sheets"):
+            labs.detect_relationships(ws)
+
+    def test_no_relationships_unrelated(self):
+        """No relationships found for unrelated sheets."""
+        ws = Workspace()
+        ws.load_df(
+            pl.DataFrame({"color": ["red", "blue", "green"]}),
+            name="colors",
+        )
+        ws.load_df(
+            pl.DataFrame({"planet": ["mars", "venus", "earth"]}),
+            name="planets",
+        )
+
+        result = labs.detect_relationships(ws)
+        assert result["relationships"] == []

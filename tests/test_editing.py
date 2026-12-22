@@ -113,8 +113,9 @@ class TestEditing:
 
     def test_non_step_change_blocks_editing(self, csv_file):
         ws = Workspace().read(csv_file)
+        commit = ws.commit("as read")["id"]
         ws.apply_step(Step("filter", {"sql": "amount > 0"}, id="f1"))
-        ws.impute("amount", method="zero")
+        ws.checkout(commit)
         with pytest.raises(ValueError, match="aren't steps"):
             ws.toggle_step("f1")
 

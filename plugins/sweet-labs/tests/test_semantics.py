@@ -1,13 +1,12 @@
-"""Tests for sweet.core.semantics — Semantic column understanding."""
+"""Tests for sweet_labs.semantics — Semantic column understanding."""
 
 from __future__ import annotations
 
 import polars as pl
 import pytest
 
-from sweet.core.semantics import (
-    ColumnSemantic,
-    JoinSuggestion,
+import sweet_labs as labs
+from sweet_labs.semantics import (
     SemanticType,
     _compute_overlap,
     _infer_from_content,
@@ -415,7 +414,7 @@ class TestWorkspaceSemantics:
             }),
             name="data",
         )
-        results = ws.semantic_types()
+        results = labs.semantic_types(ws)
         assert len(results) == 3
         by_col = {r["column"]: r for r in results}
         assert by_col["user_id"]["semantic_type"] == "identifier"
@@ -433,8 +432,8 @@ class TestWorkspaceSemantics:
             }),
             name="data",
         )
-        high = ws.semantic_types(min_confidence=0.8)
-        low = ws.semantic_types(min_confidence=0.0)
+        high = labs.semantic_types(ws, min_confidence=0.8)
+        low = labs.semantic_types(ws, min_confidence=0.0)
         assert len(low) >= len(high)
 
     def test_discover_joins(self):
@@ -455,7 +454,7 @@ class TestWorkspaceSemantics:
             }),
             name="customers",
         )
-        results = ws.discover_joins()
+        results = labs.discover_joins(ws)
         assert len(results) > 0
         assert any("customer_id" in r["left_column"] or "customer_id" in r["right_column"] for r in results)
 
@@ -464,5 +463,5 @@ class TestWorkspaceSemantics:
 
         ws = Workspace()
         ws.load_df(pl.DataFrame({"id": [1, 2, 3]}), name="only")
-        results = ws.discover_joins()
+        results = labs.discover_joins(ws)
         assert results == []

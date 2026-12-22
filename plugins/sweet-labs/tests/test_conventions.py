@@ -1,18 +1,17 @@
-"""Tests for sweet.core.conventions — Team conventions validation."""
+"""Tests for sweet_labs.conventions — Team conventions validation."""
 
 from __future__ import annotations
 
-from pathlib import Path
 
 import polars as pl
 import pytest
 
-from sweet.core.conventions import (
+import sweet_labs as labs
+from sweet_labs.conventions import (
     Conventions,
     NamingConventions,
     QualityConventions,
     TypeConventions,
-    Violation,
     _check_naming,
     find_conventions_file,
     generate_default_yaml,
@@ -301,8 +300,8 @@ class TestWorkspaceConventions:
 
         ws = Workspace()
         ws.load_df(pl.DataFrame({"user_id": [1, 2, 3], "name": ["a", "b", "c"]}), name="data")
-        ws.load_conventions(sweet_dir / "conventions.yaml")
-        violations = ws.check_conventions()
+        labs.load_conventions(ws, sweet_dir / "conventions.yaml")
+        violations = labs.check_conventions(ws)
         assert violations == []
 
     def test_load_and_check_violations(self, tmp_path):
@@ -316,8 +315,8 @@ class TestWorkspaceConventions:
 
         ws = Workspace()
         ws.load_df(pl.DataFrame({"BadName": [1, 2], "status": ["ok", "N/A"]}), name="data")
-        ws.load_conventions(sweet_dir / "conventions.yaml")
-        violations = ws.check_conventions()
+        labs.load_conventions(ws, sweet_dir / "conventions.yaml")
+        violations = labs.check_conventions(ws)
         assert len(violations) >= 2  # naming + banned
 
     def test_check_without_load_raises(self):
@@ -326,7 +325,7 @@ class TestWorkspaceConventions:
         ws = Workspace()
         ws.load_df(pl.DataFrame({"x": [1]}), name="data")
         with pytest.raises(ValueError, match="No conventions loaded"):
-            ws.check_conventions()
+            labs.check_conventions(ws)
 
 
 # ---------------------------------------------------------------------------

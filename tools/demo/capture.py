@@ -445,9 +445,26 @@ def browser_shot(url: str, spec: dict[str, Any]) -> bytes:
 def plugins_installed(folders: list[str], workdir: Path) -> Iterator[None]:
     """A scene's `plugins` (package folders in the working directory, each with its
     pyproject.toml and its module under src/), installed as `pip install -e` would: each
-    one's src on sys.path, with a dist-info of the package's name, version, needs, and
-    entry points, so Sweet finds them as it starts. They're gone after the scene. (A Sweet
-    without plugins, recording "before", doesn't look for them.)"""
+    one's src on sys.path, with a dist-info (see `plugin_paths`), so Sweet finds them as it
+    starts. They're gone after the scene. (A Sweet without plugins, recording "before",
+    doesn't look for them.)"""
+    paths = plugin_paths(folders, workdir)
+    sys.path[:0] = paths
+    importlib.invalidate_caches()
+    _forget_plugins()
+    try:
+        yield
+    finally:
+        for path in paths:
+            sys.path.remove(path)
+        _forget_plugins()
+        importlib.invalidate_caches()
+
+
+def plugin_paths(folders: list[str], workdir: Path) -> list[str]:
+    """The src of each of `folders` (plugins' package folders in the working directory), to
+    put on a Python's path, each given a dist-info of the package's name, version, needs,
+    and entry points, as `pip install -e` would."""
     import tomllib
 
     paths = []
@@ -468,16 +485,7 @@ def plugins_installed(folders: list[str], workdir: Path) -> Iterator[None]:
             )
         )
         paths.append(str(src))
-    sys.path[:0] = paths
-    importlib.invalidate_caches()
-    _forget_plugins()
-    try:
-        yield
-    finally:
-        for path in paths:
-            sys.path.remove(path)
-        _forget_plugins()
-        importlib.invalidate_caches()
+    return paths
 
 
 def _forget_plugins() -> None:

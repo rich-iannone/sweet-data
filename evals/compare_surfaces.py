@@ -131,7 +131,7 @@ def main(argv: list[str] | None = None) -> int:
         print("ANTHROPIC_API_KEY isn't set (in the environment or .env)", file=sys.stderr)
         return 2
 
-    from sweet.mcp import list_tools
+    from sweet_labs.mcp import list_tools
 
     from .surfaces.mcp_client import MCPAgentClient
     from .surfaces.session_client import SessionAgentClient

@@ -1,5 +1,5 @@
 """Sweet's plugin API: what a plugin uses to add step types, readers, writers, sources of
-tables, `sweet compile` targets, viewer panels, and stream sources.
+tables, `sweet compile` targets, viewer panels, stream sources, and subcommands.
 
 A plugin is a package with an entry point in the `sweet.plugins` group, naming the module
 Sweet imports (see `sweet.core.plugins`). Its module registers what it adds with these
@@ -48,6 +48,7 @@ __all__ = [
     "StepError",
     "StepType",
     "StreamSource",
+    "command",
     "exporter",
     "panel",
     "reader",
@@ -336,6 +337,40 @@ def exporter(name: str) -> Callable[[Callable[[Pipeline], str]], Callable[[Pipel
         return fn
 
     return register
+
+
+def command(cmd: Any) -> Any:
+    """Add a subcommand: a click command (or group), which `sweet NAME` runs beside Sweet's
+    own, by the command's name.
+
+        @plugin.command
+        @click.command(name="geocode")
+        @click.argument("path")
+        def geocode(path): ...
+
+    Raises:
+        TypeError: If `cmd` isn't a click command.
+        ValueError: If its name isn't a lowercase word, or is one of Sweet's own commands.
+    """
+    import click
+
+    from .cli import CLI_COMMANDS, main
+    from .core import registry
+
+    if not isinstance(cmd, click.Command):
+        raise TypeError(
+            "@plugin.command goes on a click command (above @click.command or @click.group)"
+        )
+    name = cmd.name or ""
+    if not _TARGET.fullmatch(name):
+        raise ValueError(f"A command's name is a lowercase word (like geocode), not {name!r}")
+    if name in main.commands:
+        raise ValueError(
+            f"'{name}' is one of Sweet's own commands: a plugin's has to be called something else"
+        )
+    owner = _owner(cmd.callback) if cmd.callback else registry.loading
+    CLI_COMMANDS.register(name, cmd, owner=owner)
+    return cmd
 
 
 def panel(
