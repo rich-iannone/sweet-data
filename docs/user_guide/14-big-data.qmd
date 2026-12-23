@@ -62,7 +62,7 @@ it's worth filtering it first, or writing the step as one of the steps that stay
 ## Keys, and steps
 
 Keys that change cells (setting, clearing, copying, pasting, and deleting rows) work on up to
-10,000 rows at a time. For more than that, a step is the way: a `filter` drops any number of
+10,000 rows at a time. For more than that, a step is the way: a `filter`{.gd-no-link} drops any number of
 rows, and `replace` or `fill` changes any number of cells.
 
 ## In the shell
