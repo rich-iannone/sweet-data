@@ -1,0 +1,165 @@
+# Publishing the first-party plugins (plugins/*) to PyPI: Actions → Release Plugins → Run
+# workflow, from main, then pick a plugin or all of them. Each goes out at the version in its
+# pyproject.toml, once its wheel passes its tests, installed as users will install it
+#
+# (Run by hand, not on tags: setuptools-scm would read a tag like sweet-labs-v0.1.0 as Sweet's
+# version, 0.1.0)
+on:
+  workflow_dispatch:
+    inputs:
+      plugin:
+        description: "Plugin (with all, each whose version isn't on PyPI yet)"
+        type: choice
+        # (A new plugin goes here too)
+        options:
+          - all
+          - sweet-edgecase
+          - sweet-glassdelta
+          - sweet-greenwood
+          - sweet-labs
+          - sweet-whittaker
+
+name: Release Plugins
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-plugins
+
+jobs:
+  # The plugins to publish
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      plugins: ${{ steps.plan.outputs.plugins }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Pick the plugins
+        id: plan
+        env:
+          PICKED: ${{ inputs.plugin }}
+          REF: ${{ github.ref }}
+        run: |
+          python - <<'EOF'
+          import json, os, sys, tomllib, urllib.error, urllib.request
+          from pathlib import Path
+
+          # (A run can be started from any branch, which would publish what's on it)
+          if os.environ["REF"] != "refs/heads/main":
+              sys.exit(f"Publish from main, not {os.environ['REF']}")
+
+          picked = os.environ["PICKED"]
+          if picked == "all":
+              names = sorted(p.parent.name for p in Path("plugins").glob("*/pyproject.toml"))
+          else:
+              names = [picked]
+
+          plugins = []
+          for name in names:
+              pyproject = Path("plugins", name, "pyproject.toml")
+              version = tomllib.loads(pyproject.read_text())["project"]["version"]
+              try:
+                  urllib.request.urlopen(f"https://pypi.org/pypi/{name}/{version}/json")
+              except urllib.error.HTTPError as error:
+                  if error.code != 404:
+                      raise
+                  print(f"{name} {version}")
+                  plugins.append(name)
+                  continue
+              if picked != "all":
+                  sys.exit(f"{name} {version} is on PyPI already: raise the version in {pyproject}")
+              print(f"{name} {version}: on PyPI already, so skipped")
+
+          if not plugins:
+              sys.exit("Every plugin's version is on PyPI already")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"plugins={json.dumps(plugins)}\n")
+          EOF
+
+  # Each plugin's wheel and sdist, built once: the files tested are the files published
+  build:
+    needs: plan
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        plugin: ${{ fromJSON(needs.plan.outputs.plugins) }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Build ${{ matrix.plugin }}
+        run: |
+          uv build plugins/${{ matrix.plugin }} --out-dir dist
+          uvx twine check --strict dist/*
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: dist-${{ matrix.plugin }}
+          path: dist/
+
+  test:
+    needs: [plan, build]
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        plugin: ${{ fromJSON(needs.plan.outputs.plugins) }}
+        python-version: ["3.12", "3.13", "3.14"]
+      fail-fast: false
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: dist-${{ matrix.plugin }}
+          path: dist/
+
+      # (The wheel, with Sweet and the rest from PyPI, as users get them: this fails if no
+      # Sweet there meets the plugin's sweet-data>=)
+      - name: Install ${{ matrix.plugin }}
+        run: |
+          uv venv --python ${{ matrix.python-version }}
+          uv pip install "$(ls dist/*.whl)[test]"
+
+      # (A plugin's tests import it, so they can pass when Sweet didn't load it)
+      - name: Check that Sweet loads it
+        run: .venv/bin/sweet plugins doctor
+
+      # (From the plugin's folder, for its pytest settings; its source is in src/, so the
+      # tests import the installed wheel)
+      - name: Test ${{ matrix.plugin }}
+        working-directory: plugins/${{ matrix.plugin }}
+        run: ../../.venv/bin/pytest
+
+  # Only once every plugin passes on every Python
+  publish:
+    needs: [build, test]
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: dist-*
+          path: dist/
+          merge-multiple: true
+
+      - name: Deploy to PyPI
+        uses: pypa/gh-action-pypi-publish@release/v1
+        with:
+          user: __token__
+          password: ${{ secrets.PYPI_API_TOKEN }}
+          verbose: true

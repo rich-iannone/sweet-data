@@ -1,5 +1,6 @@
 [build-system]
-requires = ["setuptools>=61"]
+# (77 is the first to read a license as `license = "MIT"`)
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
 
 [project]
