@@ -81,8 +81,8 @@ first or the last of each set.
 |------|----|
 | Filter | Keep the rows where an expression is true |
 | Column | Add or replace a column, computed from an expression |
-| SQL | A SQL query over the table `df` |
-| Polars | Polars code that turns `df` into a new frame |
+| SQL | A SQL query over the table `df`{.gd-no-link} |
+| Polars | Polars code that turns `df`{.gd-no-link} into a new frame |
 
 A filter or a column is written as a SQL expression or a Polars one:
 
@@ -94,7 +94,7 @@ revenue > 500 AND region IN ('North', 'West')
 pl.col("revenue") * 1.2
 ```
 
-A SQL step is a whole query, in DuckDB's SQL, with the data as `df` (or, for a query written in
+A SQL step is a whole query, in DuckDB's SQL, with the data as `df`{.gd-no-link} (or, for a query written in
 the SQL editor, `Q`, by the sheet's name: see [SQL over the sheets](17-sql-over-the-sheets.qmd)):
 
 ```sql
@@ -104,8 +104,8 @@ GROUP BY region, rep
 QUALIFY row_number() OVER (PARTITION BY region ORDER BY total DESC) <= 3
 ```
 
-And a Polars step is an expression that makes a new frame from `df` (or statements that leave
-one in `df`):
+And a Polars step is an expression that makes a new frame from `df`{.gd-no-link} (or statements that leave
+one in `df`{.gd-no-link}):
 
 ```python
 df.group_by("region").agg(pl.col("revenue").sum()).sort("revenue", descending=True)
@@ -141,8 +141,9 @@ step: `sort -revenue, region`.
 
 ## Undo and redo
 
-`u` undoes the last step, and `U` redoes it. The steps panel (`t`) goes further: it can switch off,
-change, move, or remove any step, not just the last. See [The steps panel](22-steps-panel.qmd).
+`u` undoes the last step, and `U` redoes it. Each sheet has its own: on `orders`, `u` undoes
+`orders`' last step, whatever you did since on another sheet. The steps panel (`t`) goes
+further: it can switch off, change, move, or remove any step, not just the last. See [The steps panel](22-steps-panel.qmd).
 
 ## Keeping the changes
 
