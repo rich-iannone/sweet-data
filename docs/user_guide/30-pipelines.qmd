@@ -57,9 +57,9 @@ steps:
   database, a URL, or, for a sheet made in Sweet, the data itself (see
   [New sheets](25-new-sheets.qmd)). For a sheet made by a query of other sheets, it's the query
   and the pipelines of the sheets it read (see [SQL over the sheets](17-sql-over-the-sheets.qmd)).
-- **`schema`** is each column's type, as the data was when it was saved. Running the pipeline on
+- **`schema`{.gd-no-link}** is each column's type, as the data was when it was saved. Running the pipeline on
   data with other columns or types says so.
-- **`steps`** are the steps, in order. Each is written as its line (`do:`), as you'd type it on
+- **`steps`{.gd-no-link}** are the steps, in order. Each is written as its line (`do:`), as you'd type it on
   the command line, so the file reads as a list of what was done. A step with no line (a cell
   edit, here) is written by its kind and its parameters.
 
@@ -125,7 +125,7 @@ read from the folder you run it in. The pipeline's own source, if it isn't there
 the pipeline's folder, so a pipeline and its data can travel together (as `sweet demo` reads
 them).
 
-If the input's columns aren't the ones the pipeline was saved with (its `schema`), `sweet run`
+If the input's columns aren't the ones the pipeline was saved with (its `schema`{.gd-no-link}), `sweet run`
 says how, before the result:
 
 ```text
