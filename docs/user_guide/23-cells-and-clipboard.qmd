@@ -145,13 +145,13 @@ a column looks like numbers in text, `C` starts with it ticked. For several colu
 select them first. If a value doesn't fit, the form says which, and what would help:
 
 ```text
-'15%' in discount doesn't fit Float64 (nor do 7 others)
+'15%' in discount doesn't fit Int64 (nor do 7 others)
 Tick “Numbers in text” to read the number in each value
 ```
 
 **Strict** (ticked to begin with) stops the change if any value doesn't fit, and the form says
-to untick it if that's what would help. Untick it, and those values become null instead. Either way, the change is shown as a preview first: `a` makes
-it, and `r` doesn't.
+to untick it if that's what would help. Untick it, and those values become null instead. Either
+way, the change is shown as a preview first: `a` makes it, and `r` doesn't.
 
 ## Edits in a pipeline
 
