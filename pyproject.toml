@@ -4,8 +4,10 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools_scm]
 
+# Sweet and its subpackages (with only "sweet", they're in the wheel as its data files, which
+# setuptools warns it will stop doing)
 [tool.setuptools.packages.find]
-include = ["sweet"]
+include = ["sweet", "sweet.*"]
 
 [project]
 name = "sweet-data"
@@ -46,17 +48,29 @@ classifiers = [
     "Topic :: Database :: Front-Ends",
 ]
 dependencies = [
-    "textual>=8.0.0",
-    "polars>=2.0.0",
-    "pyarrow>=14.0.0",
+    # (8.0.2 fixed DirectoryTree, which the file browser uses: with 8.0.0 or 8.0.1, picking a
+    # file in it stalls)
+    "textual>=8.0.2",
+    # (filter steps need 2.2: 2.0 can't compare a date to a date in text, and 2.1 reads
+    # `a is distinct from b or c` as `a is distinct from (b or c)`)
+    "polars>=2.2.0",
+    # (14's wheels need NumPy 1, but allow NumPy 2, with which they don't import; 15 asks for
+    # NumPy 1, and 16 works with either)
+    "pyarrow>=15.0.0",
     # Polars reads Excel files with fastexcel and writes them with XlsxWriter
     "fastexcel>=0.11.0",
     "xlsxwriter>=3.0.0",
-    "duckdb>=2.0.0",
+    # (in 2.0.0, a PIVOT can't see the query's CTEs, which a pivot step's SQL uses)
+    "duckdb>=2.0.1",
     "rich>=13.0.0",
-    "click>=8.0.0",
-    "pointblank>=1.0.0",
-    "py-yaml12>=0.1.0",
+    # (the tests read stderr apart from stdout, which Click's CliRunner does from 8.2)
+    "click>=8.2.0",
+    # (1.0 and 1.1 import importlib_resources, which they don't install, and the rules
+    # report's `incl_extracts=` is from 1.4)
+    "pointblank>=1.4.0",
+    # (0.1 quotes a string that has quotes in it, so a saved pipeline has
+    # `do: "title 'Sales'"`)
+    "py-yaml12>=0.2.0",
     # Presentation tables (table steps), and tables as text and files (`sweet peek`,
     # `sweet do`, a table's .docx or .typ, ...)
     "great-tables>=1.3.0",
