@@ -36,7 +36,7 @@ import polars as pl
 
 from .databases import Database, connect, database_format
 from .databases import is_format as is_database_format
-from .io import READERS, format_for_path
+from .io import READERS, date_options, dates_code, format_for_path, shared_dates
 
 REMOTE_SCHEMES = (
     "s3", "s3a", "gs", "gcs", "az", "abfs", "abfss", "azure", "hf", "http", "https",
@@ -324,9 +324,13 @@ def union_by_name(files: list[str], fmt: str, **options: Any) -> pl.LazyFrame:
     each (an integer and a float are a float). The columns are in the order they first come.
 
     (DuckDB's `union_by_name`, which a pipeline's SQL reads them with; `options` go to each
-    file's scan.)
+    file's scan. CSVs' dates are those they agree on, as in `union_code`'s.)
     """
     reader = READERS.get(fmt)
+    if fmt == "csv":
+        dates = shared_dates(files)
+        overrides = {name: getattr(pl, t) for name, t in dates.items()}
+        options = {**options, "schema_overrides": overrides}
     return pl.concat([reader.scan(f, **options) for f in files], how="diagonal_relaxed")
 
 
@@ -340,6 +344,9 @@ def union_code(pattern: str, fmt: str) -> str:
     read = READERS.get(fmt).code(_EACH)
     for quoted in (json.dumps(_EACH), repr(_EACH)):
         read = read.replace(quoted, "path")
+    if fmt == "csv":  # (A placeholder's dates aren't looked for: these are the files')
+        matched = sorted(glob.glob(str(Path(pattern).expanduser()), recursive=True))
+        read = read[:-1] + dates_code(shared_dates(matched)) + ")"
     files = f"sorted(glob.glob({json.dumps(pattern)}, recursive=True))"
     return f'pl.concat([{read} for path in {files}], how="diagonal_relaxed")'
 
@@ -452,7 +459,7 @@ def _open_stdin(stream: BinaryIO, format: str | None) -> OpenedSource:
     if fmt == "csv":
         first_line = data.split(b"\n", 1)[0]
         separator = "\t" if first_line.count(b"\t") > first_line.count(b",") else ","
-        df = pl.read_csv(buffer, separator=separator)
+        df = pl.read_csv(buffer, **date_options(buffer, {"separator": separator}))
     else:
         df = READERS.get(fmt).read(buffer)
     return OpenedSource(df, "stdin", {"uri": "stdin", "format": fmt})
