@@ -832,10 +832,11 @@ class TestRoundTrip:
         ws2.load(tmp_path / "rt.csv")
 
         assert ws2.df.shape == sales_df.shape
-        # Compare all columns (CSV might change types slightly)
+        # Compare all columns (CSV might change types slightly: text of ISO dates reads as dates)
+        assert ws2.df.schema["order_date"] == pl.Date
         for col in sales_df.columns:
             original = sales_df[col].to_list()
-            loaded = ws2.df[col].to_list()
+            loaded = ws2.df[col].cast(sales_df.schema[col]).to_list()
             assert original == loaded, f"Column '{col}' differs after CSV round-trip"
 
     def test_parquet_round_trip_preserves_types(self, tmp_path):
