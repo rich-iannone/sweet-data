@@ -292,8 +292,10 @@ def test_a_command_reading_one_table_reads_the_first_worksheet(workbook):
 
     peeked = sweet("peek", workbook)
     assert peeked.exit_code == 0, peeked.output
-    assert "Orders in " in peeked.output
-    assert "(the first of 2 worksheets: --table reads another)" in peeked.output
+    # (As the terminal's width, and the temporary folder's, wrap it)
+    said = " ".join(peeked.output.split())
+    assert "Orders in " in said
+    assert "(the first of 2 worksheets: --table reads another)" in said
     assert "broken" in sweet("peek", workbook, "--table", "Returns").output
     assert "Dataset 'Orders'" in sweet("describe", workbook).output
     done = sweet("do", workbook, "filter id = 2", "--json")
