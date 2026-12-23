@@ -32,7 +32,7 @@ from ..framework import ConversationMessage, EvalResult, Scenario, Scorer, ToolC
 
 
 def legacy() -> Any:
-    """The older tool set this surface drives: the sweet-labs plugin's (`sweet mcp --labs`)."""
+    """The larger tool set this surface drives: the sweet-labs plugin's (`sweet mcp --labs`)."""
     from sweet_labs import mcp
 
     return mcp
