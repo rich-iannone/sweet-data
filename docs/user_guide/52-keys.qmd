@@ -135,7 +135,7 @@ selected columns), with the cursor where the rest goes. See [Tables](27-tables.q
 | `r` | Reject the preview, or else the oldest proposal waiting |
 | `N` | In a preview, go to the next row it changes |
 | `Esc` | Leave a preview, the data as it was at an earlier step, or the table as of a table step |
-| `u` | Undo the last change |
+| `u` | Undo the sheet's last change |
 | `U` | Redo it |
 :::
 
