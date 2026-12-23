@@ -1,16 +1,16 @@
-"""Sweet Labs: Sweet's older, experimental features, as a plugin.
+"""Sweet Labs: Sweet's experimental features, as a plugin.
 
 Semantic types, synthetic data, imputation, team conventions, anomaly explanations,
 relationships and joins across files, natural-language transforms, recipes, agent memory and
-learning from use, multi-agent pipelines, and the older MCP tools and HTTP API. They were in
-Sweet until they moved here, so its core stays lean; installed, they're back:
+learning from use, multi-agent pipelines, and a larger set of MCP tools, with an HTTP API.
+They're a plugin of their own, so Sweet's core stays lean. Installed, they're:
 
-- the commands, as before: `sweet scan`, `sweet semantic-types`, `sweet discover-joins`,
+- `sweet`'s commands: `sweet scan`, `sweet semantic-types`, `sweet discover-joins`,
   `sweet synthesize`, `sweet impute`, `sweet augment`, `sweet conventions`, `sweet nl`,
   `sweet nl-pipeline`, `sweet anomalies`, `sweet relationships`, `sweet auto-join`,
   `sweet recipe`, `sweet memory`, `sweet pipeline`, and `sweet serve`;
-- the older tool set beside Sweet's own, with `sweet mcp --headless --labs`;
-- in Python, what were a `Workspace`'s methods, as functions of one:
+- a larger tool set beside Sweet's own, with `sweet mcp --headless --labs`;
+- in Python, functions of a `Workspace`:
 
     from sweet import Workspace
     import sweet_labs as labs

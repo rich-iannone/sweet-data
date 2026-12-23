@@ -248,7 +248,7 @@ def test_proposals_sheets_and_files():
 
 
 def test_the_legacy_surface():
-    pytest.importorskip("sweet_labs")  # (The older tool set is the sweet-labs plugin's)
+    pytest.importorskip("sweet_labs")  # (The larger tool set is the sweet-labs plugin's)
     scenario = _scenario(
         "sales.csv",
         [{"type": "row_count", "value": 20}, {"type": "tool_was_used", "tool": "sweet_load"}],

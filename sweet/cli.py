@@ -273,8 +273,8 @@ class SweetGroup(click.Group):
             return CLI_COMMANDS.get(cmd_name)
         if cmd_name in LABS and not ctx.resilient_parsing:
             raise click.UsageError(
-                f"`sweet {cmd_name}` is in the sweet-labs plugin now, with Sweet's other "
-                "older, experimental features: pip install sweet-labs",
+                f"`sweet {cmd_name}` is in the sweet-labs plugin, with Sweet's other "
+                "experimental features: pip install sweet-labs",
                 ctx,
             )
         return None
@@ -484,7 +484,7 @@ def main(
 @click.option("--attach", "attach", help="Attach to the running session with this name")
 @click.option("--headless", is_flag=True, help="Don't attach to a viewer; work in a private session")
 @click.option("--launch", "launch", multiple=True, help="Open a viewer on this data in a pane beside the agent (Rex, tmux, Zellij, WezTerm, kitty, or iTerm2), then attach")
-@click.option("--labs", is_flag=True, help="Also expose the older, larger tool set of the sweet-labs plugin (headless only)")
+@click.option("--labs", is_flag=True, help="Also expose the sweet-labs plugin's larger tool set (headless only)")
 @click.option("--client", "client_name", default="mcp", help="Name agents appear under (agent:NAME)")
 @click.option("--mode", "mode", type=click.Choice(["read-only", "propose", "auto"]), help="The agent's mode while headless (default: auto, or .sweet/policy.yaml's); a viewer's own mode applies once attached")
 def mcp_cmd(attach: str | None, headless: bool, launch: tuple[str, ...], labs: bool, client_name: str, mode: str | None):

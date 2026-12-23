@@ -93,7 +93,7 @@ jobs:
           done
           exit $failed
 
-      # (The test job's Sweet has no sweet-labs, so the evals' tests of the older tool set skip)
+      # (The test job's Sweet has no sweet-labs, so the evals' tests of its tool set skip)
       - name: Run the evals' tests with sweet-labs
         run: .venv/bin/python -m pytest -q -o addopts="" tests/test_evals_harness.py
 

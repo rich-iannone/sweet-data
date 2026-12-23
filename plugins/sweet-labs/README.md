@@ -1,11 +1,10 @@
 # sweet-labs
 
-A plugin for [Sweet Data](https://github.com/rich-iannone/sweet-data) with its older,
-experimental features: semantic types, synthetic data, imputation, team conventions, anomaly
-explanations, relationships and joins across files, natural-language transforms, recipes,
-agent memory and learning from use, multi-agent pipelines, and the older MCP tools and HTTP
-API. They were in Sweet until they moved here, so its core stays lean; installed, they're
-back.
+A plugin for [Sweet Data](https://github.com/rich-iannone/sweet-data) with its experimental
+features: semantic types, synthetic data, imputation, team conventions, anomaly explanations,
+relationships and joins across files, natural-language transforms, recipes, agent memory and
+learning from use, multi-agent pipelines, and a larger set of MCP tools, with an HTTP API.
+They're a plugin of their own, so Sweet's core stays lean.
 
 ```bash
 pip install sweet-labs
@@ -16,7 +15,7 @@ released with.
 
 ## The commands
 
-They're `sweet`'s commands again, as they were, and `sweet --help` lists them:
+Installed, they're `sweet`'s commands, and `sweet --help` lists them:
 
 | Command | Does |
 |---------|------|
@@ -35,24 +34,24 @@ They're `sweet`'s commands again, as they were, and `sweet --help` lists them:
 | `sweet recipe list\|run` | Reusable recipes of steps, built in or from YAML |
 | `sweet memory show\|set\|rules\|history\|patterns\|forget\|clear` | What the agents remember (`~/.sweet/memory`) |
 | `sweet pipeline data.csv` | The multi-agent pipeline: ingestion, quality, transform, export |
-| `sweet serve` | The older MCP server (stdio), or `--http` for the HTTP API |
+| `sweet serve` | The plugin's MCP server (stdio), or `--http` for the HTTP API |
 
-Each but `serve` takes `--json`. Without the plugin, Sweet says where one went:
+Each but `serve` takes `--json`. Without the plugin, Sweet says where one is:
 
 ```
 $ sweet scan data.csv
-Error: `sweet scan` is in the sweet-labs plugin now, with Sweet's other older, experimental features: pip install sweet-labs
+Error: `sweet scan` is in the sweet-labs plugin, with Sweet's other experimental features: pip install sweet-labs
 ```
 
-## The older tools
+## The larger tool set
 
-`sweet mcp --headless --labs` gives an agent the older, larger tool set (70 tools) beside
+`sweet mcp --headless --labs` gives an agent the plugin's larger tool set (70 tools) beside
 Sweet's own. They share the session's data, and learn from its steps (what `sweet memory
 patterns` shows).
 
 ## In Python
 
-What were a `Workspace`'s methods are functions of one:
+They're functions of a `Workspace`:
 
 ```python
 from sweet import Workspace

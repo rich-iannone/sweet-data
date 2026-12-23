@@ -1,5 +1,5 @@
-"""The labs commands, back in `sweet` with the plugin installed: what they print, their
-`--json`, and their exit codes; and the older tool set, with `sweet mcp --labs`."""
+"""The labs commands, in `sweet` with the plugin installed: what they print, their `--json`,
+and their exit codes; and the larger tool set, with `sweet mcp --labs`."""
 
 import json
 from pathlib import Path
@@ -86,7 +86,7 @@ def test_usage_errors_exit_2(orders):
     assert result.exit_code == 2 and "no stage 'nope'" in result.output
 
 
-async def test_mcp_labs_adds_the_older_tools(people_session):
+async def test_mcp_labs_adds_its_tools(people_session):
     labs = SweetMCP(LocalBackend(people_session, AGENT), labs=True)
     names = [t.name for t in await labs.list_tools()]
     assert "sweet_scan" in names and "view" in names

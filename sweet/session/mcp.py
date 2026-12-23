@@ -8,7 +8,7 @@ of its own. Tools return compact text to keep agent context small.
     sweet mcp --attach demo   # attach to the session named "demo"
     sweet mcp --headless      # never attach
     sweet mcp --launch data.csv   # open a viewer in a pane beside the agent, then attach
-    sweet mcp --labs          # also expose the older, larger tool set (headless only)
+    sweet mcp --labs          # also expose sweet-labs' larger tool set (headless only)
     sweet mcp --mode propose  # the agent mode while headless (default: auto)
 
 Started with no viewer running, the server attaches to the first one the person opens, as
@@ -453,13 +453,13 @@ def _with_plugin_steps(tool: Tool) -> Tool:
 
 #: What `--labs` needs, if it isn't installed
 NO_LABS = (
-    "--labs is the older tool set of the sweet-labs plugin, which isn't installed: "
+    "--labs is the larger tool set of the sweet-labs plugin, which isn't installed: "
     "pip install sweet-labs"
 )
 
 
 def legacy_tools() -> Any:
-    """The older, larger tool set (`--labs`): sweet-labs' MCP server module.
+    """The larger tool set (`--labs`): sweet-labs' MCP server module.
 
     Raises:
         RuntimeError: If sweet-labs isn't installed.

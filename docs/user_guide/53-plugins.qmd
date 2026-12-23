@@ -490,7 +490,7 @@ def geocode(path, column):
 `sweet geocode places.csv` runs it, and `sweet --help` lists it with Sweet's own, by its name
 (click's, from the function: `geocode`), and with the first line of its docstring. A group's
 commands are `sweet NAME SUBCOMMAND`. Its name can't be one of Sweet's own commands. The
-sweet-labs plugin adds Sweet's older commands back this way (see
+sweet-labs plugin adds its commands this way (see
 [First-party plugins](54-first-party-plugins.qmd#sweet-labs)).
 
 ## Governance

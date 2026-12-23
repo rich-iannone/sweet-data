@@ -6,7 +6,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "sweet-labs"
 version = "0.1.0"
-description = "Sweet Data's older, experimental features: semantic types, synthetic data, conventions, natural-language transforms, recipes, agent memory, and more"
+description = "Experimental features for Sweet Data: semantic types, synthetic data, conventions, natural-language transforms, recipes, agent memory, and more"
 readme = "README.md"
 license = "MIT"
 authors = [{ name = "Richard Iannone", email = "riannone@me.com" }]
@@ -15,7 +15,7 @@ requires-python = ">=3.12"
 # insides, not only sweet.plugin, so it's released with each Sweet)
 dependencies = [
     "sweet-data[mcp]>=0.31",
-    # The older MCP tools (`sweet serve`, `sweet mcp --labs`) and HTTP API (`sweet serve --http`)
+    # Its MCP tools (`sweet serve`, `sweet mcp --labs`) and HTTP API (`sweet serve --http`)
     "mcp>=2.0.0",
     "starlette>=0.27.0",
     "uvicorn>=0.23.0",
