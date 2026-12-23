@@ -42,7 +42,7 @@ Every step is still a step, as in the viewer, so the agent can list them, undo a
 and turn them off, move them, or change them. Nothing is written to a file until the agent
 exports it:
 
-| `export` writes | As |
+| `export`{.gd-no-link} writes | As |
 |-----------------|----|
 | `what: pipeline` | A `.sweet.yaml` pipeline, notes and all, to replay with `sweet run` |
 | `what: polars`, `sql`, `dbt`, or `marimo` | Code, as `sweet compile` writes it (see [Pipelines as code](31-pipelines-as-code.qmd)) |
@@ -81,7 +81,7 @@ viewer's mode), and what it opened headless stays behind.
 | Option | Does |
 |--------|------|
 | `--headless` | Don't attach to a viewer |
-| `--mode` | The agent's mode while headless: `read-only`, `propose`, or `auto` (auto, to begin with) |
+| `--mode` | The agent's mode while headless: `read-only`, `propose`{.gd-no-link}, or `auto` (auto, to begin with) |
 | `--client` | The name the agent goes by (`agent:claude`) |
 | `--labs` | Add the older, larger set of tools of the [sweet-labs plugin](54-first-party-plugins.qmd#sweet-labs), while headless |
 
