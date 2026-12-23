@@ -52,7 +52,7 @@ filter fare > 50 and tip = 0 | sort -fare
 
 The line below what you type says how each step is written and which columns fit, and `Tab`
 finishes a word. `Enter` runs the steps. Every step is one line, written the way you'd say it:
-`filter`, `sort`, `select`, `rename`, `cast`, `fill`, `dedupe`, `aggregate`, and so on.
+`filter`{.gd-no-link}, `sort`{.gd-no-link}, `select`{.gd-no-link}, `rename`, `cast`, `fill`, `dedupe`, `aggregate`, and so on.
 [Steps as lines](21-steps-as-lines.qmd) has every one.
 
 ## See the steps
