@@ -80,7 +80,7 @@ def test_peek_fits_a_width_and_a_budget(orders):
     assert "+ 1 more column: amount (f64)" in result.stdout
     result = sweet("peek", orders, "--budget", 250)
     assert estimate_tokens(result.stdout.rstrip("\n")) <= 250
-    assert "… 34 more rows (6 shown, to stay under 250 tokens)" in result.stdout
+    assert "… 33 more rows (7 shown, to stay under 250 tokens)" in result.stdout
     assert "more rows (" not in sweet("peek", orders, "--budget", 0).stdout
 
 
@@ -89,7 +89,10 @@ def test_peek_json(orders):
     assert (peeked["source"], peeked["rows"], peeked["columns"]) == (str(orders), 40, 3)
     region = peeked["schema"][1]
     assert region["name"] == "region" and region["type"] == "String" and region["nulls"] == 10
-    assert set(region) == {"name", "type", "nulls", "approx_distinct", "min", "max", "sparkline"}
+    assert set(region) == {
+        "name", "type", "nulls", "distinct", "distinct_exact", "min", "max", "sparkline"
+    }
+    assert (region["distinct"], region["distinct_exact"]) == (4, True)  # Null is one
     assert peeked["schema"][2]["min"] == 0.0 and peeked["schema"][2]["max"] == 39.0
     assert peeked["head"][2] == {"id": 3, "region": None, "amount": 2.0}
     trimmed = output_json(sweet("peek", orders, "--json", "-n", 40, "--budget", 600))
@@ -250,6 +253,36 @@ def test_agent_steps(orders):
     result = sweet("run", orders, "trim_whitespace")
     assert result.exit_code == 0 and "✓ Agent run: 1 passed" in result.stdout
     assert "┌" in result.stdout
+
+
+def test_codegen_writes_the_steps_code(orders):
+    """It used to print `# No transformations applied`, whatever the file, and take nothing
+    else."""
+    result = sweet("codegen", orders)
+    assert result.exit_code == 0 and result.stdout == (
+        'import polars as pl\n\ndf = pl.read_csv("orders.csv")\n'
+    )
+    script = sweet("codegen", orders, "filter amount > 30 | sort -amount", "drop region").stdout
+    scope: dict = {}
+    exec(script, scope)
+    assert scope["df"].rows()[:2] == [(40, 39.0), (39, 38.0)]
+    sql = output_json(sweet("codegen", orders, "filter amount > 30", "--to", "sql", "--json"))
+    assert sql["to"] == "sql" and sql["steps"] == 1 and "WHERE amount > 30" in sql["code"]
+    duckdb.connect("shop.duckdb").execute(
+        "CREATE TABLE a AS SELECT 1 AS x; CREATE TABLE b AS SELECT 2 AS y"
+    ).close()
+    assert "pass --table" in sweet("codegen", "shop.duckdb").output
+    assert 'SELECT * FROM "b"' in sweet("codegen", "shop.duckdb", "--table", "b").stdout
+    failed = sweet("codegen", orders, "filter nope > 1")
+    assert failed.exit_code == 2 and "not found: nope" in failed.output
+
+
+def test_generate_says_a_step_it_doesnt_know(orders):
+    """It used to leave it out of the code, unsaid."""
+    result = sweet("generate", orders, "-s", "filter amount > 1")
+    assert result.exit_code == 2
+    assert "Unknown step: 'filter amount > 1'" in result.output
+    assert "sweet codegen FILE STEPS" in result.output
 
 
 def test_a_failed_agent_step_says_why(orders, monkeypatch):
