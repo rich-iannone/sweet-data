@@ -292,7 +292,36 @@ class SweetGroup(click.Group):
                 raise
             if os.environ.get("SWEET_DEBUG", "") not in ("", "0"):
                 raise
-            raise Failed(_message(e)) from e
+            name = ctx.invoked_subcommand
+            command = self.get_command(ctx, name) if name else None
+            raise Failed(_for_command(e, name, command)) from e
+
+
+def _for_command(error: BaseException, name: str | None, command: click.Command | None) -> str:
+    """An error's message, saying what to do as command `name` can: open one of a
+    database's tables (with --table, or, without it, from a file of its own), or read a
+    glob's files whose columns differ (with --union-by-name, or into one file)."""
+    import shlex
+
+    from .core.sources import ColumnsDiffer, ManyTables
+
+    params = {p.name for p in command.params} if command is not None else set()
+    if isinstance(error, ManyTables):
+        # (`export`'s --table is the table it writes to)
+        if "table" in params and name != "export":
+            return error.saying("pass --table")
+        first = error.tables[0]
+        return error.saying(
+            f"sweet {name} reads one, from a file of its own (sweet load "
+            f"{shlex.quote(error.label)} --table {shlex.quote(first)} -e {shlex.quote(first + '.parquet')})"
+        )
+    if isinstance(error, ColumnsDiffer) and "union_by_name" not in params:
+        where = shlex.quote(error.target or "FILES")
+        return error.saying(
+            f"sweet load {where} --union-by-name -e all.parquet makes one file of them, "
+            f"matching the columns by their names, for sweet {name} to read"
+        )
+    return _message(error)
 
 
 def _broken_pipe(e: BaseException | None) -> bool:
@@ -694,7 +723,7 @@ def demo_cmd(
 @click.argument("target")
 @click.option("--rows", "-n", "show", type=click.IntRange(min=0), default=10, show_default=True, help="Rows to show")
 @click.option("--columns", "-c", help="Only these columns (comma-separated)")
-@click.option("--table", help="For a database, the table or view to peek at")
+@click.option("--table", help="For a database (or a workbook, or a bundle), the table to peek at")
 @click.option("--format", "input_format", help="The input's format (detected by default)")
 @click.option("--width", type=click.IntRange(min=20), help="Fit the table to this many characters (default: the terminal's, or 120)")
 @click.option("--budget", type=click.IntRange(min=0), default=2000, show_default=True, help="Stay under about this many tokens, showing fewer rows (then columns); 0 for no limit")
@@ -719,8 +748,9 @@ def peek_cmd(
 
     The output stays under --budget tokens (about four bytes each), for an agent
     reading it: with too many rows for that, fewer show, then fewer columns. With
-    --json, it gives each column's type, nulls, distinct values (about), range,
-    and sparkline, and the first rows (as many as the budget allows).
+    --json, it gives each column's type, nulls, distinct values (estimated past a
+    million rows), range, and sparkline, and the first rows (as many as the budget
+    allows).
 
     \b
     Examples:
@@ -742,6 +772,10 @@ def peek_cmd(
         )
     except (FileNotFoundError, ValueError) as e:
         raise Failed(_message(e)) from e
+    worksheets = 0
+    if len(opened) > 1 and opened[0].database.default_table() is not None:
+        # (A workbook is read at its first worksheet, as a command reading one table reads it)
+        worksheets, opened = len(opened), opened[:1]
     if len(opened) > 1:
         names = ", ".join(o.name for o in opened)
         raise click.UsageError(f"{target} has {len(opened)} tables ({names}): pass --table")
@@ -761,7 +795,7 @@ def peek_cmd(
     except pl.exceptions.PolarsError as e:
         raise Failed(f"Couldn't read {target}: {_message(e)}") from e
     label = "stdin" if target == "-" else target
-    if source.database is not None:
+    if source.database is not None and source.name != source.database.name:
         label = f"{source.name} in {label}"
 
     if as_json:
@@ -774,7 +808,8 @@ def peek_cmd(
                     "name": name,
                     "type": str(dtype),
                     "nulls": stats[name].null_count,
-                    "approx_distinct": stats[name].n_unique,
+                    "distinct": stats[name].n_unique,
+                    "distinct_exact": stats[name].distinct_exact,
                     "min": stats[name].min,
                     "max": stats[name].max,
                     "sparkline": stats[name].sparkline(SPARK_WIDTH),
@@ -795,10 +830,10 @@ def peek_cmd(
             text = json_text(payload)
         click.echo(text)
         return
-    count = f"{rows:,} row{'s' * (rows != 1)} × {head.width} column{'s' * (head.width != 1)}"
-    click.echo(
-        draw(head, total=rows, stats=stats, title=f"{label}: {count}", width=width, budget=budget or None)
-    )
+    title = f"{label}: {shape_text(rows, head.width)}"
+    if worksheets:
+        title += f" (the first of {worksheets} worksheets: --table reads another)"
+    click.echo(draw(head, total=rows, stats=stats, title=title, width=width, budget=budget or None))
 
 
 @main.command()
@@ -808,7 +843,7 @@ def peek_cmd(
     "--format", "fmt", type=str, default=None, help="Force format (csv, parquet, json, etc.)"
 )
 @click.option("--query", "-q", type=str, default=None, help="SQL query (for database sources).")
-@click.option("--table", type=str, default=None, help="Table name (for database sources).")
+@click.option("--table", type=str, default=None, help="Table name (for a database, a workbook, or a bundle).")
 @click.option("--selector", type=int, default=0, help="Table index (for web pages with multiple tables).")
 @click.option("--export", "-e", "export_path", type=click.Path(), help="Export result to file.")
 @click.option("--show", type=int, default=5, show_default=True, help="Rows to preview when not exporting")
@@ -1099,16 +1134,19 @@ def profile(file: str, as_json: bool):
 def query(file: str, sql: str, export_path: str | None, show: int, as_json: bool):
     """Run a SQL query against a data file via DuckDB (no TUI).
 
-    Without --export, the result's first rows show (--show of them).
+    The table is named after the file (`orders` for orders.csv); a database's tables
+    (and a workbook's worksheets, and a bundle's sheets) each have their own name. Without
+    --export, the result's first rows show (--show of them).
 
     \b
     Examples:
-        sweet query data.csv "SELECT name, COUNT(*) as n FROM data GROUP BY name"
+        sweet query orders.csv "SELECT region, COUNT(*) AS n FROM orders GROUP BY region"
+        sweet query shop.duckdb "SELECT * FROM orders JOIN customers USING (customer_id)"
     """
     from .core.workspace import Workspace
 
     ws = Workspace()
-    ws.load(file)
+    ws.read_sheets(file)
     ws.query(sql)
 
     if export_path:
@@ -1131,8 +1169,8 @@ def query(file: str, sql: str, export_path: str | None, show: int, as_json: bool
 def detect_types(file: str, as_json: bool):
     """Detect semantic types and suggest casts for string columns (no TUI).
 
-    Identifies dates, emails, URLs, integers, booleans in string columns.
-    Also flags potential PII columns. Exits 1 when it finds any, so a script can stop on
+    Identifies dates, emails, URLs, integers, booleans, and numbers written as text
+    ($1,234.50, 15%, 1,250 g) in string columns. Also flags potential PII columns. Exits 1 when it finds any, so a script can stop on
     it.
 
     \b
@@ -1218,43 +1256,32 @@ def detect_outliers(file: str, method: str, threshold: float, as_json: bool):
 
 @main.command()
 @click.argument("file", type=click.Path(exists=True))
+@click.option("--table", help="For a database (or a workbook, or a bundle), the table to describe")
+@click.option("--width", type=click.IntRange(min=20), help="Wrap to this many characters (default: the terminal's, or 120)")
+@union_option
 @json_option()
-def describe(file: str, as_json: bool):
-    """Generate a plain-English description of a data file (no TUI).
+def describe(file: str, table: str | None, width: int | None, union_by_name: bool, as_json: bool):
+    """Describe a table in plain English: its shape, types, missing values, numbers'
+    ranges, categories, and duplicates (no TUI).
+
+    Each sentence starts a line, and lines wrap to the terminal (or --width). With
+    --json, the description is one line.
 
     \b
     Examples:
         sweet describe data.csv
+        sweet describe shop.duckdb --table orders
     """
+    from .core.text_table import output_width
     from .core.workspace import Workspace
 
     ws = Workspace()
-    ws.load(file)
-    description = ws.describe()
+    ws.load(file, table=table, union_by_name=union_by_name)
     if as_json:
+        description = ws.describe()
         print_json({"rows": ws.df.height, "columns": ws.df.width, "description": description})
     else:
-        click.echo(description)
-
-
-@main.command()
-@click.argument("file", type=click.Path(exists=True))
-@json_option()
-def codegen(file: str, as_json: bool):
-    """Generate Polars Python code from a data file's inferred operations.
-
-    This is primarily useful after an interactive session — shows the
-    reproducible code for all transforms applied.
-    """
-    from .core.workspace import Workspace
-
-    ws = Workspace()
-    ws.load(file)
-    code = ws.generate_code()
-    if as_json:
-        print_json({"code": code})
-    else:
-        click.echo(code)
+        click.echo(ws.describe(width=width or output_width()))
 
 
 @main.command()
@@ -1269,7 +1296,10 @@ def codegen(file: str, as_json: bool):
 )
 @click.option("--output", "-o", type=str, default=None, help="Output file path for the pipeline.")
 @click.option("--name", "-n", type=str, default=None, help="Pipeline/model name.")
-@click.option("--steps", "-s", multiple=True, help="Steps to run before generating (repeatable).")
+@click.option(
+    "--steps", "-s", multiple=True,
+    help="An agent step to run first, by name, as `sweet run FILE STEPS` takes them (repeatable)",
+)
 @click.option("--recipe", "-r", type=str, default=None, help="Recipe to run before generating.")
 @json_option()
 def generate(
@@ -1278,8 +1308,10 @@ def generate(
 ):  # fmt: skip
     """Generate production-ready pipeline code from data transforms.
 
-    Optionally run a recipe or steps first, then export the transform
-    history as a standalone script.
+    Optionally run a recipe or agent steps (detect_and_cast_types,
+    trim_whitespace, ...) first, then export the transform history as a
+    standalone script. For steps written as lines, as `sweet do` takes
+    them, `sweet codegen` prints their code.
 
     \b
     Examples:
@@ -1295,16 +1327,24 @@ def generate(
     ws.load(file)
 
     # Run transforms if requested
+    result = None
     if recipe:
         registry = RecipeRegistry()
         r = registry.get(recipe)
         if r is None:
             raise Failed(f"Unknown recipe: '{recipe}'")
         agent = DataAgent(workspace=ws, validate_between_steps=False)
-        agent.run_recipe(r)
+        result = agent.run_recipe(r)
     elif steps:
         agent = DataAgent(workspace=ws, validate_between_steps=False)
-        agent.run_steps(list(steps))
+        result = agent.run_steps(list(steps))
+    if result is not None and not result.success:
+        # (A step it doesn't know, or one that failed, isn't left out of the code unsaid)
+        failed = [s for s in result.steps if s.status.value in ("failed", "rolled_back")]
+        said = [(s.error or s.message or "failed").strip() for s in failed]
+        said = [e if s.step_name in e else f"{s.step_name}: {e}" for s, e in zip(failed, said)]
+        hint = " (`sweet codegen FILE STEPS` takes steps written as lines, as `sweet do` does)"
+        raise Failed("; ".join(said) + hint * bool(steps))
 
     code = ws.generate_pipeline(format=fmt, source=file, output=output, name=name)
     if as_json:
@@ -1616,8 +1656,9 @@ def vc_diff(
 
     Inputs can be any files, globs, or URLs Sweet can open. With one file,
     it's compared with its last commit (see `sweet commit`). Without --key,
-    only schema and row counts are compared. Exits 1 if the data changed, 0
-    if not, and 2 if they can't be compared.
+    rows are compared whole, so a changed row is one removed and one added
+    (and the same rows in another order are reordered). Exits 1 if the data
+    changed, 0 if not, and 2 if they can't be compared.
 
     \b
     Examples:
@@ -1639,7 +1680,7 @@ def vc_diff(
             after = read(file1)
         else:
             before, after = read(file1), read(file2)
-        result = diff_frames(before, after, key=list(key) or None)
+        result = diff_frames(before, after, key=list(key) or None, whole_rows=not key)
     except (FileNotFoundError, ValueError) as e:
         raise Failed(str(e)) from e
 
@@ -1653,6 +1694,8 @@ def vc_diff(
 
 
 def _print_diff(result, sample: int) -> None:
+    from .core.diff import example_text
+
     click.echo(f"  {result.summary()}")
     click.echo(f"  rows: {result.rows_before:,} → {result.rows_after:,}")
     if result.key:
@@ -1660,6 +1703,16 @@ def _print_diff(result, sample: int) -> None:
             f"  added {result.rows_added:,} · removed {result.rows_removed:,} · "
             f"changed {result.rows_changed:,} · unchanged {result.rows_unchanged:,}"
         )
+    elif result.whole_rows:
+        click.echo(
+            f"  added {result.rows_added:,} · removed {result.rows_removed:,} · "
+            f"unchanged {result.rows_unchanged:,}"
+        )
+        if result.rows_added or result.rows_removed:
+            click.echo(
+                "  (rows are compared whole: a changed row is one removed and one added; "
+                "--key matches them)"
+            )
     for col in result.added_columns:
         click.echo(f"  + column {col}")
     for col in result.removed_columns:
@@ -1675,26 +1728,7 @@ def _print_diff(result, sample: int) -> None:
     if examples:
         click.echo("\n  examples:")
         for ex in examples:
-            click.echo(f"    {_example(ex)}")
-
-
-def _example(ex: dict, width: int = 110) -> str:
-    """An example row of a diff on one line: `~ sale_id 1: revenue 100 → 101`, `+ sale_id 7:
-    region 'North', …`, or `− row 3: …`."""
-    if "key" in ex:
-        where = ", ".join(f"{k} {_sample(v)}" for k, v in ex["key"].items())
-    else:
-        where = f"row {ex.get('row', '?')}"
-    if ex["status"] == "~":
-        what = ", ".join(
-            f"{c} {_sample(ch['from'])} → {_sample(ch['to'])}" for c, ch in ex["changes"].items()
-        )
-    else:
-        keys = ex.get("key", {})
-        what = ", ".join(f"{c} {_sample(v)}" for c, v in ex["values"].items() if c not in keys)
-    status = {"-": "−"}.get(ex["status"], ex["status"])
-    line = f"{status} {where}: {what}" if what else f"{status} {where}"
-    return line if len(line) <= width else line[: width - 1] + "…"
+            click.echo(f"    {example_text(ex)}")
 
 
 def _last_commit(file: str):
@@ -2042,7 +2076,7 @@ def _schema_drift(expected: dict[str, str] | None, frame) -> list[str]:
 @click.argument("steps", nargs=-1)
 @output_options
 @click.option("--save", "save_path", help="Save the steps as a .sweet.yaml pipeline")
-@click.option("--table", help="For a database, run on this table or view")
+@click.option("--table", help="For a database (or a workbook, or a bundle), run on this table")
 @click.option("--format", "input_format", help="The input's format (detected by default)")
 @click.option(
     "--lazy/--eager",
@@ -2103,19 +2137,7 @@ def do_cmd(
     ws = Workspace()
     text = warning = None
     try:
-        stdin = sys.stdin.buffer if target == "-" else None
-        sheets = ws.read_sheets(
-            target,
-            format=input_format,
-            lazy=lazy,
-            table=table,
-            stdin=stdin,
-            union_by_name=union_by_name,
-        )
-        if len(sheets) > 1:
-            raise click.UsageError(
-                f"{target} has {len(sheets)} tables ({', '.join(sheets)}): pass --table"
-            )
+        _read_one(ws, target, input_format, table, union_by_name, lazy=lazy)
         ws.do("\n".join(steps))
         table_steps = ws.table_steps()
         saves_table = _saves_table(output_path, output_format, table_steps)
@@ -2155,6 +2177,21 @@ def do_cmd(
             f"  ✓ Pipeline saved: {save_path} (replay it with `sweet run {save_path}`)", err=aside
         )
     _say_output(output_path, saves_table, text, first, show, rows)
+
+
+def _read_one(
+    ws, target: str, fmt: str | None, table: str | None, union_by_name: bool, *, lazy=None
+) -> None:
+    """Read `target` (or stdin, for -) into `ws`: one table of it, for steps to run on."""
+    stdin = sys.stdin.buffer if target == "-" else None
+    sheets = ws.read_sheets(
+        target, format=fmt, lazy=lazy, table=table, stdin=stdin, union_by_name=union_by_name
+    )
+    # (A workbook is read at its first worksheet, the sheet that's active)
+    if len(sheets) > 1 and ws._sources[sheets[0]].get("format") != "excel":
+        raise click.UsageError(
+            f"{target} has {len(sheets)} tables ({', '.join(sheets)}): pass --table"
+        )
 
 
 class _Targets(click.Choice):
@@ -2205,27 +2242,13 @@ def compile_pipeline_cmd(
         sweet compile report.sweet.yaml --to r --save-as table.docx -o report.R
         sweet compile clean.sweet.yaml --to dbt -o models/clean_orders.sql
     """
-    from .core.pipeline import EXPORTERS, TARGETS, Pipeline
-    from .core.steps import NotExportable
+    from .core.pipeline import Pipeline
     from .core.table_steps import r_save, r_untranslated
 
     if save_as and target not in ("polars", "python", "r"):
         raise click.UsageError("--save-as is for --to polars, python, or r")
     pipeline = Pipeline.load(pipeline_file)
-    try:
-        if target in TARGETS:
-            code = {
-                "polars": lambda: pipeline.to_polars_script(output=save_as),
-                "python": lambda: pipeline.to_python_script(output=save_as),
-                "r": lambda: pipeline.to_r_script(output=save_as),
-                "sql": pipeline.to_sql,
-                "dbt": lambda: pipeline.to_dbt(source_name=source_name),
-                "marimo": pipeline.to_marimo,
-            }[target]()
-        else:
-            code = _plugin_export(target, EXPORTERS.get(target), pipeline)
-    except NotExportable as e:
-        raise Failed(str(e)) from e
+    code = _compiled(pipeline, target, save_as=save_as, source_name=source_name)
     untranslated = [s.label for s in r_untranslated(pipeline.table)] if target == "r" else []
     if untranslated and not as_json:
         click.echo(
@@ -2257,6 +2280,26 @@ def compile_pipeline_cmd(
         click.echo(code, nl=not code.endswith("\n"))
 
 
+def _compiled(pipeline, target: str, *, save_as: str | None = None, source_name: str = "raw") -> str:
+    """A pipeline's code for `sweet compile --to` `target`."""
+    from .core.pipeline import EXPORTERS, TARGETS
+    from .core.steps import NotExportable
+
+    try:
+        if target in TARGETS:
+            return {
+                "polars": lambda: pipeline.to_polars_script(output=save_as),
+                "python": lambda: pipeline.to_python_script(output=save_as),
+                "r": lambda: pipeline.to_r_script(output=save_as),
+                "sql": pipeline.to_sql,
+                "dbt": lambda: pipeline.to_dbt(source_name=source_name),
+                "marimo": pipeline.to_marimo,
+            }[target]()
+        return _plugin_export(target, EXPORTERS.get(target), pipeline)
+    except NotExportable as e:
+        raise Failed(str(e)) from e
+
+
 def _plugin_export(target: str, exporter, pipeline) -> str:
     """The pipeline as a plugin's target writes it (a plugin's bug said as Sweet's errors
     are, naming the plugin)."""
@@ -2276,6 +2319,57 @@ def _plugin_export(target: str, exporter, pipeline) -> str:
     return code
 
 
+@main.command()
+@click.argument("target")
+@click.argument("steps", nargs=-1)
+@click.option(
+    "--to", "to", type=_Targets(), default="polars",
+    help="The code to write, as `sweet compile --to` does (by default, a Polars script)",
+)  # fmt: skip
+@click.option("--table", help="For a database (or a workbook, or a bundle), read this table")
+@click.option("--format", "input_format", help="The input's format (detected by default)")
+@union_option
+@json_option()
+def codegen(
+    target: str,
+    steps: tuple[str, ...],
+    to: str,
+    table: str | None,
+    input_format: str | None,
+    union_by_name: bool,
+    as_json: bool,
+):
+    """Print the code that reads a file, URL, or database, and runs steps on it.
+
+    The steps are written as lines, as `sweet do` takes them; without any, the
+    code reads the data, as Sweet does. It's a Polars script, or what --to says.
+    To keep the steps, `sweet do --save` saves them as a pipeline, which `sweet
+    run` replays and `sweet compile` writes as code.
+
+    \b
+    Examples:
+        sweet codegen orders.csv
+        sweet codegen orders.csv "filter revenue > 0" "sort revenue desc"
+        sweet codegen orders.csv "aggregate by region: revenue = sum(revenue)" --to sql
+        sweet codegen shop.duckdb --table orders "dedupe on order_id"
+    """
+    from .core.steps import StepError
+    from .core.workspace import Workspace
+
+    ws = Workspace()
+    try:
+        _read_one(ws, target, input_format, table, union_by_name, lazy=True)
+        if steps:
+            ws.do("\n".join(steps))
+    except (StepError, ValueError, FileNotFoundError) as e:
+        raise Failed(str(e)) from e
+    code = _compiled(ws.pipeline(), to)
+    if as_json:
+        print_json({"to": to, "steps": len(ws.pipeline().active_steps), "code": code})
+    else:
+        click.echo(code, nl=not code.endswith("\n"))
+
+
 # =============================================================================
 # Bundle commands (shareable workspaces)
 # =============================================================================
@@ -2288,17 +2382,26 @@ def _plugin_export(target: str, exporter, pipeline) -> str:
 @click.option("--no-journal", is_flag=True, help="Exclude operation history")
 @json_option()
 def share(file: str, output: str, description: str, no_journal: bool, as_json: bool):
-    """Save a dataset as a shareable .sweet bundle.
+    """Save a dataset, or a pipeline with its data, as a shareable .sweet bundle.
+
+    A pipeline (a .sweet.yaml file) reads its data as `sweet run` does, and the
+    bundle keeps the data with the pipeline's steps, to be edited again when
+    `sweet open` opens it. In the viewer, saving as .sweet keeps every sheet.
 
     \b
     Examples:
         sweet share sales.csv sales-analysis
         sweet share data.csv my-bundle -d "Cleaned Q4 data"
+        sweet share orders.sweet.yaml orders
     """
+    from .core.pipeline import PIPELINE_SUFFIX
     from .core.workspace import Workspace
 
     ws = Workspace()
-    ws.load(file)
+    if file.endswith(PIPELINE_SUFFIX):
+        ws.read_pipeline(file)
+    else:
+        ws.load(file)
     result = ws.save(output, description=description, include_journal=not no_journal)
     size = result.stat().st_size
     if as_json:
@@ -2313,19 +2416,23 @@ def share(file: str, output: str, description: str, no_journal: bool, as_json: b
 
 @main.command(name="open")
 @click.argument("bundle", type=click.Path(exists=True))
-@click.option("--info", "info_only", is_flag=True, help="Just show bundle info, don't open TUI")
+@click.option("--info", "info_only", is_flag=True, help="Just show bundle info, don't open the viewer")
 @json_option()
 def open_bundle(bundle: str, info_only: bool, as_json: bool):
-    """Open a .sweet bundle (inspect or launch TUI).
+    """Open a .sweet bundle in the viewer, each sheet with its steps (or describe it).
+
+    A bundle is what `sweet share` (or saving as .sweet in the viewer) makes. Its sheets'
+    steps can be edited again, and the sheet it was saved on is shown. With --json, it
+    says what it holds instead (and with --info, without reading its data).
 
     \b
     Examples:
-        sweet open analysis.sweet --info
         sweet open analysis.sweet
+        sweet open analysis.sweet --info
     """
-    if info_only:
-        from .core.workspace import Workspace
+    from .core.workspace import Workspace
 
+    if info_only:
         info = Workspace.inspect_bundle(bundle)
         if as_json:
             print_json(info)
@@ -2337,18 +2444,19 @@ def open_bundle(bundle: str, info_only: bool, as_json: bool):
         click.echo(f"  File size: {info['file_size'] / 1024:.1f} KB")
         click.echo(f"  Sheets ({len(manifest['sheets'])}):")
         for s in manifest["sheets"]:
-            shape = f"{s['shape'][0]}×{s['shape'][1]}"
-            click.echo(f"    • {s['name']} ({shape}, {s['n_transforms']} transforms)")
-    else:
-        from .core.workspace import Workspace
-
+            shape = shape_text(*s["shape"])
+            click.echo(f"    • {s['name']} ({shape}, {counted(s['n_transforms'], 'step')})")
+    elif as_json:
         ws = Workspace.open(bundle)
-        if as_json:
-            print_json({"bundle": bundle, "sheets": list(ws.sheet_names), "active": ws.current_sheet_name})
-            return
-        click.echo(f"  ✓ Restored workspace from {bundle}")
-        click.echo(f"    Sheets: {', '.join(ws.sheet_names)}")
-        click.echo(f"    Active: {ws.current_sheet_name}")
+        print_json({"bundle": bundle, "sheets": list(ws.sheet_names), "active": ws.current_sheet_name})
+    else:
+        Workspace.inspect_bundle(bundle)  # (A file that isn't a bundle fails here, not in the viewer)
+        from .ui.viewer import run_viewer
+
+        try:
+            run_viewer([bundle])
+        except KeyboardInterrupt:
+            click.echo("\nGoodbye!")
 
 
 # =============================================================================

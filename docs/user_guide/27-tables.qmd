@@ -55,9 +55,9 @@ Revenue by region
 ```
 
 The panel follows the table: each table step you add, toggle, or remove (and each step that
-changes the data) draws it again. It's as wide as the table, up to 100 columns, and a cell
-too wide for it is cut short with `…`. In a window too narrow for it beside the grid, it opens
-over the grid, and `Esc` closes it.
+changes the data) draws it again. It's as wide as the table, up to 100 columns, and a table
+wider than that is drawn whole, scrolling sideways. In a window too narrow for it beside the
+grid, it opens over the grid, and `Esc` closes it.
 
 ### As an image
 
@@ -280,7 +280,7 @@ sweet gt sales.csv table.rtf "aggregate by region: revenue = sum(revenue)" \
   "format revenue currency" "label revenue 'Revenue'"
 ```
 
-With `--json`, `sweet do` and `sweet run` give the table, as text, under `table`.
+With `--json`, `sweet do` and `sweet run` give the table, as text, under `table`{.gd-no-link}.
 
 ## In a pipeline
 
@@ -364,11 +364,11 @@ panel shows the table with it, titled "Proposed: ..." (with the agent's name), a
 says PREVIEW. `a` accepts it, `r` rejects it, and `Esc` goes back to the table without it.
 Proposals apply in order, steps and table steps alike. See [Proposals](41-proposals.qmd).
 
-The agent's `table` tool draws the table as its table steps make it, the agent's and yours, of
+The agent's `table`{.gd-no-link} tool draws the table as its table steps make it, the agent's and yours, of
 the data's first 20 rows (or `rows`), as the panel does. It's quick enough to call after each
 step. With `image`, it gives the table as a PNG of it instead, drawn in Chrome as it's
-published, so an agent that reads images sees what you'd publish. `steps` lists the table steps too, as
-`T1`, `T2`, and so on, and `export` saves the table (a table's file, like `.pdf` or `.docx`, or
+published, so an agent that reads images sees what you'd publish. `steps`{.gd-no-link} lists the table steps too, as
+`T1`, `T2`, and so on, and `export`{.gd-no-link} saves the table (a table's file, like `.pdf` or `.docx`, or
 `what: table`) or a script that makes it (`what: python` or `what: r`).
 
 With masks on, an agent sees the masked columns' values masked in the table, as it does in the

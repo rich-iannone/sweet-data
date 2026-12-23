@@ -40,7 +40,7 @@ signups.parquet: 32 rows × 6 columns
 | `--table orders` | Peek at this table, in a database |
 | `--width 100` | Fit the table to 100 characters (the terminal's width, to begin with) |
 | `--budget 500` | Stay under about 500 tokens (2,000, to begin with; 0 for no limit) |
-| `--json` | Each column's type, nulls, distinct values, range, and sparkline, and the first rows |
+| `--json` | Each column's type, nulls, distinct values (and whether they're `distinct_exact`, or estimated past a million rows), range, and sparkline, and the first rows |
 
 The budget is for an agent reading the output: with too many rows for it, fewer show, and then
 fewer columns, and the columns that don't fit are listed below the table. `cat orders.csv |

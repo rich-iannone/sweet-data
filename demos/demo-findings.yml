@@ -1,0 +1,509 @@
+title: "Found on the demos: the fixes"
+summary: >
+  The bugs found recording the Demos pages (N12 to N43 in BUGS.md), fixed. A blank is null as
+  you type it, where it took a `∅` few keyboards have. A workbook opens a sheet per worksheet, a
+  folder whose files' columns differ offers to open them by name, and several files open on the
+  first. `u` undoes the sheet on screen's changes, `:join` takes an open sheet's name, and a
+  database's view says it's one. The cast form says to untick **Strict**, an unticked box looks
+  unticked, and the inspector's bins are round. CSV dates are dates, a distinct count is exact,
+  the status bar follows `c`, the steps panel's `L` says what it shows, a preview keeps its
+  `PII?`, the viewer opens and saves a `.sweet` bundle, and the table panel draws a long store
+  name whole. In the shell, `sweet diff` compares whole rows without a key, and its markdown's
+  examples are lines; `detect-types` finds numbers in text, `aggregate` takes `mean`, and a
+  failed step's message is short; `describe` takes `--table`, wraps a sentence to a line, and
+  `codegen` takes steps; and `sweet share` shares a pipeline. Not shown here: `sweet query
+  --help`'s examples run as written (N18), a terminal that doesn't answer the image probe has no
+  traceback (N35), a tab is highlighted with its sheet (N38), the checks guide covers `sweet
+  commit` and `sweet log` (N41), the guides' code doesn't link to the Python API where it isn't
+  (N42), the steps-as-lines demo doesn't sort before it aggregates (N43), and `]` in a player
+  stays on its page (T4). "Before" is `main`; the shell's scenes were recorded live, in a
+  scratch Rex session, with a scripted agent's shell.
+base: main
+data: data.py
+
+scenes:
+  - id: blank
+    title: "A blank is null"
+    note: >
+      Five cities, two with no country. On Buenos Aires' country, `Enter` opens the cell, and
+      `Ctrl+U` clears it.
+    size: [100, 16]
+    open: [cities.parquet]
+    compare: true
+    steps:
+      - press: right
+        still: false
+      - press: enter
+        caption: >
+          The editor's hint says a blank is null. Before, it was `∅`, a character few keyboards
+          have
+        highlight:
+          - match: "blank for null|∅ for null"
+      - press: ctrl+u enter
+        caption: >
+          And a blank sets the cell to null, as it does in a column of numbers: 60% of the
+          countries are null. Before, a blank was an empty string in a text column, so the
+          countries stayed 40% null
+        highlight:
+          - column: country
+          - match: "str · [46]0% ∅"
+
+  - id: workbook
+    title: "A workbook opens a sheet per worksheet"
+    note: >
+      A workbook of two worksheets, Orders and Customers.
+    size: [100, 20]
+    open: [orders.xlsx]
+    compare: true
+    steps:
+      - wait: 0.5
+        keep_toasts: true
+        caption: >
+          It opens as a database does, a sheet per worksheet, named for each, and says so.
+          Before, it opened the first, with no hint of the other
+        highlight:
+          - selector: "#sheets"
+          - match: "Opened 2 worksheets from orders\\.xlsx"
+      - press: right_square_bracket
+        caption: >
+          And the Customers worksheet is a sheet of its own, the next
+        compare: false
+
+  - id: folder
+    title: "A folder whose files differ offers to open them by name"
+    note: >
+      A web server's requests, a CSV a month, as its logging changed: February's gained a
+      `region` column.
+    size: [100, 22]
+    open: [logs]
+    compare: true
+    steps:
+      - wait: 1
+        keep_toasts: true
+        caption: >
+          Sweet says how the files differ, and asks whether to open them matching their
+          columns by name. Before, it said so, suggested `--union-by-name`, and left the empty
+          start screen
+      - press: enter
+        caption: >
+          That opens them as one table, by their columns' names: January's rows have no
+          region
+        highlight:
+          - column: region
+        compare: false
+
+  - id: sheets
+    title: "Several files open on the first, and each sheet undoes its own"
+    note: >
+      400 support tickets and their teams, opened as `sweet tickets.csv teams.csv`. On the
+      tickets' kind column, `f` keeps one kind; then `]` goes to the teams, and `u` there.
+    size: [100, 24]
+    open: [tickets.csv, teams.csv]
+    compare: true
+    steps:
+      - wait: 0.5
+        caption: >
+          The viewer opens on the first file named, the tickets. Before, on the last, the teams
+        highlight:
+          - selector: "#sheets"
+      # (To the tickets on both: a click on the tab on screen leaves the tab bar focused)
+      - click: "#sheet-2"
+        still: false
+      - click: "#sheet-1"
+        still: false
+      - press: right right right f
+        still: false
+      - press: right_square_bracket u
+        caption: >
+          On the teams, `u` has nothing to undo, and says so. Before, it undid the tickets'
+          filter, unseen, with nothing on screen to say so
+        highlight:
+          - match: "Nothing to undo in 'teams'|Undid[^│]*[^│ ]"
+      - press: left_square_bracket
+        caption: >
+          The tickets' filter is still there. Before, it was gone
+        highlight:
+          - match: "\\d+ rows? × 7 cols( +in memory · 1 step)?"
+      - press: colon
+        still: false
+      - type: join teams on team
+        still: false
+      - press: enter end
+        caption: >
+          `:join` takes an open sheet's name, and reads the file it was opened from: each ticket
+          has its team's lead. Before, it read `teams` as a file, and failed
+        highlight:
+          - column: lead
+          - match: "Cannot detect format[^│]*[^│ ]"
+      - press: t
+        caption: >
+          And the step says the file, so a pipeline saved from it reads it again
+        highlight:
+          - match: "join teams\\.csv on team"
+        compare: false
+
+  - id: view
+    title: "A database's view says it's one"
+    note: >
+      A shop's DuckDB database: customers, orders, and products, and a view of the biggest
+      spenders.
+    size: [100, 20]
+    open: [shop.duckdb]
+    compare: true
+    steps:
+      - press: right_square_bracket right_square_bracket right_square_bracket
+        caption: >
+          Its tab is `big_spenders (view)`, and the bar over the grid says it's a view in
+          shop.duckdb. Before, it looked like a table
+        highlight:
+          - selector: "#sheets"
+          - match: "a view in shop\\.duckdb"
+      - press: t
+        caption: >
+          And the steps panel's source says so too
+        highlight:
+          - match: "source shop\\.duckdb › big_spenders \\(view\\)"
+        compare: false
+
+  - id: cast
+    title: "The cast form says to untick Strict, and an unticked box is empty"
+    note: >
+      Invoice lines as a spreadsheet exports them: money, percentages, and weights as text.
+      `C` on the amounts, to `Boolean`.
+    size: [100, 26]
+    open: [invoice.csv]
+    compare: true
+    steps:
+      - press: right C
+        still: false
+      - press: down enter
+        caption: >
+          A value that doesn't fit says to untick **Strict**, to make it null, and the form's
+          error leaves out the step, as the command line's does. Before, it said only that the
+          value doesn't fit, after the whole step
+        highlight:
+          - match: "'\\$1,234\\.50' in amount doesn't fit Boolean \\(nor do 7 others\\)"
+          - match: "Untick “Strict”[^│]*[^│ ]"
+      - press: tab space
+        caption: >
+          An unticked box is empty. Before, Textual's dark X made **Strict** look ticked still
+        highlight:
+          - match: "▐X▌ Strict"
+      - press: escape C enter a i
+        caption: >
+          Cast to numbers, the amounts' histogram in the inspector has round bins, at -1000, 0,
+          1000, 2000, and 3000. Before, there were 20, at -14.25, 158.963, and so on, 15 of
+          them empty
+        highlight:
+          - selector: "#inspector"
+
+  - id: inspector
+    title: "CSV dates, an exact distinct count, and the status bar after `c`"
+    note: >
+      400 support tickets; `i` inspects the ticket ids. Then the hours are sorted, largest
+      first, and `c` clears the sort.
+    size: [110, 30]
+    open: [tickets.csv]
+    compare: true
+    steps:
+      - press: i
+        caption: >
+          The ticket ids have 400 distinct values, counted, as Sweet counts them up to a million
+          rows, and their bins are round. Before, it was DuckDB's estimate, ~363, and the bins
+          were at 7020.95, 7040.9, and so on. And `opened` is a date column, where it was text
+        highlight:
+          - match: "Distinct\\s+~?\\d+"
+          - column: opened
+      - press: i right right right right right right S
+        still: false
+      - press: c
+        caption: >
+          After `c` clears the sort, the status bar says the first row's hours as the cell
+          shows them, 7.7. Before, it kept the sorted first row's, 159.8
+        highlight:
+          - match: "row 1 · hours f64 = [\\d.]+"
+      - press: t
+        caption: >
+          The steps panel's hint says what `L` shows instead: "L as SQL", while it shows
+          Polars. Before, it said "L SQL"
+        highlight:
+          - match: "L (as )?SQL"
+
+  - id: preview
+    title: "A preview keeps the headers' PII?"
+    note: >
+      A team's sign-ups, with an email column Sweet flags as personal data. `/` finds
+      `@atlas.io`, to replace it with `@atlas.dev`.
+    size: [110, 26]
+    open: [signups.parquet]
+    compare: true
+    steps:
+      - press: slash
+        still: false
+      - type: "@atlas.io"
+        still: false
+      - press: tab tab tab tab
+        still: false
+      - type: "@atlas.dev"
+        still: false
+      - press: enter
+        caption: >
+          The replace's preview has the email column's `PII?`, as the live data does. Before,
+          a preview dropped it
+        highlight:
+          - match: "PII\\? str|email\\s+str"
+
+  - id: bundle
+    title: "The viewer opens a .sweet bundle"
+    note: >
+      The sales, saved as a bundle as `w` saves one, with two steps on it: North's sales, the
+      largest first. Opened as `sweet sales.sweet`.
+    size: [100, 22]
+    open: [sales.sweet]
+    compare: true
+    steps:
+      - wait: 0.5
+        keep_toasts: true
+        caption: >
+          It opens on the sheet it was saved on, and says what it opened. Before, it was read as
+          a CSV, and failed
+        highlight:
+          - match: "Opened 1 sheet and 2 steps[^│]*[^│ ]"
+          - match: "invalid|utf-8 sequence"
+      - press: t
+        caption: >
+          Its steps are there, to edit and replay
+        highlight:
+          - match: "filter region = 'North'"
+          - match: "sort -revenue"
+        compare: false
+
+  - id: table
+    title: "The table panel draws a long store name whole"
+    note: >
+      Revenue by store, a column per quarter. A title, a subtitle long enough to widen the
+      table, and the quarters as euros.
+    size: [104, 28]
+    open: [stores.csv]
+    compare: true
+    steps:
+      - press: colon
+        still: false
+      - type: "title 'Revenue by store' subtitle 'In euros, each quarter of 2026'"
+        still: false
+      - press: enter
+        still: false
+      - press: colon
+        still: false
+      - type: "format q1..q4 currency EUR decimals 0"
+        still: false
+      - press: enter
+        wait: 1
+        caption: >
+          Each store's name is whole, "Lisbon / Baixa" and "Lisbon / Belém". Before, the panel
+          squeezed the table to its width, and both were "Lisbon /…"
+        highlight:
+          - match: "(?<=│ )Lisbon /( Baixa|…)"
+
+  - id: diff
+    title: "`sweet diff` without a key compares the rows"
+    note: >
+      Two months of sales: in the second, sale 1 is gone, sale 3's rep changed, and there's a
+      sale 241. The agent compares them, without a key and then with one.
+    rex: true
+    compare: true
+    files: [sales.csv, sales-v2.csv]
+    panes: [[120, 36]]
+    chat:
+      - say: What changed between sales.csv and sales-v2.csv?
+      - bash: sweet diff sales.csv sales-v2.csv
+        lines: 12
+        pause: 2
+      - bash: sweet diff sales.csv sales-v2.csv -k sale_id --format markdown
+        lines: 16
+        pause: 2
+      - reply: >-
+          Sale 1 was removed, sale 241 added, and sale 3's rep changed from rep 3 to rep 13.
+        pause: 3
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          Without `-k`, `sweet diff` compares whole rows: two removed and two added (sale 3's
+          old row and its new one among them), and it exits 1. Before, it said "no changes",
+          and exited 0
+        highlight:
+          - match: "\\+2 rows · −2 rows|no changes"
+          - match: "Exit code 1"
+      - turn: 3
+        settle: 1
+        caption: >
+          With `-k`, the markdown's examples are the lines the text has, in backticks. Before,
+          they were JSON
+        highlight:
+          - match: "`~ sale_id 3: rep 'rep 3' → 'rep 13'`|`~` \\{[^│]*[^│ ]"
+      - turn: 4
+        hold: 3
+        still: false
+
+  - id: steps
+    title: "Numbers in text, `mean`, and a short failure"
+    note: >
+      Invoice lines as a spreadsheet exports them, and the sales. The agent asks which types
+      are wrong, averages the revenue by region, and filters on a misspelled column.
+    rex: true
+    compare: true
+    files: [invoice.csv, sales.csv]
+    panes: [[120, 40]]
+    chat:
+      - say: Check invoice.csv's types, then the average revenue by region.
+      - bash: sweet detect-types invoice.csv
+        lines: 9
+        pause: 2
+      - bash: >-
+          sweet do sales.csv "aggregate by region: avg_revenue = mean(revenue)" --show 4
+        lines: 10
+        wrap: true
+        pause: 2
+      - bash: sweet do sales.csv "filter revenu > 500"
+        lines: 3
+        wrap: true
+        pause: 2
+      - reply: >-
+          amount, discount, and weight are numbers kept as text. The West has the highest
+          average revenue, 566, just ahead of the East; the filter needs `revenue`, not
+          `revenu`.
+        pause: 3
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          `detect-types` finds the money, the percentages, and the weights as numbers in text,
+          with the cast that reads them. Before, it found nothing
+        highlight:
+          - match: "Cast to pl\\.Float64 \\(numbers in text\\)|No type suggestions[^│]*[^│ ]"
+      - turn: 3
+        settle: 1
+        caption: >
+          `aggregate` takes `mean`, as `avg`. Before, it was an unsupported function
+        highlight:
+          - match: "4 rows × 2 columns|unsupported function[^│]*[^│ ]"
+      - turn: 4
+        settle: 1
+        caption: >
+          A failed step's message leaves the step out, as the line says it: "Column(s) not
+          found: revenu (did you mean revenue?)". Before, it repeated the step, as `sort` and
+          `select` didn't
+        highlight:
+          - match: "Step 'filter[^│]*[^│ ]|Column\\(s\\) not found[^│]*[^│ ]"
+      - turn: 5
+        hold: 3
+        still: false
+
+  - id: describe
+    title: "`describe` takes `--table`, and a sentence to a line; `codegen` takes steps"
+    note: >
+      A shop's DuckDB database, a web server's logs, a CSV a month, and the sales. The agent
+      describes them, then asks for the code of two steps.
+    rex: true
+    compare: true
+    files: [shop.duckdb, logs, sales.csv]
+    panes: [[120, 50]]
+    chat:
+      - say: Describe the shop's orders and the logs, and give me the code for North's monthly sales.
+      - bash: sweet describe shop.duckdb
+        lines: 3
+        wrap: true
+        pause: 2
+      - bash: sweet describe shop.duckdb --table orders
+        lines: 8
+        pause: 2
+      - bash: sweet describe logs --union-by-name
+        lines: 8
+        pause: 2
+      - bash: >-
+          sweet codegen sales.csv "filter region = 'North'" "aggregate by month: total =
+          sum(revenue)"
+        lines: 12
+        wrap: true
+        pause: 2
+      - reply: >-
+          The orders and the logs are described above, and the code reads the sales, keeps the
+          North's, and totals them by month.
+        pause: 3
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          On a database, the error says to pass `--table`. Before, it was the Python API's,
+          "pass table="
+        highlight:
+          - match: "pass --table|pass table=[^│]*[^│ ]"
+      - turn: 3
+        settle: 1
+        caption: >
+          `--table` describes one, a sentence to a line, wrapped between words. Before, there
+          was no such option
+        highlight:
+          - match: "No such option[^│]*[^│ ]|Dataset 'orders'[^│]*[^│ ]"
+      - turn: 4
+        settle: 1
+        caption: >
+          And `--union-by-name` reads a folder whose files differ, as `sweet peek` does:
+          January's rows have no region. Before, there was no such option
+        highlight:
+          - match: "No such option '--union[^│]*[^│ ]|Missing values: 4[^│]*[^│ ]"
+      - turn: 5
+        settle: 1
+        caption: >
+          `codegen` takes step lines, and prints the Polars that reads the file and runs them.
+          Before, it took none
+        highlight:
+          - match: "pl\\.read_csv[^│]*[^│ ]|Got unexpected extra[^│]*[^│ ]"
+      - turn: 6
+        hold: 3
+        still: false
+
+  - id: share
+    title: "`sweet share` shares a pipeline"
+    note: >
+      The sales. The agent saves a pipeline of North's sales, the largest first, shares it as
+      a bundle, and peeks at the bundle.
+    rex: true
+    compare: true
+    files: [sales.csv]
+    panes: [[120, 34]]
+    chat:
+      - say: Save North's sales, largest first, and share them.
+      - bash: sweet do sales.csv "filter region = 'North'" "sort -revenue" --save north.sweet.yaml --show 2
+        lines: 9
+        wrap: true
+        pause: 2
+      - bash: sweet share north.sweet.yaml north
+        lines: 3
+        wrap: true
+        pause: 2
+      - bash: sweet peek north.sweet -n 3
+        lines: 12
+        wrap: true
+        pause: 2
+      - reply: >-
+          north.sweet has North's sales with the two steps, to open in the viewer.
+        pause: 3
+    steps:
+      - turn: 3
+        settle: 1
+        caption: >
+          `sweet share` reads the pipeline's data as `sweet run` does, and keeps its steps in
+          the bundle. Before, it couldn't tell the pipeline's format
+        highlight:
+          - match: "Cannot detect format[^│]*[^│ ]|Bundle saved[^│]*[^│ ]"
+      - turn: 4
+        settle: 1
+        caption: >
+          And `sweet peek` reads the bundle, as a file of tables. Before, there was no bundle
+          to read
+        compare: false
+      - turn: 5
+        hold: 3
+        still: false

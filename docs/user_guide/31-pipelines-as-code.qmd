@@ -52,7 +52,7 @@ df = df.group_by(["month"]).agg([pl.sql_expr("sum(revenue)").alias("revenue")]).
 ```
 
 Each step is a comment with its line (and its note, if it has one), then its code, and at the
-end `df` holds the result.
+end `df`{.gd-no-link} holds the result.
 Polars is the usual target (`--to polars` can be left out), and every step can be written as
 Polars.
 
@@ -79,7 +79,7 @@ A few steps have no SQL form: edits to cells, inserted and deleted rows, which g
 places; and Polars steps, and filters and columns written in Polars. `sweet compile` says which,
 and for those, compile to Polars instead. Some steps need to know the data's columns to be
 written as SQL (a `split` or a `combine`, whose new columns go where the old ones were, say),
-which a pipeline that Sweet saved has in its `schema`.
+which a pipeline that Sweet saved has in its `schema`{.gd-no-link}.
 
 A step's `note:` goes above its code as a comment, in each of them.
 
@@ -178,5 +178,18 @@ made in Sweet, the code holds the data.
 
 The steps panel (`t`) shows each step's code as you make it, as Polars or, with `L`, as SQL. See
 [The steps panel](22-steps-panel.qmd).
+
+## Without a pipeline
+
+`sweet codegen` writes the code of steps written as lines, as `sweet do` takes them, without
+saving them as a pipeline first. It takes `--to` as `sweet compile` does:
+
+```bash
+sweet codegen sales.csv "filter region = 'West'" "aggregate by month: revenue = sum(revenue)"
+sweet codegen sales.csv "filter region = 'West'" --to sql
+```
+
+Without steps, it's the code that reads the data, as Sweet does: a database's table, say, with
+`--table`.
 
 See the [`sweet compile` reference](../reference/cli/compile.qmd) for every option.

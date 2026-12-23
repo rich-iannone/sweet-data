@@ -36,7 +36,7 @@ import polars as pl
 
 from .databases import Database, connect, database_format
 from .databases import is_format as is_database_format
-from .io import READERS, format_for_path
+from .io import READERS, date_options, dates_code, format_for_path, shared_dates
 
 REMOTE_SCHEMES = (
     "s3", "s3a", "gs", "gcs", "az", "abfs", "abfss", "azure", "hf", "http", "https",
@@ -49,6 +49,36 @@ EAGER_THRESHOLD_BYTES = 64 * 1024 * 1024
 #: Compressed columnar formats (DuckDB's too) expand a lot in memory, and SQLite is read
 #: row by row through Python, so they get lower cutoffs.
 COMPRESSED_FORMATS = {"parquet": 8, "ipc": 4, "duckdb": 8, "sqlite": 4}  # format -> divisor
+
+
+class ManyTables(ValueError):
+    """A database (or another file of tables) has several, and none was picked: what to do
+    ends the message (the command line's way, say, as `saying()` has it)."""
+
+    def __init__(self, label: str, tables: list[str], hint: str = "pick one"):
+        self.label, self.tables = label, list(tables)
+        super().__init__(self.saying(hint))
+
+    def saying(self, hint: str) -> str:
+        listed = ", ".join(self.tables[:12]) + (", …" if len(self.tables) > 12 else "")
+        return f"{self.label} has {len(self.tables)} tables ({listed}): {hint}"
+
+
+class ColumnsDiffer(ValueError):
+    """The files of a glob or folder, read as one table, don't have the same columns: `why`
+    says which file, and how; `target` is the glob or folder."""
+
+    def __init__(self, why: str, target: str = ""):
+        self.why, self.target = why, target
+        super().__init__(
+            self.saying(
+                "--union-by-name reads them by the columns' names, with nulls where a file "
+                "hasn't one"
+            )
+        )
+
+    def saying(self, hint: str) -> str:
+        return f"{self.why}. (The files are read as one table, so they need the same columns: {hint})"  # fmt: skip
 
 
 @dataclass
@@ -246,8 +276,9 @@ def _open_database(
         if not tables:
             raise ValueError(f"{db.label} has no tables")
         if only and len(tables) > 1:
-            listed = ", ".join(tables[:12]) + (", …" if len(tables) > 12 else "")
-            raise ValueError(f"{db.label} has {len(tables)} tables ({listed}); pick one")
+            if db.default_table() is None:
+                raise ManyTables(db.label, tables)
+            tables = [db.default_table()]
     opened = []
     for name in tables:
         try:
@@ -258,7 +289,8 @@ def _open_database(
             on_skip(name, e)
             continue
         source = db.source(name, query=query)
-        opened.append(OpenedSource(frame, name or "query", source, database=db))
+        sheet = db.sheet_name(name) if name is not None else "query"
+        opened.append(OpenedSource(frame, sheet, source, database=db))
     if not opened:
         raise ValueError(f"None of the tables in {db.label} could be read")
     if not lazy:
@@ -282,7 +314,7 @@ def _scan(target: str, fmt: str, by_name: bool = False) -> pl.LazyFrame:
         raise FileNotFoundError(f"No files match {target}")
     if by_name:
         return union_by_name(files, fmt)
-    same_columns(files, fmt)
+    same_columns(files, fmt, target)
     return reader.scan(target)
 
 
@@ -292,9 +324,13 @@ def union_by_name(files: list[str], fmt: str, **options: Any) -> pl.LazyFrame:
     each (an integer and a float are a float). The columns are in the order they first come.
 
     (DuckDB's `union_by_name`, which a pipeline's SQL reads them with; `options` go to each
-    file's scan.)
+    file's scan. CSVs' dates are those they agree on, as in `union_code`'s.)
     """
     reader = READERS.get(fmt)
+    if fmt == "csv":
+        dates = shared_dates(files)
+        overrides = {name: getattr(pl, t) for name, t in dates.items()}
+        options = {**options, "schema_overrides": overrides}
     return pl.concat([reader.scan(f, **options) for f in files], how="diagonal_relaxed")
 
 
@@ -308,6 +344,9 @@ def union_code(pattern: str, fmt: str) -> str:
     read = READERS.get(fmt).code(_EACH)
     for quoted in (json.dumps(_EACH), repr(_EACH)):
         read = read.replace(quoted, "path")
+    if fmt == "csv":  # (A placeholder's dates aren't looked for: these are the files')
+        matched = sorted(glob.glob(str(Path(pattern).expanduser()), recursive=True))
+        read = read[:-1] + dates_code(shared_dates(matched)) + ")"
     files = f"sorted(glob.glob({json.dumps(pattern)}, recursive=True))"
     return f'pl.concat([{read} for path in {files}], how="diagonal_relaxed")'
 
@@ -316,14 +355,15 @@ def union_code(pattern: str, fmt: str) -> str:
 BY_NAME = {"parquet", "ipc"}
 
 
-def same_columns(files: list[str], fmt: str) -> None:
-    """Check that `files` (read as one table) have the same columns, as the first has.
+def same_columns(files: list[str], fmt: str, target: str = "") -> None:
+    """Check that `files` (read as one table: those of `target`, a glob or folder) have the
+    same columns, as the first has.
 
     Polars says only `schema lengths differ`, or `did not find column b`. This says which
     file, and how.
 
     Raises:
-        ValueError: Naming the first file that differs.
+        ColumnsDiffer: Naming the first file that differs.
     """
     if len(files) < 2:
         return
@@ -344,10 +384,7 @@ def same_columns(files: list[str], fmt: str) -> None:
                 f"{path} has the columns {files[0]} has in another order: {_some(names)}, "
                 f"where {files[0]} has {_some(first)}"
             )
-        raise ValueError(
-            f"{why}. (The files are read as one table, so they need the same columns: "
-            "--union-by-name reads them by the columns' names, with nulls where a file hasn't one)"
-        )
+        raise ColumnsDiffer(why, target)
 
 
 def _some(names: list[str], most: int = 6) -> str:
@@ -398,7 +435,7 @@ def _open_directory(path: Path, format: str | None, by_name: bool = False) -> Op
         return OpenedSource(
             union_by_name(files, fmt, **opts), path.name, {**source, "union_by_name": True}
         )
-    same_columns(files, fmt)
+    same_columns(files, fmt, str(path))
     lf = READERS.get(fmt).scan(pattern, **opts)
     return OpenedSource(lf, path.name, source)
 
@@ -422,7 +459,7 @@ def _open_stdin(stream: BinaryIO, format: str | None) -> OpenedSource:
     if fmt == "csv":
         first_line = data.split(b"\n", 1)[0]
         separator = "\t" if first_line.count(b"\t") > first_line.count(b",") else ","
-        df = pl.read_csv(buffer, separator=separator)
+        df = pl.read_csv(buffer, **date_options(buffer, {"separator": separator}))
     else:
         df = READERS.get(fmt).read(buffer)
     return OpenedSource(df, "stdin", {"uri": "stdin", "format": fmt})

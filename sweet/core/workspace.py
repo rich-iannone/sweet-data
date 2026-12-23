@@ -11,7 +11,7 @@ from __future__ import annotations
 import copy
 import uuid
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timezone
 from enum import Enum
 from pathlib import Path
@@ -31,6 +31,7 @@ from .steps import (
     drill_keys,
     frame_schema,
     rows_filter_step,
+    sql_name,
 )
 from .table_steps import TableStep, any_step, check_step, check_table
 from .transforms import TransformStep, compute_dataframe_hash, generate_polars_code
@@ -851,6 +852,12 @@ class Workspace:
         on = any(s.id == origin["step"] and s.enabled for s in self.steps(name))
         return origin["from"] if on else None
 
+    def is_view(self, sheet_name: str | None = None) -> bool:
+        """Whether a sheet (default: active) is of a database's view, not a table."""
+        source = self._sources.get(sheet_name or self.current_sheet_name or "") or {}
+        db = self._databases.get(source.get("path") or source.get("uri") or "")
+        return db is not None and source.get("table") in db.views()
+
     def linked_sheets(self, sheet_name: str | None = None) -> dict[str, str]:
         """The sheets of the other tables of the file, URL, or database a sheet's table is
         from (a graph's edges, for a sheet of its nodes): {table: sheet}, each the first
@@ -1322,7 +1329,7 @@ class Workspace:
         """`load` a glob, or a database's table (or query), into memory, as a new sheet."""
         from dataclasses import replace
 
-        from .sources import open_sources
+        from .sources import ManyTables, open_sources
 
         # (Lazily at first, so a database's tables aren't read just to count them)
         opened = open_sources(
@@ -1333,13 +1340,13 @@ class Workspace:
             query=query,
             union_by_name=union_by_name,
         )
+        default = opened[0].database.default_table() if len(opened) > 1 else None
+        if default is not None:
+            opened = [o for o in opened if o.source.get("table") == default]
         if len(opened) > 1:
             opened[0].database.close()
-            listed = ", ".join(o.name for o in opened)
-            raise ValueError(
-                f"{target} has {len(opened)} tables ({listed}): pass table= (or read() "
-                "opens a sheet for each)"
-            )
+            tables = [o.name for o in opened]
+            raise ManyTables(target, tables, "pass table= (or read() opens a sheet for each)")
         (one,) = opened
         frame = one.frame.collect() if one.lazy else one.frame
         if one.database is not None:
@@ -1410,8 +1417,14 @@ class Workspace:
         A database opens as one sheet per table and view, each named for its table
         (`name` names the sheet only when there's one); the first becomes active.
         `on_skip(table, error)` hears of tables that can't be read (without it, they raise).
+        A .sweet bundle opens its sheets with their steps, its current sheet active (or just
+        `table`'s data, as a database's table).
         """
+        from .bundle import is_bundle
         from .sources import open_sources
+
+        if table is None and query is None and is_bundle(target, format):
+            return self._read_bundle(target)
 
         opened = open_sources(
             str(target),
@@ -1424,6 +1437,31 @@ class Workspace:
             union_by_name=union_by_name,
         )
         return self.add_sheets(opened, name)
+
+    def read_pipeline(self, path: str | Path, *, name: str | None = None) -> str:
+        """Open a pipeline file's data (a .sweet.yaml's source, read as `sweet run` reads
+        it) as a new sheet with the pipeline's steps, table steps, and plot, and return its
+        name: `name`, or the file's (`orders` for orders.sweet.yaml), made unique.
+
+        Raises:
+            StepError: If its data can't be read, or a step fails.
+        """
+        from .lesson import load_input
+        from .pipeline import PIPELINE_SUFFIX, Pipeline
+
+        pipeline = Pipeline.load(path)
+        frame = load_input(pipeline, path)
+        file = Path(path).name
+        stem = file[: -len(PIPELINE_SUFFIX)] if file.endswith(PIPELINE_SUFFIX) else Path(file).stem
+        name = self._unique_sheet_name(name or pipeline.name or stem or "data")
+        self.load_df(frame, name=name, source=pipeline.source)
+        sheet = self._workbook.sheets[name]
+        frame, sheet.transform_steps = self._replay(sheet, pipeline.steps)
+        sheet.frame = frame
+        sheet.table_steps = _copies(pipeline.table)
+        sheet.plot = pipeline.plot
+        self._workbook.set_current_sheet(name)
+        return name
 
     def add_sheets(self, opened: list[Any], name: str | None = None) -> list[str]:
         """Add what `sources.open_sources()` opened as sheets, and return their names.
@@ -1770,7 +1808,7 @@ class Workspace:
                 step = None
                 sheet = self._require_active_sheet()
                 schema = frame_schema(sheet.frame) if sheet.has_data() else None
-                step = parse_step(line, schema)
+                step = self._sheet_as_file(parse_step(line, schema))
                 self.apply_step(step, author=author)
                 applied += 1
         except ValueError as e:
@@ -1778,15 +1816,49 @@ class Workspace:
                 self.undo()
             if applied:
                 del self._redo_stack[-applied:]  # (Undone, so they were never done)
+            why = str(e)  # (Without the step, which is the line, as it was written)
+            if step is not None:
+                why = why.removeprefix(f"Step '{step.label}' failed: ")
+                why = why.removeprefix(f"Table step '{step.label}' failed: ")
             if len(lines) > 1:
                 where = f"Step {applied + 1} of {len(lines)} ({lines[applied]})"
-                why = str(e)
-                if step is not None:
-                    why = why.removeprefix(f"Step '{step.label}' failed: ")
-                    why = why.removeprefix(f"Table step '{step.label}' failed: ")
                 raise StepError(f"{where}: {why}") from e
-            raise StepError(str(e)) from e
+            raise StepError(why) from e
         return self
+
+    def _sheet_as_file(self, step: Step | TableStep) -> Step | TableStep:
+        """A join or a concat of an open sheet, by its name (``join customers on id``), as
+        one of the file it was opened from, which a pipeline reads again. A sheet that isn't
+        a file as it was (with steps, say, or a database's table) can't be read so."""
+        if not isinstance(step, Step) or step.kind not in ("join", "concat"):
+            return step
+        name = step.params.get("path")
+        if not isinstance(name, str) or name not in self.sheet_names or Path(name).suffix:
+            return step
+        if Path(name).exists():
+            return step  # (A file of that name, as it was read before)
+        from .io import READERS, format_for_path
+
+        source = self._sources.get(name) or {}
+        path, fmt = source.get("path"), source.get("format")
+        plain = set(source) <= {"path", "format", "schema"} and fmt in READERS
+        if plain and Path(path).is_file() and not self.pipeline(name).active_steps:
+            try:
+                said = None if format_for_path(path) == fmt else fmt  # (`as csv`, if it's needed)
+            except ValueError:
+                said = fmt
+            return replace(step, params={**step.params, "path": path, "format": said})
+        why = "has steps" if plain and Path(path).is_file() else "isn't one file as it was"
+        this, that = sql_name(self.current_sheet_name or "data"), sql_name(name)
+        sql = (
+            f"select * from {this} left join {that} using (...)"
+            if step.kind == "join"
+            else f"select * from {this} union all by name select * from {that}"
+        )
+        raise StepError(
+            f"{step.kind} reads a file, and the sheet {name} {why}. Q writes SQL over the "
+            f"sheets, which reads it as it is: {sql}"
+        )
 
     # -------------------------------------------------------------------------
     # Branching & Sheets
@@ -2337,6 +2409,13 @@ class Workspace:
                 ),
             }
 
+            if detected == "numbers_in_text":
+                from .steps import _number_text_code
+
+                number = "Float64" if "Float64" in col_info["suggestion"] else "Int64"
+                text = _number_text_code(f"pl.col('{col_name}')")
+                expr_map[detected] = f"{text}.cast(pl.{number}, strict=False)"
+
             expression = expr_map.get(detected)
             if expression:
                 cast_suggestions.append(
@@ -2447,45 +2526,58 @@ class Workspace:
             ValueError: If the file is not a valid bundle.
             FileNotFoundError: If the file doesn't exist.
         """
+        ws = cls()
+        ws._read_bundle(path)
+        return ws
+
+    def _read_bundle(self, path: str | Path) -> list[str]:
+        """Add a .sweet bundle's sheets, with their steps, table steps, and plots, and
+        return their names (each made unique). The bundle's current sheet becomes active.
+
+        A sheet's steps can be edited if the bundle keeps the data from before them (as
+        those saved since Sweet 1.0 do); in an older one, they're a record of what was done.
+        """
         from .bundle import load_bundle
         from .transforms import TransformStep
 
         bundle = load_bundle(path)
-        ws = cls()
-
-        # Restore sheets
-        for name, df in bundle["sheets"].items():
-            ws.load_df(df, name=name)
-
-            # Restore transform steps
-            if name in bundle["transforms"]:
-                sheet = ws._workbook.sheets[name]
-                for step_data in bundle["transforms"][name]:
-                    step = TransformStep(
+        meta = {s["name"]: s for s in bundle["manifest"]["sheets"]}
+        names = {}
+        for saved, df in bundle["sheets"].items():
+            name = names[saved] = self._unique_sheet_name(saved)
+            source = meta[saved].get("source")
+            self.load_df(df, name=name)
+            sheet = self._workbook.sheets[name]
+            if source:
+                self._sources[name] = source
+            for step_data in bundle["transforms"].get(saved, []):
+                sheet.transform_steps.append(
+                    TransformStep(
                         expr=step_data["expr"],
                         input_hash=step_data["input_hash"],
                         output_schema=step_data["output_schema"],
                         metadata=step_data.get("metadata"),
                     )
-                    sheet.transform_steps.append(step)
-            if name in bundle["tables"]:
-                ws._workbook.sheets[name].table_steps = [
-                    TableStep.from_dict(d) for d in bundle["tables"][name]
-                ]
-            if name in bundle["plots"]:
-                ws._workbook.sheets[name].plot = Plot.from_dict(bundle["plots"][name])
+                )
+            if sheet.transform_steps:
+                # (Without the data from before them, the steps can't be applied again)
+                sheet.base = bundle["bases"].get(saved)
+            if saved in bundle["tables"]:
+                sheet.table_steps = [TableStep.from_dict(d) for d in bundle["tables"][saved]]
+            if saved in bundle["plots"]:
+                sheet.plot = Plot.from_dict(bundle["plots"][saved])
 
-        # Restore current sheet
         current = bundle["manifest"].get("current_sheet")
-        if current and current in ws.sheet_names:
-            ws._workbook.set_current_sheet(current)
+        if current in names:
+            self._workbook.set_current_sheet(names[current])
+        elif names:
+            self._workbook.set_current_sheet(next(iter(names.values())))
 
         # Restore source file reference
         source = bundle["manifest"].get("source_file")
         if source:
-            ws._source_file = source
-
-        return ws
+            self._source_file = source
+        return list(names.values())
 
     @staticmethod
     def inspect_bundle(path: str | Path) -> dict[str, Any]:
@@ -2597,8 +2689,8 @@ class Workspace:
         """Detect semantic types and suggest casts for the active sheet.
 
         Analyzes string columns for patterns that suggest a more specific type
-        (dates, emails, URLs, integers, floats, booleans). Also flags potential
-        PII columns.
+        (dates, emails, URLs, integers, floats, booleans, and numbers written with a
+        currency, a % or a unit, like "$1,234.50"). Also flags potential PII columns.
 
         Returns:
             Dictionary with keys: name, suggestions (list of per-column dicts with
@@ -2629,6 +2721,12 @@ class Workspace:
             "integer": re.compile(r"^-?\d+$"),
             "float": re.compile(r"^-?\d+\.\d+$"),
             "boolean": re.compile(r"^(true|false|yes|no|1|0)$", re.IGNORECASE),
+            # A number with a currency, a sign, or brackets before it, and a % or a unit after
+            # ("$1,234.50", "15%", "1,250 g", "($14.25)"), as a cast's numbers in text reads it
+            "numbers_in_text": re.compile(
+                r"^[\s$€£¥₹(+\-−]{0,3}(?:\d{1,3}(?:[, ]\d{3})+|\d+)?(?:\.\d+)?"
+                r"\s?(?:%|[^\W\d_]{1,3})?\)?\s*$"
+            ),
             "phone": PII_VALUE_PATTERNS["phone"],
             "uuid": re.compile(
                 r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$", re.IGNORECASE
@@ -2669,7 +2767,15 @@ class Workspace:
                 best_confidence = 0.0
 
                 for pattern_name, pattern in patterns.items():
-                    matches = sum(1 for v in sample_vals if pattern.match(str(v)))
+                    if pattern_name == "numbers_in_text":
+                        # Only where no other pattern, or only some of the numbers, matched
+                        if best_match not in (None, "integer", "float"):
+                            continue
+                        matches = sum(
+                            1 for v in sample_vals if pattern.match(v) and re.search(r"\d", v)
+                        )
+                    else:
+                        matches = sum(1 for v in sample_vals if pattern.match(str(v)))
                     confidence = matches / len(sample_vals)
 
                     if confidence > best_confidence and confidence >= 0.8:
@@ -2690,6 +2796,10 @@ class Workspace:
                         "boolean": "Cast to pl.Boolean",
                     }
                     col_suggestion["suggestion"] = cast_map.get(best_match)
+                    if best_match == "numbers_in_text":
+                        decimals = any(re.search(r"\.\d", v) for v in sample_vals)
+                        number = "Float64" if decimals else "Int64"
+                        col_suggestion["suggestion"] = f"Cast to pl.{number} (numbers in text)"
 
                     # Check for PII in detected patterns
                     if best_match in pii_patterns:
@@ -2776,12 +2886,16 @@ class Workspace:
             "columns": results,
         }
 
-    def describe(self) -> str:
+    def describe(self, *, width: int | None = None) -> str:
         """Generate a natural language description of the active sheet's data.
 
         Uses the scan results and schema to produce a plain-English summary
         suitable for both humans and LLM context. Does not call an external LLM —
         produces a deterministic description from statistics.
+
+        Args:
+            width: Wrap the description to lines this long, each sentence starting a
+                line (without it, it's one line).
 
         Returns:
             A plain-English description of the dataset.
@@ -2858,6 +2972,11 @@ class Workspace:
         if n_dupes > 0:
             parts.append(f"Contains {n_dupes:,} duplicate row(s).")
 
+        if width is not None:
+            import textwrap
+
+            wrap = {"break_long_words": False, "break_on_hyphens": False}
+            return "\n".join(textwrap.fill(p, width, **wrap) for p in parts)
         return " ".join(parts)
 
     def sample(self, n: int = 10) -> pl.DataFrame | None:
@@ -3067,12 +3186,16 @@ class Workspace:
     # Undo / Redo
     # -------------------------------------------------------------------------
 
-    def undo(self) -> "Workspace":
+    def undo(self, sheet_name: str | None = None) -> "Workspace":
         """Undo the most recent operation that changed data.
 
         Any journaled operation with a snapshot can be undone (transforms, SQL,
         checkouts, manual edits...). Loads, exports, and sheet switches
         are skipped.
+
+        Args:
+            sheet_name: Undo this sheet's most recent operation (as the viewer's `u` does,
+                for the sheet it shows), rather than the workspace's.
 
         Returns:
             self (for method chaining).
@@ -3083,6 +3206,8 @@ class Workspace:
         for i in range(len(self._journal) - 1, -1, -1):
             op = self._journal[i]
             if op.snapshot is None and op.table_snapshot is None and op.kind != OperationKind.PLOT:
+                continue
+            if sheet_name is not None and op.sheet != sheet_name:
                 continue
             sheet = self._workbook.sheets.get(op.sheet)
             if sheet is not None and op.kind == OperationKind.PLOT:
@@ -3104,13 +3229,17 @@ class Workspace:
             self._audit("undo", op.sheet, {"operation": op.id, "step": op.step})
             return self
 
-        raise ValueError("Nothing to undo")
+        raise ValueError(f"Nothing to undo in '{sheet_name}'" if sheet_name else "Nothing to undo")
 
-    def redo(self) -> "Workspace":
+    def redo(self, sheet_name: str | None = None) -> "Workspace":
         """Redo the most recently undone operation.
 
         Restores the exact post-operation state rather than re-running it, so
         redo is correct for every kind of operation (including SQL and checkouts).
+
+        Args:
+            sheet_name: Redo this sheet's most recently undone operation, rather than the
+                workspace's.
 
         Returns:
             self (for method chaining).
@@ -3118,16 +3247,19 @@ class Workspace:
         Raises:
             ValueError: If there is nothing to redo.
         """
-        if not self._redo_stack:
-            raise ValueError("Nothing to redo")
+        undone = [
+            i for i, op in enumerate(self._redo_stack) if sheet_name in (None, op.sheet)
+        ]
+        if not undone:
+            raise ValueError(f"Nothing to redo in '{sheet_name}'" if sheet_name else "Nothing to redo")
 
-        op = self._redo_stack[-1]
+        op = self._redo_stack[undone[-1]]
         sheet = self._workbook.sheets.get(op.sheet)
         if sheet is None:
             raise ValueError(f"Sheet '{op.sheet}' no longer exists")
         if not sheet.has_data():
             raise ValueError(f"Sheet '{op.sheet}' has no data")
-        self._redo_stack.pop()
+        self._redo_stack.pop(undone[-1])
 
         if op.kind in (OperationKind.TABLE, OperationKind.PLOT):
             if op.kind == OperationKind.PLOT:
@@ -3609,9 +3741,10 @@ class Workspace:
             target = self._workbook.sheets.get(sheet)
             if target is not None:
                 target.base = None
-        # Any new data change invalidates the redo stack (standard undo/redo behavior)
+        # A new change to a sheet invalidates what was undone in it (standard undo/redo
+        # behavior), as each sheet's undo is its own
         if snapshot is not None or table_snapshot is not None or kind == OperationKind.PLOT:
-            self._redo_stack.clear()
+            self._redo_stack = [done for done in self._redo_stack if done.sheet != sheet]
 
         payload: dict[str, Any] = {"operation": op.id, "metadata": op.metadata}
         if expr is not None:

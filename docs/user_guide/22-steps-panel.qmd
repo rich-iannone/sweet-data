@@ -16,7 +16,7 @@ from partway through.
 
 ```text
 Steps (3) · polars
-⏎ view · space toggle · x remove · K/J move · e edit · b branch · L SQL
+⏎ view · space toggle · x remove · K/J move · e edit · b branch · L as SQL
 
 ◆ source sales.csv
 ● 1. filter revenue > 500

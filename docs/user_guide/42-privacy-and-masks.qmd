@@ -11,7 +11,7 @@ A mask hides a column's values from agents, while you go on seeing them. An agen
 work with a masked column (filter on it, count it, join on it), but wherever it reads the
 column's values, it gets dots, a hash, or the last few characters in their place.
 
-{{< termshow file="assets/termshow/agent-privacy.termshow.json" autoplay="false" loop="true" poster="15.4" >}}
+{{< termshow file="assets/termshow/agent-privacy.termshow.json" autoplay="false" loop="true" poster="16.1" >}}
 
 ## Masking a column
 

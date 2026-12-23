@@ -27,7 +27,8 @@ was done to a table. The `:` key opens a command line under the grid for them. H
 4. `t` opens the steps panel, where each line is a step. `L` shows each step's SQL, and `L`
    again its Polars.
 5. `q` asks before quitting with three steps not saved. Then, in the shell, `sweet do` runs the
-   same three lines, joined by `|`, on the file, and prints the three teams.
+   filter and the aggregate, joined by `|`, on the file, and prints the three teams. The sort
+   isn't needed there, since an aggregate puts its rows in the order of what they're grouped by.
 
 The same lines go in a pipeline file, in `sweet do`, and in the steps an agent proposes, so a
 step written once can be used anywhere.

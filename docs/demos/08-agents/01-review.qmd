@@ -11,7 +11,7 @@ you're looking at, points at rows in your view, and its changes come to you as p
 nothing changes until you say so. Here it's asked if anything's odd in 5,000 taxi fares, with
 the chat on the left and the viewer it opens on the right.
 
-{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="14.6" >}}
+{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="15.4" >}}
 
 ## What happens
 

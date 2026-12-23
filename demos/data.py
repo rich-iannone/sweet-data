@@ -235,6 +235,20 @@ def sales(path: Path, n: int = 240) -> None:
     ).write_csv(path)
 
 
+def sales_bundle(path: Path) -> None:
+    """`sales` saved as a bundle, as `w` saves one, with two steps on it: North's sales, the
+    biggest first. (Saved with the `sweet` that records, so "before" has its own.)"""
+    from sweet import Workspace
+
+    csv = path.with_name("sales.csv")
+    if not csv.exists():
+        sales(csv)
+    ws = Workspace()
+    ws.load(str(csv))
+    ws.do("filter region = 'North'\nsort -revenue")
+    ws.save(path)
+
+
 def sales_v2(path: Path) -> None:
     """Next month's `sales`: sale 1 gone, sale 3's rep changed, and a sale 241."""
     sales(path)
@@ -399,7 +413,7 @@ def stores(path: Path) -> None:
 
 def workbook(path: Path) -> None:
     """A workbook of two worksheets, Orders and Customers (the evals' orders and customers);
-    Sweet opens the first."""
+    Sweet opens a sheet for each."""
     import xlsxwriter
 
     folder = Path(__file__).parents[1] / "evals" / "datasets"
@@ -541,6 +555,7 @@ FILES = {
     "trips.parquet": trips,
     "sales.csv": sales,
     "sales-v2.csv": sales_v2,
+    "sales.sweet": sales_bundle,
     "sales-rules.yaml": sales_rules,
     "guests.csv": guests,
     "policy-typo.yaml": policy_typo,

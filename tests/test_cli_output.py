@@ -80,7 +80,7 @@ def test_peek_fits_a_width_and_a_budget(orders):
     assert "+ 1 more column: amount (f64)" in result.stdout
     result = sweet("peek", orders, "--budget", 250)
     assert estimate_tokens(result.stdout.rstrip("\n")) <= 250
-    assert "… 34 more rows (6 shown, to stay under 250 tokens)" in result.stdout
+    assert "… 33 more rows (7 shown, to stay under 250 tokens)" in result.stdout
     assert "more rows (" not in sweet("peek", orders, "--budget", 0).stdout
 
 
@@ -89,7 +89,10 @@ def test_peek_json(orders):
     assert (peeked["source"], peeked["rows"], peeked["columns"]) == (str(orders), 40, 3)
     region = peeked["schema"][1]
     assert region["name"] == "region" and region["type"] == "String" and region["nulls"] == 10
-    assert set(region) == {"name", "type", "nulls", "approx_distinct", "min", "max", "sparkline"}
+    assert set(region) == {
+        "name", "type", "nulls", "distinct", "distinct_exact", "min", "max", "sparkline"
+    }
+    assert (region["distinct"], region["distinct_exact"]) == (4, True)  # Null is one
     assert peeked["schema"][2]["min"] == 0.0 and peeked["schema"][2]["max"] == 39.0
     assert peeked["head"][2] == {"id": 3, "region": None, "amount": 2.0}
     trimmed = output_json(sweet("peek", orders, "--json", "-n", 40, "--budget", 600))
@@ -252,6 +255,36 @@ def test_agent_steps(orders):
     assert "┌" in result.stdout
 
 
+def test_codegen_writes_the_steps_code(orders):
+    """It used to print `# No transformations applied`, whatever the file, and take nothing
+    else."""
+    result = sweet("codegen", orders)
+    assert result.exit_code == 0 and result.stdout == (
+        'import polars as pl\n\ndf = pl.read_csv("orders.csv")\n'
+    )
+    script = sweet("codegen", orders, "filter amount > 30 | sort -amount", "drop region").stdout
+    scope: dict = {}
+    exec(script, scope)
+    assert scope["df"].rows()[:2] == [(40, 39.0), (39, 38.0)]
+    sql = output_json(sweet("codegen", orders, "filter amount > 30", "--to", "sql", "--json"))
+    assert sql["to"] == "sql" and sql["steps"] == 1 and "WHERE amount > 30" in sql["code"]
+    duckdb.connect("shop.duckdb").execute(
+        "CREATE TABLE a AS SELECT 1 AS x; CREATE TABLE b AS SELECT 2 AS y"
+    ).close()
+    assert "pass --table" in sweet("codegen", "shop.duckdb").output
+    assert 'SELECT * FROM "b"' in sweet("codegen", "shop.duckdb", "--table", "b").stdout
+    failed = sweet("codegen", orders, "filter nope > 1")
+    assert failed.exit_code == 2 and "not found: nope" in failed.output
+
+
+def test_generate_says_a_step_it_doesnt_know(orders):
+    """It used to leave it out of the code, unsaid."""
+    result = sweet("generate", orders, "-s", "filter amount > 1")
+    assert result.exit_code == 2
+    assert "Unknown step: 'filter amount > 1'" in result.output
+    assert "sweet codegen FILE STEPS" in result.output
+
+
 def test_a_failed_agent_step_says_why(orders, monkeypatch):
     """It used to print the step's name and nothing else."""
     from sweet.agents.agent import BUILTIN_STEPS
@@ -371,7 +404,7 @@ def test_json_is_json_without_nans():
 
 
 def test_an_unexpected_error_is_one_line_and_exits_2(orders, monkeypatch):
-    def boom(self):
+    def boom(self, **options):
         raise RuntimeError("It broke\n\nThe plan:\n  SCAN orders")
 
     monkeypatch.setattr("sweet.core.workspace.Workspace.describe", boom)
@@ -511,6 +544,21 @@ def test_diff_examples_read_as_lines(tmp_path):
     assert lines[-1].endswith("…") and len(lines[-1]) == 4 + 110
 
 
+def test_diff_without_a_key_compares_whole_rows(tmp_path):
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    pl.DataFrame({"id": [1, 2, 3], "x": ["p", "q", "r"]}).write_csv(a)
+    pl.DataFrame({"id": [1, 2, 3], "x": ["p", "Q", "r"]}).write_csv(b)
+    result = sweet("diff", a, b)
+    assert result.exit_code == 1  # (The same number of rows, but one changed)
+    lines = result.output.splitlines()
+    assert lines[:3] == ["  +1 row · −1 row", "  rows: 3 → 3", "  added 1 · removed 1 · unchanged 2"]
+    assert "a changed row is one removed and one added" in lines[3]
+    assert lines[-2:] == ["    − row 2: id 2, x 'q'", "    + row 2: id 2, x 'Q'"]
+    assert sweet("diff", a, a).exit_code == 0
+    markdown = sweet("diff", a, b, "--format", "markdown").output
+    assert "- `− row 2: id 2, x 'q'`" in markdown and "{" not in markdown
+
+
 def test_diff_keys_split_on_commas(tmp_path):
     a, b = tmp_path / "a.csv", tmp_path / "b.csv"
     pl.DataFrame({"r": ["E", "E", "W"], "m": [1, 2, 1], "v": [1, 2, 3]}).write_csv(a)
@@ -534,3 +582,95 @@ def test_diff_a_retyped_column_and_key(tmp_path):
     result = sweet("diff", a, b, "-k", "id")
     assert result.exit_code == 2
     assert result.output.startswith("Error: Key id is Int64 in the first table and List(Int64)")
+
+
+# -----------------------------------------------------------------------------
+# Bundles, and a file's tables
+# -----------------------------------------------------------------------------
+
+
+@pytest.fixture
+def bundle(orders):
+    from sweet.core.workspace import Workspace
+
+    pl.DataFrame({"region": ["East", "West"], "manager": ["Ana", "Bo"]}).write_csv("regions.csv")
+    ws = Workspace()
+    ws.read("orders.csv")
+    ws.do("filter amount >= 20")
+    ws.read("regions.csv")
+    ws._workbook.set_current_sheet("orders")
+    return ws.save("shop.sweet")
+
+
+def test_a_bundle_reads_as_its_sheets(bundle):
+    """peek, query, and describe read a bundle's sheets as a database's tables (each with
+    its steps' result), and `open --json` says what it opens."""
+    result = sweet("peek", bundle)
+    assert result.exit_code == 2 and "has 2 tables (orders, regions): pass --table" in result.output
+    peeked = output_json(sweet("peek", bundle, "--table", "orders", "--json"))
+    assert (peeked["source"], peeked["rows"]) == ("orders in shop.sweet", 20)
+    sql = "SELECT manager, COUNT(*) AS n FROM orders JOIN regions USING (region) GROUP BY 1 ORDER BY 1"
+    queried = output_json(sweet("query", bundle, sql, "--json"))
+    assert queried["head"] == [{"manager": "Ana", "n": 5}, {"manager": "Bo", "n": 5}]
+    described = output_json(sweet("describe", bundle, "--table", "regions", "--json"))
+    assert described["description"].startswith("Dataset 'regions': 2 rows × 2 columns.")
+    opened = output_json(sweet("open", bundle, "--json"))
+    assert (opened["sheets"], opened["active"]) == (["orders", "regions"], "orders")
+
+
+def test_a_file_of_tables_says_how_to_read_one(bundle):
+    """A command without --table says how to save one table as a file of its own (and
+    one with it, to pass it), rather than the Python API's `table=`."""
+    result = sweet("profile", bundle)
+    assert result.exit_code == 2
+    assert "shop.sweet has 2 tables (orders, regions): sweet profile reads one" in result.output
+    assert "sweet load shop.sweet --table orders -e orders.parquet" in result.output
+    assert "table=" not in result.output
+    result = sweet("describe", bundle)
+    assert result.exit_code == 2 and result.output.strip().endswith("pass --table")
+    result = sweet("export", bundle, "out.csv")  # (Its --table is the table it writes to)
+    assert result.exit_code == 2 and "sweet export reads one" in result.output
+
+
+def test_files_that_differ_say_how_a_command_reads_them():
+    Path("logs").mkdir()
+    pl.DataFrame({"at": [1, 2], "level": ["info", "warn"]}).write_csv("logs/a.csv")
+    pl.DataFrame({"at": [3], "message": ["disk full"]}).write_csv("logs/b.csv")
+    result = sweet("profile", "logs")
+    assert result.exit_code == 2
+    assert "sweet load logs --union-by-name -e all.parquet makes one file" in result.output
+    assert "for sweet profile to read" in result.output
+    described = output_json(sweet("describe", "logs", "--union-by-name", "--json"))
+    assert described["rows"] == 3
+
+
+def test_describe_wraps_a_line_per_sentence(orders):
+    result = sweet("describe", orders, "--width", "40")
+    assert result.exit_code == 0, result.output
+    lines = result.stdout.splitlines()
+    assert lines[0] == "Dataset 'orders': 40 rows × 3 columns."
+    assert all(len(line) <= 40 for line in lines) and len(lines) > 4
+    assert "\n" not in output_json(sweet("describe", orders, "--json"))["description"]
+
+
+def test_query_reads_the_table_named_for_the_file(orders):
+    """As its help's example has it (`FROM orders`, for orders.csv)."""
+    sql = "SELECT region, COUNT(*) AS n FROM orders GROUP BY region ORDER BY region"
+    assert output_json(sweet("query", orders, sql, "--json"))["rows"] == 4
+    assert "FROM orders GROUP BY region" in sweet("query", "--help").output
+
+
+def test_sharing_a_pipeline_keeps_its_steps(orders):
+    """`share` reads a pipeline's data as `run` does, and the bundle keeps its steps (with
+    the data from before them, so they can be edited)."""
+    from sweet.core.workspace import Workspace
+
+    saved = ("orders.csv", "filter amount >= 30", "sort -amount", "--save", "big.sweet.yaml")
+    assert sweet("do", *saved).exit_code == 0
+    shared = output_json(sweet("share", "big.sweet.yaml", "big", "--json"))
+    assert shared["sheets"] == ["orders"]  # (The pipeline's name, its sheet's)
+    ws = Workspace.open("big.sweet")
+    assert [s.kind for s in ws.steps()] == ["filter", "sort"]
+    assert ws.df["amount"].to_list()[:2] == [39.0, 38.0]
+    ws.edit_steps(ws.steps()[:1])
+    assert ws.df["amount"].to_list()[:2] == [30.0, 31.0]

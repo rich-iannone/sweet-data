@@ -94,6 +94,16 @@ class TestDatabaseFormat:
         assert connect(str(duck)).tables()[0] == "customers"
         assert connect(str(lite)).tables() == ["items", "cheap"]
 
+    def test_views_are_known_from_tables(self, shop_duckdb, shop_sqlite):
+        assert connect(str(shop_duckdb)).views() == {"big_orders"}
+        assert connect(str(shop_sqlite)).views() == {"cheap"}
+        ws = Workspace()
+        ws.read_sheets(str(shop_sqlite))
+        assert not ws.is_view("items") and ws.is_view("cheap")
+        ws = Workspace()
+        ws.read_sheets(str(shop_sqlite), table="cheap")
+        assert ws.is_view()
+
     def test_is_database(self, shop_duckdb):
         assert is_database(str(shop_duckdb)) and is_database("postgres://h/db")
         assert not is_database("-") and not is_database("data/*.duckdb")
@@ -494,6 +504,11 @@ async def test_viewer_opens_tables_as_sheets_and_queries(shop_duckdb, monkeypatc
         assert app.sheet == "customers" and not app.query_one("#sheets").has_class("hidden")
         assert "Opened 4 tables from shop.duckdb" in notes[0]
         assert "shop.duckdb" in str(app.query_one("#topbar").render())
+        labels = [tab.label_text for tab in app.query_one("#sheets").query("Tab")]
+        assert labels == ["customers", "orders", "staging.events", "big_orders (view)"]
+        app.show_sheet("big_orders")
+        await settle(pilot)
+        assert "a view in " in str(app.query_one("#topbar").render())
 
         app.show_sheet("orders")
         await settle(pilot)

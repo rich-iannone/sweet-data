@@ -33,7 +33,7 @@ customers' contacts, with their names, emails, phones, SSNs, addresses, IPs, and
 Here an agent is asked to open the same contacts, and to keep the personal data in them from
 itself. Then it's asked for the last four digits of each SSN.
 
-{{< termshow file="assets/termshow/agent-privacy.termshow.json" autoplay="false" loop="true" poster="15.4" >}}
+{{< termshow file="assets/termshow/agent-privacy.termshow.json" autoplay="false" loop="true" poster="16.1" >}}
 
 1. The agent opens `contacts.csv` beside the chat, and calls `set_policy` with `mask_pii: true`.
    The seven columns are masked, with a lock on each, and the strip says `1 mask rule(s)`.

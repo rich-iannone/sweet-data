@@ -9,7 +9,7 @@ steps:
   - type: sweet shop.duckdb app.sqlite
   - sleep: 0.3
   - enter
-  - wait_for: "session_id"
+  - wait_for: "customer_id"
     screen: true
   - sleep: 2.6
   - marker: "Each table, and each view, is a sheet: ] and [ go through them"

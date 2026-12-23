@@ -29,11 +29,11 @@ cursor from column to column. For each column it shows:
 | Statistic | What it is |
 |-----------|------------|
 | Rows, Nulls | How many rows, and how many (and what share) are null |
-| Distinct | How many different values, approximately (hence the `~`) |
+| Distinct | How many different values (past a million rows, an estimate, with a `~`) |
 | Min, Max | The smallest and largest values, for numbers and dates |
 | Mean, Std dev | For numbers |
 | 25%, Median, 75% | The quartiles, for numbers |
-| Distribution | A histogram, for numbers and dates |
+| Distribution | A histogram, for numbers and dates: up to 20 bins with round edges (fewer for a short column), each labeled with where it starts |
 | Top values | The ten most common values and their counts, for text, booleans, and the like |
 
 Pick a value in **Top values** (click it, or move to the list and press `Enter`) and the sheet

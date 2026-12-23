@@ -8,12 +8,14 @@ steps:
   - hide
   - type: sweet tickets.csv teams.csv
   - enter
-  - wait_for: "3 rows"
+  - wait_for: "400 rows"
     screen: true
   - sleep: 0.5
   - show
-  - marker: "Two files open as two sheets: [ and ] go between them"
+  - marker: "Two files open as two sheets: ] and [ go between them"
   - sleep: 2
+  - type: "]"
+  - sleep: 2.4
   - type: "["
   - sleep: 2.4
   - marker: "# counts the values in a column, as a sheet of its own"

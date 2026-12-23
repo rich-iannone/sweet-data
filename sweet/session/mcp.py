@@ -340,7 +340,7 @@ PARAM_HELP: dict[str, dict[str, tuple[str, Any]]] = {
     "diff": {
         "before": ("The sheet before", None),
         "after": ("The sheet after", None),
-        "key": ("Columns naming each row (without them, only the schema and row counts)", None),
+        "key": ("Columns naming each row (without them, rows are matched whole)", None),
     },
     "highlight": {
         "row": ("A row, by its id in view's # column", None),
@@ -736,7 +736,7 @@ def _format_profile(r: dict[str, Any]) -> str:
     for name, st in r["columns"].items():
         parts = [f"{st['dtype']}", f"nulls {st['null_fraction']:.1%}"]
         if st.get("n_unique") is not None:
-            parts.append(f"~{st['n_unique']:,} distinct")
+            parts.append(f"{'' if st.get('distinct_exact') else '~'}{st['n_unique']:,} distinct")
         if st.get("masked"):
             parts.append(f"MASKED ({st['masked']})")
         else:

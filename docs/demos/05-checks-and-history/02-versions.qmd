@@ -32,6 +32,8 @@ With a key, a diff says which rows changed and how, so a CI job can fail on the 
 
 ## Read more
 
+- [Versions of a file](../../user_guide/33-checks.qmd#versions-of-a-file), for where commits
+  are kept, and comparing with an earlier one or having its data back.
 - [Checks and comparisons](../../user_guide/33-checks.qmd), for diffs of two tables, their
   options, and their exit codes.
 - [`sweet commit`](../../reference/cli/commit.qmd), [`sweet diff`](../../reference/cli/diff.qmd),

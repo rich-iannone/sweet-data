@@ -41,10 +41,19 @@ def share(fraction: float) -> str:
     return f"{percent}%"
 
 
+#: How a null is shown (and, typed, is read: see `is_null_text`)
+NULL_TEXT = "∅"
+
+
+def is_null_text(text: str) -> bool:
+    """Whether text typed for a cell means null: it's blank, or how a null is shown."""
+    return not text.strip() or text.strip() == NULL_TEXT
+
+
 def format_value(value: Any) -> str:
     """Render a cell value as display text."""
     if value is None:
-        return "∅"
+        return NULL_TEXT
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, float):

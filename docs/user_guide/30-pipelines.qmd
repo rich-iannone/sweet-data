@@ -57,9 +57,9 @@ steps:
   database, a URL, or, for a sheet made in Sweet, the data itself (see
   [New sheets](25-new-sheets.qmd)). For a sheet made by a query of other sheets, it's the query
   and the pipelines of the sheets it read (see [SQL over the sheets](17-sql-over-the-sheets.qmd)).
-- **`schema`** is each column's type, as the data was when it was saved. Running the pipeline on
+- **`schema`{.gd-no-link}** is each column's type, as the data was when it was saved. Running the pipeline on
   data with other columns or types says so.
-- **`steps`** are the steps, in order. Each is written as its line (`do:`), as you'd type it on
+- **`steps`{.gd-no-link}** are the steps, in order. Each is written as its line (`do:`), as you'd type it on
   the command line, so the file reads as a list of what was done. A step with no line (a cell
   edit, here) is written by its kind and its parameters.
 
@@ -125,7 +125,7 @@ read from the folder you run it in. The pipeline's own source, if it isn't there
 the pipeline's folder, so a pipeline and its data can travel together (as `sweet demo` reads
 them).
 
-If the input's columns aren't the ones the pipeline was saved with (its `schema`), `sweet run`
+If the input's columns aren't the ones the pipeline was saved with (its `schema`{.gd-no-link}), `sweet run`
 says how, before the result:
 
 ```text
@@ -159,6 +159,38 @@ note, and `Backspace` takes the last one back.
 `Esc` stops there, and the sheet keeps the steps made so far, to carry on from: undo them,
 change them in the steps panel, make more, and save the pipeline again with `p`. See
 [Demonstrations](43-demonstrations.qmd) for a pipeline played as a lesson.
+
+## With its data
+
+A pipeline is the steps without the data. A `.sweet` bundle keeps both: every sheet's data, its
+steps (and the data from before them, so the steps can be changed again), its table steps, and
+its plot. In the viewer, `w` saves one when the name ends in `.sweet`. In the shell,
+`sweet share` makes one from a file, or from a pipeline, which it runs first:
+
+```bash
+sweet share orders.sweet.yaml orders
+```
+
+```text
+  ✓ Bundle saved: orders.sweet (2.5 KB)
+    Sheets: 1 | Description: (none)
+```
+
+`sweet open orders.sweet` (or just `sweet orders.sweet`) opens it in the viewer, on the sheet it
+was saved on, with each sheet's steps in its steps panel. `--info` says what it holds, without
+opening it:
+
+```text
+  Bundle: orders.sweet
+  Created: 2026-12-22T22:27:10
+  Description: (none)
+  File size: 2.5 KB
+  Sheets (1):
+    • orders (2 rows × 3 columns, 1 step)
+```
+
+`sweet peek` and `sweet query` read a bundle as they read a database: each sheet's data is a
+table, named for the sheet.
 
 ## On a stream
 

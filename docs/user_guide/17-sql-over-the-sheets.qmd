@@ -82,14 +82,14 @@ other           18           12.9
 ```
 
 It's a `sql` step like any other, so `u` undoes it, the steps panel (`t`) shows it, and the
-sheet's pipeline keeps it. A `sql` step written on the command line reads the data as `df`. A
+sheet's pipeline keeps it. A `sql` step written on the command line reads the data as `df`{.gd-no-link}. A
 step from the editor reads it by the sheet's name instead, as the query does. See
 [Editing in steps](20-editing-in-steps.qmd).
 
 ## A new sheet
 
 Any other query makes a new sheet of its rows: one that reads another sheet, or more than one,
-or none at all. The new sheet is called `query` (or `query_2`, and so on, if that's taken), and
+or none at all. The new sheet is called `query`{.gd-no-link} (or `query_2`, and so on, if that's taken), and
 the sheets it read stay as they are. From `tickets`, this query counts the tickets each team
 took longer than its target to close:
 

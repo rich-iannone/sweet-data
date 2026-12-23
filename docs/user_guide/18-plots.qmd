@@ -195,7 +195,7 @@ PDF is drawn in Chrome or Chromium, as a table's is (see
 data, as it would without a plot. A pipeline with table steps saves its table with `-o`;
 `--plot` says `-o` is the plot's instead (so another extension is an error), and `--plot`
 without `-o` draws just the plot.
-`--json` has the plot (`plot`), what `-o` saved (`output_kind`: `plot`, `table`, or `data`),
+`--json` has the plot (`plot`), what `-o` saved (`output_kind`: `plot`, `table`{.gd-no-link}, or `data`),
 and, with no `-o`, the plot in braille (`plot_text`). See
 [In the shell](32-in-the-shell.qmd).
 

@@ -721,6 +721,7 @@ class Session:
                         "null_count",
                         "null_fraction",
                         "n_unique",
+                        "distinct_exact",
                     )
                 }
                 entry["masked"] = masked[column]
@@ -785,9 +786,11 @@ class Session:
         sample: int = 5,
         author: str = "human",
     ) -> dict[str, Any]:
-        """Diff two sheets (masked samples for agents)."""
+        """Diff two sheets (masked samples for agents), matching rows by `key`, or whole."""
         b, a = self._sheet_name(before), self._sheet_name(after)
-        result = diff_frames(self.frame_for(b, author), self.frame_for(a, author), key=key)
+        result = diff_frames(
+            self.frame_for(b, author), self.frame_for(a, author), key=key, whole_rows=not key
+        )
         return result.to_dict(sample=sample)
 
     def preview(

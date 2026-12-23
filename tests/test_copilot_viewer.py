@@ -101,6 +101,7 @@ async def test_proposal_reviewed_by_the_person(people):
         await pilot.press("enter")
         await settle(pilot)
         assert app.screen_state()["mode"] == "preview"
+        assert app.grid.render_line(1).text.count("PII?") == 2  # (A preview's headers too)
         await pilot.press("a")
         await settle(pilot)
         assert app.view.known_row_count == 2

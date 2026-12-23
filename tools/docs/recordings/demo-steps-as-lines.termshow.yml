@@ -73,10 +73,10 @@ steps:
   - sleep: 0.6
   - run: clear
   - sleep: 0.4
-  - type: "sweet do tickets.csv \"filter hours is not null | sort -hours | aggregate by team: tickets = count(), hours = avg(hours)\""
+  - type: "sweet do tickets.csv \"filter hours is not null | aggregate by team: tickets = count(), hours = avg(hours)\""
     delay: 0.03
   - sleep: 0.6
   - enter
-  - wait_for: "3 steps on"
+  - wait_for: "2 steps on"
     screen: true
   - sleep: 5

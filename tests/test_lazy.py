@@ -284,8 +284,23 @@ class TestStats:
         assert (st.min, st.max) == (1.0, 9.0)
         assert st.mean == pytest.approx(39 / 8)
         assert sum(st.histogram) == 8
-        assert st.bin_edges == [1.0, 3.0, 5.0, 7.0, 9.0]
+        assert st.bin_edges == [0.0, 2.5, 5.0, 7.5, 10.0]  # (Round, and no more than 4)
         assert st.quantiles["q50"] in (4.0, 5.0)
+
+    def test_bins_are_round_and_as_many_as_there_are_values_for(self):
+        # (They were 20 for 8 amounts, from -14.25 by 173.2125: 15 of them empty)
+        amounts = [1234.5, 9.5, 59.0, -14.25, 6.75, 2016.0, 18.4, 3450.0]
+        st = summarize(pl.DataFrame({"amount": amounts}))["amount"]
+        assert st.bin_edges == [-1000.0, 0.0, 1000.0, 2000.0, 3000.0, 4000.0]
+        assert st.histogram == [1, 4, 1, 1, 1]
+        st = summarize(pl.DataFrame({"x": [i / 10 for i in range(1, 31)]}))["x"]
+        assert st.bin_edges == [0.0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0]  # (Not 0.30000000000000004)
+        assert st.histogram == [4, 5, 5, 5, 5, 6]  # (A value on an edge is in the bin above)
+        st = summarize(pl.DataFrame({"x": range(1000)}))["x"]
+        assert len(st.histogram) == 20 and st.bin_edges[:3] == [0, 50, 100]
+        days = [dt.date(2024, 1, 1) + dt.timedelta(days=3 * i) for i in range(40)]
+        st = summarize(pl.DataFrame({"day": days}))["day"]
+        assert len(st.histogram) == 7 and st.bin_edges[1] == dt.date(2024, 1, 18)  # (17 days)
 
     def test_string_top_values(self, df):
         st = summarize(df, ["group"])["group"]
@@ -332,10 +347,19 @@ class TestStats:
         assert st.histogram == [1, 2] and st.bin_edges == [1.0, 2.0, 3.0]
         assert summarize(pl.DataFrame({"x": [nan, inf]}))["x"].histogram is None
 
-    def test_distinct_estimate_is_at_most_the_row_count(self):
+    def test_distinct_estimate_is_at_most_the_row_count(self, monkeypatch):
         # The estimate for 1,000 distinct integers overshoots (1,002)
+        monkeypatch.setattr("sweet.core.stats.EXACT_DISTINCT", 999)
         st = summarize(pl.DataFrame({"x": range(1000)}))["x"]
-        assert st.n_unique <= 1000
+        assert st.n_unique <= 1000 and not st.distinct_exact
+
+    def test_distinct_values_are_counted_up_to_a_million_rows(self):
+        # The estimate for 400 is 363
+        ids = pl.DataFrame({"id": [f"T-{i:04}" for i in range(400)] * 2})
+        ids = ids.with_columns(day=pl.date(2026, 1, 1) + pl.duration(days=pl.int_range(800) % 9))
+        st = summarize(ids)
+        assert (st["id"].n_unique, st["id"].distinct_exact) == (400, True)
+        assert (st["day"].n_unique, st["day"].distinct_exact) == (9, True)
 
     def test_to_dict_is_json_safe(self, df):
         import json

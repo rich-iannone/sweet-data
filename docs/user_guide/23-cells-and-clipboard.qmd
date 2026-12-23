@@ -16,8 +16,8 @@ undoes it, and the file you opened is never changed.
 ## Setting cells
 
 `Enter` (or `e`) opens the cell under the cursor, with its value ready to change. `Enter` again
-sets it, and `Esc` leaves it as it was. Type `∅` for null. In a column of numbers, dates, or
-true and false, a blank value is null too.
+sets it, and `Esc` leaves it as it was. A blank value is null, in any column (and so is `∅`, as
+Sweet shows a null).
 
 If what you type doesn't fit the column (`n/a` in a column of whole numbers, say), Sweet offers
 to change the column's type to one that fits:
@@ -145,24 +145,24 @@ a column looks like numbers in text, `C` starts with it ticked. For several colu
 select them first. If a value doesn't fit, the form says which, and what would help:
 
 ```text
-Step 'cast discount, weight: Float64' failed: '15%' in discount doesn't fit Float64 (nor do 7 others)
+'15%' in discount doesn't fit Int64 (nor do 7 others)
 Tick “Numbers in text” to read the number in each value
 ```
 
-**Strict** (ticked to begin with) stops the change if any value doesn't fit. Untick it, and
-those values become null instead. Either way, the change is shown as a preview first: `a` makes
-it, and `r` doesn't.
+**Strict** (ticked to begin with) stops the change if any value doesn't fit, and the form says
+to untick it if that's what would help. Untick it, and those values become null instead. Either
+way, the change is shown as a preview first: `a` makes it, and `r` doesn't.
 
 ## Edits in a pipeline
 
 A cell edit, an inserted row, and a deleted row are steps like the others, but they're kept by the
 row's place in the data, not by what's in it. Run a saved pipeline on other data, and they change
 the rows in the same places. For a change that should follow the data, make it with a step that says
-what to change: `replace`, `fill`, or a `filter` (see [Find and replace](24-find-and-replace.qmd)
+what to change: `replace`, `fill`, or a `filter`{.gd-no-link} (see [Find and replace](24-find-and-replace.qmd)
 and [Steps as lines](21-steps-as-lines.qmd)).
 
 ## More than 10,000 rows
 
 Keys that work on rows (setting, clearing, copying, pasting, and deleting them) take up to
-10,000 rows at a time. Sweet says what to do instead for more: a `filter` to remove rows, a step
+10,000 rows at a time. Sweet says what to do instead for more: a `filter`{.gd-no-link} to remove rows, a step
 (`n`) to change them, or `w` to save them to a file rather than copy them.

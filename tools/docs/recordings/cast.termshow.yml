@@ -26,15 +26,17 @@ steps:
   - type: "\e[1;2C"
   - sleep: 0.8
   - type: C
-  - sleep: 2.4
-  - enter
   - sleep: 2.6
-  - marker: "If a value doesn't fit, the form says what would help"
+  - marker: "Without Numbers in text, a value doesn't fit, and the form says what would help"
   - key: tab
   - sleep: 0.6
   - type: " "
-  - sleep: 1.2
+  - sleep: 0.8
   - key: ctrl+s
-  - sleep: 3
+  - sleep: 3.2
+  - type: " "
+  - sleep: 1
+  - key: ctrl+s
+  - sleep: 2.6
   - type: a
   - sleep: 3

@@ -311,10 +311,10 @@ Its methods do the step:
 | Method | Does |
 |--------|------|
 | `apply(df, params)` | The step, done to a DataFrame (or a LazyFrame, if it's `lazy`). It's needed. |
-| `to_polars(params)` | The same, as a Polars expression of `df`, for scripts and the steps panel's code |
-| `to_polars_statements(params)` | The same as Python statements that leave the result in `df`, for a step that's more than one expression |
+| `to_polars(params)` | The same, as a Polars expression of `df`{.gd-no-link}, for scripts and the steps panel's code |
+| `to_polars_statements(params)` | The same as Python statements that leave the result in `df`{.gd-no-link}, for a step that's more than one expression |
 | `to_sql(params, input_ref, columns)` | The same as DuckDB SQL reading `input_ref`, or `None` if it has none |
-| `explain(df, params)` | Why it failed on `df`, in plainer words than Polars' error (or `None`) |
+| `explain(df, params)` | Why it failed on `df`{.gd-no-link}, in plainer words than Polars' error (or `None`) |
 | `describe(params)` | The step in words, for where its line isn't shown |
 | `validate(params)` | Raises `plugin.StepError` if the params are wrong (by default, if a required one is missing) |
 
@@ -372,7 +372,7 @@ def write_psv(df, path):
 ```
 
 `sweet export`, `sweet run -o`, and the viewer's save write files with its extensions with it.
-Its `code` is a function of the path that returns a statement saving `df`.
+Its `code` is a function of the path that returns a statement saving `df`{.gd-no-link}.
 
 ### A source of tables
 
@@ -410,7 +410,7 @@ def to_markdown(pipeline):
 ```
 
 `sweet compile --to markdown` prints what it returns, or saves it with `-o`. The pipeline is a
-`plugin.Pipeline`: its `name`, its `source`, its `steps` (and `active_steps`, the ones turned
+`plugin.Pipeline`: its `name`, its `source`, its `steps`{.gd-no-link} (and `active_steps`, the ones turned
 on), each with its `kind`, `params`, `label` (its line), and `note`. `pipeline.to_polars_script()`
 and `pipeline.to_sql()` give it as Sweet writes it, to start from.
 
@@ -498,7 +498,7 @@ sweet-labs plugin adds Sweet's older commands back this way (see
 What a plugin adds runs inside Sweet's rules, not around them:
 
 - An agent's step from a plugin is a proposal for you to accept, as any of its steps is (in
-  `propose` mode), and is journaled, undone, and checked against the sheet's rules the same way.
+  `propose`{.gd-no-link} mode), and is journaled, undone, and checked against the sheet's rules the same way.
 - A plugin's step whose params name a masked column masks every column of its result, as
   free-form code does: Sweet can't see which columns it writes, or with what. (See
   [Privacy and masks](42-privacy-and-masks.qmd).)

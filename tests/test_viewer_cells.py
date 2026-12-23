@@ -177,13 +177,15 @@ async def test_replace_previews_then_applies(people):
         await settle(pilot)
         assert app.workspace.df["city"].to_list()[:2] == ["Londres", "Londres"]
         assert steps(app)[-1] == "replace 'London' with 'Londres' in name, city ignoring case"
-        # Whole cells, as each column's type: 41 → null in age
+        # Whole cells, as each column's type: 41 → null in age (a blank is null)
         await pilot.press("slash")
         app.find_bar.query_one("#find-query", Input).value = "41"
         app.find_bar.query_one("#find-cell", Checkbox).value = True
         await settle(pilot)
         replace.focus()
-        replace.value = "∅"
+        await settle(pilot, 0.1)
+        assert "blank for null" in str(app.find_bar.query_one("#find-note").render())
+        replace.value = ""
         await pilot.press("enter")
         await settle(pilot)
         assert app.screen_state()["mode"] == "preview"
@@ -191,6 +193,45 @@ async def test_replace_previews_then_applies(people):
         await settle(pilot)
         assert steps(app)[-1] == "replace cells '41' with null in name, city, age ignoring case"
         assert app.workspace.df["age"].to_list()[:3] == [36, None, 85]
+
+
+async def test_a_blank_text_replacement_removes_what_matched(people):
+    app = ViewerApp([str(people)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        await pilot.press("slash")
+        await type_text(pilot, "New ")
+        replace = app.find_bar.query_one("#find-replace", Input)
+        replace.focus()
+        await settle(pilot, 0.1)
+        assert "for null" not in str(app.find_bar.query_one("#find-note").render())
+        replace.value = ""
+        await pilot.press("enter")
+        await settle(pilot)
+        await pilot.press("a")
+        await settle(pilot)
+        assert app.workspace.df["city"][2] == "York"
+
+
+async def test_a_blank_cell_is_null_in_a_text_column(people):
+    app = ViewerApp([str(people)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.grid.move_cursor(row=0, column="city")
+        await pilot.press("enter")
+        await settle(pilot)
+        assert "blank for null" in app.screen._prompt
+        await answer_prompt(pilot, "")
+        assert app.workspace.df["city"][0] is None
+        # (And ∅, as a null is shown, is one too; so is a blank set across columns)
+        app.grid.move_cursor(row=1, column="city")
+        await pilot.press("enter")
+        await answer_prompt(pilot, "∅")
+        assert app.workspace.df["city"][1] is None
+        await select(pilot, (2, "name"), (2, "age"))
+        await pilot.press("enter")
+        await answer_prompt(pilot, " ")
+        assert app.workspace.df.row(2)[:3] == (None, None, None)
 
 
 async def test_replace_needs_a_text_column(people):
@@ -388,8 +429,13 @@ async def test_paste_a_web_table_as_a_new_sheet(people):
         app.grid.focus()
         app.paste(text)
         await settle(pilot)
-        app.screen.query_one("#paste-header", Checkbox).value = False
+        box = app.screen.query_one("#paste-header", Checkbox)
+        x = box._button.spans[1].style  # (Its X: green when ticked, unseen when not)
+        assert x.foreground != x.background
+        box.value = False
         await settle(pilot)
+        x = box._button.spans[1].style
+        assert x.foreground == x.background
         app.screen.query_one("#paste-place", OptionList).highlighted = 2
         await pilot.press("enter")
         await settle(pilot)

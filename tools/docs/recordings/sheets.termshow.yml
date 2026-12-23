@@ -7,13 +7,15 @@ steps:
   - type: sweet cities.parquet stores.csv sales.csv
   - sleep: 0.3
   - enter
-  - wait_for: "240 rows"
+  - wait_for: "population"
     screen: true
   - sleep: 2.2
   - marker: "] and [ go from sheet to sheet"
   - type: "]"
   - sleep: 2
   - type: "]"
+  - sleep: 2
+  - type: "["
   - sleep: 2
   - type: "]"
   - sleep: 2

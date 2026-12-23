@@ -112,7 +112,9 @@ ws.query_sheets("select zone, count(*) as trips from fares group by zone")  # 'q
 ```
 
 `steps()` lists a sheet's steps, each with its `label`, `author`, `note`, and whether it's
-`enabled`. `undo()` and `redo()` work as `u` and `U` do in the viewer.
+`enabled`. `undo()` and `redo()` undo and redo the workspace's last change, whichever sheet it
+was on; `undo("orders")` and `redo("orders")` work on that sheet's, as `u` and `U` do in the
+viewer.
 
 ## Proposals
 

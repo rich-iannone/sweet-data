@@ -11,12 +11,12 @@ is spread, and how it compares with something in another table. Here that's 400 
 and the three teams that take them, from two CSVs. Each answer is a sheet, or a plot beside one,
 and the tickets stay as they were.
 
-{{< termshow file="assets/termshow/demo-summaries.termshow.json" autoplay="false" loop="true" poster="20.7" >}}
+{{< termshow file="assets/termshow/demo-summaries.termshow.json" autoplay="false" loop="true" poster="23.1" >}}
 
 ## What happens
 
-1. `sweet tickets.csv teams.csv` opens both files, each as a sheet with its tab, and `[` goes to
-   the tickets.
+1. `sweet tickets.csv teams.csv` opens both files, each as a sheet with its tab, and shows the
+   first, the tickets. `]` goes to the teams, and `[` back.
 2. `#` on the `kind` column counts its values, as a sheet of its own, `tickets_kind_count`: login
    148 times (37% of the tickets), shipping 81, and so on down to other, 18.
 3. `f` on the `shipping` row filters the tickets to those 81, and goes back to them. `u` undoes

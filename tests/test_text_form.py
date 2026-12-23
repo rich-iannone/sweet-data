@@ -369,14 +369,42 @@ def test_missing_columns_say_what_they_look_like(ws):
     with pytest.raises(StepError, match=r"not found: Revenu \(did you mean Revenue\?\)"):
         ws.do("sort Revenu")
     # (In SQL, from Polars' error or DuckDB's)
-    with pytest.raises(StepError, match=r"failed: .*revenu \(did you mean Revenue\?\)"):
+    with pytest.raises(StepError, match=r"revenu \(did you mean Revenue\?\)") as e:
         ws.do("filter revenu > 0")
+    assert "filter revenu" not in str(e.value)  # (The line says it, where it was written)
     with pytest.raises(StepError, match=r"not found: Regoin \(did you mean region\?\)"):
         Step("sort", {"columns": ["Regoin"]}).apply(ws.df)
     with pytest.raises(StepError, match="There's no table sales: the query reads the data as df"):
         ws.do("sql select * from sales")
     with pytest.raises(StepError, match="the query reads the data as t"):
         Step("sql", {"query": "select * from orders", "table": "t"}).apply(ws.df)
+
+
+def test_a_join_of_an_open_sheet_reads_its_file(tmp_path, monkeypatch):
+    """It read the sheet's name as a file: "Cannot detect format from extension ''"."""
+    monkeypatch.chdir(tmp_path)
+    pl.DataFrame({"id": [1, 2, 3], "amount": [10, 20, 30]}).write_csv("orders.csv")
+    pl.DataFrame({"id": [1, 3], "name": ["Ann", "Cy"]}).write_parquet("customers.parquet")
+    ws = Workspace()
+    ws.read_sheets("orders.csv")
+    ws.read_sheets("customers.parquet")
+    ws.switch("orders")
+    ws.do("join customers on id")
+    assert ws.df.rows() == [(1, 10, "Ann"), (2, 20, None), (3, 30, "Cy")]
+    assert ws.steps()[-1].params["path"] == "customers.parquet"
+    assert ws.steps()[-1].label == "join customers.parquet on id"
+    ws.undo()
+    ws.do("concat customers")
+    assert ws.df.height == 5
+    ws.undo()
+    # (A sheet with steps isn't its file: SQL over the sheets reads it as it is)
+    ws.switch("customers")
+    ws.do("filter id > 1")
+    ws.switch("orders")
+    with pytest.raises(StepError, match=r"the sheet customers has steps\. Q writes SQL over"):
+        ws.do("join customers on id")
+    with pytest.raises(StepError, match="union all by name select \\* from customers"):
+        ws.do("concat customers")
 
 
 def test_the_pipeline_file_writes_lines(ws, tmp_path):

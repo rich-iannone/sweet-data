@@ -303,8 +303,8 @@ def _build(nodes: pl.DataFrame | None, edges: pl.DataFrame, directed: bool) -> _
             weighted=weighted,
             nodes_df=nodes.select(pl.col("__node").alias("id"), pl.col("__label").alias("label"),
                                   *node_attrs),
-            edges_df=mapped.select(pl.col("__from").alias("from"), pl.col("__to").alias("to"),
-                                   *edge_attrs),
+            edges_df=mapped.select(pl.col("__from").alias("source"),
+                                   pl.col("__to").alias("target"), *edge_attrs),
         )  # fmt: skip
     flow = directed and _layered(graph, mapped)
     return _Graph(

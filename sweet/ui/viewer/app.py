@@ -22,6 +22,7 @@ import polars as pl
 from textual import events, work
 from textual.app import App, ComposeResult, SystemCommand
 from textual.containers import Horizontal
+from textual.content import Content
 from textual.events import Resize
 from textual.notifications import Notification
 from textual.screen import Screen
@@ -39,9 +40,11 @@ from ...core.clipboard import (
 )
 from ...core import lesson as lessons
 from ...core import plugins as installed_plugins
+from ...core.bundle import BUNDLE_EXTENSION, is_bundle
 from ...core.create import is_inline
 from ...core.databases import SERVERS, database_format, is_database_source, redact
 from ...core.diff import STATUS, TableDiff, is_internal
+from ...core.display import is_null_text
 from ...core.find import count_matches, match_expr, next_match
 from ...core.io import write_file
 from ...core.panels import PANELS, Panel, PanelData, PanelView
@@ -68,7 +71,7 @@ from ...core.view import ROW_ID, TableView
 from ...core.workspace import Workspace
 from ...core.policy import Policy
 from ...core.session import Selection, Session
-from ...core.sources import open_sources
+from ...core.sources import ColumnsDiffer, open_sources
 from ...core.stream import LIVE_SEQ, is_stream_target
 from ...session.server import SessionServer
 from ..html import HtmlView
@@ -148,6 +151,9 @@ class ViewerApp(App):
     }
     #agent-strip { height: 1; background: $primary-darken-2; color: $text; padding: 0 1; }
     #agent-strip.hidden { display: none; }
+    /* An unticked box is empty (Textual's has a dark X, which looks ticked) */
+    Checkbox > .toggle--button { color: $panel; }
+    Checkbox.-on > .toggle--button { color: $text-success; }
     """
 
     #: Below 100 columns, the screen has the class "-narrow" (else "-wide"): the find bar
@@ -387,6 +393,8 @@ class ViewerApp(App):
         self._say_failed_plugins()
         for target in self.targets:
             self.open_target(target, follow=self.follow)
+        if len(self.targets) > 1 and self.views:
+            self.show_sheet(next(iter(self.views)))  # (The first named, as a database's)
         if self.rules_file is not None:
             self._start_rules(self.rules_file)
         if self.new_sheet is not None:
@@ -505,12 +513,23 @@ class ViewerApp(App):
 
     # -- sheets -------------------------------------------------------------------
 
-    def open_target(self, target: str, follow: bool = False, table: str | None = None) -> bool:
+    def open_target(
+        self,
+        target: str,
+        follow: bool = False,
+        table: str | None = None,
+        *,
+        union_by_name: bool | None = None,
+    ) -> bool:
         """Open `target` as a new sheet and show it. Returns False on failure.
 
         With `follow` (or a ws:// URL), the sheet is live and keeps updating. A database
-        opens a sheet for each table and view (or just `table`), showing the first.
+        opens a sheet for each table and view (or just `table`), showing the first. A glob's
+        or a folder's files are read by their columns' names with `union_by_name` (by
+        default, as the viewer was started); whose columns differ without it, it asks to.
         """
+        if union_by_name is None:
+            union_by_name = self.union_by_name
         if follow or is_stream_target(target):
             try:
                 name = self.session.start_stream(
@@ -531,8 +550,11 @@ class ViewerApp(App):
                 stdin=stdin,
                 table=table,
                 on_skip=lambda t, e: skipped.update({t: str(e)}),
-                union_by_name=self.union_by_name,
+                union_by_name=union_by_name,
             )
+        except ColumnsDiffer as e:
+            self._offer_union(target, e)
+            return False
         except Exception as e:
             self.notify(
                 f"Couldn't open {escape(redact(target))}: {escape(redact(str(e)))}",
@@ -540,18 +562,48 @@ class ViewerApp(App):
                 timeout=8,
             )
             return False
+        if table is None and is_bundle(target):
+            self._show_bundle(target, names)
+            return True
         self._show_opened(names, skipped)
         return True
+
+    def _offer_union(self, target: str, error: ColumnsDiffer) -> None:
+        """Ask to open a glob's or a folder's files whose columns differ by the columns'
+        names (as `--union-by-name` does)."""
+
+        def opened(ok: bool | None) -> None:
+            if ok:
+                self.open_target(target, union_by_name=True)
+
+        self.push_screen(
+            ConfirmScreen(
+                f"{escape(error.why)}.\n\nOpen the files as one table anyway, matching their "
+                "columns by name? A column is null in the rows of a file without it. "
+                "([b]--union-by-name[/b] opens them so.)",
+                "Open",
+            ),
+            opened,
+        )
+
+    def _show_bundle(self, target: str, names: list[str]) -> None:
+        """Add views of a bundle's sheets, showing the one it was saved on."""
+        current = self.workspace.current_sheet_name
+        for name in names:
+            self._add_sheet_view(name, show=name == current)
+        steps = sum(len(self.workspace.steps(name)) for name in names)
+        kept = _listed([_plural(len(names), "sheet"), *([_plural(steps, "step")] * bool(steps))])
+        self.notify(f"Opened {kept} from {escape(Path(target).name)}", timeout=6)
 
     def _show_opened(self, names: list[str], skipped: dict[str, str]) -> None:
         """Add views of just-opened sheets, showing the first (and say what a database
         opened, and which of its tables it `skipped`)."""
         for name in names:
             self._add_sheet_view(name, show=name == names[0])
-        source = self.workspace._sources[names[0]]
+        source = self.workspace._sources.get(names[0], {})
         if is_database_source(source):
             where = Path(source["path"]).name if "path" in source else source["uri"]
-            tables = "datasets" if source["format"] == "trialforge" else "tables"
+            tables = {"trialforge": "datasets", "excel": "worksheets"}.get(source["format"], "tables")
             opened = f"{len(names)} {tables}" if len(names) > 1 else f"[b]{escape(names[0])}[/b]"
             self.notify(
                 f"Opened {opened} from {escape(where)}"
@@ -614,7 +666,10 @@ class ViewerApp(App):
         tabs = self.query_one("#sheets", Tabs)
         tab_id = f"sheet-{len(self.views)}"
         self._tab_sheets[tab_id] = name
-        tabs.add_tab(Tab(name, id=tab_id))
+        label = Content(name)  # (As it's named, not as markup)
+        if self.workspace.is_view(name):
+            label = Content.assemble(name, (" (view)", "dim"))
+        tabs.add_tab(Tab(label, id=tab_id))
         tabs.set_class(len(self.views) < 2, "hidden")
         if show:
             self.show_sheet(name)
@@ -623,8 +678,13 @@ class ViewerApp(App):
     def show_sheet(self, name: str) -> None:
         """Show sheet `name` and select its tab."""
         self._activate_sheet(name)
-        # A just-added tab isn't mounted yet, so select it after the next refresh
-        self.call_after_refresh(self._sync_tab, name)
+        # (In the same paint as the sheet, or the old tab shows over it; a just-added tab
+        # isn't mounted yet, so it's selected after the next refresh)
+        tab_id = next((t for t, n in self._tab_sheets.items() if n == name), None)
+        if tab_id is not None and self.query(f"#sheets #{tab_id}"):
+            self._sync_tab(name)
+        else:
+            self.call_after_refresh(self._sync_tab, name)
 
     def _activate_sheet(self, name: str) -> None:
         if name != self.sheet:
@@ -706,6 +766,8 @@ class ViewerApp(App):
         if view is None:
             return
         where = _source_where(self.workspace._sources.get(view.sheet, {}), view.sheet)
+        if self.workspace.is_view(view.sheet):
+            where = f"a view in {where}"
         source = self.workspace.derived_from(view.sheet)
         if source is not None:  # (A frequency or pivot sheet)
             where = f"from {source} · f or ! filters {source}"
@@ -1016,6 +1078,7 @@ class ViewerApp(App):
         if self.view is not None and self.view.sort:
             self.view.set_sort([])
             self.grid.reload()
+            self._update_status()  # (The rows may be cached from before the sort: no load)
 
     def action_filter_value(self, exclude: bool) -> None:
         column = self.grid.current_column
@@ -1219,20 +1282,20 @@ class ViewerApp(App):
                 self._selected_rows("change")  # Says why not
                 return
             size = f"{_plural(rows, 'row')} × {_plural(c1 - c0 + 1, 'column')}"
-            prompt = f"Set {rows * (c1 - c0 + 1):,} cells ({size}) · ∅ for null"
+            prompt = f"Set {rows * (c1 - c0 + 1):,} cells ({size}) · blank for null"
             self.push_screen(PromptScreen(prompt), self._set_cells)
             return
         current = row.get(column)
         shown = "" if current is None else str(current)
         self.push_screen(
-            PromptScreen(f"Edit [b]{column}[/b] (row {grid.cursor_row + 1:,}) · ∅ for null", shown),
+            PromptScreen(f"Edit [b]{column}[/b] (row {grid.cursor_row + 1:,}) · blank for null", shown),
             self._set_cells,
         )
 
     def _set_cells(self, text: str | None) -> None:
         """Set the selected cells (or the cell under the cursor) to `text`, read as each
-        column's type; ∅ is null. A value that doesn't fit one column offers to change
-        the column's type."""
+        column's type; blank is null (in a text column too, and so is ∅, as a null is
+        shown). A value that doesn't fit one column offers to change the column's type."""
         if text is None or not self._require_live():
             return
         rows = self._selected_rows("change")
@@ -1240,7 +1303,7 @@ class ViewerApp(App):
         if not rows or not columns:
             return
         dtypes = [self.view.schema[c] for c in columns]
-        value = None if text == "∅" else text
+        value = None if is_null_text(text) else text
         one = len(rows) == 1 and len(columns) == 1
 
         def edit(types: list[pl.DataType]) -> bool:
@@ -1950,17 +2013,13 @@ class ViewerApp(App):
         if not self._require_live():
             return
         try:
-            getattr(self.workspace, which)()
+            getattr(self.workspace, which)(self.view.sheet)  # (Each sheet's history is its own)
         except ValueError as e:
-            self.notify(str(e), severity="warning")
+            self.notify(escape(str(e)), severity="warning")
             return
-        sheet = self.workspace.history()[-1].sheet if which == "redo" else None
         for view in self.views.values():
             view.invalidate()
-        if sheet and sheet in self.views and sheet != self.sheet:
-            self.show_sheet(sheet)
-        else:
-            self._data_changed()
+        self._data_changed()
 
     def action_open_file(self) -> None:
         from ..file_browser import FileBrowserModal
@@ -2049,19 +2108,25 @@ class ViewerApp(App):
         if not self._require_live():
             return
         source = self.workspace._sources.get(view.sheet, {})
-        # (Data from a database saves as Parquet: Sweet doesn't write into databases)
-        path = "" if is_database_source(source) else source.get("path", "")
+        # (Data from a database saves as Parquet: Sweet doesn't write into databases. It
+        # does write workbooks)
+        database = is_database_source(source) and source.get("format") != "excel"
+        path = "" if database else source.get("path", "")
         suffix = Path(path).suffix if path and "*" not in path else ".parquet"
         default = f"{view.sheet}_sweet{suffix or '.parquet'}"
         prompt = "Save data as"
         if self.workspace.table_steps(view.sheet):
             prompt += " (or the table, as .html, .png, .pdf, .docx, ...)"
+        prompt += f"\n[dim]A {BUNDLE_EXTENSION} file keeps every sheet, with its steps[/dim]"
         self.push_screen(PromptScreen(prompt, default), self._save_data_to)
 
     def _save_data_to(self, path: str | None) -> None:
         if not path or self.view is None:
             return
         view = self.view
+        if path.lower().endswith(BUNDLE_EXTENSION):
+            self._save_bundle_to(path)
+            return
         if view.sort:
             # Saved files keep the sort you see; record it as a step so the
             # pipeline reproduces the file.
@@ -2084,6 +2149,19 @@ class ViewerApp(App):
             return
         self._mark_saved(view.sheet, "data")
         self.notify(f"Saved {path}")
+
+    def _save_bundle_to(self, path: str) -> None:
+        """Save every sheet, with its steps, table steps, and plot, as a .sweet bundle (as
+        `sweet share` does), to open again with `sweet open`."""
+        try:
+            self.workspace.save(path)
+        except Exception as e:
+            self.notify(f"Couldn't save {path}: {e}", severity="error", timeout=8)
+            return
+        for name in self.views:
+            self._mark_saved(name, "bundle")
+        sheets = _plural(len(self.workspace.sheet_names), "sheet")
+        self.notify(f"Saved {sheets} to {path} · [b]sweet open[/b] opens it again")
 
     def _save_table_to(self, path: str) -> None:
         sheet = self.view.sheet
@@ -2162,8 +2240,10 @@ class ViewerApp(App):
         return tuple(repr(s.to_dict()) for s in steps) + plotted
 
     #: The exports that keep the table steps (besides the data's), and the plot
-    KEEPS_TABLE = ("pipeline", "python", "r")
-    KEEPS_PLOT = ("pipeline",)
+    KEEPS_TABLE = ("pipeline", "python", "r", "bundle")
+    KEEPS_PLOT = ("pipeline", "bundle")
+    #: The saves that keep the data itself (not just how to make it)
+    KEEPS_DATA = ("data", "bundle")
     #: What a plot is, in what `_saved_as` gives (a step is a mapping, as "{...}")
     PLOTTED = "plot: "
 
@@ -2174,12 +2254,13 @@ class ViewerApp(App):
         return saved, None
 
     def _mark_saved(self, name: str | None, what: str) -> None:
-        """Note that sheet `name` was saved, as "data" or as code (a pipeline, say). Code
-        only keeps the changes to data read from somewhere, and only if it replays them.
-        Data doesn't keep the table steps, and nor does code other than `KEEPS_TABLE`."""
+        """Note that sheet `name` was saved, as "data", in a "bundle", or as code (a
+        pipeline, say). Code only keeps the changes to data read from somewhere, and only if
+        it replays them. Data doesn't keep the table steps, and nor does code other than
+        `KEEPS_TABLE`."""
         if name not in self.views:
             return
-        if what != "data":
+        if what not in self.KEEPS_DATA:
             replays = all(s.kind != "manual" for s in self.workspace.steps(name))
             if not self.workspace._sources.get(name) or not replays:
                 return
@@ -2243,6 +2324,7 @@ class ViewerApp(App):
             return
         source = self.workspace._sources.get(view.sheet, {})
         where = _source_where(source, view.sheet, 34, detail=True)
+        where += " (view)" if self.workspace.is_view(view.sheet) else ""
         proposals = [
             (p.id, p.step, p.author) for p in self.workspace.proposals if p.sheet == view.sheet
         ]
@@ -3723,7 +3805,7 @@ class ViewerApp(App):
 
     def _column_badge(self, column: str) -> str:
         view = self.view
-        if view is None or view.read_only:
+        if view is None:  # (A preview's or an earlier step's columns are the sheet's too)
             return ""
         masked = self.session.masked_columns(view.sheet)
         if column in masked:
@@ -4175,7 +4257,8 @@ def _source_where(
     if source.get("query") is not None:
         query = " ".join(source["query"].split())
         return f"SQL on {where}" + (f"\n   {query}" if detail else "")
-    return f"{where} › {source['table']}" if detail else where
+    table = source.get("table")  # (None for a workbook of one worksheet)
+    return f"{where} › {table}" if detail and table is not None else where
 
 
 def _short_path(path: str, limit: int = 60) -> str:

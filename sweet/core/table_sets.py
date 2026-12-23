@@ -10,6 +10,7 @@ and a pipeline of a sheet reads its table again.
 Examples of targets::
 
     lesmis.graphml                          # with a plugin's graphml reader of tables
+    q4-orders.xlsx                          # a workbook's worksheets (built in)
     hf://datasets/org/name                  # a Hugging Face dataset's splits (built in)
     kaggle://owner/dataset                  # a Kaggle dataset's files (built in)
 """
@@ -160,6 +161,26 @@ class TableSet(Database):
     def tables(self) -> list[str]:
         return list(self.datasets())
 
+    def default_table(self) -> str | None:
+        """A workbook's first worksheet (as Polars reads a workbook, and as a pipeline saved
+        before Sweet opened each worksheet did)."""
+        return self.tables()[0] if self.format == "excel" else None
+
+    def source(self, table: str | None = None, *, query: str | None = None) -> dict[str, Any]:
+        source = super().source(table, query=query)
+        if self.format == "excel" and query is None and len(self.tables()) == 1:
+            # (A workbook of one worksheet is read as its first, so a pipeline reads next
+            # month's workbook whatever its worksheet is named)
+            del source["table"]
+        return source
+
+    def sheet_name(self, table: str) -> str:
+        """A table's name, but a workbook of one worksheet's is the file's (a worksheet is
+        most often Sheet1)."""
+        if self.format == "excel" and len(self.tables()) == 1:
+            return self.name
+        return table
+
     def read(
         self, table: str | None = None, *, query: str | None = None, lazy: bool = False
     ) -> pl.DataFrame | pl.LazyFrame:
@@ -167,8 +188,8 @@ class TableSet(Database):
             frame: Frame = self._query(query)
         else:
             tables = self.datasets()
-            if table is None and len(tables) == 1:
-                table = next(iter(tables))
+            if table is None:
+                table = next(iter(tables)) if len(tables) == 1 else self.default_table()
             if table not in tables:
                 raise self._no_table(table)
             frame = tables[table]
@@ -217,7 +238,7 @@ def load_code(source: Mapping[str, Any], var: str = "df") -> tuple[list[str], li
     """Python (imports, statements) that read a table set's table (or query) into `var`."""
     query = source.get("query")
     if query is None:
-        return _imports(source), [f"{var} = {_reads(source, source['table'])}"]
+        return _imports(source), [f"{var} = {_reads(source, source.get('table'))}"]
     lines = ["con = duckdb.connect()"]
     for name in _read_by(query):
         lines.append(f"con.register({name!r}, {_reads(source, name)})")

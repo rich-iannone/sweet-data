@@ -399,6 +399,26 @@ class TestUndoRedo:
         ws.transform("df.filter(pl.col('age') > 20)")
         assert not ws.can_redo
 
+    def test_undo_and_redo_a_sheet(self):
+        ws = Workspace()
+        rows = lambda name: ws._workbook.sheets[name].df.height  # noqa: E731
+        ws.make_sheet(pl.DataFrame({"x": [1, 2, 3]}), "a")
+        ws.do("filter x > 1")
+        ws.make_sheet(pl.DataFrame({"y": [1, 2, 3]}), "b")
+        ws.do("filter y > 2")
+        ws.undo("a")  # (Though b's step is the later)
+        assert (rows("a"), rows("b")) == (3, 1)
+        ws.do("filter y > 5")  # (Which leaves a's undone step to redo)
+        ws.redo("a")
+        assert rows("a") == 2
+        with pytest.raises(ValueError, match="Nothing to redo in 'a'"):
+            ws.redo("a")
+        ws.undo("a")
+        with pytest.raises(ValueError, match="Nothing to undo in 'a'"):
+            ws.undo("a")
+        ws.undo()  # (The workspace's last: b's)
+        assert rows("b") == 1
+
     def test_can_undo_property(self, loaded_workspace):
         ws = loaded_workspace
         assert not ws.can_undo

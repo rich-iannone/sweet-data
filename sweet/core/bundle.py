@@ -1,8 +1,10 @@
 """Shareable workspace bundles — save/restore full workspace state as .sweet files.
 
 A .sweet bundle is a ZIP archive containing:
-- manifest.json  — metadata, sheet list, schema, creation info
+- manifest.json  — metadata, sheet list, schema, creation info, and each sheet's source
 - data/<name>.parquet  — Parquet-serialized data for each sheet
+- base/<name>.parquet  — the data each sheet with steps had before them, so its steps can
+  be edited again
 - transforms.json  — transform history per sheet (reproducible steps)
 - journal.json  — operation journal (without DataFrame snapshots)
 - tables.json  — table steps per sheet (how each sheet's table looks)
@@ -30,6 +32,14 @@ BUNDLE_VERSION = 1
 BUNDLE_EXTENSION = ".sweet"
 _REQUIRED_METADATA = {"manifest.json", "transforms.json"}
 _OPTIONAL_METADATA = {"journal.json", "tables.json", "plots.json"}
+
+
+def is_bundle(target: Any, format: str | None = None) -> bool:
+    """Whether `target` is a .sweet bundle (a file, by its extension, or `format`)."""
+    if format is not None:
+        return format == "sweet"
+    target = str(target)
+    return "://" not in target and target.lower().endswith(BUNDLE_EXTENSION) and Path(target).is_file()  # fmt: skip
 
 
 @contextmanager
@@ -69,8 +79,24 @@ def _new_archive(path: Path) -> Iterator[zipfile.ZipFile]:
         pending.unlink(missing_ok=True)
 
 
-def _sheet_inventory(archive: zipfile.ZipFile) -> tuple[dict[str, Any], dict[str, zipfile.ZipInfo]]:
-    """Match the declared sheets to ZIP entries without reading any Parquet data."""
+def _entries(archive: zipfile.ZipFile, folder: str) -> dict[str, zipfile.ZipInfo]:
+    """The Parquet files in a folder of the archive, by sheet name."""
+    entries = {}
+    for info in archive.infolist():
+        if info.filename.startswith(folder) and info.filename.endswith(".parquet"):
+            name = info.filename[len(folder) : -len(".parquet")]
+            if name in entries:
+                what = folder.rstrip("/")
+                raise ValueError(f"Invalid .sweet bundle: duplicate {what} for sheet {name!r}")
+            entries[name] = info
+    return entries
+
+
+def _sheet_inventory(
+    archive: zipfile.ZipFile,
+) -> tuple[dict[str, Any], dict[str, zipfile.ZipInfo], dict[str, zipfile.ZipInfo]]:
+    """Match the declared sheets (and their bases) to ZIP entries without reading any
+    Parquet data."""
     counts = Counter(archive.namelist())
     missing = sorted(_REQUIRED_METADATA - counts.keys())
     if missing:
@@ -83,15 +109,8 @@ def _sheet_inventory(archive: zipfile.ZipFile) -> tuple[dict[str, Any], dict[str
     if not isinstance(manifest, dict) or not isinstance(manifest.get("sheets"), list):
         raise ValueError("Invalid .sweet bundle: expected a list of sheets in manifest.json")
 
-    entries = {}
-    for info in archive.infolist():
-        if info.filename.startswith("data/") and info.filename.endswith(".parquet"):
-            name = info.filename[len("data/") : -len(".parquet")]
-            if name in entries:
-                raise ValueError(f"Invalid .sweet bundle: duplicate data for sheet {name!r}")
-            entries[name] = info
-
-    ordered = {}
+    entries, bases = _entries(archive, "data/"), _entries(archive, "base/")
+    ordered, based = {}, {}
     for sheet in manifest["sheets"]:
         if not isinstance(sheet, dict) or not isinstance(sheet.get("name"), str):
             raise ValueError("Invalid .sweet bundle: missing or invalid sheet name in manifest")
@@ -101,10 +120,14 @@ def _sheet_inventory(archive: zipfile.ZipFile) -> tuple[dict[str, Any], dict[str
         if name not in entries:
             raise ValueError(f"Invalid .sweet bundle: missing data for sheet {name!r}")
         ordered[name] = entries[name]
-    extra = entries.keys() - ordered.keys()
+        if sheet.get("base"):
+            if name not in bases:
+                raise ValueError(f"Invalid .sweet bundle: missing base for sheet {name!r}")
+            based[name] = bases[name]
+    extra = (entries.keys() - ordered.keys()) | (bases.keys() - based.keys())
     if extra:
         raise ValueError(f"Invalid .sweet bundle: undeclared sheet data: {sorted(extra)!r}")
-    return manifest, ordered
+    return manifest, ordered, based
 
 
 def save_bundle(
@@ -137,18 +160,27 @@ def save_bundle(
 
     # Build manifest
     sheets_meta: list[dict[str, Any]] = []
+    bases: dict[str, pl.DataFrame] = {}
     for name in workspace.sheet_names:
         sheet = workspace._workbook.sheets[name]
         if sheet.df is None:
             continue
-        sheets_meta.append(
-            {
-                "name": name,
-                "shape": list(sheet.df.shape),
-                "schema": {col: str(dtype) for col, dtype in sheet.df.schema.items()},
-                "n_transforms": len(sheet.transform_steps),
-            }
-        )
+        meta = {
+            "name": name,
+            "shape": list(sheet.df.shape),
+            "schema": {col: str(dtype) for col, dtype in sheet.df.schema.items()},
+            "n_transforms": len(sheet.transform_steps),
+        }
+        # (Where the data came from, as its pipeline has it: a database's has no password)
+        source = workspace._sources.get(name)
+        if source:
+            meta["source"] = source
+        # The data before the steps, so they can be edited (and replayed) once it's opened
+        if sheet.transform_steps and sheet.base is not None:
+            base = sheet.base
+            bases[name] = base.collect() if isinstance(base, pl.LazyFrame) else base
+            meta["base"] = True
+        sheets_meta.append(meta)
 
     if not sheets_meta:
         raise ValueError("No sheets with data to save.")
@@ -223,6 +255,10 @@ def save_bundle(
                 buf = BytesIO()
                 sheet.df.write_parquet(buf)
                 zf.writestr(f"data/{name}.parquet", buf.getvalue())
+        for name, base in bases.items():
+            buf = BytesIO()
+            base.write_parquet(buf)
+            zf.writestr(f"base/{name}.parquet", buf.getvalue())
 
     return path
 
@@ -237,12 +273,14 @@ def load_bundle(path: str | Path) -> dict[str, Any]:
     - "journal": list of operation dicts
     - "tables": dict of {name: list of table step dicts}
     - "plots": dict of {name: plot dict}
+    - "bases": dict of {name: pl.DataFrame}, the data before the steps (for the sheets
+      with steps, in a bundle that keeps it)
 
     Args:
         path: Path to the .sweet bundle file.
 
     Returns:
-        Dict with manifest, sheets, transforms, journal, tables, and plots.
+        Dict with manifest, sheets, transforms, journal, tables, plots, and bases.
 
     Raises:
         ValueError: If the file is not a valid .sweet bundle.
@@ -254,7 +292,7 @@ def load_bundle(path: str | Path) -> dict[str, Any]:
 
     try:
         with zipfile.ZipFile(path, "r") as zf:
-            manifest, entries = _sheet_inventory(zf)
+            manifest, entries, base_entries = _sheet_inventory(zf)
 
             # Read transforms
             transforms = json.loads(zf.read("transforms.json"))
@@ -275,6 +313,10 @@ def load_bundle(path: str | Path) -> dict[str, Any]:
                 name: pl.read_parquet(BytesIO(zf.read(entry)))
                 for name, entry in entries.items()
             }
+            bases = {
+                name: pl.read_parquet(BytesIO(zf.read(entry)))
+                for name, entry in base_entries.items()
+            }
 
     except (zipfile.BadZipFile, KeyError) as e:
         raise ValueError(f"Invalid .sweet bundle: {e}") from e
@@ -286,7 +328,25 @@ def load_bundle(path: str | Path) -> dict[str, Any]:
         "journal": journal,
         "tables": tables,
         "plots": plots,
+        "bases": bases,
     }
+
+
+def read_tables(path: str | Path) -> dict[str, pl.DataFrame]:
+    """A bundle's sheets' data, by name (without their steps): the bundle read as a set
+    of tables, as `sweet peek` and `sweet query` read one."""
+    try:
+        with zipfile.ZipFile(path, "r") as zf:
+            _, entries, _ = _sheet_inventory(zf)
+            return {name: pl.read_parquet(BytesIO(zf.read(e))) for name, e in entries.items()}
+    except (zipfile.BadZipFile, KeyError) as e:
+        raise ValueError(f"Invalid .sweet bundle: {e}") from e
+
+
+def table_code(path: str, table: str) -> str:
+    """A Polars expression reading a bundle's sheet's data, for a script."""
+    member = json.dumps(f"data/{table}.parquet")
+    return f"pl.read_parquet(zipfile.ZipFile({json.dumps(path)}).read({member}))"
 
 
 def inspect_bundle(path: str | Path) -> dict[str, Any]:
@@ -306,7 +366,7 @@ def inspect_bundle(path: str | Path) -> dict[str, Any]:
 
     try:
         with zipfile.ZipFile(path, "r") as zf:
-            manifest, entries = _sheet_inventory(zf)
+            manifest, entries, _ = _sheet_inventory(zf)
             data_sizes = {name: entry.file_size for name, entry in entries.items()}
 
     except (zipfile.BadZipFile, KeyError) as e:

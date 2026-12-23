@@ -5,6 +5,7 @@ import asyncio
 import polars as pl
 import pytest
 from polars.testing import assert_frame_equal
+from textual.widgets import Tabs
 from textual.widgets._toast import Toast
 from textual.worker import WorkerCancelled
 
@@ -128,6 +129,21 @@ async def test_sort_is_a_view(trips):
         assert app.grid.current_row()["trip_id"] == 0
 
 
+async def test_clearing_a_sort_updates_the_status_bar(tmp_path):
+    # (The unsorted rows are cached from before the sort, so no rows load to update it)
+    path = tmp_path / "hours.csv"
+    pl.DataFrame({"hours": [7.7, 159.8, 3.0]}).write_csv(path)
+    app = ViewerApp([str(path)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        await pilot.press("S")
+        await settle(pilot)
+        assert "hours f64 = 159.8" in str(app.query_one("#status").render())
+        await pilot.press("c")
+        await settle(pilot)
+        assert "hours f64 = 7.7" in str(app.query_one("#status").render())
+
+
 async def test_filter_and_exclude_value(trips):
     app = ViewerApp([str(trips)], lazy=True)
     async with app.run_test(size=SIZE) as pilot:
@@ -208,6 +224,33 @@ async def test_drop_undo_redo(trips):
         assert app.grid.columns == ["trip_id", "fare"]
 
 
+async def test_undo_is_the_sheets(tmp_path):
+    a, b = tmp_path / "a.csv", tmp_path / "b.csv"
+    pl.DataFrame({"x": [1, 2], "y": [3, 4]}).write_csv(a)
+    pl.DataFrame({"p": [1, 2], "q": [3, 4]}).write_csv(b)
+    app = ViewerApp([str(a), str(b)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        await pilot.press("d")  # Drops x, on a
+        await settle(pilot)
+        app.show_sheet("b")
+        await settle(pilot)
+        await pilot.press("d")  # Drops p, on b (the later step)
+        await settle(pilot)
+        app.show_sheet("a")
+        await settle(pilot)
+        await pilot.press("u")
+        await settle(pilot)
+        assert app.sheet == "a" and app.grid.columns == ["x", "y"]
+        assert app.workspace._workbook.sheets["b"].df.columns == ["q"]
+        await pilot.press("u")
+        await settle(pilot)
+        assert toasts(app, "Nothing to undo in 'a'")
+        await pilot.press("U")
+        await settle(pilot)
+        assert app.sheet == "a" and app.grid.columns == ["y"]
+
+
 async def test_inspector_filters_on_top_value(trips):
     app = ViewerApp([str(trips)], lazy=True)
     async with app.run_test(size=SIZE) as pilot:
@@ -271,11 +314,17 @@ async def test_multiple_sheets(trips, tmp_path):
     async with app.run_test(size=SIZE) as pilot:
         await settle(pilot)
         assert app.screen_state()["sheets"] == ["trips", "other"]
-        assert app.sheet == "other"
-        await pilot.press("right_square_bracket")
-        await settle(pilot)
+        # (The first named shows, as a database's first table does: it was the last)
         assert app.sheet == "trips"
         assert app.grid.columns == ["trip_id", "vendor", "fare"]
+        await pilot.press("right_square_bracket")
+        await settle(pilot)
+        assert app.sheet == "other"
+        assert app.grid.columns == ["a"]
+        # Its tab is selected with it, not a paint later (with the other sheet's tab over it)
+        app.show_sheet("trips")
+        tabs = app.query_one("#sheets", Tabs)
+        assert app._tab_sheets[tabs.active] == "trips"
 
 
 async def test_stdin_and_bad_target(tmp_path):
@@ -284,6 +333,26 @@ async def test_stdin_and_bad_target(tmp_path):
         await settle(pilot)
         assert app.screen_state()["sheets"] == ["stdin"]
         assert app.screen_state()["total_rows"] == 2
+
+
+async def test_a_folder_whose_columns_differ_asks_to_open_them_by_name(tmp_path):
+    """It used to say so and leave the empty start screen."""
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    pl.DataFrame({"day": [1, 2], "hits": [5, 6]}).write_csv(logs / "jan.csv")
+    pl.DataFrame({"day": [3], "hits": [7], "status": ["ok"]}).write_csv(logs / "feb.csv")
+    for answer, sheets in [("escape", []), ("enter", ["logs"])]:
+        app = ViewerApp([str(logs)])
+        async with app.run_test(size=SIZE) as pilot:
+            await settle(pilot)
+            assert isinstance(app.screen, ConfirmScreen)
+            message = str(app.screen.query_one("#confirm-message").render())
+            assert "status" in message and "matching their columns by name" in message
+            await pilot.press(answer)
+            await settle(pilot)
+            assert app.screen_state()["sheets"] == sheets
+            assert app.screen_state().get("total_rows") == (3 if sheets else None)
+    assert app.workspace._sources["logs"]["union_by_name"] is True
 
 
 async def test_empty_state():
@@ -709,6 +778,25 @@ def table_panel(app) -> tuple[str, str, str]:
     )
 
 
+async def test_a_table_wider_than_its_panel_scrolls(tmp_path):
+    """Its text isn't cut short to fit ("Lisbo…" for each store in Lisbon, alike)."""
+    path = tmp_path / "stores.csv"
+    stores = ["Lisbon / Baixa", "Lisbon / Belém", "Porto / Ribeira"]
+    pl.DataFrame({"store": stores, **{f"q{i}": [18400, 9250, 21800] for i in range(1, 9)}}).write_csv(
+        path
+    )
+    app = ViewerApp([str(path)])
+    async with app.run_test(size=(104, 30)) as pilot:
+        await settle(pilot)
+        app.workspace.do("title 'Revenue by store, each quarter of 2025 and 2026'")
+        app._open_table_panel()
+        await settle(pilot)
+        panel = app.table_panel
+        text = table_panel(app)[2]
+        assert all(store in text for store in stores)
+        assert panel.virtual_size.width > panel.scrollable_content_region.width
+
+
 async def test_steps_panel_table_steps(trips):
     """Table steps are the panel's second section: ⏎ on one shows the table as of it, and
     they toggle, move, and edit as steps do (leaving the data as it is)."""
@@ -1102,8 +1190,13 @@ async def test_panel_shows_fills_and_dedupes_as_sql(trips):
         app.workspace.apply_step(Step("dedupe", {}))  # Whole rows: the SQL names the columns
         app.view.invalidate()
         app._data_changed()
-        await pilot.press("t", "L")
+        await pilot.press("t")
         await settle(pilot)
+        hints = app.steps_panel.query_one("#steps-help")
+        assert str(hints.render()).endswith("L as SQL")  # (What L shows, not what's shown)
+        await pilot.press("L")
+        await settle(pilot)
+        assert str(hints.render()).endswith("L as Polars")
         options = app.steps_panel.option_list
         code = [options.get_option_at_index(i).prompt.plain for i in (3, 4)]
         assert 'last_value("vendor" IGNORE NULLS)' in code[0]
@@ -1277,3 +1370,36 @@ async def test_quit_twice_to_lose_a_pasted_sheet():
         await pilot.press("q")
         await pilot.pause()
         assert not app.is_running
+
+
+async def test_a_bundle_opens_and_saves_with_its_steps(trips, tmp_path):
+    """A .sweet bundle opens its sheets with their steps, on the sheet it was saved on, and
+    `w` with a .sweet path saves every sheet, so there's nothing to lose on quitting."""
+    from sweet.core.workspace import Workspace
+
+    ws = Workspace()
+    ws.read(str(trips))
+    ws.do("filter vendor = 'CMT' | title 'CMT trips'")
+    ws.load_df(pl.DataFrame({"vendor": ["CMT", "VTS"]}), name="vendors")
+    ws._workbook.set_current_sheet("trips")
+    bundle = ws.save(tmp_path / "trips")
+
+    app = ViewerApp([str(bundle)])
+    async with app.run_test(size=SIZE, notifications=True) as pilot:
+        await settle(pilot)
+        assert list(app.views) == ["trips", "vendors"] and app.sheet == "trips"
+        assert [s.kind for s in app.workspace.steps("trips")] == ["filter"]
+        assert app.workspace.table_steps("trips")[0].params["title"] == "CMT trips"
+        assert toasts(app, "Opened 2 sheets and 1 step from trips.sweet")
+        assert app._unsaved() == []
+        app.workspace.edit_steps([])  # (Its steps can be edited: the base came along)
+        assert app.workspace.shape[0] == N
+        assert app._unsaved() == ["[b]trips[/b] · changed since it was saved"]
+        await pilot.press("w")
+        await settle(pilot)
+        assert "A .sweet file keeps every sheet" in str(app.screen.query_one("Label").render())
+        await answer_prompt(pilot, str(tmp_path / "again.sweet"))
+        assert toasts(app, "Saved 2 sheets to")
+        assert app._unsaved() == []
+    again = Workspace.open(tmp_path / "again.sweet")
+    assert again.sheet_names == ["trips", "vendors"] and again.df.height == N

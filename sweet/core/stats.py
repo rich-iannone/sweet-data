@@ -4,7 +4,8 @@
 regardless of the number of columns:
 
 1. Counts, nulls, approximate distinct values, min/max, and moments.
-2. Histograms (numeric and temporal columns) and top values (everything else).
+2. Histograms (numeric and temporal columns), top values (everything else), and,
+   for up to `EXACT_DISTINCT` rows, distinct values counted exactly.
 
 Both passes run on Polars' streaming engine, so they work on data larger
 than memory.
@@ -19,6 +20,9 @@ from typing import Any
 import polars as pl
 
 SPARK_CHARS = "▁▂▃▄▅▆▇█"
+#: Rows up to which distinct values are counted exactly (above, they're estimated, which
+#: can be a tenth out: 363 for 400 values)
+EXACT_DISTINCT = 1_000_000
 
 
 def column_kind(dtype: pl.DataType) -> str:
@@ -41,6 +45,7 @@ class ColumnStats:
     `histogram` holds bin counts over [min, max] (numeric/temporal), and
     `bin_edges` the bins' lower edges plus the final upper edge. `top_values`
     holds (value, count) pairs, most frequent first (string/boolean/other).
+    `distinct_exact` says whether `n_unique` was counted (else it's an estimate).
     """
 
     name: str
@@ -49,6 +54,7 @@ class ColumnStats:
     count: int
     null_count: int
     n_unique: int | None = None
+    distinct_exact: bool = False
     min: Any = None
     max: Any = None
     mean: float | None = None
@@ -182,6 +188,9 @@ def summarize(
     for i, name in enumerate(names):
         st = stats[name]
         col = pl.col(name)
+        if st.n_unique is not None and count <= EXACT_DISTINCT:
+            distinct = col.to_physical() if st.kind == "temporal" else col
+            second.append(distinct.n_unique().alias(f"{i}_distinct"))
         if st.kind in ("numeric", "temporal") and st.min is not None and st.max is not None:
             physical = col.to_physical().cast(pl.Float64) if st.kind == "temporal" else col
             lo, hi = _physical(st.min, schema[name]), _physical(st.max, schema[name])
@@ -189,14 +198,25 @@ def summarize(
                 physical, lo, hi = col.filter(col.is_finite()), first[f"{i}_lo"], first[f"{i}_hi"]
                 if lo is None:
                     continue
-            if schema[name].is_integer() and hi - lo + 1 <= bins:
+            whole = schema[name].is_integer() or schema[name] == pl.Date  # (A date's in days)
+            # (As many bins as there are values for, the Rice rule's: 4 for 8, 20 for 1,000)
+            target = min(bins, max(1, math.ceil(2 * (count - st.null_count) ** (1 / 3))))
+            if whole and hi - lo + 1 <= bins:
                 # Small integer ranges get one bin per value
                 n_bins, width = int(hi - lo) + 1, 1.0
+            elif hi == lo:
+                n_bins, width = 1, 1.0
+            elif st.kind == "numeric":
+                lo, width, n_bins = _round_bins(lo, hi, target, whole, most=min(bins, target + 1))
             else:
-                n_bins = 1 if hi == lo else bins
-                width = (hi - lo) / n_bins if hi != lo else 1.0
+                width = (hi - lo) / target
+                width = math.ceil(width) if whole else width
+                n_bins = math.ceil(round((hi - lo) / width, 9))
             bin_index = (
-                ((physical.cast(pl.Float64) - lo) / width).floor().clip(0, n_bins - 1).cast(pl.Int32)
+                ((physical.cast(pl.Float64) - lo) / width + 1e-9)  # (An edge's value is its bin's)
+                .floor()
+                .clip(0, n_bins - 1)
+                .cast(pl.Int32)
             )
             second.append(
                 bin_index.drop_nulls().value_counts().implode().alias(f"{i}_hist")
@@ -210,10 +230,12 @@ def summarize(
     if second:
         row = lf.select(second).collect(engine="streaming").row(0, named=True)
         for i, name in enumerate(names):
+            st = stats[name]
+            if f"{i}_distinct" in row:
+                st.n_unique, st.distinct_exact = row[f"{i}_distinct"], True
             plan = plans.get(name)
             if plan is None:
                 continue
-            st = stats[name]
             if plan[0] == "hist":
                 lo, width, n_bins = plan[1]
                 counts = [0] * n_bins
@@ -221,13 +243,39 @@ def summarize(
                     values = list(entry.values())
                     counts[int(values[0])] = int(values[1])
                 st.histogram = counts
-                st.bin_edges = [_from_physical(lo + k * width, schema[name]) for k in range(n_bins + 1)]
+                # (Rounded to the width's digits: 0.3, not 0.30000000000000004)
+                digits = max(0, 1 - math.floor(math.log10(width)))
+                st.bin_edges = [
+                    _from_physical(lo + k * width, schema[name])
+                    if st.kind == "temporal"
+                    else round(lo + k * width, digits)
+                    for k in range(n_bins + 1)
+                ]
             else:
                 pairs = []
                 for entry in row[f"{i}_top"] or []:
                     pairs.append((entry[name], int(entry["__count"])))
                 st.top_values = pairs
     return stats
+
+
+def _round_bins(
+    lo: float, hi: float, target: int, whole: bool, *, most: int
+) -> tuple[float, float, int]:
+    """Bins over [lo, hi] about `target` of them (and at most `most`), of a round width (1,
+    2, 2.5, or 5 times a power of ten, and whole for whole numbers) from a multiple of it:
+    their start, width, and number."""
+    k = math.floor(math.log10((hi - lo) / target))
+    while True:
+        for m in (1, 2, 2.5, 5):
+            width = m * 10.0**k
+            if width < (hi - lo) / target or (whole and width != int(width)):
+                continue
+            start = math.floor(lo / width) * width
+            n_bins = max(1, math.ceil(round((hi - start) / width, 9)))
+            if n_bins <= most:
+                return start, width, n_bins
+        k += 1
 
 
 def _countable(dtype: pl.DataType) -> bool:

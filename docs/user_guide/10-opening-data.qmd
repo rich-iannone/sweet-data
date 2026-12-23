@@ -36,17 +36,23 @@ Sweet reads these, and knows which is which by the file's extension:
 | Excel | `.xlsx`, `.xls` |
 | DuckDB and SQLite | `.duckdb`, `.ddb`, `.sqlite`, `.sqlite3`, and `.db` |
 
+An Excel workbook opens a sheet for each of its worksheets, as a database does for each of its
+tables, named for the worksheet (or, if there's only one, for the file). A command that reads
+one table, like `sweet describe`, reads the first worksheet, and `--table` names another.
+
 Plugins read more: a graph's GraphML file, say, as a sheet of its nodes and one of its edges
 (see [First-party plugins](54-first-party-plugins.qmd)).
 
 A CSV file's column types are worked out from its first 10,000 rows, and a file with ragged
-lines (some rows with more fields than others) still opens. Piped into `sweet`, data is read as
+lines (some rows with more fields than others) still opens. A column of dates written as
+`2024-01-02` (or `2024-01-02 10:00`, with a time) is read as dates. Dates written another way
+stay text, since `01/02/2024` could be the 2nd of January or the 1st of February. Piped into `sweet`, data is read as
 JSON if it starts with `[`, NDJSON if it starts with `{`, and CSV otherwise.
 
 ## Several at once
 
-Give `sweet` several targets and each opens as a sheet of its own. `]` goes to the next sheet
-and `[` to the one before.
+Give `sweet` several targets and each opens as a sheet of its own, showing the first. `]` goes
+to the next sheet and `[` to the one before.
 
 ```bash
 sweet cities.parquet stores.csv sales.csv
@@ -81,6 +87,8 @@ all of them:
 ```bash
 sweet 'logs/2026-*.csv' --union-by-name
 ```
+
+Without it, the viewer says how the files differ and asks whether to open them so.
 
 A pipeline saved from it reads its files by name again, in `sweet run` and as code. `sweet peek`,
 `sweet do`, `sweet load`, and `sweet diff` take `--union-by-name` too, and `load` in Python takes

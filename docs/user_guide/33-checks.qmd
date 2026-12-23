@@ -36,8 +36,11 @@ sweet diff sales.csv sales-v2.csv -k sale_id -n 0
 
 The first line sums it up. Here, two sales are gone and 27 have a new `rep`; the other 211 are
 as they were. A key of more than one column takes a `-k` for each (`-k region -k month`). The
-key has to be unique in each table, or Sweet says which value repeats. Without a key, `sweet
-diff` compares only the columns and how many rows there are.
+key has to be unique in each table, or Sweet says which value repeats.
+
+Without a key, `sweet diff` compares the rows whole: a row only the first file has is removed,
+and one only the second has is added, so a changed row is one of each. The same rows in another
+order are "rows reordered". A key says which rows changed, and how.
 
 New and missing columns are listed too, and so is a column whose type changed:
 
@@ -89,6 +92,64 @@ sweet diff sales.csv sales-v2.csv -k sale_id -n 0 --format markdown
 ```
 
 An agent compares two sheets the same way, with the [`diff` tool](../reference/mcp/diff.qmd).
+
+## Versions of a file
+
+A file that's replaced each month (an export, say) takes last month's data with it, and so the
+answer to what changed. `sweet commit` keeps the data as it is now, with a message saying what
+it is, and `sweet diff` given only the file compares it with that:
+
+```bash
+sweet commit sales.csv -m "June's sales, as loaded"
+cp ~/Downloads/sales-july.csv sales.csv
+sweet diff sales.csv -k sale_id
+```
+
+```text
+  +1 row · −1 row · 1 col changed (1 cell)
+  rows: 3 → 3
+  added 1 · removed 1 · changed 1 · unchanged 1
+
+  changed cells by column:
+    rep                               1
+
+  examples:
+    − sale_id 1: rep 'rep 1', amount 100
+    ~ sale_id 3: rep 'rep 3' → 'rep 13'
+    + sale_id 4: rep 'rep 4', amount 30
+```
+
+What's kept is the data, as Sweet reads it (a CSV's columns with the types they're read as),
+in `.sweet/commits/sales.csv/` beside the file: the data as Parquet, and a line for each commit
+in `log.jsonl`. The same data committed twice is kept once. `sweet log` lists the commits, the
+most recent first, each with its id, when it was made, its rows and columns, and its message:
+
+```text
+$ sweet log sales.csv
+  2 commits:
+  [cbadf431] 2026-12-22 23:54:08 UTC · 3 × 3 · July: sale 4 added, sale 1 refunded
+  [6d29f829] 2026-12-22 23:54:07 UTC · 3 × 3 · June's sales, as loaded
+```
+
+`-n 5` lists the last five, and `--json` writes them as JSON, with the commit each came after.
+The commits are found by the file's name, so a file that's moved or renamed has none until
+`.sweet/commits/<name>/` moves with it. To keep them out of a git repository, add
+`.sweet/commits/` to its `.gitignore`.
+
+`sweet diff` compares with the last commit. To compare with an earlier one, or to have its data
+back, keep the file's commits in a `Workspace` (see [From Python](51-from-python.qmd)), and name
+the commit by its id, or as much of it as no other commit's starts with:
+
+```python
+from sweet import Workspace
+
+ws = Workspace().load("sales.csv").keep_commits(".sweet/commits/sales.csv")
+ws.diff("6d29", key_columns=["sale_id"])  # the file as it is now, against June's
+ws.checkout("6d29").export("sales-june.csv")  # June's data, as a file again
+```
+
+The [versions demo](../demos/05-checks-and-history/02-versions.qmd) does all of this with a
+month of sales.
 
 ## Is it what you expect
 
@@ -251,7 +312,7 @@ These look for what you might not have thought to write a rule for:
 
 | Command | Does |
 |---------|------|
-| `sweet detect-types` | Finds text columns that hold numbers, dates, or emails, and says how to cast them |
+| `sweet detect-types` | Finds text columns that hold numbers (even written `$1,234.50` or `15%`), dates, or emails, and says how to cast them |
 | `sweet suggest-casts` | The casts alone, each with its Polars expression |
 | `sweet detect-pii` | Finds columns that look like personal data: emails, phone and card numbers, addresses, and the like |
 | `sweet detect-outliers` | Finds numbers far from the rest of their column (`--method zscore` to measure it another way) |
