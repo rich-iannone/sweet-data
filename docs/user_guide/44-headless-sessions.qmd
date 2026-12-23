@@ -83,7 +83,7 @@ viewer's mode), and what it opened headless stays behind.
 | `--headless` | Don't attach to a viewer |
 | `--mode` | The agent's mode while headless: `read-only`, `propose`{.gd-no-link}, or `auto` (auto, to begin with) |
 | `--client` | The name the agent goes by (`agent:claude`) |
-| `--labs` | Add the older, larger set of tools of the [sweet-labs plugin](54-first-party-plugins.qmd#sweet-labs), while headless |
+| `--labs` | Add the larger set of tools of the [sweet-labs plugin](54-first-party-plugins.qmd#sweet-labs), while headless |
 
 See the [`sweet mcp` reference](../reference/cli/mcp.qmd) for every option, and the
 [MCP reference](../reference/mcp/index.qmd) for every tool.
