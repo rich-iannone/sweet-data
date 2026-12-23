@@ -646,7 +646,7 @@ class TestMCP:
         tools = await mcp.list_tools()
         assert len(tools) <= 25
         size = len(json.dumps([t.model_dump() for t in tools]))
-        # (The older tool set's 70, now the sweet-labs plugin's: `sweet mcp --labs`)
+        # (The 70 of the sweet-labs plugin's larger tool set: `sweet mcp --labs`)
         legacy_size = 36_116
         assert size < legacy_size / 2  # Far less context per session
 
@@ -731,7 +731,7 @@ class TestMCP:
             await self.call(mcp, "undo")
 
     async def test_labs_needs_the_plugin(self, session, monkeypatch):
-        """The older tool set is the sweet-labs plugin's (its tests try it)."""
+        """The larger tool set is the sweet-labs plugin's (its tests try it)."""
         monkeypatch.setitem(sys.modules, "sweet_labs", None)  # (Not installed)
         with pytest.raises(RuntimeError, match="isn't installed: pip install sweet-labs"):
             SweetMCP(LocalBackend(session, AGENT), labs=True)
@@ -1058,6 +1058,6 @@ def test_mcp_mode_flag(monkeypatch):
     result = CliRunner().invoke(main, ["mcp", "--headless", "--labs"])
     assert result.exit_code == 2 and not seen
     assert result.output == (
-        "Error: --labs is the older tool set of the sweet-labs plugin, which isn't installed: "
+        "Error: --labs is the larger tool set of the sweet-labs plugin, which isn't installed: "
         "pip install sweet-labs\n"
     )

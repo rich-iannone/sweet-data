@@ -490,7 +490,7 @@ def test_the_labs_commands_say_where_they_went(orders):
         result = sweet(*args)
         assert result.exit_code == 2
         assert result.output.splitlines()[-1] == (
-            f"Error: `sweet {args[0]}` is in the sweet-labs plugin now, with Sweet's other older, "
+            f"Error: `sweet {args[0]}` is in the sweet-labs plugin, with Sweet's other "
             "experimental features: pip install sweet-labs"
         )
     commands = sweet("--help").output.split("Commands:")[1].splitlines()
