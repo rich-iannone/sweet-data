@@ -1,4 +1,12 @@
 <script>
+// `[` and `]` in a player go to its chapter before or after, and no further: the page's own
+// keys (on `document`) would go to the page before or after too, since the player doesn't
+// stop them. (Here, on `<html>`, a key is between the player's and the page's)
+document.documentElement.addEventListener("keydown", (e) => {
+  if (!e.defaultPrevented || (e.key !== "[" && e.key !== "]")) return;
+  if (e.target.closest && e.target.closest(".gd-termshow, termshow-player")) e.stopPropagation();
+});
+
 // The guides' recordings: each one played while it's on the screen, and paused when it
 // leaves (but left alone once the reader has paused it). With reduced motion they wait to be
 // played, as the player has them do anyway.
