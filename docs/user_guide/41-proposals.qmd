@@ -45,7 +45,7 @@ with the keys for it:
 
 ```text
 Steps (0) · 2 proposed · polars
-⏎ view · space toggle · x remove · K/J move · e edit · b branch · L SQL
+⏎ view · space toggle · x remove · K/J move · e edit · b branch · L as SQL
 
 ◆ source fares.csv
 ◐ 1. cast fare: Float64 numbers in text  agent:claude
