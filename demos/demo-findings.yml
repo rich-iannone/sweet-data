@@ -370,8 +370,9 @@ scenes:
         wrap: true
         pause: 2
       - reply: >-
-          amount, discount, and weight are numbers kept as text. The South has the highest
-          average revenue.
+          amount, discount, and weight are numbers kept as text. The West has the highest
+          average revenue, 566, just ahead of the East; the filter needs `revenue`, not
+          `revenu`.
         pause: 3
     steps:
       - turn: 2
