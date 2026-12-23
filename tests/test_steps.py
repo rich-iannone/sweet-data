@@ -16,6 +16,7 @@ from sweet.core.steps import (
     Step,
     StepError,
     StepType,
+    aggregate_sql,
     eval_polars_expr,
     float_literals,
     parse_dtype,
@@ -501,6 +502,17 @@ def test_window_agg_reads_times_in_text():
         assert_frame_equal(run_statements(step.to_polars_statements(), data).lazy().collect(), out)
     with pytest.raises(StepError, match="failed"):
         step.apply(pl.DataFrame({"ts": ["soon"], "temp": [1.0]}))
+    # `mean` is `avg` (as DuckDB and `pivot` take it), which Polars' SQL has only the name of
+    meant = Step("window_agg", {"time": "ts", "every": "1h", "aggs": {**aggs, "avg": "mean(temp)"}})
+    assert_frame_equal(meant.apply(frame), out)
+    assert_frame_equal(run_code(meant.to_polars(), frame), out)
+
+
+def test_mean_is_avg_but_in_text():
+    assert aggregate_sql("mean(x) + MEAN (y)") == "avg(x) + avg (y)"
+    assert aggregate_sql("""max('mean(') || "mean"(1) || x_mean(z)""") == (
+        """max('mean(') || "mean"(1) || x_mean(z)"""
+    )
 
 
 def test_decimal_literals_leave_text_and_names_alone():
@@ -734,6 +746,7 @@ VERB_CASES = [
     Step("aggregate", {"by": "region", "aggs": {"total": "sum(revenue)", "orders": "count()"}}),
     Step("aggregate", {"aggs": {"total": "sum(revenue)", "n": "count(*)", "avg": "avg(age)"}}),
     Step("aggregate", {"by": ["region", "month"], "aggs": {"months": "count(DISTINCT q1)"}}),
+    Step("aggregate", {"by": "region", "aggs": {"avg": "mean(revenue)", "top": "MEAN (age)"}}),
     Step("pivot", {"index": "region", "on": "month", "values": "revenue", "agg": "sum"}),
     Step("pivot", {"index": ["region"], "on": "month", "values": "revenue"}),
     Step("pivot", {"index": "region", "on": "month", "values": "revenue", "agg": "last"}),
