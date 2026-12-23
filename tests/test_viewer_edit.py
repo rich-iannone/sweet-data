@@ -168,6 +168,7 @@ async def test_strict_cast_errors_in_the_form(messy):
         error = form.query_one("#form-error")
         assert error.display and "'abc' in amount doesn't fit Int64" in str(error.render())
         assert "Numbers in text" not in str(error.render())  # (No number in "abc" to read)
+        assert "Untick “Strict” to make the values that don't fit null" in str(error.render())
         form.query_one("#cast-strict").value = False
         await settle(pilot)
         assert not error.display  # The error may not apply now
