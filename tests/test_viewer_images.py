@@ -57,6 +57,25 @@ def test_probe_says_text_without_a_terminal(monkeypatch):
     assert probe() is None
 
 
+def test_a_terminal_that_doesnt_answer_the_probe_prints_nothing(monkeypatch, caplog):
+    import logging
+
+    from textual_image import _terminal
+
+    def unanswered():  # (As textual-image does, when the terminal doesn't answer)
+        logging.getLogger(_terminal.__name__).warning(
+            "Failed to probe terminal capabilities", exc_info=TimeoutError()
+        )
+        return _terminal.TerminalCapabilities(_terminal.CellSize(10, 20), False, False)
+
+    monkeypatch.delenv("SWEET_IMAGES", raising=False)
+    monkeypatch.setattr(images, "_terminal", lambda: True)
+    monkeypatch.setattr(_terminal, "probe_terminal", unanswered)
+    assert probe() is None
+    assert not caplog.records  # (Python prints a warning with no logging set up)
+    assert not logging.getLogger(_terminal.__name__).disabled
+
+
 def test_an_image_fits_its_text_to_the_terminals(monkeypatch):
     monkeypatch.setattr(images, "cell_size", lambda: (10, 20))
     # (A PNG's text is 32 px high; a cell's, about 17: so the PNG shows at about half size)
