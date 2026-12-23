@@ -506,7 +506,9 @@ async def _record(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
     from sweet.ui.viewer import ViewerApp
 
     size = tuple(scene.get("size", (100, 30)))
-    targets = [n if "://" in n else str(workdir / n) for n in scene.get("open", [])]
+    # As typed in the working directory (the viewer reads them once it's there), so a step
+    # or the code naming a file says `teams.csv`, not the recording's temporary folder
+    targets = list(scene.get("open", []))
     app = ViewerApp(targets)
     app.system_clipboard = False  # Recording never reads or writes the real clipboard
     if scene.get("images"):
