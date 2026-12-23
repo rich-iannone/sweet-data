@@ -200,6 +200,11 @@ only the rows that match. A join works a row at a time, so it can run on a strea
 `concat` adds another file's rows after this sheet's, matching columns by name. A column only
 one of them has is null in the other's rows.
 
+Either can name an open sheet instead of a file (`join targets on region`), and reads the file
+the sheet was opened from, so a pipeline reads it again. A sheet with steps of its own, or one
+from a database, isn't a file as it is: `Q` writes SQL over the sheets, which joins them as they
+are (see [SQL over the sheets](17-sql-over-the-sheets.qmd)).
+
 ## Some of the rows
 
 | Step | Keeps |
