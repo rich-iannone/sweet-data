@@ -20,9 +20,9 @@ they're asked of 400 support tickets, a shop's DuckDB database, and a team's sig
    The priority is null for 2% of the tickets, and the hours for 13%.
 2. `sweet peek shop.duckdb --table big_spenders` reads a table or a view from a database the
    same way: the six customers who've spent the most.
-3. `sweet describe tickets.csv` says what's in the table in a paragraph: its types, its missing
-   values and where they are, the range and mean of each number, and how many values each of
-   the others has.
+3. `sweet describe tickets.csv` says what's in the table in a few sentences, one to a line: its
+   types, its missing values and where they are, the range and mean of each number, and how
+   many values each of the others has.
 4. `sweet query tickets.csv "…"` runs SQL on the file, with the file a table by its name. A
    count of the tickets of each kind, with their average hours, says that logins are the most,
    148 of them, and that the 18 others take the longest, 25 hours.
