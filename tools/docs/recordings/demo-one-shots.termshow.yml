@@ -12,9 +12,9 @@ steps:
   - run: clear
   - run: sweet peek shop.duckdb --table big_spenders
   - sleep: 3.4
-  - marker: "sweet describe says what's in a table in a paragraph"
+  - marker: "sweet describe says what's in a table, a sentence to a line"
   - run: clear
-  - run: sweet describe tickets.csv | fold -s -w 100
+  - run: sweet describe tickets.csv
   - sleep: 4.4
   - marker: "sweet query runs SQL on a file, by the file's name"
   - run: clear
