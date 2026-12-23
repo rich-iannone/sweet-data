@@ -1,0 +1,41 @@
+cff-version: 1.2.0
+message: 'If you wish to cite the "Sweet Data" package use:'
+type: software
+license: MIT
+title: "Sweet Data: Fast, friendly data viewing and editing, right in your terminal."
+version: "1.0.0"
+date-released: 2026-12-23
+abstract: >-
+  Sweet Data is a data viewer and editor for the terminal. It opens Parquet, CSV, JSON, Arrow,
+  Avro and Excel files, databases (DuckDB, SQLite, Postgres and MySQL), cloud storage, Hugging
+  Face datasets and live feeds, scanning large and remote data lazily with Polars so that ten
+  million rows are on screen in under a second. Every change is a step that is previewed before
+  it's accepted and can be undone, reordered, saved as a pipeline to replay on new data, or
+  compiled to Polars, SQL, a dbt model or a marimo notebook. An MCP server lets coding agents
+  work in the same view as the person, with their changes arriving as proposals that change
+  nothing until they're accepted. Sweet Data also makes presentation tables with Great Tables,
+  checks data against quality rules, and runs headless from the command line and from Python.
+authors:
+  - family-names: Iannone
+    given-names: Rich
+    email: riannone@me.com
+    orcid: https://orcid.org/0000-0003-3925-190X
+repository-code: https://github.com/rich-iannone/sweet-data
+url: https://rich-iannone.github.io/sweet-data/
+repository: https://pypi.org/project/sweet-data/
+keywords:
+  - data viewer
+  - data editor
+  - terminal
+  - tui
+  - polars
+  - duckdb
+  - data cleaning
+  - data pipelines
+  - mcp
+  - ai agents
+contact:
+  - family-names: Iannone
+    given-names: Rich
+    email: riannone@me.com
+    orcid: https://orcid.org/0000-0003-3925-190X
