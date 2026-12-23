@@ -154,6 +154,6 @@ make the same numbers. The R script needs the R packages DBI, duckdb, gt, and tr
 
 ## Agents
 
-An agent opens a study as it opens a file (`open` with `trialforge://...` and `table`), and
-proposes `tabulate` and the table steps as lines. Its `table` tool shows it the table, and
-`export` saves it as `.docx` or `.rtf`.
+An agent opens a study as it opens a file (`open` with `trialforge://...` and `table`{.gd-no-link}), and
+proposes `tabulate` and the table steps as lines. Its `table`{.gd-no-link} tool shows it the table, and
+`export`{.gd-no-link} saves it as `.docx` or `.rtf`.
