@@ -245,7 +245,7 @@ sweet do sales.csv "aggregate by region: revenue = sum(revenue)" "title 'Revenue
 
 `sweet sales.csv --rules checks.yaml` checks each sheet against data quality rules as you work (`V` shows them), and each preview says what its change would do to them: which rule it fixes, and which it breaks, before you accept it. `B` opens the sheet in your browser, as a page that follows the viewer: the grid, the steps and proposals, the rules, the table, and the plot.
 
-A plugin is a package that adds steps, file formats, sources, panels, or commands, and Sweet finds it once it's installed. Four come from the same place as Sweet: `sweet-greenwood` (survival models), `sweet-whittaker` (GAMs), `sweet-edgecase` (graphs), and `sweet-glassdelta` (meta-analyses), each with its results as sheets and a panel that draws them. `sweet-labs` has Sweet's older, experimental commands (`sweet scan`, `sweet synthesize`, `sweet nl`, and the rest). `sweet plugins list` shows what's installed, and the [docs](https://rich-iannone.github.io/sweet-data/user-guide/plugins.html) show how to write one.
+A plugin is a package that adds steps, file formats, sources, panels, or commands, and Sweet finds it once it's installed. Four come from the same place as Sweet: `sweet-greenwood` (survival models), `sweet-whittaker` (GAMs), `sweet-edgecase` (graphs), and `sweet-glassdelta` (meta-analyses), each with its results as sheets and a panel that draws them. `sweet-labs` has Sweet's experimental commands (`sweet scan`, `sweet synthesize`, `sweet nl`, and the rest). `sweet plugins list` shows what's installed, and the [docs](https://rich-iannone.github.io/sweet-data/user-guide/plugins.html) show how to write one.
 
 ## From Python
 
