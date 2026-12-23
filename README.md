@@ -6,11 +6,142 @@
 </p>
 
 <p align="center">
-<a href="https://pypi.org/project/sweet-data/"><img src="https://img.shields.io/pypi/v/sweet-data?logo=python&logoColor=white&color=orange" alt="PyPI"></a>
-<a href="https://pypi.org/project/sweet-data/"><img src="https://img.shields.io/pypi/pyversions/sweet-data.svg" alt="Python versions"></a>
-<a href="https://pepy.tech/projects/sweet-data"><img src="https://static.pepy.tech/badge/sweet-data" alt="Downloads"></a>
-<a href="https://choosealicense.com/licenses/mit/"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License"></a>
-<a href="https://github.com/rich-iannone/sweet-data/actions/workflows/ci.yaml"><img src="https://github.com/rich-iannone/sweet-data/actions/workflows/ci.yaml/badge.svg?branch=main" alt="CI"></a>
+  <a href="https://pypi.org/project/sweet-data/"><img
+    src="https://img.shields.io/pypi/v/sweet-data?logo=python&logoColor=white&color=orange"
+    alt="PyPI version"></a>
+  <a href="https://pypi.org/project/sweet-data/"><img
+    src="https://img.shields.io/pypi/pyversions/sweet-data?logo=python&logoColor=white"
+    alt="Supported Python versions"></a>
+  <a href="https://pypistats.org/packages/sweet-data"><img
+    src="https://img.shields.io/pypi/dm/sweet-data" alt="PyPI downloads per month"></a>
+  <a href="https://pypi.org/project/sweet-data/#files"><img
+    src="https://img.shields.io/pypi/wheel/sweet-data" alt="Wheel available"></a>
+  <a href="https://github.com/rich-iannone/sweet-data/blob/main/LICENSE"><img
+    src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT license"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/rich-iannone/sweet-data/actions/workflows/ci.yaml"><img
+    src="https://github.com/rich-iannone/sweet-data/actions/workflows/ci.yaml/badge.svg?branch=main"
+    alt="CI Tests"></a>
+  <a href="https://github.com/rich-iannone/sweet-data/actions/workflows/docs.yml"><img
+    src="https://github.com/rich-iannone/sweet-data/actions/workflows/docs.yml/badge.svg?branch=main"
+    alt="CI Docs"></a>
+  <a href="https://www.repostatus.org/#active"><img
+    src="https://www.repostatus.org/badges/latest/active.svg" alt="Project status: Active"></a>
+  <a href="https://github.com/rich-iannone/sweet-data/tree/main/tests"><img
+    src="https://img.shields.io/badge/tests-2%2C900%2B-7c3aed?logo=pytest&logoColor=white"
+    alt="Over 2,900 tests"></a>
+  <a href="https://github.com/astral-sh/ruff"><img
+    src="https://img.shields.io/badge/linter-Ruff-d7ff64?logo=ruff&logoColor=black"
+    alt="Linted with Ruff"></a>
+</p>
+
+<p align="center">
+  <a href="https://textual.textualize.io"><img
+    src="https://img.shields.io/badge/TUI-Textual-5a4fcf" alt="Textual TUI"></a>
+  <a href="https://pola.rs"><img
+    src="https://img.shields.io/badge/engine-Polars-0075ff?logo=polars&logoColor=white"
+    alt="Polars engine"></a>
+  <a href="https://duckdb.org"><img
+    src="https://img.shields.io/badge/SQL-DuckDB-fff000?logo=duckdb&logoColor=black"
+    alt="DuckDB SQL"></a>
+  <a href="https://posit-dev.github.io/great-tables/"><img
+    src="https://img.shields.io/badge/tables-Great_Tables-e6007e" alt="Great Tables tables"></a>
+  <a href="https://posit-dev.github.io/pointblank/"><img
+    src="https://img.shields.io/badge/rules-Pointblank-2b6cb0" alt="Pointblank rules"></a>
+</p>
+
+<p align="center">
+  <a href="#open-anything-fast"><img
+    src="https://img.shields.io/badge/10M_rows-on_screen_in_0.5_s-db2777"
+    alt="Ten million rows on screen in half a second"></a>
+  <a href="https://github.com/rich-iannone/sweet-data/blob/main/benchmarks/README.md#the-race"><img
+    src="https://img.shields.io/badge/benchmarks-soonest_to_the_last_row_and_sort-db2777"
+    alt="Raced against VisiData, tabiew and csvlens, soonest to the last row and to a sort"></a>
+  <a href="https://rich-iannone.github.io/sweet-data/user-guide/opening-data.html"><img
+    src="https://img.shields.io/badge/remote-S3_%7C_GCS_%7C_Azure_%7C_Hugging_Face_%7C_HTTP-db2777"
+    alt="S3, GCS, Azure, Hugging Face and HTTP"></a>
+</p>
+
+<p align="center">
+  <a href="https://rich-iannone.github.io/sweet-data/user-guide/opening-data.html"><img
+    src="https://img.shields.io/badge/formats-Parquet_%7C_CSV_%7C_JSON_%7C_Arrow_%7C_Avro_%7C_Excel-db2777"
+    alt="Parquet, CSV, JSON, Arrow, Avro and Excel files"></a>
+  <a href="https://rich-iannone.github.io/sweet-data/user-guide/databases.html"><img
+    src="https://img.shields.io/badge/databases-DuckDB_%7C_SQLite_%7C_Postgres_%7C_MySQL-db2777"
+    alt="DuckDB, SQLite, Postgres and MySQL databases"></a>
+  <a href="https://rich-iannone.github.io/sweet-data/user-guide/live-data.html"><img
+    src="https://img.shields.io/badge/live-files_%7C_stdin_%7C_WebSockets-db2777"
+    alt="Live data from growing files, stdin and WebSockets"></a>
+</p>
+
+<p align="center">
+  <a href="https://rich-iannone.github.io/sweet-data/reference/mcp/"><img
+    src="https://img.shields.io/badge/MCP-25_tools-111827?logo=modelcontextprotocol&logoColor=white"
+    alt="An MCP server with 25 tools"></a>
+  <a href="https://github.com/rich-iannone/sweet-data/blob/main/integrations/README.md"><img
+    src="https://img.shields.io/badge/works_with-Claude_Code_%7C_Claude_Desktop_%7C_Cursor_%7C_VS_Code-111827"
+    alt="Works with Claude Code, Claude Desktop, Cursor and VS Code"></a>
+  <a href="https://rich-iannone.github.io/sweet-data/user-guide/agents-in-your-view.html"><img
+    src="https://img.shields.io/badge/panes-tmux_%7C_Zellij_%7C_Rex_%7C_WezTerm_%7C_kitty_%7C_iTerm2-111827"
+    alt="Opens beside your agent in tmux, Zellij, Rex, WezTerm, kitty and iTerm2"></a>
+</p>
+
+<p align="center">
+  <a href="https://rich-iannone.github.io/sweet-data/skills.html"><img
+    src="https://img.shields.io/badge/Agent_Skill-inspect%2C_propose%2C_verify-111827"
+    alt="An Agent Skill: inspect, propose, verify"></a>
+  <a href="https://rich-iannone.github.io/sweet-data/user-guide/proposals.html"><img
+    src="https://img.shields.io/badge/agent_modes-read--only_%7C_propose_%7C_auto-111827"
+    alt="Agent modes: read-only, propose and auto"></a>
+  <a href="https://rich-iannone.github.io/sweet-data/user-guide/privacy-and-masks.html"><img
+    src="https://img.shields.io/badge/personal_data-masked_from_agents-111827"
+    alt="Personal data masked from agents"></a>
+</p>
+
+<p align="center">
+  <a href="https://rich-iannone.github.io/sweet-data/user-guide/steps-as-lines.html"><img
+    src="https://img.shields.io/badge/steps-26_data_%2B_19_table-0f766e"
+    alt="26 data steps and 19 table steps"></a>
+  <a href="https://rich-iannone.github.io/sweet-data/user-guide/pipelines-as-code.html"><img
+    src="https://img.shields.io/badge/compiles_to-Polars_%7C_SQL_%7C_dbt_%7C_marimo-0f766e"
+    alt="Compiles to Polars, SQL, dbt and marimo"></a>
+  <a href="https://rich-iannone.github.io/sweet-data/user-guide/tables.html"><img
+    src="https://img.shields.io/badge/tables_as-Word_%7C_RTF_%7C_HTML_%7C_PNG_%7C_PDF_%7C_Typst_%7C_LaTeX-0f766e"
+    alt="Tables as Word, RTF, HTML, PNG, PDF, Typst and LaTeX"></a>
+</p>
+
+<p align="center">
+  <a href="https://rich-iannone.github.io/sweet-data/reference/cli/"><img
+    src="https://img.shields.io/badge/CLI-32_commands-0f766e" alt="32 commands"></a>
+  <a href="https://rich-iannone.github.io/sweet-data/reference/Workspace.html"><img
+    src="https://img.shields.io/badge/Python_API-Workspace-0f766e" alt="Python API"></a>
+  <a href="https://rich-iannone.github.io/sweet-data/user-guide/first-party-plugins.html"><img
+    src="https://img.shields.io/badge/plugins-5_first--party-0f766e" alt="Five first-party plugins"></a>
+</p>
+
+<p align="center">
+  <a href="https://rich-iannone.github.io/sweet-data/"><img
+    src="https://img.shields.io/badge/docs-project_website-blue.svg" alt="Documentation"></a>
+  <a href="https://rich-iannone.github.io/sweet-data/user-guide/introduction.html"><img
+    src="https://img.shields.io/badge/User_Guide-35_chapters-blue" alt="User Guide"></a>
+  <a href="https://rich-iannone.github.io/sweet-data/demos/"><img
+    src="https://img.shields.io/badge/demos-21_recordings-blue" alt="21 recorded demos"></a>
+  <a href="https://github.com/rich-iannone/sweet-data/releases"><img
+    src="https://img.shields.io/github/release-date/rich-iannone/sweet-data" alt="Release date"></a>
+  <a href="https://github.com/rich-iannone/sweet-data/commits/main"><img
+    src="https://img.shields.io/github/last-commit/rich-iannone/sweet-data" alt="Last commit"></a>
+  <a href="https://github.com/rich-iannone/sweet-data/graphs/contributors"><img
+    src="https://img.shields.io/github/contributors/rich-iannone/sweet-data" alt="Contributors"></a>
+</p>
+
+<p align="center">
+  <a href="https://github.com/rich-iannone/sweet-data/blob/main/.github/CODE_OF_CONDUCT.md"><img
+    src="https://img.shields.io/badge/Contributor%20Covenant-v3.0%20adopted-ff69b4.svg"
+    alt="Contributor Covenant 3.0"></a>
+  <a href="https://github.com/rich-iannone/sweet-data/blob/main/CITATION.cff"><img
+    src="https://img.shields.io/badge/cite-CITATION.cff-8a2be2" alt="Cite Sweet Data"></a>
 </p>
 
 <p align="center">
@@ -311,7 +442,7 @@ Sweet Data is built on [Polars](https://pola.rs), [DuckDB](https://duckdb.org), 
 
 ## Contributing
 
-There are many ways to contribute, from fixing typos and filing issues to sending pull requests with code. All of them are appreciated. This project is released with a [Contributor Code of Conduct](https://www.contributor-covenant.org/version/2/1/code_of_conduct/), and by taking part you agree to abide by its terms.
+There are many ways to contribute, from fixing typos and filing issues to sending pull requests with code. All of them are appreciated. This project is released with a [Contributor Code of Conduct](https://github.com/rich-iannone/sweet-data/blob/main/.github/CODE_OF_CONDUCT.md), and by taking part you agree to abide by its terms.
 
 ## License
 
