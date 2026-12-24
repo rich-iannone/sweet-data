@@ -46,8 +46,8 @@ what's wrong with it.
 ![The find bar under the sign-ups, searching with Regex checked for a regular expression: the six emails that begin with ana or ivan are highlighted, and the count says 4 of 6, on ivan@delta.io in row 20](../assets/stills/find-options-regex.svg){.lightbox
   caption="Regex, checked: the search is a regular expression, here for the emails that begin with ana or ivan"
   annotations='[
-    {"x": 54.5, "y": 80.4, "label": "1", "text": "Which match the cursor is on, of all of them, counted over every row"},
-    {"x": 92.8, "y": 77.6, "label": "2", "text": "The options: Tab goes to them, and Space checks one"}
+    {"x": 38.9, "y": 82.3, "label": "1", "text": "Which match the cursor is on, of all of them, counted over every row"},
+    {"x": 92.8, "y": 74.5, "label": "2", "text": "The options: Tab goes to them, and Space checks one"}
   ]'}
 
 ## Replacing
