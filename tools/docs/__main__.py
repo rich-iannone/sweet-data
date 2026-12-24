@@ -375,20 +375,26 @@ def _fonts() -> str:
 
 def scene_still(data: dict[str, Any], capture: dict[str, Any], step: dict[str, Any]) -> str:
     """A scene's step as a still, as `tools.demo` draws it (with its highlights, the PNGs on
-    screen, and the keycast), with the player's font in it."""
+    screen, in 256 colors, and the keycast), with the player's font in it."""
+    import base64
+
     from ..demo import termshow
 
     shot = capture["shots"][step["shot"]]
-    images = [{**item, "src": capture["images"][item["image"]]} for item in shot.get("images", [])]
+
+    def src(index: int) -> str:
+        return base64.b64encode(_png(base64.b64decode(capture["images"][index]))).decode()
+
+    images = [{**item, "src": src(item["image"])} for item in shot.get("images", [])]
     svg = termshow.frame_svg(
         data, shot["frame"], step["highlights"], tuple(shot["size"]), images, step["shown"]
     )
     return svg.replace("<style>", f"<style>{_fonts()}", 1) + "\n"
 
 
-def _page_png(data: bytes) -> bytes:
-    """A shot of the HTML view's page, in 256 colors (a page of text and flat color loses
-    nothing you'd see, at about a third of the size)."""
+def _png(data: bytes) -> bytes:
+    """A PNG in 256 colors: a shot of the HTML view's page, or a panel's plot, table, or report
+    (text and flat color lose nothing you'd see, at a third of the size or less)."""
     import io
 
     from PIL import Image
@@ -429,7 +435,7 @@ def scenes(files: list[Path], snap: bool = False) -> None:
                 if step.get("browser"):
                     target = STILLS / f"{name}-{step['still']}.png"
                     shot = capture["browsers"][step["browser"]["image"]]
-                    target.write_bytes(_page_png(base64.b64decode(shot)))
+                    target.write_bytes(_png(base64.b64decode(shot)))
                 else:
                     target = STILLS / f"{name}-{step['still']}.svg"
                     target.write_text(scene_still(data, capture, step))
