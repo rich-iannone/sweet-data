@@ -23,14 +23,14 @@ file, checking that it's what you expected, and getting it into shape. It's buil
 those is quick, and so that none of the work is lost.
 
 - **Looking.** Ten million rows open in half a second, because Sweet reads only what the screen
-  needs. The statistics over every row fill in behind you. `i` shows one column's distribution,
-  `o` shows every column at once, and `G` goes to the last row.
-- **Changing.** Each change is a key (`F` fills nulls, `C` changes a type, `D` drops duplicates)
-  or a line you write at `:`, like `filter revenue > 0 | sort -revenue`. The bigger changes show
+  needs. The statistics over every row fill in behind you. `i`{.key} shows one column's distribution,
+  `o`{.key} shows every column at once, and `G`{.key} goes to the last row.
+- **Changing.** Each change is a key (`F`{.key} fills nulls, `C`{.key} changes a type, `D`{.key} drops duplicates)
+  or a line you write at `:`{.key}, like `filter revenue > 0 | sort -revenue`. The bigger changes show
   you what they'd do before they do it: changed cells are marked and removed rows are struck
-  through, until you press `a`.
+  through, until you press `a`{.key}.
 - **Keeping.** Every change is a step. You can undo it, switch it off, edit it, or view the data
-  as it was before it. Press `p` and the steps become a pipeline file you can run again on next
+  as it was before it. Press `p`{.key} and the steps become a pipeline file you can run again on next
   month's data, or turn into Polars, SQL, a dbt model, or a marimo notebook.
 - **Working with an agent.** An agent (Claude Code, Cursor, or any MCP client) can attach to the
   viewer you have open. You see what it reads and what it points at, and its changes wait as
@@ -72,6 +72,6 @@ the screen and pauses when you scroll past it. Its title bar says what's happeni
 its controls pause it, change its speed, and jump to a chapter (the marks on its timeline). If
 your system asks for reduced motion, they wait for you to play them.
 
-Keys are written the way you'd press them: `s` is the s key and `S` is Shift and s, so the two do
-different things. `Ctrl+P` opens the command palette, which finds every command by name, with its
+Keys are written the way you'd press them: `s`{.key} is the s key and `S`{.key} is Shift and s, so the two do
+different things. `Ctrl+P`{.key} opens the command palette, which finds every command by name, with its
 key beside it, so you don't need to remember any of them.
