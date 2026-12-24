@@ -13,7 +13,7 @@ steps:
   - show
   - marker: "400 support tickets; hours is empty while a ticket is open"
   - sleep: 2.4
-  - marker: ": opens the command line, and Tab completes a column's name"
+  - marker: "`:`{.key} opens the command line, and `Tab`{.key} completes a column's name"
   - type: ":"
   - sleep: 0.8
   - type: "filter hou"
@@ -57,7 +57,7 @@ steps:
   - sleep: 1
   - enter
   - sleep: 2.6
-  - marker: "t: each line is a step, and L shows each step's SQL, or its Polars"
+  - marker: "`t`{.key} · each line is a step, and `L`{.key} shows each step's SQL, or its Polars"
   - type: t
   - sleep: 2.4
   - type: L
