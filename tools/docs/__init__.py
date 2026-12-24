@@ -22,6 +22,9 @@ Besides Termshow's own keys, a script can have:
                 repository by their paths (like `examples/sensor_feed.py`)
     write:      more files for the folder, by name, with their text
     clipboard:  what the clipboard has in it to paste
+    plugins:    plugins' packages among its `files` (folders with a pyproject.toml and src/,
+                like the sample sweet-geo), installed as `pip install -e` would: on the
+                shell's PYTHONPATH, each with a dist-info, so Sweet finds them
     title:      the player's label for the bundle
     stills:     pictures of it for the pages, each with a `name:` and an `at:` (a marker's
                 label as text, for the last screen of its chapter, "label + seconds", or a
