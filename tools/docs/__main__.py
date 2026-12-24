@@ -23,6 +23,7 @@ WORK = ROOT / ".docs-work"
 SITE = ROOT / "docs"
 BUNDLES = SITE / "assets" / "termshow"
 STILLS = SITE / "assets" / "stills"
+OUTPUTS = SITE / "assets" / "outputs"
 LOGO = SITE / "assets"
 DEMOS = ROOT / "demos"
 AGENTS = DEMOS / "docs-agents.yml"
@@ -435,6 +436,61 @@ def scenes(files: list[Path], snap: bool = False) -> None:
                 print(f"Wrote {target.relative_to(ROOT)} ({target.stat().st_size / 1024:.0f} KB)")
 
 
+# -----------------------------------------------------------------------------
+# Outputs: the files Sweet writes that the pages show
+# -----------------------------------------------------------------------------
+
+
+def _trimmed(path: Path, margin: int = 24) -> None:
+    """A PNG of a page, cut down to what's on it (and a margin of white)."""
+    from PIL import Image, ImageChops
+
+    image = Image.open(path).convert("RGB")
+    ink = ImageChops.difference(image, Image.new("RGB", image.size, "white")).getbbox()
+    if ink:
+        left, top, right, bottom = ink
+        box = (
+            max(0, left - margin),
+            max(0, top - margin),
+            min(image.width, right + margin),
+            min(image.height, bottom + margin),
+        )
+        image.crop(box).save(path, optimize=True)
+
+
+def outputs(wanted: list[str]) -> None:
+    """Run the commands in `outputs.yml`, each output's in a fresh folder with this checkout's
+    `sweet` first on the PATH, and keep the file each one names, as `docs/assets/outputs/`."""
+    declared = yaml.safe_load((HERE / "outputs.yml").read_text())["outputs"]
+    known = [output["name"] for output in declared]
+    for name in wanted:
+        if name not in known:
+            sys.exit(f"There's no output {name} (there are {', '.join(known)})")
+    OUTPUTS.mkdir(parents=True, exist_ok=True)
+    _home(None)
+    home = WORK / "home"
+    env = {
+        **os.environ,
+        "PATH": f"{_sweet_bin()}:{os.environ['PATH']}",
+        "HOME": str(home),
+        "SWEET_SESSIONS_DIR": str(home / "sessions"),
+    }
+    for output in declared:
+        if wanted and output["name"] not in wanted:
+            continue
+        files, write = output.get("files", []), output.get("write", {})
+        folder = _folder(f"output-{output['name']}", files, write)
+        print(f"Making {output['name']}", file=sys.stderr)
+        for command in output["run"]:
+            subprocess.run(command, shell=True, cwd=folder, env=env, check=True)
+        made = folder / output.get("file", output["name"])
+        if output.get("trim"):
+            _trimmed(made)
+        target = OUTPUTS / output["name"]
+        shutil.copy2(made, target)
+        print(f"Wrote {target.relative_to(ROOT)} ({target.stat().st_size / 1024:.0f} KB)")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(
         prog="python -m tools.docs", description=__doc__.split("\n")[0]
@@ -453,6 +509,8 @@ def main() -> None:
     sub.add_argument("--snap", action="store_true", help="also a PNG of each still")
     sub = commands.add_parser("agents", help="record the agent scenes (in a scratch Rex session)")
     sub.add_argument("--snap", action="store_true", help="also a PNG of each still")
+    sub = commands.add_parser("outputs", help="make the files in tools/docs/outputs.yml")
+    sub.add_argument("names", nargs="*", help="outputs (default: all of them)")
     args = parser.parse_args()
 
     if args.command == "logo":
@@ -461,6 +519,8 @@ def main() -> None:
         scenes(scene_files(args.files), args.snap)
     elif args.command == "agents":
         scenes([AGENTS], args.snap)
+    elif args.command == "outputs":
+        outputs(args.names)
     else:
         for name in _names(args.names):
             if args.command == "record":
