@@ -11,7 +11,7 @@ view, a step at a time: each step shows what it changes, with what it did and th
 on why, and waits for you to press `Space`{.key}. Here it's asked how it would clean up a table of
 orders and total it by region, on a small one it makes itself.
 
-{{< termshow file="assets/termshow/agent-demonstrate.termshow.json" autoplay="false" loop="true" poster="16.2" >}}
+{{< termshow file="assets/termshow/agent-demonstrate.termshow.json" autoplay="false" loop="true" poster="16.9" >}}
 
 ## What happens
 
