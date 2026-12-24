@@ -62,6 +62,8 @@ Sweet reads the data in before running one. That's fine for most data, but on a 
 it's worth filtering it first, or writing the step as one of the steps that stay lazy (an
 `aggregate` rather than SQL, say: see [Steps as lines](21-steps-as-lines.qmd)).
 
+{{< termshow file="assets/termshow/big-data.termshow.json" autoplay="false" loop="true" poster="7.9" >}}
+
 ## Keys, and steps
 
 Keys that change cells (setting, clearing, copying, pasting, and deleting rows) work on up to
