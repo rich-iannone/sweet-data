@@ -1,4 +1,4 @@
-# A still for the plots page: what `P` says on a column it can't plot (tickets' months, as text)
+# A still for the plots page: what `P` says on a column it can't plot (tickets' kinds, as text)
 player: false
 files: [tickets.csv]
 stills:
@@ -10,7 +10,7 @@ steps:
   - wait_for: "400 rows"
     screen: true
   - key: right
-    count: 2
+    count: 3
   - sleep: 1
   - marker: "`P`{.key} · on text"
   - type: P
