@@ -11,7 +11,7 @@ and orders in a DuckDB file, and its app keeps its users and their sessions in a
 Which plan are the shop's biggest spenders on? Sweet opens both files at once, and a query over
 the sheets reads from both of them.
 
-{{< termshow file="assets/termshow/demo-databases.termshow.json" autoplay="false" loop="true" poster="30.7" >}}
+{{< termshow file="assets/termshow/demo-databases.termshow.json" autoplay="false" loop="true" poster="30.6" >}}
 
 ## What happens
 
