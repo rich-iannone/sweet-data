@@ -16,18 +16,18 @@ and the tickets stay as they were.
 ## What happens
 
 1. `sweet tickets.csv teams.csv` opens both files, each as a sheet with its tab, and shows the
-   first, the tickets. `]` goes to the teams, and `[` back.
-2. `#` on the `kind` column counts its values, as a sheet of its own, `tickets_kind_count`: login
+   first, the tickets. `]`{.key} goes to the teams, and `[`{.key} back.
+2. `#`{.key} on the `kind` column counts its values, as a sheet of its own, `tickets_kind_count`: login
    148 times (37% of the tickets), shipping 81, and so on down to other, 18.
-3. `f` on the `shipping` row filters the tickets to those 81, and goes back to them. `u` undoes
+3. `f`{.key} on the `shipping` row filters the tickets to those 81, and goes back to them. `u`{.key} undoes
    the filter.
-4. `P` on the hours opens a plot beside the grid, and `h` makes it a histogram. Most tickets take
+4. `P`{.key} on the hours opens a plot beside the grid, and `h`{.key} makes it a histogram. Most tickets take
    under 20 hours, two take over 100, and the 51 still open, with no hours, are left out.
-5. `Q` writes SQL over the sheets, with each sheet a table. A join of the tickets to the teams,
+5. `Q`{.key} writes SQL over the sheets, with each sheet a table. A join of the tickets to the teams,
    by team, counts each team's tickets and how many hours over its target they take on average.
-   `Ctrl+S` runs it, and the rows are a new sheet, `query`{.gd-no-link}: Porto is 4.9 hours
+   `Ctrl+S`{.key} runs it, and the rows are a new sheet, `query`{.gd-no-link}: Porto is 4.9 hours
    over, and Braga 0.4.
-6. `[` and `]` go through the sheets: the two files, the counts, and the query.
+6. `[`{.key} and `]`{.key} go through the sheets: the two files, the counts, and the query.
 
 A count and a query are sheets like any other, so they can be sorted, filtered, plotted, and
 counted again, and the count leads back to the rows it counted.

@@ -8,7 +8,7 @@ tags: [Agents, Pipelines]
 # Demonstrations
 
 Ask an agent to walk you through something, and it can demonstrate it in your view: a step at a
-time, each one shown as what it changed, with what it did and why, while you press `Space` to go
+time, each one shown as what it changed, with what it did and why, while you press `Space`{.key} to go
 on. The steps save as a lesson, which anyone can play again, on the same data or on next month's.
 
 {{< termshow file="assets/termshow/agent-demonstrate.termshow.json" autoplay="false" loop="true" poster="16.2" >}}
@@ -23,7 +23,7 @@ starts a demonstration, and the strip says so:
 ```
 
 Each thing the agent does that you'd see (opening data, pointing at a row, a step, or a line it
-says) waits until you press `Space`. What it says shows in the strip, in italics:
+says) waits until you press `Space`{.key}. What it says shows in the strip, in italics:
 
 ```text
 ● agent:claude (propose)  ·  demo (space: next)  ·  “First, the duplicates”  ·  ctrl+x stop agents · M mode
@@ -45,21 +45,21 @@ dedupe: removes 2 of 32 rows
 Two rows were pasted twice.
 ```
 
-`Space` (or `a`) accepts it and `r` rejects it, as with any proposal (see
+`Space`{.key} (or `a`{.key}) accepts it and `r`{.key} rejects it, as with any proposal (see
 [Proposals](41-proposals.qmd)), and either way the agent goes on. In auto mode, where the agent's steps apply as it makes them,
-each one shows the same way until the next one comes, and `u` undoes it.
+each one shows the same way until the next one comes, and `u`{.key} undoes it.
 
 ## At its own pace
 
-An agent can also demonstrate without waiting for `Space`, going on by itself after a moment at
-each action. `+` and `-` make it faster or slower, from a quarter of its speed to four times it,
+An agent can also demonstrate without waiting for `Space`{.key}, going on by itself after a moment at
+each action. `+`{.key} and `-`{.key} make it faster or slower, from a quarter of its speed to four times it,
 and the strip shows the speed:
 
 ```text
 ● agent:claude (propose)  ·  demo (1.5× · +/- speed)  ·  ctrl+x stop agents · M mode
 ```
 
-Its proposals still wait for you: `Space` or `a` accepts each one.
+Its proposals still wait for you: `Space`{.key} or `a`{.key} accepts each one.
 
 ## Taking over
 
@@ -72,17 +72,17 @@ You took control. The agent waits until you resume (ctrl+r).
 
 | Key | Does, in a demonstration |
 |-----|--------------------------|
-| `Space` | Accept the step shown, and let the agent go on |
-| `a` / `r` | Accept or reject the step shown, and let the agent go on |
-| `+` / `-` | Faster or slower, when it goes on by itself |
-| `Ctrl+R` | Give control back to the agent, after you've taken it |
-| `Ctrl+X` | End the demonstration, and stop every agent |
+| `Space`{.key} | Accept the step shown, and let the agent go on |
+| `a`{.key} / `r`{.key} | Accept or reject the step shown, and let the agent go on |
+| `+`{.key} / `-`{.key} | Faster or slower, when it goes on by itself |
+| `Ctrl+R`{.key} | Give control back to the agent, after you've taken it |
+| `Ctrl+X`{.key} | End the demonstration, and stop every agent |
 | Any other key | Take control |
 
 ## Lessons
 
 A demonstration saves as a lesson: ask the agent to save it, and it saves the steps as a
-pipeline, with each step's note. Or press `p` and save it yourself. Any pipeline is a lesson,
+pipeline, with each step's note. Or press `p`{.key} and save it yourself. Any pipeline is a lesson,
 including one you write by hand (see [Pipelines](30-pipelines.qmd)), and the notes are what make
 it a good one.
 
@@ -95,7 +95,7 @@ sweet demo tidy-signups.sweet.yaml -i signups-2027.parquet
 
 {{< termshow file="assets/termshow/lesson.termshow.json" autoplay="false" loop="true" poster="10.5" >}}
 
-The viewer opens the data before the first step. Each `Space` makes the next step, showing what
+The viewer opens the data before the first step. Each `Space`{.key} makes the next step, showing what
 it changed, and the header and caption say how far along you are:
 
 ```text
@@ -109,9 +109,9 @@ Two rows were pasted twice.
 
 | Key | Does, in a lesson |
 |-----|-------------------|
-| `Space` | Make the next step |
-| `Backspace` | Take the last step back |
-| `Esc` | Leave the lesson |
+| `Space`{.key} | Make the next step |
+| `Backspace`{.key} | Take the last step back |
+| `Esc`{.key} | Leave the lesson |
 
 The sheet keeps the steps you've played when you leave, so you can carry on from there:
 

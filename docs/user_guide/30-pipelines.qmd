@@ -7,7 +7,7 @@ tags: [Pipelines, Steps]
 
 # Pipelines
 
-A sheet's pipeline is where its data came from and every step since. `p` saves it as a
+A sheet's pipeline is where its data came from and every step since. `p`{.key} saves it as a
 `.sweet.yaml` file: a short text file that says what was done, in the words you'd use to do it,
 that you can keep beside the data, put in git, review in a pull request, and run again on next
 month's file.
@@ -16,7 +16,7 @@ month's file.
 
 ## Saving one
 
-`p` asks where to save the pipeline, starting with the file's name: `sales.sweet.yaml`, beside
+`p`{.key} asks where to save the pipeline, starting with the file's name: `sales.sweet.yaml`, beside
 `sales.csv`. For a table in a database, it's named for the table, beside the database; for a
 sheet you made, for the sheet. Sweet says how many steps it saved:
 
@@ -151,20 +151,20 @@ A pipeline from a database doesn't keep its password: the connection string is s
 ## Back in the viewer
 
 `sweet demo` opens a pipeline in the viewer, on its data (or on other data, with `-i`), before
-its first step. `Space` makes each step in turn, showing what it changed, under its line and its
-note, and `Backspace` takes the last one back.
+its first step. `Space`{.key} makes each step in turn, showing what it changed, under its line and its
+note, and `Backspace`{.key} takes the last one back.
 
 {{< termshow file="assets/termshow/lesson.termshow.json" autoplay="false" loop="true" poster="15.4" >}}
 
-`Esc` stops there, and the sheet keeps the steps made so far, to carry on from: undo them,
-change them in the steps panel, make more, and save the pipeline again with `p`. See
+`Esc`{.key} stops there, and the sheet keeps the steps made so far, to carry on from: undo them,
+change them in the steps panel, make more, and save the pipeline again with `p`{.key}. See
 [Demonstrations](43-demonstrations.qmd) for a pipeline played as a lesson.
 
 ## With its data
 
 A pipeline is the steps without the data. A `.sweet` bundle keeps both: every sheet's data, its
 steps (and the data from before them, so the steps can be changed again), its table steps, and
-its plot. In the viewer, `w` saves one when the name ends in `.sweet`. In the shell,
+its plot. In the viewer, `w`{.key} saves one when the name ends in `.sweet`. In the shell,
 `sweet share` makes one from a file, or from a pipeline, which it runs first:
 
 ```bash

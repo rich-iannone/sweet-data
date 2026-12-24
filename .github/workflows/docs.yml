@@ -35,14 +35,14 @@ jobs:
         run: sudo apt-get update && sudo apt-get install -y libcairo2
 
       # The extras bring in what the reference reads: the agents' tools (`mcp`), and the options
-      # of WebSocket feeds. Great Docs is pinned to a commit that renders the
-      # site with Quarto 2; move the pin with a look at the site
+      # of WebSocket feeds. Great Docs comes from its main branch, so a fix there reaches the
+      # next build with no pin to move (pip's "Resolved ... to commit" line says which it got)
       - name: Install package and dependencies
         working-directory: .
         run: |
           python -m pip install --upgrade pip
           python -m pip install -e ".[mcp,stream]"
-          python -m pip install "great-docs[svg] @ git+https://github.com/posit-dev/great-docs.git@26379415d5a728b256b57a4bf48d7d518b9f730f"
+          python -m pip install "great-docs[svg] @ git+https://github.com/posit-dev/great-docs.git@main"
 
       - name: Install Quarto 2
         working-directory: ${{ runner.temp }}

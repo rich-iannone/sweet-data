@@ -7,8 +7,8 @@ tags: [Viewer, Reference]
 
 # Keys
 
-Every key in the viewer, on one page. The palette (`Ctrl+P`) has every command, too, with its key
-beside it, including the few that have no key. Keys are case-sensitive: `s` and `S` sort
+Every key in the viewer, on one page. The palette (`Ctrl+P`{.key}) has every command, too, with its key
+beside it, including the few that have no key. Keys are case-sensitive: `s`{.key} and `S`{.key} sort
 ascending and descending.
 
 ## Moving around
@@ -16,15 +16,15 @@ ascending and descending.
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `←` `↓` `↑` `→`, or `h` `j` `k` `l` | Go to the next cell over |
-| `Page Up`, `Page Down` | Go a screenful up or down |
-| `g` or `Ctrl+Home` | Go to the first row |
-| `G` or `Ctrl+End` | Go to the last row |
-| `Home`, `End` | Go to the first column, the last column |
-| `Ctrl+G` | Go to a row, by its number (`-1` is the last row) |
-| `Shift` + an arrow | Select a block of cells, from the cursor |
-| `Ctrl+P` | The palette: every command, and **Go to column** for each column |
-| `]`, `[` | The next sheet, the sheet before |
+| `←`{.key} `↓`{.key} `↑`{.key} `→`{.key}, or `h`{.key} `j`{.key} `k`{.key} `l`{.key} | Go to the next cell over |
+| `Page Up`{.key}, `Page Down`{.key} | Go a screenful up or down |
+| `g`{.key} or `Ctrl+Home`{.key} | Go to the first row |
+| `G`{.key} or `Ctrl+End`{.key} | Go to the last row |
+| `Home`{.key}, `End`{.key} | Go to the first column, the last column |
+| `Ctrl+G`{.key} | Go to a row, by its number (`-1` is the last row) |
+| `Shift`{.key} + an arrow | Select a block of cells, from the cursor |
+| `Ctrl+P`{.key} | The palette: every command, and **Go to column** for each column |
+| `]`{.key}, `[`{.key} | The next sheet, the sheet before |
 :::
 
 See [Moving around](12-moving-around.qmd).
@@ -34,18 +34,18 @@ See [Moving around](12-moving-around.qmd).
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `i` | Show or hide the inspector, for the column under the cursor |
-| `o` | The overview, of every column |
-| `t` | Show or hide the steps panel |
-| `T`, then `T` | Show or hide the table panel, with the table the table steps make |
-| `V` | Show or hide the rules panel: which of the sheet's data quality rules hold, and what a preview does to them |
-| `P` | Plot the column (or the two selected columns): a histogram, a scatter plot, or a line chart |
-| `P`, then `P` | Show or hide the plot panel, with the sheet's plot |
-| `I` | Show or hide a plugin's panel (choosing which, if plugins add more than one) |
-| `B` | Open the HTML view: the sheet, its steps, its table, and its plot in your browser, following the viewer |
-| `s`, `S` | Sort by the column, ascending or descending (again to stop) |
-| `c` | Clear the sort |
-| `/` | Find values in the sheet (or the selected columns) |
+| `i`{.key} | Show or hide the inspector, for the column under the cursor |
+| `o`{.key} | The overview, of every column |
+| `t`{.key} | Show or hide the steps panel |
+| `T`{.key}, then `T`{.key} | Show or hide the table panel, with the table the table steps make |
+| `V`{.key} | Show or hide the rules panel: which of the sheet's data quality rules hold, and what a preview does to them |
+| `P`{.key} | Plot the column (or the two selected columns): a histogram, a scatter plot, or a line chart |
+| `P`{.key}, then `P`{.key} | Show or hide the plot panel, with the sheet's plot |
+| `I`{.key} | Show or hide a plugin's panel (choosing which, if plugins add more than one) |
+| `B`{.key} | Open the HTML view: the sheet, its steps, its table, and its plot in your browser, following the viewer |
+| `s`{.key}, `S`{.key} | Sort by the column, ascending or descending (again to stop) |
+| `c`{.key} | Clear the sort |
+| `/`{.key} | Find values in the sheet (or the selected columns) |
 :::
 
 A sort is a way of looking, not a step: it changes nothing. See
@@ -53,18 +53,18 @@ A sort is a way of looking, not a step: it changes nothing. See
 [The HTML view](15-html-view.qmd), [Plots](18-plots.qmd), and
 [Find and replace](24-find-and-replace.qmd).
 
-## After `P`
+## After `P`{.key}
 
 Each key plots the column under the cursor (or the two selected columns), and the plot panel
-opens to show it. `u` undoes it. See [Plots](18-plots.qmd).
+opens to show it. `u`{.key} undoes it. See [Plots](18-plots.qmd).
 
 ::: {.sw-keys}
 | Key | Does | Key | Does |
 |-----|------|-----|------|
-| `h` | A histogram of the column | `P` | Show or hide the plot panel |
-| `b` | A histogram, in so many bins | `i` | The plot as an image or in braille (where the terminal shows images) |
-| `s` | A scatter plot, against a column chosen from a list | `x` | Remove the plot |
-| `l` | A line chart, over a column chosen from a list (or the rows) | `Esc` | Close the list |
+| `h`{.key} | A histogram of the column | `P`{.key} | Show or hide the plot panel |
+| `b`{.key} | A histogram, in so many bins | `i`{.key} | The plot as an image or in braille (where the terminal shows images) |
+| `s`{.key} | A scatter plot, against a column chosen from a list | `x`{.key} | Remove the plot |
+| `l`{.key} | A line chart, over a column chosen from a list (or the rows) | `Esc`{.key} | Close the list |
 :::
 
 ## Frequency and pivot sheets, and SQL
@@ -72,10 +72,10 @@ opens to show it. `u` undoes it. See [Plots](18-plots.qmd).
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `#` | A frequency sheet: the column's values (or the selected columns'), and how many rows have each |
-| `W` | The pivot builder, for a pivot sheet: a row for each value of some columns, and a column for each value of another |
-| `f`, `!` | On either sheet: keep, or drop, the rows behind the row (or the cell) in the sheet it came from |
-| `Q` | The SQL editor: a DuckDB query over all the open sheets, as a step of the sheet (if it reads only that one) or a new sheet |
+| `#`{.key} | A frequency sheet: the column's values (or the selected columns'), and how many rows have each |
+| `W`{.key} | The pivot builder, for a pivot sheet: a row for each value of some columns, and a column for each value of another |
+| `f`{.key}, `!`{.key} | On either sheet: keep, or drop, the rows behind the row (or the cell) in the sheet it came from |
+| `Q`{.key} | The SQL editor: a DuckDB query over all the open sheets, as a step of the sheet (if it reads only that one) or a new sheet |
 :::
 
 The sheet you start from stays as it is, unless a query reads only that sheet. See
@@ -85,29 +85,29 @@ The sheet you start from stays as it is, unless a query reads only that sheet. S
 ## Editing
 
 Each change is a step (see [Editing in steps](20-editing-in-steps.qmd)). Some apply at once, and
-`u` undoes them. The rest show a preview first, for you to accept or reject.
+`u`{.key} undoes them. The rest show a preview first, for you to accept or reject.
 
 ::: {.sw-keys}
 | Key | Step | Made |
 |-----|------|------|
-| `f`, `!` | Keep, or drop, the rows with the value under the cursor | at once |
-| `Enter` or `e` | Set the cell (or the selected cells) to a value | at once |
-| `Delete` or `Backspace` | Clear the cell (or the selected cells), to null | at once |
-| `+`, `O` | Insert a row below, or above | at once |
-| `x` | Delete the row (or the selected rows) | at once |
-| `d` | Drop the column (or the selected columns) | at once |
-| `=` | Add a column: a name, or `name = SQL` to compute it | at once |
-| `R` | Rename the column (or double-click its header) | at once |
-| `<`, `>` | Move the column (or the selected columns) left, or right | at once |
-| `C` | Change the column's type (or the selected columns') | previewed |
-| `F` | Fill the column's nulls, with a value, or down or up | previewed |
-| `D` | Remove duplicate rows | previewed |
-| `n` | A new step, written in SQL or Polars | previewed |
-| `:` | Steps written as lines, or a row number to go to | at once |
-| `T` | A table step for the column (or the selected columns), chosen from a list | at once |
+| `f`{.key}, `!`{.key} | Keep, or drop, the rows with the value under the cursor | at once |
+| `Enter`{.key} or `e`{.key} | Set the cell (or the selected cells) to a value | at once |
+| `Delete`{.key} or `Backspace`{.key} | Clear the cell (or the selected cells), to null | at once |
+| `+`{.key}, `O`{.key} | Insert a row below, or above | at once |
+| `x`{.key} | Delete the row (or the selected rows) | at once |
+| `d`{.key} | Drop the column (or the selected columns) | at once |
+| `=`{.key} | Add a column: a name, or `name = SQL` to compute it | at once |
+| `R`{.key} | Rename the column (or double-click its header) | at once |
+| `<`{.key}, `>`{.key} | Move the column (or the selected columns) left, or right | at once |
+| `C`{.key} | Change the column's type (or the selected columns') | previewed |
+| `F`{.key} | Fill the column's nulls, with a value, or down or up | previewed |
+| `D`{.key} | Remove duplicate rows | previewed |
+| `n`{.key} | A new step, written in SQL or Polars | previewed |
+| `:`{.key} | Steps written as lines, or a row number to go to | at once |
+| `T`{.key} | A table step for the column (or the selected columns), chosen from a list | at once |
 :::
 
-## After `T`
+## After `T`{.key}
 
 Each key writes its table step on the command line, for the column under the cursor (or the
 selected columns), with the cursor where the rest goes. See [Tables](27-tables.qmd).
@@ -115,15 +115,15 @@ selected columns), with the cursor where the rest goes. See [Tables](27-tables.q
 ::: {.sw-keys}
 | Key | Table step | Key | Table step |
 |-----|------------|-----|------------|
-| `l` | A label for the column | `h` | Hide the columns |
-| `f` | A format: number, currency, percent, date | `p` | Place the columns first, last, or after one |
-| `a` | Align left, center, or right | `o` | A spanner over the columns |
-| `s` | A style: bold, italic, a color, a fill | `n` | A footnote on the columns |
-| `c` | Color the cells by their values | `r` | The stub: the column as the rows' names |
-| `m` | What missing values show as | `g` | Group the rows by the column |
-| `w` | The column's width | `t` | The table's title |
-| `T` | Show or hide the table panel | `Esc` | Close the list |
-| `i` | The table as an image or in text (where the terminal shows images) | | |
+| `l`{.key} | A label for the column | `h`{.key} | Hide the columns |
+| `f`{.key} | A format: number, currency, percent, date | `p`{.key} | Place the columns first, last, or after one |
+| `a`{.key} | Align left, center, or right | `o`{.key} | A spanner over the columns |
+| `s`{.key} | A style: bold, italic, a color, a fill | `n`{.key} | A footnote on the columns |
+| `c`{.key} | Color the cells by their values | `r`{.key} | The stub: the column as the rows' names |
+| `m`{.key} | What missing values show as | `g`{.key} | Group the rows by the column |
+| `w`{.key} | The column's width | `t`{.key} | The table's title |
+| `T`{.key} | Show or hide the table panel | `Esc`{.key} | Close the list |
+| `i`{.key} | The table as an image or in text (where the terminal shows images) | | |
 :::
 
 ## Previews and history
@@ -131,12 +131,12 @@ selected columns), with the cursor where the rest goes. See [Tables](27-tables.q
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `a` | Accept the preview, or else the oldest proposal waiting (asking first, if it breaks an error rule) |
-| `r` | Reject the preview, or else the oldest proposal waiting |
-| `N` | In a preview, go to the next row it changes |
-| `Esc` | Leave a preview, the data as it was at an earlier step, or the table as of a table step |
-| `u` | Undo the sheet's last change |
-| `U` | Redo it |
+| `a`{.key} | Accept the preview, or else the oldest proposal waiting (asking first, if it breaks an error rule) |
+| `r`{.key} | Reject the preview, or else the oldest proposal waiting |
+| `N`{.key} | In a preview, go to the next row it changes |
+| `Esc`{.key} | Leave a preview, the data as it was at an earlier step, or the table as of a table step |
+| `u`{.key} | Undo the sheet's last change |
+| `U`{.key} | Redo it |
 :::
 
 ## Cells and the clipboard
@@ -144,8 +144,8 @@ selected columns), with the cursor where the rest goes. See [Tables](27-tables.q
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `y` | Copy the cell (or the selected cells, as tab-separated text) |
-| `Ctrl+V` | Paste a value into the cell (or the selected cells), or a table from a spreadsheet or a web page |
+| `y`{.key} | Copy the cell (or the selected cells, as tab-separated text) |
+| `Ctrl+V`{.key} | Paste a value into the cell (or the selected cells), or a table from a spreadsheet or a web page |
 :::
 
 See [Cells and the clipboard](23-cells-and-clipboard.qmd).
@@ -155,11 +155,11 @@ See [Cells and the clipboard](23-cells-and-clipboard.qmd).
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `Ctrl+O` | Open a file, as a new sheet |
-| `Ctrl+N` | Start a new, empty sheet |
-| `w` | Save the sheet's data, as a file |
-| `p` | Save the sheet's steps, as a pipeline |
-| `q` | Quit (asking first, if there's anything you haven't saved; `q` again quits) |
+| `Ctrl+O`{.key} | Open a file, as a new sheet |
+| `Ctrl+N`{.key} | Start a new, empty sheet |
+| `w`{.key} | Save the sheet's data, as a file |
+| `p`{.key} | Save the sheet's steps, as a pipeline |
+| `q`{.key} | Quit (asking first, if there's anything you haven't saved; `q`{.key} again quits) |
 :::
 
 **Open database…** and **Query database…** are in the palette. See
@@ -171,11 +171,11 @@ See [Cells and the clipboard](23-cells-and-clipboard.qmd).
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `M` | Change the agents' mode: read-only, propose, auto |
-| `Ctrl+X` | Stop every agent: read-only, and any demonstration ends |
-| `Ctrl+R` | Give control back to an agent, after you've taken it |
-| `m` | Mask the column from agents (again to unmask it) |
-| `H` | Clear agents' highlights |
+| `M`{.key} | Change the agents' mode: read-only, propose, auto |
+| `Ctrl+X`{.key} | Stop every agent: read-only, and any demonstration ends |
+| `Ctrl+R`{.key} | Give control back to an agent, after you've taken it |
+| `m`{.key} | Mask the column from agents (again to unmask it) |
+| `H`{.key} | Clear agents' highlights |
 :::
 
 **Mask detected PII from agents** is in the palette. See
@@ -187,8 +187,8 @@ See [Cells and the clipboard](23-cells-and-clipboard.qmd).
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `Space` | Freeze the view, or catch up and follow the newest rows |
-| `A` | Add an alert: a SQL condition every new row should meet |
+| `Space`{.key} | Freeze the view, or catch up and follow the newest rows |
+| `A`{.key} | Add an alert: a SQL condition every new row should meet |
 :::
 
 See [Live data](50-live-data.qmd).
@@ -198,29 +198,29 @@ See [Live data](50-live-data.qmd).
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `Enter` | Show the data as it was after the step, or the table as of a table step (or preview a proposal) |
-| `Space` | Turn the step off, or on again |
-| `x`, `Delete`, or `Backspace` | Remove the step |
-| `K`, `J` (or `Shift+↑`, `Shift+↓`) | Move the step earlier, or later |
-| `e` | Edit the step, as a preview |
-| `b` | Branch: a new sheet, from the data as it was after the step |
-| `L` | Show the code as SQL, or as Polars again |
-| `a`, `r` | Accept, or reject, the proposal under the cursor |
+| `Enter`{.key} | Show the data as it was after the step, or the table as of a table step (or preview a proposal) |
+| `Space`{.key} | Turn the step off, or on again |
+| `x`{.key}, `Delete`{.key}, or `Backspace`{.key} | Remove the step |
+| `K`{.key}, `J`{.key} (or `Shift+↑`{.key}, `Shift+↓`{.key}) | Move the step earlier, or later |
+| `e`{.key} | Edit the step, as a preview |
+| `b`{.key} | Branch: a new sheet, from the data as it was after the step |
+| `L`{.key} | Show the code as SQL, or as Polars again |
+| `a`{.key}, `r`{.key} | Accept, or reject, the proposal under the cursor |
 :::
 
 See [The steps panel](22-steps-panel.qmd).
 
-## In the find bar, at `:`, and in forms
+## In the find bar, at `:`{.key}, and in forms
 
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `Enter` or `↓` | Find: go to the next match |
-| `↑` | Find: go to the match before |
-| `Tab` | Find: go to the options, then the replacement. At `:`: complete a verb or a column |
-| `↑`, `↓` | At `:`: an earlier line, or a later one |
-| `Ctrl+S` | In a form (like `n`'s): preview the step (in the pivot builder, make the sheet) |
-| `Esc` | Close the find bar, the command line, or a form |
+| `Enter`{.key} or `↓`{.key} | Find: go to the next match |
+| `↑`{.key} | Find: go to the match before |
+| `Tab`{.key} | Find: go to the options, then the replacement. At `:`{.key}: complete a verb or a column |
+| `↑`{.key}, `↓`{.key} | At `:`{.key}: an earlier line, or a later one |
+| `Ctrl+S`{.key} | In a form (like `n`{.key}'s): preview the step (in the pivot builder, make the sheet) |
+| `Esc`{.key} | Close the find bar, the command line, or a form |
 :::
 
 ## In a demonstration
@@ -228,11 +228,11 @@ See [The steps panel](22-steps-panel.qmd).
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `Space` | Accept the step shown, and let the agent go on |
-| `a`, `r` | Accept, or reject, the step shown |
-| `+`, `-` | Faster, or slower, when the agent goes on by itself |
-| `Ctrl+R` | Give control back to the agent |
-| `Ctrl+X` | End the demonstration, and stop every agent |
+| `Space`{.key} | Accept the step shown, and let the agent go on |
+| `a`{.key}, `r`{.key} | Accept, or reject, the step shown |
+| `+`{.key}, `-`{.key} | Faster, or slower, when the agent goes on by itself |
+| `Ctrl+R`{.key} | Give control back to the agent |
+| `Ctrl+X`{.key} | End the demonstration, and stop every agent |
 | Any other key | Take control |
 :::
 
@@ -243,7 +243,7 @@ See [Demonstrations](43-demonstrations.qmd).
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `Space` | Make the next step |
-| `Backspace` | Take the last step back |
-| `Esc` | Leave the lesson, keeping the steps made so far |
+| `Space`{.key} | Make the next step |
+| `Backspace`{.key} | Take the last step back |
+| `Esc`{.key} | Leave the lesson, keeping the steps made so far |
 :::

@@ -180,9 +180,9 @@ See [Pipelines](30-pipelines.qmd) and [Pipelines as code](31-pipelines-as-code.q
 
 ## Panels
 
-A plugin's panel shows something of the data where the cursor is, beside the grid. Press `I` to
-show it, and `I` again to hide it. With more than one panel, `I` lists them, by number, and the
-one shown is marked; **Plugin panel:** in the command palette (`Ctrl+P`) shows each too.
+A plugin's panel shows something of the data where the cursor is, beside the grid. Press `I`{.key} to
+show it, and `I`{.key} again to hide it. With more than one panel, `I`{.key} lists them, by number, and the
+one shown is marked; **Plugin panel:** in the command palette (`Ctrl+P`{.key}) shows each too.
 
 A panel follows the sheet, the cursor's column, or the cursor's cell, as it says it does, and is
 drawn again when that changes: move to another column, and a panel of the column shows that
@@ -194,7 +194,7 @@ the text, as a plot's is (see [Plots](18-plots.qmd#as-an-image)); elsewhere, the
 text alone. An SVG is drawn in Chrome, so without Chrome or Chromium, the viewer says so once,
 and shows the text.
 
-The HTML view (`B`) shows the panel too, as the viewer last drew it, with its image (as an
+The HTML view (`B`{.key}) shows the panel too, as the viewer last drew it, with its image (as an
 image, which runs nothing in it). See [The HTML view](15-html-view.qmd).
 
 An agent reading the screen reads the panel's text, but not its image. A panel shows you the

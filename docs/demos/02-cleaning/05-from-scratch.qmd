@@ -17,24 +17,24 @@ four regions, with the day each one was closed.
 
 1. `sweet new region "target: Int64" "closed: Date" -n targets` makes a sheet named `targets`
    with three columns, each of its type, and ten empty rows.
-2. `Ctrl+V` pastes three rows copied from a spreadsheet. The paste form shows them first, and
+2. `Ctrl+V`{.key} pastes three rows copied from a spreadsheet. The paste form shows them first, and
    asks where they go: at the cursor, after the last row, or as a new sheet. At the cursor, they
    fill rows 1 to 3.
-3. `Shift` and `↓` select the seven empty rows left, and `x` deletes them.
-4. `+` adds a row, and `Enter` types into a cell: `South`, then `140` for its target. Its date is
+3. `Shift`{.key} and `↓`{.key} select the seven empty rows left, and `x`{.key} deletes them.
+4. `+`{.key} adds a row, and `Enter`{.key} types into a cell: `South`, then `140` for its target. Its date is
    left empty.
-5. `=` adds a column, from a name and the SQL to compute it:
+5. `=`{.key} adds a column, from a name and the SQL to compute it:
    `share = round(100.0 * target / sum(target) over (), 1)` is each region's share of the total,
    as a percentage.
-6. `R` renames `target` to `goal`.
-7. `Shift` and the arrows select the regions and their goals, and `y` copies the 8 cells as
+6. `R`{.key} renames `target` to `goal`.
+7. `Shift`{.key} and the arrows select the regions and their goals, and `y`{.key} copies the 8 cells as
    tab-separated text, ready to paste into a spreadsheet.
-8. `p` keeps the sheet as a pipeline, `targets.sweet.yaml`, with the rows in it. After `q`,
+8. `p`{.key} keeps the sheet as a pipeline, `targets.sweet.yaml`, with the rows in it. After `q`{.key},
    `sweet run targets.sweet.yaml` makes the same four rows again: its 7 steps, on the data it
    holds.
-9. `pbpaste` shows what `y` copied: a row per line, the columns separated by tabs.
+9. `pbpaste` shows what `y`{.key} copied: a row per line, the columns separated by tabs.
 
-Each edit is a step, as on a file, so `u` undoes them one at a time, and the pipeline is the
+Each edit is a step, as on a file, so `u`{.key} undoes them one at a time, and the pipeline is the
 sheet's whole history, from the empty rows on.
 
 ## Read more

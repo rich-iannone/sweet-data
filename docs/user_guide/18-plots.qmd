@@ -7,7 +7,7 @@ tags: [Viewer, Pipelines]
 
 # Plots
 
-`P` plots the column under the cursor, or the two selected columns: a histogram, a scatter
+`P`{.key} plots the column under the cursor, or the two selected columns: a histogram, a scatter
 plot, or a line chart. A sheet has one plot, or none. The plot panel shows it beside the grid,
 and draws it again when a step changes the data. The sheet's pipeline keeps the plot, so
 `sweet run` draws it again too. A plot looks the same wherever it's drawn: in braille in the
@@ -19,49 +19,49 @@ missing on 37 days.
 
 ## The plot menu
 
-`P` lists the plots for the column under the cursor, along the bottom of the screen:
+`P`{.key} lists the plots for the column under the cursor, along the bottom of the screen:
 
 ::: {.sw-keys}
 | Key | Does |
 |-----|------|
-| `h` | A histogram of the column |
-| `b` | A histogram of the column, in so many bins (from 1 to 100) |
-| `s` | A scatter plot of the column against another, chosen from a list |
-| `l` | A line chart of the column over another, chosen from a list |
-| `P` | Show or hide the plot panel |
-| `i` | The plot as an image or in braille (where the terminal shows images) |
-| `x` | Remove the plot |
+| `h`{.key} | A histogram of the column |
+| `b`{.key} | A histogram of the column, in so many bins (from 1 to 100) |
+| `s`{.key} | A scatter plot of the column against another, chosen from a list |
+| `l`{.key} | A line chart of the column over another, chosen from a list |
+| `P`{.key} | Show or hide the plot panel |
+| `i`{.key} | The plot as an image or in braille (where the terminal shows images) |
+| `x`{.key} | Remove the plot |
 :::
 
-The list for `s` has the sheet's other columns of numbers and dates. The list for `l` has the
+The list for `s`{.key} has the sheet's other columns of numbers and dates. The list for `l`{.key} has the
 date columns first, then **the rows**, for a line over the rows in order, and then the number
 columns.
 
-With two columns selected (`Shift` and an arrow), `s` plots the second against the first, and
-`l` plots the second over the first. If just one of the two is a date, the line is over the
-date, whichever comes first. A plot is of one column or two, so with three selected, `P` only
-says so, and offers `P` and `x`.
+With two columns selected (`Shift`{.key} and an arrow), `s`{.key} plots the second against the first, and
+`l`{.key} plots the second over the first. If just one of the two is a date, the line is over the
+date, whichever comes first. A plot is of one column or two, so with three selected, `P`{.key} only
+says so, and offers `P`{.key} and `x`{.key}.
 
-Making a plot, changing it, and removing it are each a change that `u` undoes, as a step is.
+Making a plot, changing it, and removing it are each a change that `u`{.key} undoes, as a step is.
 None of them changes the data, though, so the plot isn't in the steps panel.
 
 ### What can be plotted
 
-A plot is of numbers, dates, or datetimes. On a column of anything else, `P` says why it can't
+A plot is of numbers, dates, or datetimes. On a column of anything else, `P`{.key} says why it can't
 plot it, and what might help, as for a column of text called `station`:
 
 ```text
 A plot is of numbers or dates, and station is text (# counts its values, and C changes its type)
 ```
 
-A column of dates read from a CSV file is often text: `C` makes it dates. Then `P` can plot
+A column of dates read from a CSV file is often text: `C`{.key} makes it dates. Then `P`{.key} can plot
 it.
 
 ## The three kinds
 
 - **A histogram** counts the rows in bins of the same width. By default, it has as many bins
   as Sturges' rule gives (the log, base 2, of the number of values, plus one), and a column
-  of whole numbers or dates has a whole number of values to a bin. `b` asks how many bins
+  of whole numbers or dates has a whole number of values to a bin. `b`{.key} asks how many bins
   instead: the prompt starts with the plot's bins, if it's a histogram of that column already.
 - **A scatter plot** has a point for each row, at its two values.
 - **A line chart** joins the values of one column, in the order of the other. Where rows
@@ -98,11 +98,11 @@ May 1973       Jun         Jul         Aug         Sep
 
 ## The plot panel
 
-The plot panel opens beside the grid when you make a plot, and `P` then `P` hides it or shows
+The plot panel opens beside the grid when you make a plot, and `P`{.key} then `P`{.key} hides it or shows
 it again. Its title says what it shows: **Plot**, or **No plot yet**, for a sheet without one.
 The panel follows the sheet: each step that changes the data draws the plot again, and on
 another sheet, it shows that sheet's plot. In a window too narrow for it beside the grid, it
-opens over the grid, and `Esc` closes it.
+opens over the grid, and `Esc`{.key} closes it.
 
 The plot is drawn in braille, to fit the panel: each character is two dots wide and four tall,
 on axes drawn with lines. This is a histogram of `Ozone`:
@@ -129,13 +129,13 @@ rows
 ```
 
 A plot that can't be drawn says why in its place, as when a step drops a column it's of:
-`There's no column Ozone to plot`. Put the column back (`u` undoes the step), or plot another.
+`There's no column Ozone to plot`. Put the column back (`u`{.key} undoes the step), or plot another.
 
 ### As an image
 
 In a terminal that shows images, the plot panel shows the plot as a PNG of it: its SVG, drawn
 in Chrome, on white, as it's saved. That's the same terminal, and the same `SWEET_IMAGES`, as
-for the table panel's image (see [Tables](27-tables.qmd#as-an-image)). `P` then `i` switches
+for the table panel's image (see [Tables](27-tables.qmd#as-an-image)). `P`{.key} then `i`{.key} switches
 the panel between the image and braille (as does **Plot as image or text** in the palette).
 
 The image takes a moment to draw, so the panel shows the plot in braille until it's ready.
@@ -143,13 +143,13 @@ Without Chrome or Chromium, the plot stays in braille, and the viewer says so on
 
 ## In the HTML view
 
-The HTML view (`B`) shows the sheet's plot beside the grid, under the steps and the table, as
+The HTML view (`B`{.key}) shows the sheet's plot beside the grid, under the steps and the table, as
 SVG, and draws it again as the data changes, as the panel does. A plot that can't be drawn
 says why there too. See [The HTML view](15-html-view.qmd).
 
 ## Pipelines
 
-`p` saves the plot with the sheet's pipeline, under `plot:`, and the toast says so:
+`p`{.key} saves the plot with the sheet's pipeline, under `plot:`, and the toast says so:
 `Saved 0 steps and the plot to airquality.sweet.yaml`. The plot is the kind and the columns,
 not what it drew, so it's drawn again from the data each time:
 
@@ -170,7 +170,7 @@ A histogram has just an `x`, and its `bins` if you set them. A line chart over t
 just a `y`. A file with a plot is version 4, and a Sweet older than this one won't run it. A
 sheet derived from another (a frequency sheet, say) doesn't take its plot, since its columns
 are others; a branch of the sheet does. Until you save it, a plot you made is among the
-changes that `q` asks about.
+changes that `q`{.key} asks about.
 
 `sweet run` replays the pipeline, and then draws its plot in braille, to fit the terminal:
 

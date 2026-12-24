@@ -17,14 +17,14 @@ the same as for 400 rows, and each answer comes back in a second or two.
 
 1. `sweet trips.parquet` opens the ten million trips at once, with `lazy` in the top bar: each
    trip's pickup time, borough, passengers, distance, fare, tip, and how it was paid.
-2. `S` on the fares sorts them, largest first, over all ten million: the largest is 177.80.
-3. `#` on the boroughs counts them, as a sheet of its own: Manhattan has 5,499,098 trips, and
-   4% of them have no borough. `f` on Brooklyn filters the trips to its 1,800,536, and keeps the
+2. `S`{.key} on the fares sorts them, largest first, over all ten million: the largest is 177.80.
+3. `#`{.key} on the boroughs counts them, as a sheet of its own: Manhattan has 5,499,098 trips, and
+   4% of them have no borough. `f`{.key} on Brooklyn filters the trips to its 1,800,536, and keeps the
    sort.
-4. `i` opens the inspector on the fares that are left: the smallest and largest, the mean and
+4. `i`{.key} opens the inspector on the fares that are left: the smallest and largest, the mean and
    the quartiles, and how they're spread. The number of distinct fares, over so many rows, is an
    estimate (`~2,979`).
-5. `G` goes to the last row, 1,800,536, and `Ctrl+G` to any row: row 900,000, halfway down the
+5. `G`{.key} goes to the last row, 1,800,536, and `Ctrl+G`{.key} to any row: row 900,000, halfway down the
    sorted fares, has the median, 8.12.
 
 Nothing here read the trips into memory: the filter is a step, which adds to a query plan

@@ -192,23 +192,23 @@ Plugins add more, as packages of their own: see [Tables, rules, and plugins](#ta
 sweet trips.parquet
 ```
 
-That's it: you're in. These are the keys to know, and `Ctrl+P` finds every command by name.
+That's it: you're in. These are the keys to know, and <kbd>Ctrl</kbd>+<kbd>P</kbd> finds every command by name.
 
 | Key | Does |
 |-----|------|
-| `←` `↓` `↑` `→` | Move around (or `h` `j` `k` `l`); `Shift` with an arrow selects |
-| `i` / `o` | The column inspector (statistics over every row) / an overview of every column |
-| `s` / `S` | Sort ascending / descending |
-| `f` / `!` | Keep / drop the rows with the value under the cursor |
-| `/` | Find (and replace) |
-| `Enter` | Edit the cell |
-| `n` | Write a step in SQL or Polars, previewed first |
-| `:` | Write steps as lines, like `filter revenue > 0 \| sort -revenue` (or a row number to go to) |
-| `t` | The steps panel: every change, as code |
-| `u` / `U` | Undo / redo |
-| `w` / `p` | Save the data / save the steps as a pipeline |
-| `Ctrl+G` | Go to a row by its number |
-| `q` | Quit (asking first if there are changes you haven't saved) |
+| <kbd>←</kbd> <kbd>↓</kbd> <kbd>↑</kbd> <kbd>→</kbd> | Move around (or <kbd>h</kbd> <kbd>j</kbd> <kbd>k</kbd> <kbd>l</kbd>); <kbd>Shift</kbd> with an arrow selects |
+| <kbd>i</kbd> / <kbd>o</kbd> | The column inspector (statistics over every row) / an overview of every column |
+| <kbd>s</kbd> / <kbd>S</kbd> | Sort ascending / descending |
+| <kbd>f</kbd> / <kbd>!</kbd> | Keep / drop the rows with the value under the cursor |
+| <kbd>/</kbd> | Find (and replace) |
+| <kbd>Enter</kbd> | Edit the cell |
+| <kbd>n</kbd> | Write a step in SQL or Polars, previewed first |
+| <kbd>:</kbd> | Write steps as lines, like `filter revenue > 0 \| sort -revenue` (or a row number to go to) |
+| <kbd>t</kbd> | The steps panel: every change, as code |
+| <kbd>u</kbd> / <kbd>U</kbd> | Undo / redo |
+| <kbd>w</kbd> / <kbd>p</kbd> | Save the data / save the steps as a pipeline |
+| <kbd>Ctrl</kbd>+<kbd>G</kbd> | Go to a row by its number |
+| <kbd>q</kbd> | Quit (asking first if there are changes you haven't saved) |
 
 ## Open anything, fast
 
@@ -227,7 +227,7 @@ cat data.csv | sweet
 
 Sweet reads Parquet, CSV, TSV, JSON, NDJSON, Arrow (Feather), Avro, and Excel. Large, remote, and multi-file data is scanned lazily with [Polars](https://pola.rs), so Sweet reads what the screen needs rather than the whole thing, and the statistics over every row fill in behind you. The ten million trips above are on screen half a second after the command (on an M3 Pro laptop), and sorted by a column, any row of them, even the five-millionth, is a tenth of a second away. Raced against VisiData, tabiew, and csvlens on the same ten million rows, Sweet got to the last row and sorted soonest, from Parquet and from CSV alike: the last row of the Parquet file in 0.4 s and the sort in 70 ms, where tabiew took 0.7 s and 0.5 s, and VisiData 2.5 s and 37 s. csvlens showed a CSV's first rows a tenth of a second sooner, in a sixth of the memory. The [benchmarks](https://github.com/rich-iannone/sweet-data/blob/main/benchmarks/README.md) have every number and how they were measured.
 
-Databases open the same way. A DuckDB or SQLite file, or a Postgres or MySQL server, opens with a sheet for each of its tables and views, and big databases (and servers) are scanned lazily, like big files. Sweet only ever reads a database: files open read-only and servers attach read-only. **Open database…** in the palette (`Ctrl+P`) connects from inside Sweet, and **Query database…** runs a SELECT in the sheet's database, in its own SQL and over all its tables, and opens the rows as a new sheet.
+Databases open the same way. A DuckDB or SQLite file, or a Postgres or MySQL server, opens with a sheet for each of its tables and views, and big databases (and servers) are scanned lazily, like big files. Sweet only ever reads a database: files open read-only and servers attach read-only. **Open database…** in the palette (<kbd>Ctrl</kbd>+<kbd>P</kbd>) connects from inside Sweet, and **Query database…** runs a SELECT in the sheet's database, in its own SQL and over all its tables, and opens the rows as a new sheet.
 
 ## Edit in steps you can see
 
@@ -238,13 +238,13 @@ Databases open the same way. A DuckDB or SQLite file, or a Postgres or MySQL ser
   </picture>
 </p>
 
-Each edit is one key. `Enter` edits a cell, `+` and `O` insert a row below or above, `x` deletes rows, `=` adds a column (a name, or `name = SQL`), `R` renames one, `<` and `>` move columns, and `d` drops them. `C` changes a column's type (reading text like "$1,234.50" as the number in it, if you like), `F` fills its nulls (with a value, or down or up), and `D` removes duplicate rows. Those three show you exactly what they'd change before you press `a` to accept: changed cells are marked and removed rows are struck through. So does `n`, where you write a step of your own in SQL or Polars.
+Each edit is one key. <kbd>Enter</kbd> edits a cell, <kbd>+</kbd> and <kbd>O</kbd> insert a row below or above, <kbd>x</kbd> deletes rows, <kbd>=</kbd> adds a column (a name, or `name = SQL`), <kbd>R</kbd> renames one, <kbd>&lt;</kbd> and <kbd>&gt;</kbd> move columns, and <kbd>d</kbd> drops them. <kbd>C</kbd> changes a column's type (reading text like "$1,234.50" as the number in it, if you like), <kbd>F</kbd> fills its nulls (with a value, or down or up), and <kbd>D</kbd> removes duplicate rows. Those three show you exactly what they'd change before you press <kbd>a</kbd> to accept: changed cells are marked and removed rows are struck through. So does <kbd>n</kbd>, where you write a step of your own in SQL or Polars.
 
-Or press `:` and write steps as lines, the way you'd say them: `filter region = 'West' | sort -revenue`, `cast joined: Date`, or `aggregate by region: total = sum(revenue)`. As you type, the line below shows how the step is written and the column names that fit, and `Tab` finishes the word. `Enter` applies the steps (`u` undoes them), and `↑` brings back earlier lines.
+Or press <kbd>:</kbd> and write steps as lines, the way you'd say them: `filter region = 'West' | sort -revenue`, `cast joined: Date`, or `aggregate by region: total = sum(revenue)`. As you type, the line below shows how the step is written and the column names that fit, and <kbd>Tab</kbd> finishes the word. <kbd>Enter</kbd> applies the steps (<kbd>u</kbd> undoes them), and <kbd>↑</kbd> brings back earlier lines.
 
-Every change lands in the steps panel (`t`). View the data as of any step, switch a step off, edit it, reorder it, remove it, or branch a new sheet from that point, and press `L` to read the steps as SQL instead of Polars.
+Every change lands in the steps panel (<kbd>t</kbd>). View the data as of any step, switch a step off, edit it, reorder it, remove it, or branch a new sheet from that point, and press <kbd>L</kbd> to read the steps as SQL instead of Polars.
 
-Working with cells is quick too. Select a block with `Shift` and the arrows: `Enter` sets every cell in it, `Del` clears them, and `y` copies them as tab-separated text that spreadsheets paste as cells. Paste (`Cmd+V` or `Ctrl+V`) puts a value into the selected cells, or a table copied from a spreadsheet or a web page into the cells at the cursor, as new rows matched by column name, or as a new sheet. `/` finds text, whole cells, or a regular expression, and replacing shows you the change first. And `Ctrl+N` starts an empty sheet to type into: a column's first value sets its type.
+Working with cells is quick too. Select a block with <kbd>Shift</kbd> and the arrows: <kbd>Enter</kbd> sets every cell in it, <kbd>Del</kbd> clears them, and <kbd>y</kbd> copies them as tab-separated text that spreadsheets paste as cells. Paste (<kbd>Cmd</kbd>+<kbd>V</kbd> or <kbd>Ctrl</kbd>+<kbd>V</kbd>) puts a value into the selected cells, or a table copied from a spreadsheet or a web page into the cells at the cursor, as new rows matched by column name, or as a new sheet. <kbd>/</kbd> finds text, whole cells, or a regular expression, and replacing shows you the change first. And <kbd>Ctrl</kbd>+<kbd>N</kbd> starts an empty sheet to type into: a column's first value sets its type.
 
 `sweet new` starts one from the command line, with the columns you name (and their types), with rows, or from CSV text, and `-o` writes it to a file instead:
 
@@ -263,7 +263,7 @@ pbpaste | sweet new --csv -                        # or CSV text (the first line
   </picture>
 </p>
 
-Open your data in one pane and your agent in another. `sweet mcp` attaches the agent to the viewer you have open, so you see the rows and cells it points at, each with its note. Its changes arrive as proposals, and a toast lists them as they come. Press `a` to accept the oldest one or `r` to reject it, or `t` to open the steps panel and preview each one (`Enter`) first. Proposals stack: each is shown on top of the ones before it, so an agent can propose reading a text column as numbers and then a column computed from it. If you reject one, any proposal after it that depended on it is dropped, and the agent is told why.
+Open your data in one pane and your agent in another. `sweet mcp` attaches the agent to the viewer you have open, so you see the rows and cells it points at, each with its note. Its changes arrive as proposals, and a toast lists them as they come. Press <kbd>a</kbd> to accept the oldest one or <kbd>r</kbd> to reject it, or <kbd>t</kbd> to open the steps panel and preview each one (<kbd>Enter</kbd>) first. Proposals stack: each is shown on top of the ones before it, so an agent can propose reading a text column as numbers and then a column computed from it. If you reject one, any proposal after it that depended on it is dropped, and the agent is told why.
 
 ```bash
 sweet fares.parquet   # pane 1: you
@@ -282,13 +282,13 @@ claude plugin install sweet@sweet-data
 
 Configs for Claude Desktop, Cursor, and VS Code are in [integrations/](https://github.com/rich-iannone/sweet-data/blob/main/integrations/README.md). You stay in charge the whole time:
 
-- `M` cycles the agent's mode: read-only, propose (the viewer's default), or auto. `Ctrl+X` stops it.
-- `m` masks the column under the cursor: agents see `•••` and you see the data. `sweet --mask-pii` masks everything that looks like personal data. Agents can tighten masks but never loosen them, and masks follow renamed and derived columns.
-- `H` clears the agent's highlights.
+- <kbd>M</kbd> cycles the agent's mode: read-only, propose (the viewer's default), or auto. <kbd>Ctrl</kbd>+<kbd>X</kbd> stops it.
+- <kbd>m</kbd> masks the column under the cursor: agents see `•••` and you see the data. `sweet --mask-pii` masks everything that looks like personal data. Agents can tighten masks but never loosen them, and masks follow renamed and derived columns.
+- <kbd>H</kbd> clears the agent's highlights.
 
-Agents get about two dozen tools (`status`, `view`, `profile`, `query`, `table`, `create_sheet`, `propose_step`, `wait`, `diff`, `highlight`, `screen`, `command`, and more), small enough to leave room in the context for your actual question. An agent writes its steps as the same lines you'd write at `:` (`filter fare >= 0`), so each proposal reads the way it's shown in the steps panel. `create_sheet` makes a small table (from rows, CSV text, or column names and types) as a new sheet in your view, and shows the agent all of it.
+Agents get about two dozen tools (`status`, `view`, `profile`, `query`, `table`, `create_sheet`, `propose_step`, `wait`, `diff`, `highlight`, `screen`, `command`, and more), small enough to leave room in the context for your actual question. An agent writes its steps as the same lines you'd write at <kbd>:</kbd> (`filter fare >= 0`), so each proposal reads the way it's shown in the steps panel. `create_sheet` makes a small table (from rows, CSV text, or column names and types) as a new sheet in your view, and shows the agent all of it.
 
-An agent can demonstrate, too. While a demo is on, each step it proposes shows as its diff in the grid under a one-line caption saying what it did ("dedupe on email keep last: removes 14 of 2,310 rows"), with the agent's note on why, and `Space` accepts it and lets the agent go on. Saved as a pipeline, a demonstration keeps its notes, and `sweet demo` plays it back at your own pace, with or without an agent:
+An agent can demonstrate, too. While a demo is on, each step it proposes shows as its diff in the grid under a one-line caption saying what it did ("dedupe on email keep last: removes 14 of 2,310 rows"), with the agent's note on why, and <kbd>Space</kbd> accepts it and lets the agent go on. Saved as a pipeline, a demonstration keeps its notes, and `sweet demo` plays it back at your own pace, with or without an agent:
 
 ```bash
 sweet demo tidy.sweet.yaml           # Space shows each step's diff, Backspace goes back, Esc leaves
@@ -307,11 +307,11 @@ tail -f app.log | sweet --follow             # NDJSON, CSV, or plain lines
 sweet wss://feed.example.com/ticks           # needs sweet-data[stream]
 ```
 
-`Space` freezes the view (a counter shows how many rows have arrived since) and catches up again. `A` adds an alert, a SQL condition every new row should meet, and the rows that break it flash. Agents can add drift alerts (a null rate or a mean against a baseline) and `watch` a feed for them. [`examples/sensor_feed.py`](https://github.com/rich-iannone/sweet-data/blob/main/examples/sensor_feed.py) writes a demo feed whose readings start drifting partway through.
+<kbd>Space</kbd> freezes the view (a counter shows how many rows have arrived since) and catches up again. <kbd>A</kbd> adds an alert, a SQL condition every new row should meet, and the rows that break it flash. Agents can add drift alerts (a null rate or a mean against a baseline) and `watch` a feed for them. [`examples/sensor_feed.py`](https://github.com/rich-iannone/sweet-data/blob/main/examples/sensor_feed.py) writes a demo feed whose readings start drifting partway through.
 
 ## Pipelines and the command line
 
-Press `p` and the steps become a `.sweet.yaml` file, each one the line you'd write at `:`. Here are the three from the spreadsheet above (the file also records the source's schema and an id for each step):
+Press <kbd>p</kbd> and the steps become a `.sweet.yaml` file, each one the line you'd write at <kbd>:</kbd>. Here are the three from the spreadsheet above (the file also records the source's schema and an id for each step):
 
 ```yaml
 version: 2
@@ -327,7 +327,7 @@ steps:
 
 A step with no line of its own (editing a cell, say) is kept as its kind and parameters, like `kind: filter` and `params: {sql: revenue > 0}`, and Sweet reads both. A step can also have a `note:`, a line on why it's there, which `sweet demo` shows under the step's caption.
 
-A sheet made in Sweet (with `sweet new`, `Ctrl+N`, a pasted table, or an agent's `create_sheet`) has no file behind it, so its pipeline keeps its rows as the source, as CSV text. Saving it with `p` keeps the whole sheet, and `sweet run` replays it on its own.
+A sheet made in Sweet (with `sweet new`, <kbd>Ctrl</kbd>+<kbd>N</kbd>, a pasted table, or an agent's `create_sheet`) has no file behind it, so its pipeline keeps its rows as the source, as CSV text. Saving it with <kbd>p</kbd> keeps the whole sheet, and `sweet run` replays it on its own.
 
 Run it again on new data, turn it into code for production, or check what it changed, with no TUI at all:
 
@@ -338,7 +338,7 @@ sweet diff before.parquet after.parquet --key id                        # what c
 sweet run clean.sweet.yaml --follow -i events.ndjson -o clean.ndjson    # on a live stream
 ```
 
-Or skip the pipeline file and write the steps in the command, as you would at `:`. `sweet do` prints the first rows of the result, `-o` writes all of them to a file, and `--save` keeps the steps as a pipeline:
+Or skip the pipeline file and write the steps in the command, as you would at <kbd>:</kbd>. `sweet do` prints the first rows of the result, `-o` writes all of them to a file, and `--save` keeps the steps as a pipeline:
 
 ```bash
 sweet do sales.csv "filter revenue > 0" "sort -revenue"                  # the first rows
@@ -374,7 +374,7 @@ Steps get the data into shape, and table steps then make it a presentation table
 sweet do sales.csv "aggregate by region: revenue = sum(revenue)" "title 'Revenue by region'" "format revenue currency USD" -o revenue.docx
 ```
 
-`sweet sales.csv --rules checks.yaml` checks each sheet against data quality rules as you work (`V` shows them), and each preview says what its change would do to them: which rule it fixes, and which it breaks, before you accept it. `B` opens the sheet in your browser, as a page that follows the viewer: the grid, the steps and proposals, the rules, the table, and the plot.
+`sweet sales.csv --rules checks.yaml` checks each sheet against data quality rules as you work (<kbd>V</kbd> shows them), and each preview says what its change would do to them: which rule it fixes, and which it breaks, before you accept it. <kbd>B</kbd> opens the sheet in your browser, as a page that follows the viewer: the grid, the steps and proposals, the rules, the table, and the plot.
 
 A plugin is a package that adds steps, file formats, sources, panels, or commands, and Sweet finds it once it's installed. Four come from the same place as Sweet: `sweet-greenwood` (survival models), `sweet-whittaker` (GAMs), `sweet-edgecase` (graphs), and `sweet-glassdelta` (meta-analyses), each with its results as sheets and a panel that draws them. `sweet-labs` has Sweet's experimental commands (`sweet scan`, `sweet synthesize`, `sweet nl`, and the rest). `sweet plugins list` shows what's installed, and the [docs](https://rich-iannone.github.io/sweet-data/user-guide/plugins.html) show how to write one.
 
@@ -416,21 +416,21 @@ print(ws.pipeline().to_sql())         # One DuckDB query, step by step
 | **Databases** | DuckDB and SQLite files, and Postgres and MySQL servers, read-only: each table and view a sheet, and SELECTs in the database's own SQL |
 | **Big data** | Lazy scans with Polars, so huge and remote data opens at once; statistics over every row fill in the background |
 | **Column headers** | Each column's type, share of nulls, and a sparkline of its values |
-| **Inspector and overview** | `i` for one column's distribution and statistics, `o` for every column at once |
-| **Frequency and pivot sheets** | `#` for a sheet of a column's values and their counts, `W` to build a pivot sheet; `f` on either filters the sheet it came from |
-| **SQL over the sheets** | `Q` for a DuckDB query over all the open sheets, with completion of the sheets, their columns, and SQL's keywords: a step of the sheet, or a join of sheets as a new one that replays |
-| **Plots** | `P` for a histogram, a scatter plot, or a line chart: in braille, as an image in terminals that show them, and as SVG in the HTML view; kept in the pipeline, for `sweet run -o plot.png` |
+| **Inspector and overview** | <kbd>i</kbd> for one column's distribution and statistics, <kbd>o</kbd> for every column at once |
+| **Frequency and pivot sheets** | <kbd>#</kbd> for a sheet of a column's values and their counts, <kbd>W</kbd> to build a pivot sheet; <kbd>f</kbd> on either filters the sheet it came from |
+| **SQL over the sheets** | <kbd>Q</kbd> for a DuckDB query over all the open sheets, with completion of the sheets, their columns, and SQL's keywords: a step of the sheet, or a join of sheets as a new one that replays |
+| **Plots** | <kbd>P</kbd> for a histogram, a scatter plot, or a line chart: in braille, as an image in terminals that show them, and as SVG in the HTML view; kept in the pipeline, for `sweet run -o plot.png` |
 | **Editing** | Cells, blocks of cells, rows, and columns, each a step you can undo; new sheets from scratch (`sweet new`) |
 | **Previews** | Casts, fills, dedupes, replacements, and SQL or Polars steps show what they'd change first |
 | **Find and replace** | Text, whole cells, or a regular expression, in the sheet or the selected columns |
 | **Clipboard** | Copy cells as tab-separated text; paste values, or tables from a spreadsheet or a web page |
 | **Steps** | Undo and redo, switch off, reorder, edit, view the data as of any step, or branch a new sheet |
-| **Command line** | `:` to write steps as lines (`filter revenue > 0 \| sort -revenue`), with completion; the same lines in pipelines, `sweet do`, agents' proposals, and Python |
+| **Command line** | <kbd>:</kbd> to write steps as lines (`filter revenue > 0 \| sort -revenue`), with completion; the same lines in pipelines, `sweet do`, agents' proposals, and Python |
 | **Reshaping** | Aggregate, pivot and unpivot, split and combine columns, bin, slice, sample, and stack files, as steps |
 | **Code** | Any pipeline as a Polars script, DuckDB SQL, a dbt model, or a marimo notebook |
 | **Tables** | Presentation tables made with Great Tables, saved as Word, RTF, HTML, PNG, PDF, Typst, or LaTeX; clinical tables with `tabulate` |
 | **Rules** | Data quality checks in the viewer and in `sweet validate`; previews say what each change does to them |
-| **HTML view** | `B` for the sheet in your browser, following the viewer |
+| **HTML view** | <kbd>B</kbd> for the sheet in your browser, following the viewer |
 | **Live data** | Follow files, stdin, and WebSockets; freeze and catch up; alerts on new rows, and drift alerts |
 | **Agents** | An MCP server that attaches to your viewer, in read-only, propose, or auto mode |
 | **Privacy** | Mask columns from agents by hand, or everything that looks like personal data |

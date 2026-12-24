@@ -3,7 +3,7 @@
 A capture is plain data (it crosses a process boundary for "before" captures):
 
     {"id", "size", "fg", "bg", "shots": [{"time", "size", "lines", "images"?}], "steps": [...],
-     "duration", "images"?, "browsers"?}
+     "keys": [{"time", "label"}], "duration", "images"?, "browsers"?}
 
 Each shot's `lines` are rows in Termshow's version 2 form, `[bg_spans, text_spans]`, with
 `bg_spans` as `[col, len, color]` and `text_spans` as `[col, text, color, classes?]`. Its
@@ -11,6 +11,8 @@ Each shot's `lines` are rows in Termshow's version 2 form, `[bg_spans, text_span
 "shown"}`: an index into the capture's `images` (base64 PNGs), where it is, and the
 regions of it that aren't covered (by a toast, say). A step with a `browser` still has its
 index in the capture's `browsers` (base64 PNGs of the HTML view's page, from headless Chrome).
+Its `keys` are the keys the steps press, at their times, for the player's keycast: each key of
+a `press`, a `type` of one character, and Cmd+V for a `paste`.
 """
 
 from __future__ import annotations
@@ -36,6 +38,8 @@ from rich.style import Style
 from rich.terminal_theme import DEFAULT_TERMINAL_THEME
 from textual import events
 
+from ..keys import written
+
 #: Recording time between keys of one step, per typed character, and on a captioned step
 KEY_GAP = 0.45
 TYPE_GAP = 0.07
@@ -55,25 +59,10 @@ FONT_RANGES = [
     (0x2714, 0x2714), (0x2716, 0x2716), (0x2718, 0x2718), (0x26A0, 0x26A0),
 ]  # fmt: skip
 
-#: Key names as shown in captions
-KEY_LABELS = {
-    "right": "→", "left": "←", "up": "↑", "down": "↓", "escape": "Esc", "enter": "Enter",
-    "tab": "Tab", "space": "Space", "backspace": "⌫", "pageup": "PgUp", "pagedown": "PgDn",
-    "home": "Home", "end": "End", "plus": "+", "minus": "-", "equals_sign": "=",
-    "less_than_sign": "<", "greater_than_sign": ">", "exclamation_mark": "!", "slash": "/",
-    "delete": "Del", "left_square_bracket": "[", "right_square_bracket": "]",
-    "number_sign": "#",
-}  # fmt: skip
-
 
 def in_font(ch: str) -> bool:
     code = ord(ch[0])
     return any(lo <= code <= hi for lo, hi in FONT_RANGES)
-
-
-def key_label(key: str) -> str:
-    parts = key.split("+")
-    return "+".join(KEY_LABELS.get(p, p.capitalize() if len(p) > 1 else p) for p in parts)
 
 
 # -----------------------------------------------------------------------------
@@ -521,6 +510,7 @@ async def _record(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
     browsers: list[str] = []
     shots: list[dict[str, Any]] = []
     steps: list[dict[str, Any]] = []
+    presses: list[dict[str, Any]] = []  # (The keycast's keys)
     t = 0.0
     previous = os.getcwd()
     os.chdir(workdir)  # The top bar shows paths relative to the working directory
@@ -574,9 +564,14 @@ async def _record(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                             took += time.perf_counter() - began
                             await pressed
                         await settle(pilot, 0.1)
-                        keys.append(key_label(key))
+                        keys.append(written(key))
+                        presses.append({"time": round(t, 3), "label": keys[-1]})
                         cells = shot()
                 if "type" in step:
+                    # (As Termshow's keycast has it: a key for one character, not for text)
+                    if len(step["type"]) == 1:
+                        label = written("space" if step["type"] == " " else step["type"])
+                        presses.append({"time": round(t, 3), "label": label})
                     for ch in step["type"]:
                         await pilot.press("space" if ch == " " else ch)
                         await pilot.pause()
@@ -589,6 +584,7 @@ async def _record(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                     app.post_message(events.Paste(step["paste"]))
                     await settle(pilot)
                     keys.append("Cmd+V")
+                    presses.append({"time": round(t, 3), "label": "Cmd+V"})
                     cells = shot()
                 if "click" in step:
                     await pilot.click(step["click"])
@@ -631,7 +627,7 @@ async def _record(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                         "shown": round(t, 3),
                         "hold": hold,
                         "shot": len(shots) - 1,
-                        "keys": " ".join(keys) or None,
+                        "keys": keys,
                         "calls": calls,
                         "caption": caption,
                         "still": step.get("still", caption is not None),
@@ -652,6 +648,7 @@ async def _record(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
         "duration": round(t, 3),
         "shots": shots,
         "steps": steps,
+        "keys": presses,
         **({"images": list(pngs)} if pngs else {}),
         **({"browsers": browsers} if browsers else {}),
     }

@@ -24,16 +24,16 @@ fix says what it does to them before you make it.
 3. `sweet signups.parquet --rules checks.yaml` opens the 32 sign-ups with the rules panel beside
    them, `2 of 4 fail`. As in the spreadsheet they came from, each team is named on its first
    sign-up only, and the rows under it are empty.
-4. `D` removes the rows that are duplicates on every column. The preview says what that does to
+4. `D`{.key} removes the rows that are duplicates on every column. The preview says what that does to
    the rules before it's made: it fixes the unique ids, from 2 rows to 0, and makes the team
-   rule better, from 27 rows to 25, since two of the duplicates had no team. `a` accepts it.
-5. `F` on the team column fills its nulls, here down, so that each takes the team above it. In
-   the preview, `all 4 hold`, and `a` accepts that too.
-6. `w` writes the 30 sign-ups as `signups-clean.parquet`, and `q` quits. `sweet validate` on the
+   rule better, from 27 rows to 25, since two of the duplicates had no team. `a`{.key} accepts it.
+5. `F`{.key} on the team column fills its nulls, here down, so that each takes the team above it. In
+   the preview, `all 4 hold`, and `a`{.key} accepts that too.
+6. `w`{.key} writes the 30 sign-ups as `signups-clean.parquet`, and `q`{.key} quits. `sweet validate` on the
    new file says `All 4 rules passed.`, and exits with 0.
 
 The same rules check the file in a job and the sheet in the viewer, so a fix made by eye is one
-the job will pass. Each fix is a step, too, so `p` would save the two of them as a pipeline that
+the job will pass. Each fix is a step, too, so `p`{.key} would save the two of them as a pipeline that
 cleans next month's sign-ups the same way.
 
 ## Read more

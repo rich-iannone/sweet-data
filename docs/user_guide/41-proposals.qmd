@@ -29,13 +29,13 @@ a accepts 1 · r rejects it · t review
 
 | Key | Does |
 |-----|------|
-| `a` | Accept the oldest proposal waiting on this sheet |
-| `r` | Reject it |
-| `t` | Open the steps panel on the first proposal, to preview each one before you decide |
+| `a`{.key} | Accept the oldest proposal waiting on this sheet |
+| `r`{.key} | Reject it |
+| `t`{.key} | Open the steps panel on the first proposal, to preview each one before you decide |
 
 Each agent has a toast of its own, which lists the first three of its proposals and says how
 many more there are. It's brought up to date as more come, and goes once you've decided on them
-all. With more than one sheet open, each proposal says which sheet it's on, and `a` and `r` decide
+all. With more than one sheet open, each proposal says which sheet it's on, and `a`{.key} and `r`{.key} decide
 the ones on the sheet you're looking at.
 
 ## Previewing them
@@ -54,9 +54,9 @@ Steps (0) · 2 proposed · polars
    ⏎ preview · r reject · a after 1
 ```
 
-`Enter` previews the proposal under the cursor, as a diff, just as a change of your own is
+`Enter`{.key} previews the proposal under the cursor, as a diff, just as a change of your own is
 previewed (see [Editing in steps](20-editing-in-steps.qmd)): the cells it changes are
-highlighted, the rows it adds are green, and the ones it removes are struck through, in red. `N`
+highlighted, the rows it adds are green, and the ones it removes are struck through, in red. `N`{.key}
 goes to the next row it changes. The header says which proposal it is, whose, and what it
 changes, in all:
 
@@ -71,12 +71,12 @@ cast fare: Float64 numbers in text: makes fare Float64
 The fares came in as text.
 ```
 
-`a` accepts it, and the next proposal's preview comes up, so you can go through them all with
-`a`. `r` rejects it, and `Esc` goes back to the data, leaving it to wait. In the steps panel, `a`
-and `r` decide the highlighted proposal without a preview.
+`a`{.key} accepts it, and the next proposal's preview comes up, so you can go through them all with
+`a`{.key}. `r`{.key} rejects it, and `Esc`{.key} goes back to the data, leaving it to wait. In the steps panel, `a`{.key}
+and `r`{.key} decide the highlighted proposal without a preview.
 
 A table step's proposal, numbered `◐ T1` and so on, changes the table rather than the data, so
-its preview is the table with it, in the table panel beside the grid. `a`, `r`, and `Esc` work
+its preview is the table with it, in the table panel beside the grid. `a`{.key}, `r`{.key}, and `Esc`{.key} work
 as they do for a diff. See [Tables](27-tables.qmd).
 
 ## One on top of another
@@ -128,7 +128,7 @@ proposals: only you can. See the [`propose_step`](../reference/mcp/propose_step.
 ## Rules
 
 When the sheet is checked against data quality rules (`sweet FILE --rules RULES.yaml`, or
-`Ctrl+P` › Load rules…: see [Checks and comparisons](33-checks.qmd#rules-in-the-viewer)), each
+`Ctrl+P`{.key} › Load rules…: see [Checks and comparisons](33-checks.qmd#rules-in-the-viewer)), each
 proposal says what it would do to them. Its toast has a line for it, under the step, in red if
 it breaks an error rule, or makes one fail on more rows:
 
@@ -140,8 +140,8 @@ a accept · r reject · t review
 ```
 
 and so does its line in the steps panel. Its preview says so in the top bar, and the rules panel
-(`V`) lists each rule it changes. Accepting one that breaks an error rule asks first, previewed
-or not, listing what it breaks; `Esc` leaves it waiting.
+(`V`{.key}) lists each rule it changes. Accepting one that breaks an error rule asks first, previewed
+or not, listing what it breaks; `Esc`{.key} leaves it waiting.
 
 In auto mode, an agent's step that breaks an error rule doesn't apply: it waits for you, as a
 proposal, as if the agent were in propose mode. Its other steps apply as they come, warning
@@ -158,7 +158,7 @@ An agent's tools can't load the rules, or change them: only you can.
 ## Once they're accepted
 
 An accepted proposal is a step like any of yours. It's in the steps panel with the agent's name
-beside it, `u` undoes it, and you can turn it off, move it, or edit it (see
+beside it, `u`{.key} undoes it, and you can turn it off, move it, or edit it (see
 [The steps panel](22-steps-panel.qmd)). A pipeline saved from the sheet keeps each step's note, and
 who made it:
 
@@ -177,9 +177,9 @@ steps:
 ## Without proposals
 
 In auto mode, the agent's steps apply as it makes them, with no proposal (but for one that
-breaks an error rule: see [Rules](#rules)), and in read-only mode it can't make any. `M` changes
-the mode, and `Ctrl+X` stops every agent (see [Agents in your view](40-agents-in-your-view.qmd)).
+breaks an error rule: see [Rules](#rules)), and in read-only mode it can't make any. `M`{.key} changes
+the mode, and `Ctrl+X`{.key} stops every agent (see [Agents in your view](40-agents-in-your-view.qmd)).
 Proposals already waiting when the mode changes stay, for you to decide.
 
-In a demonstration, each proposal is previewed as it comes, and `Space` accepts it: see
+In a demonstration, each proposal is previewed as it comes, and `Space`{.key} accepts it: see
 [Demonstrations](43-demonstrations.qmd).

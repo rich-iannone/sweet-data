@@ -1,0 +1,39 @@
+title: "Sweet docs · the keys below the screen"
+summary: >
+  A demo's player and stills now show the keys each step presses, below the screen, as the User
+  Guide's recordings do (Great Docs' keycast): each key of a `press`, a `type` of one character,
+  and Cmd+V for a `paste`, each a keycap that stays a moment and counts its repeats. Keys are
+  named as the guide names them (`tools/keys.py`), so Page Down is no longer PgDn. There's no
+  `base`: what changed is the recorder, which a base's capture uses too.
+data: data.py
+
+scenes:
+  - id: keys
+    title: Each key a step presses, below the screen
+    note: >
+      sales.csv, opened, paged through, gone to a row, and sorted, largest first. The player's
+      keycast and the strip below each still show the same keys; before, neither had them, and
+      the keys were only in the caption below.
+    size: [110, 28]
+    open: [sales.csv]
+    steps:
+      - press: pagedown
+        caption: >
+          A page down, with **Page Down** below the screen (the chapter label and the caption
+          below said `PgDn` before).
+      - press: down down down
+        caption: >
+          Three presses of ↓ are one keycap, counted, which stays a moment after the last.
+      - press: ctrl+g
+        still: false
+      - type: "120"
+        still: false
+      - press: enter
+        caption: >
+          `Ctrl+G`, then 120 and `Enter`, to go to row 120. The typed 120 has no keycap (only a
+          `type` of one character does), and by the time the row shows, `Ctrl+G` has gone.
+        highlight: ["#status"]
+      - type: S
+        caption: >
+          `S` sorts the column, largest first. A `type` of one character shows as its key, in
+          its case, as the guide writes it.

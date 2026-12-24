@@ -7,7 +7,7 @@ tags: [Viewer, Browser]
 
 # The HTML view
 
-`B` opens the sheet in your browser, as a page that follows the viewer. Move the cursor, sort,
+`B`{.key} opens the sheet in your browser, as a page that follows the viewer. Move the cursor, sort,
 switch sheets, or apply a step, and the page changes with it. Click a cell there, and the
 viewer's cursor goes to it. It's a second screen on the same session: a wider grid, the steps
 and the proposals beside it, the rules the data is checked against, the table your table
@@ -50,13 +50,13 @@ The page follows the viewer, not the other way round. Clicking a cell moves the 
 to it, clicking a header moves it to that column, and clicking a row's number moves it to that
 row. The page changes nothing else: edits, steps, and answers to proposals stay in the viewer.
 
-One page follows the viewer at a time. Press `B` again (or open the link in another tab) and the
+One page follows the viewer at a time. Press `B`{.key} again (or open the link in another tab) and the
 newer page takes over: the older one says it stopped following, with a button to follow there
 again. When the viewer closes, the page says so.
 
 ## Over SSH
 
-Over SSH, the browser is on your machine and the viewer is on the other one, so `B` doesn't
+Over SSH, the browser is on your machine and the viewer is on the other one, so `B`{.key} doesn't
 open a browser. It says the page's link instead, and how to forward its port. With
 `ssh -L`, forward the port when you connect:
 
@@ -70,7 +70,7 @@ forwarded; without it, Sweet picks a free one. If you reach the server through R
 `rex forward open` with the link forwards a port to it and opens the page, in one go (the
 page works at any port on your machine).
 
-Linux without a display (no `DISPLAY` or `WAYLAND_DISPLAY`) is the same: `B` says the link.
+Linux without a display (no `DISPLAY` or `WAYLAND_DISPLAY`) is the same: `B`{.key} says the link.
 
 ## Safe by default
 

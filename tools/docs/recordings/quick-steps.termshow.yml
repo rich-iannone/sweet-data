@@ -1,0 +1,39 @@
+# The quick start's steps panel, with the steps from quick-change: one turned off and on, the
+# code as SQL, the data as it was after the filter, and back to now
+title: Sweet Data's steps panel turns a step off, shows SQL, and goes back to an earlier step
+files: [trips.parquet]
+record:
+  cols: 104
+steps:
+  - hide
+  - type: sweet trips.parquet
+  - enter
+  - wait_for: "10,000,000 rows"
+    screen: true
+  - type: ":"
+  - sleep: 0.5
+  - type: "filter fare > 50 and tip = 0 | sort -fare"
+    delay: 0.01
+  - enter
+  - sleep: 2
+  - show
+  - marker: "`t`{.key} · the steps, each with its code"
+  - sleep: 0.8
+  - type: t
+  - sleep: 2.8
+  - marker: "`Space`{.key} · a step off, and on again"
+  - key: up
+  - sleep: 0.6
+  - type: " "
+  - sleep: 2.8
+  - type: " "
+  - sleep: 1.6
+  - marker: "`L`{.key} · the code as SQL"
+  - type: L
+  - sleep: 3
+  - marker: "`Enter`{.key} · the data as it was then"
+  - enter
+  - sleep: 3
+  - marker: "`Esc`{.key} · back to the data as it is now"
+  - key: escape
+  - sleep: 3

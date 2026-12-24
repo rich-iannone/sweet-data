@@ -35,7 +35,7 @@ sweet plugins list
 | `sweet-edgecase` | Readers of GraphML, GEXF, GML and DOT files, and EdgeCase's datasets (`edgecase://karate_club`): a graph's nodes and edges as linked sheets | **Graph**: the graph, the cursor's node or edge picked out |
 | `sweet-glassdelta` | The step `meta`: a meta-analysis of the sheet's studies, its results as a sheet | **Meta-analysis**: the studies and their pooled effect, as a forest plot |
 
-A plugin's panel is beside the grid: press `I` to show it (with more than one installed, `I`
+A plugin's panel is beside the grid: press `I`{.key} to show it (with more than one installed, `I`{.key}
 lists them). Their drawings are PNGs made with vl-convert, so they need no browser, in a
 terminal that shows images; elsewhere a panel shows its text. A pipeline that uses one of them
 names its package under `requires:`, and its script calls the library, as Sweet does.
@@ -46,7 +46,7 @@ A fifth, `sweet-labs`, has Sweet's experimental features: see
 ## Survival models: sweet-greenwood
 
 [Greenwood](https://github.com/rich-iannone/greenwood) fits survival models. Its steps fit one
-to the sheet's data, and the result is a table of its own: on the viewer's command line (`:`), a
+to the sheet's data, and the result is a table of its own: on the viewer's command line (`:`{.key}), a
 `km` or `cox` line makes a new sheet of the results (`lung_km`, say), and leaves the data as it
 was.
 

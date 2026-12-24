@@ -15,20 +15,20 @@ data in its pipeline, so it saves and replays like any other.
 
 ## An empty sheet
 
-`Ctrl+N` starts a sheet called `untitled`, with five empty text columns (`column_1` to
+`Ctrl+N`{.key} starts a sheet called `untitled`, with five empty text columns (`column_1` to
 `column_5`) and ten empty rows, ready to type into:
 
 | Key | Does |
 |-----|------|
-| `Enter` | Type into the cell |
-| `+` / `O` | Add a row below / above |
-| `=` | Add a column |
-| `R` | Rename the column |
-| `d` / `x` | Drop the column / delete the row |
+| `Enter`{.key} | Type into the cell |
+| `+`{.key} / `O`{.key} | Add a row below / above |
+| `=`{.key} | Add a column |
+| `R`{.key} | Rename the column |
+| `d`{.key} / `x`{.key} | Drop the column / delete the row |
 
 A column takes its type from the first value you type into it: `120` makes it a column of whole
 numbers, `2026-12-16` one of dates, and `true` one of true and false. `sweet` with no file opens
-on a screen that offers `Ctrl+N` too.
+on a screen that offers `Ctrl+N`{.key} too.
 
 ## In the shell
 
@@ -67,25 +67,25 @@ See the [`sweet new` reference](../reference/cli/new.qmd) for every option.
 
 ## From other sheets and places
 
-- **A pasted table.** `Ctrl+V` with a table on the clipboard (from a spreadsheet or a web page) can
+- **A pasted table.** `Ctrl+V`{.key} with a table on the clipboard (from a spreadsheet or a web page) can
   open it as a sheet of its own, called `pasted`. See
   [Cells and the clipboard](23-cells-and-clipboard.qmd).
-- **A branch.** `b` in the steps panel makes a sheet from the data as it was after a step. See
+- **A branch.** `b`{.key} in the steps panel makes a sheet from the data as it was after a step. See
   [The steps panel](22-steps-panel.qmd).
 - **A query.** **Query database…** in the command palette runs SQL in the database a sheet came
   from, and opens the rows as a new sheet. See [Databases](11-databases.qmd).
-- **SQL over the sheets.** `Q` runs a DuckDB query over the open sheets. One that joins two
+- **SQL over the sheets.** `Q`{.key} runs a DuckDB query over the open sheets. One that joins two
   sheets, say, opens its rows as a new sheet, whose pipeline replays the query. See
   [SQL over the sheets](17-sql-over-the-sheets.qmd).
-- **Another file.** `Ctrl+O` opens a file as another sheet.
+- **Another file.** `Ctrl+O`{.key} opens a file as another sheet.
 - **An agent.** An agent working with you can make a sheet of its own results. See
   [Agents in your view](40-agents-in-your-view.qmd).
 
-`]` and `[` go from sheet to sheet, and the tabs above the grid show which you're on.
+`]`{.key} and `[`{.key} go from sheet to sheet, and the tabs above the grid show which you're on.
 
 ## Keeping it
 
-`p` saves a sheet you've made as a pipeline (`targets.sweet.yaml`, for the sheet `targets`), with
+`p`{.key} saves a sheet you've made as a pipeline (`targets.sweet.yaml`, for the sheet `targets`), with
 its data in it, as CSV, and its steps after:
 
 ```yaml
@@ -110,6 +110,6 @@ steps:
 sweet run targets.sweet.yaml --show 5
 ```
 
-A pipeline holds data of up to 10,000 cells. For a bigger sheet, save the data itself with `w`
+A pipeline holds data of up to 10,000 cells. For a bigger sheet, save the data itself with `w`{.key}
 (as `targets_sweet.parquet`, to begin with, or any format you name). If you quit before saving a
 sheet you've made and put data in, Sweet asks first: it's nowhere else.

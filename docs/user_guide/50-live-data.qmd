@@ -68,18 +68,18 @@ date.
 
 ## Freezing it
 
-`Space` freezes the view, to look at a row before it scrolls away. The rows go on arriving, and
+`Space`{.key} freezes the view, to look at a row before it scrolls away. The rows go on arriving, and
 the header counts them:
 
 ```text
  FROZEN  125 new rows · space to catch up  feed  1,240 rows × 4 cols  1,365 ingested
 ```
 
-`Space` again catches up with them, and follows the newest row again.
+`Space`{.key} again catches up with them, and follows the newest row again.
 
 ## Alerts
 
-`A` adds an alert: a condition, in SQL, that every new row should meet. Say your sensors should
+`A`{.key} adds an alert: a condition, in SQL, that every new row should meet. Say your sensors should
 never read 30 °C:
 
 ```text
@@ -135,7 +135,7 @@ tail -f app.log | sweet run parse.sweet.yaml --follow -i - -o parsed.parquet
 | `.parquet` | Files of 10,000 rows each: `parsed-000001.parquet`, `parsed-000002.parquet`, ... |
 | None | JSON lines, to stdout |
 
-It runs until the stream ends, or until you stop it with `Ctrl+C`. `--max-rows` stops it once
+It runs until the stream ends, or until you stop it with `Ctrl+C`{.key}. `--max-rows` stops it once
 that many rows have come in (it finishes the batch of rows it's reading), and `--duration` after
 that many seconds. `--json` prints what it did, once it's done, on one line:
 

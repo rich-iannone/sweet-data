@@ -122,8 +122,8 @@ def _json_script(data: Any) -> str:
     return json.dumps(data, separators=(",", ":"), ensure_ascii=False).replace("</", "<\\/")
 
 
-def _keys(keys: str | None) -> str:
-    return " ".join(f"<kbd>{escape(k)}</kbd>" for k in keys.split()) + " " if keys else ""
+def _keys(keys: list[str] | None) -> str:
+    return " ".join(f"<kbd>{escape(k)}</kbd>" for k in keys) + " " if keys else ""
 
 
 def _took(step: dict[str, Any]) -> str:
@@ -137,7 +137,8 @@ def _took(step: dict[str, Any]) -> str:
 def _shot(data: dict[str, Any], capture: dict[str, Any], step: dict[str, Any]) -> str:
     shot = capture["shots"][step["shot"]]
     images = [{**item, "src": capture["images"][item["image"]]} for item in shot.get("images", [])]
-    svg = termshow.frame_svg(data, shot["frame"], step["highlights"], tuple(shot["size"]), images)
+    window = tuple(shot["size"])
+    svg = termshow.frame_svg(data, shot["frame"], step["highlights"], window, images, step["shown"])
     return f'<div class="shot">{svg}</div>'
 
 

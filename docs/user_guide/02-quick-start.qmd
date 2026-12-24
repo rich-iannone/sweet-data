@@ -28,44 +28,63 @@ column is headed by its name, its type, its share of nulls (`str · 4% ∅` is t
 and a sparkline of its values. The line at the bottom says which row and column you're on, and
 the value under the cursor, and the footer lists the keys you're most likely to want next.
 
+![Sweet Data's viewer with ten million taxi trips open: a header, six columns with their names, types, and sparklines, twenty rows, a status line, and a footer of keys](../assets/stills/quick-anatomy.svg){.lightbox
+  caption="The viewer as it opens, with the cursor on the first row's borough"
+  annotations='[
+    {"x": 86.1, "y": 9.7, "label": "1", "text": "The sheet: its name, its size, and its source (lazy, read as the screen needs it)"},
+    {"x": 57.4, "y": 13.4, "label": "2", "text": "A column: its name, its type and its share of nulls, and a sparkline of its values"},
+    {"x": 57.2, "y": 26.0, "label": "3", "text": "The cursor"},
+    {"x": 71.8, "y": 91.8, "label": "4", "text": "Where you are: the row, the column and its type, and the value under the cursor"},
+    {"x": 81.7, "y": 96.3, "label": "5", "text": "The keys you are most likely to want next, for what is under the cursor"}
+  ]'}
+
 ## Look around
 
-Move with the arrow keys (or `h` `j` `k` `l`), `Page Up` and `Page Down`, `g` for the top and
-`G` for the bottom. `Ctrl+G` goes to a row by its number.
+Move with the arrow keys (or `h`{.key} `j`{.key} `k`{.key} `l`{.key}), `Page Up`{.key} and `Page Down`{.key}, `g`{.key} for the top and
+`G`{.key} for the bottom. `Ctrl+G`{.key} goes to a row by its number.
 
-Press `i` and the inspector opens beside the grid, with the column's statistics over all ten
+Press `i`{.key} and the inspector opens beside the grid, with the column's statistics over all ten
 million rows: its nulls, distinct values, minimum, maximum, mean, quartiles, a histogram, and its
-most common values. It follows the cursor from column to column. `o` shows a summary of every
+most common values. It follows the cursor from column to column. `o`{.key} shows a summary of every
 column at once. [Inspector and overview](13-inspector-and-overview.qmd) has more.
 
 ## Change something
 
-With the cursor on a value, `f` keeps only the rows with that value, and `!` drops them. Each of
-those is a step, undone with `u` (and redone with `U`). `s` sorts by the column, smallest first,
-and `S` sorts largest first; the same key again takes the sort off.
+With the cursor on a value, `f`{.key} keeps only the rows with that value, and `!`{.key} drops them. Each of
+those is a step, undone with `u`{.key} (and redone with `U`{.key}). `s`{.key} sorts by the column, smallest first,
+and `S`{.key} sorts largest first; the same key again takes the sort off.
 
-Press `:` and you can write steps as lines. Try:
+Press `:`{.key} and you can write steps as lines. Try:
 
 ```text
 filter fare > 50 and tip = 0 | sort -fare
 ```
 
-The line below what you type says how each step is written and which columns fit, and `Tab`
-finishes a word. `Enter` runs the steps. Every step is one line, written the way you'd say it:
+{{< termshow file="assets/termshow/quick-change.termshow.json" autoplay="false" loop="true" poster="6.8" >}}
+
+The line below what you type says how each step is written and which columns fit, and `Tab`{.key}
+finishes a word. `Enter`{.key} runs the steps. Every step is one line, written the way you'd say it:
 `filter`{.gd-no-link}, `sort`{.gd-no-link}, `select`{.gd-no-link}, `rename`, `cast`, `fill`, `dedupe`, `aggregate`, and so on.
 [Steps as lines](21-steps-as-lines.qmd) has every one.
 
 ## See the steps
 
-Press `t` for the steps panel. Every change you've made is there, in order, with its code.
-`Enter` on a step shows the data as it was then, `Space` switches a step off and on, and `L`
-shows the code as SQL instead of Polars. `Esc` takes you back to the data as it is now.
-[The steps panel](22-steps-panel.qmd) has the rest.
+Press `t`{.key} for the steps panel. Every change you've made is there, in order, with its code.
+`Space`{.key} switches a step off and on, `L`{.key} shows the code as SQL instead of Polars, and
+`Enter`{.key} on a step shows the data as it was then. `Esc`{.key} takes you back to the data as it
+is now. [The steps panel](22-steps-panel.qmd) has the rest.
+
+{{< termshow file="assets/termshow/quick-steps.termshow.json" autoplay="false" loop="true" poster="6.5" >}}
 
 ## Keep it
 
-Press `p` to save the steps as a pipeline, a `.sweet.yaml` file with each step written as its
-line. Then run it from the shell, on the same file or on a new one:
+Press `p`{.key} to save the steps as a pipeline, a `.sweet.yaml` file with each step written as its
+line.
+
+![Sweet Data asking where to save the pipeline, with trips.sweet.yaml filled in, over the 35 trips the steps keep](../assets/stills/quick-save.svg){.lightbox
+  caption="The pipeline's file is named after the sheet: Enter saves it there, or type another name first"}
+
+Then run it from the shell, on the same file or on a new one:
 
 ```bash
 sweet run trips.sweet.yaml --show 5
@@ -78,32 +97,35 @@ Or turn it into code:
 sweet compile trips.sweet.yaml --to polars -o expensive.py
 ```
 
-`w` saves the data itself, to a file of any format Sweet writes (the extension says which).
+`w`{.key} saves the data itself, to a file of any format Sweet writes (the extension says which).
 
 ## Leave
 
-Press `q` to quit. If you've changed something you haven't saved, Sweet says what you'd lose
+Press `q`{.key} to quit. If you've changed something you haven't saved, Sweet says what you'd lose
 and asks first.
+
+![Sweet Data asking "Quit without saving?", with trips' two steps not saved, and buttons to cancel or quit](../assets/stills/quick-quit.svg){.lightbox
+  caption="Enter (or q again) quits, and Esc goes back to the data"}
 
 ## The keys to know
 
-`Ctrl+P` opens the command palette, which finds any command by a few of its letters and shows
+`Ctrl+P`{.key} opens the command palette, which finds any command by a few of its letters and shows
 its key. These are the keys you'll use most:
 
 | Key | Does |
 |-----|------|
-| `←` `↓` `↑` `→` | Move around (or `h` `j` `k` `l`); `Shift` with an arrow selects |
-| `i` / `o` | The column inspector / an overview of every column |
-| `s` / `S` | Sort ascending / descending |
-| `f` / `!` | Keep / drop the rows with the value under the cursor |
-| `/` | Find (and replace) |
-| `Enter` | Edit the cell |
-| `n` | Write a step in SQL or Polars, previewed first |
-| `:` | Write steps as lines (or a row number to go to) |
-| `t` | The steps panel: every change, as code |
-| `u` / `U` | Undo / redo |
-| `w` / `p` | Save the data / save the steps as a pipeline |
-| `q` | Quit |
+| `←`{.key} `↓`{.key} `↑`{.key} `→`{.key} | Move around (or `h`{.key} `j`{.key} `k`{.key} `l`{.key}); `Shift`{.key} with an arrow selects |
+| `i`{.key} / `o`{.key} | The column inspector / an overview of every column |
+| `s`{.key} / `S`{.key} | Sort ascending / descending |
+| `f`{.key} / `!`{.key} | Keep / drop the rows with the value under the cursor |
+| `/`{.key} | Find (and replace) |
+| `Enter`{.key} | Edit the cell |
+| `n`{.key} | Write a step in SQL or Polars, previewed first |
+| `:`{.key} | Write steps as lines (or a row number to go to) |
+| `t`{.key} | The steps panel: every change, as code |
+| `u`{.key} / `U`{.key} | Undo / redo |
+| `w`{.key} / `p`{.key} | Save the data / save the steps as a pipeline |
+| `q`{.key} | Quit |
 
 [Keys](52-keys.qmd) lists all of them.
 

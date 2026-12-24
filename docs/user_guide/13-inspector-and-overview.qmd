@@ -23,7 +23,7 @@ ready.
 
 ## The inspector
 
-`i` opens the inspector beside the grid, on the column under the cursor, and it follows the
+`i`{.key} opens the inspector beside the grid, on the column under the cursor, and it follows the
 cursor from column to column. For each column it shows:
 
 | Statistic | What it is |
@@ -36,8 +36,8 @@ cursor from column to column. For each column it shows:
 | Distribution | A histogram, for numbers and dates: up to 20 bins with round edges (fewer for a short column), each labeled with where it starts |
 | Top values | The ten most common values and their counts, for text, booleans, and the like |
 
-Pick a value in **Top values** (click it, or move to the list and press `Enter`) and the sheet
-is filtered to the rows with that value, as `f` would. `i` again closes the inspector.
+Pick a value in **Top values** (click it, or move to the list and press `Enter`{.key}) and the sheet
+is filtered to the rows with that value, as `f`{.key} would. `i`{.key} again closes the inspector.
 
 In a narrow window, the inspector covers the grid as a drawer rather than squeezing it. With the
 steps panel open too, the two share the room beside the grid, and if there isn't room for both,
@@ -45,10 +45,10 @@ the one you opened last stays.
 
 ## The overview
 
-`o` shows every column at once, in a table: its type, its share of nulls, its distinct values,
+`o`{.key} shows every column at once, in a table: its type, its share of nulls, its distinct values,
 its minimum, maximum, and mean, and a sparkline of its distribution. It's the quickest way to
-get the measure of a table you haven't seen before. Move to a column and press `Enter` to go to
-it in the grid. `Esc` (or `o`) closes the overview.
+get the measure of a table you haven't seen before. Move to a column and press `Enter`{.key} to go to
+it in the grid. `Esc`{.key} (or `o`{.key}) closes the overview.
 
 ## What the statistics are of
 

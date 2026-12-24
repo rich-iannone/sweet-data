@@ -176,7 +176,7 @@ made in Sweet, the code holds the data.
 
 ## In the viewer
 
-The steps panel (`t`) shows each step's code as you make it, as Polars or, with `L`, as SQL. See
+The steps panel (`t`{.key}) shows each step's code as you make it, as Polars or, with `L`{.key}, as SQL. See
 [The steps panel](22-steps-panel.qmd).
 
 ## Without a pipeline

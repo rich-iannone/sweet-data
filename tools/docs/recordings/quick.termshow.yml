@@ -1,0 +1,37 @@
+# Stills for the quick start: the viewer as it opens, the name to save the pipeline as, and
+# what quitting asks first
+player: false
+files: [trips.parquet]
+record:
+  cols: 104
+stills:
+  - name: anatomy
+    at: sweet trips.parquet
+    keycast: false  # (Nothing has been pressed yet, and its annotations are for the screen)
+  - name: save
+    at: "p · save the steps as a pipeline"
+  - name: quit
+    at: "q · quit, with the steps not saved"
+steps:
+  - marker: sweet trips.parquet
+  - type: sweet trips.parquet
+  - enter
+  - wait_for: "10,000,000 rows"
+    screen: true
+  - key: right
+    count: 2
+  - sleep: 3
+  - marker: "`p`{.key} · save the steps as a pipeline"
+  - type: ":"
+  - sleep: 0.5
+  - type: "filter fare > 50 and tip = 0 | sort -fare"
+    delay: 0.01
+  - enter
+  - sleep: 2
+  - type: p
+  - sleep: 1  # (Within the keycast's linger, so the still has the key in it)
+  - marker: "`q`{.key} · quit, with the steps not saved"
+  - key: escape
+  - sleep: 0.5
+  - type: q
+  - sleep: 1

@@ -27,7 +27,7 @@ replay on next month's file, and your agent works in the same view you're lookin
 :::
 
 ::: {.sw-screen}
-{{< termshow file="assets/termshow/open.termshow.json" autoplay="true" loop="true" controls="false" poster="4.7" >}}
+{{< termshow file="assets/termshow/open.termshow.json" autoplay="true" loop="true" controls="false" poster="4.7" keycast="false" >}}
 :::
 
 ```{=html}
@@ -70,9 +70,9 @@ SQL in it, in its own dialect, and opens the rows as a new sheet:
 
 ## Every change, previewed {.sw-heading data-eyebrow="Edit"}
 
-Each edit is one key. `F` fills a column's nulls, `C` changes its type (reading "\$1,234.50" as
-the number in it, if you like), and `D` drops duplicate rows, and each shows you what it would
-change first: changed cells are marked and removed rows are struck through, until `a` accepts
+Each edit is one key. `F`{.key} fills a column's nulls, `C`{.key} changes its type (reading "\$1,234.50" as
+the number in it, if you like), and `D`{.key} drops duplicate rows, and each shows you what it would
+change first: changed cells are marked and removed rows are struck through, until `a`{.key} accepts
 it. Every change is a step, so you can undo it, switch it off, or read it as code.
 
 ```{=html}
@@ -85,9 +85,9 @@ it. Every change is a step, so you can undo it, switch it off, or read it as cod
 
 ## Write steps the way you'd say them {.sw-heading data-eyebrow="Steps"}
 
-Press `:` and write a step as a line: `filter region = 'West' | sort -revenue`, or
+Press `:`{.key} and write a step as a line: `filter region = 'West' | sort -revenue`, or
 `aggregate by region: total = sum(revenue)`. As you type, the line below says how the step is
-written and which columns fit, and `Tab` finishes the word.
+written and which columns fit, and `Tab`{.key} finishes the word.
 
 ```{=html}
 <div class="sw-screen" data-src="assets/termshow/command-line.termshow.json"></div>
@@ -144,7 +144,7 @@ it suggests touches your data until you accept it.
 ## An agent that shows its work {.sw-heading data-eyebrow="Lessons"}
 
 Ask an agent to demonstrate, and each step it proposes shows as its diff, under a line saying
-what it did and the agent's note on why. `Space` accepts it and lets the agent go on. Saved
+what it did and the agent's note on why. `Space`{.key} accepts it and lets the agent go on. Saved
 as a pipeline, the demonstration keeps its notes, and `sweet demo` plays it back at your own
 pace, with or without the agent.
 
@@ -158,8 +158,8 @@ pace, with or without the agent.
 ## Live data, with alerts {.sw-heading data-eyebrow="Live"}
 
 Follow a growing file, piped stdin, or a WebSocket feed. The grid tails new rows, the headers
-update as they arrive, and your steps apply to the new rows as well. `Space` freezes the view
-and catches up again, and `A` adds an alert, a SQL condition every new row should meet.
+update as they arrive, and your steps apply to the new rows as well. `Space`{.key} freezes the view
+and catches up again, and `A`{.key} adds an alert, a SQL condition every new row should meet.
 
 ```{=html}
 <div class="sw-screen" data-src="assets/termshow/live.termshow.json" data-poster="21.5"></div>
@@ -169,7 +169,7 @@ and catches up again, and `A` adds an alert, a SQL condition every new row shoul
 
 ## Pipelines, and the shell {.sw-heading data-eyebrow="Shell"}
 
-Press `p` and the steps become a `.sweet.yaml` file, each one the line you'd write at `:` (but
+Press `p`{.key} and the steps become a `.sweet.yaml` file, each one the line you'd write at `:`{.key} (but
 a cell you typed over, which has none). Run
 it again on new data, turn it into Polars, SQL, a dbt model, or a marimo notebook, or check
 what it changed, with no viewer at all.

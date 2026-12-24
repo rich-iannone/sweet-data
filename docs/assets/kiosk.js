@@ -122,11 +122,13 @@
     return b;
   });
 
+  // (Each key has a class, so Great Docs' look for a bare <kbd> in a page isn't put over these)
+  const cap = (k) => `<kbd class="sw-kiosk-key">${k}</kbd>`;
   const keys = make(
     "p",
     "sw-kiosk-keys",
-    "<kbd>Space</kbd> pauses · <kbd>N</kbd> the next demo · <kbd>P</kbd> the one before" +
-      (kiosk.requestFullscreen ? " · <kbd>F</kbd> full screen" : ""),
+    `${cap("Space")} pauses · ${cap("N")} the next demo · ${cap("P")} the one before` +
+      (kiosk.requestFullscreen ? ` · ${cap("F")} full screen` : ""),
   );
   kiosk.append(head, stage, reel, keys);
   kiosk.tabIndex = -1;

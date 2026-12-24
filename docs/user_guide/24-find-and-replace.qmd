@@ -7,24 +7,24 @@ tags: [Editing, Find]
 
 # Find and replace
 
-`/` finds a value anywhere in the sheet, over every row, however big the data. Type a
+`/`{.key} finds a value anywhere in the sheet, over every row, however big the data. Type a
 replacement as well, and Sweet shows what it would change, as a preview, before it's a step.
 
 {{< termshow file="assets/termshow/find.termshow.json" autoplay="false" loop="true" poster="14.1" >}}
 
 ## Finding
 
-`/` opens the find bar under the grid. As you type, every cell that matches is highlighted, the
+`/`{.key} opens the find bar under the grid. As you type, every cell that matches is highlighted, the
 cursor goes to the first match from where it was, and the count beside the search says which
 match it's on (`4 of 6`). The search is in every column, or, if you've selected cells, in the
 selected columns.
 
 | Key | Does |
 |-----|------|
-| `Enter` or `↓` | Go to the next match |
-| `↑` | Go to the match before |
-| `Tab` | Go to the options, then the replacement |
-| `Esc` | Close the find bar (the cursor stays where it is) |
+| `Enter`{.key} or `↓`{.key} | Go to the next match |
+| `↑`{.key} | Go to the match before |
+| `Tab`{.key} | Go to the options, then the replacement |
+| `Esc`{.key} | Close the find bar (the cursor stays where it is) |
 
 The search is counted over every row, in the background: on a big lazy sheet the count reads
 `…` for a moment, and then the number.
@@ -45,8 +45,8 @@ what's wrong with it.
 
 ## Replacing
 
-`Tab` from the search goes through the options to **Replace** (or open the bar there with **Find
-and replace…** in the command palette). Type what to put in place of each match, and `Enter`
+`Tab`{.key} from the search goes through the options to **Replace** (or open the bar there with **Find
+and replace…** in the command palette). Type what to put in place of each match, and `Enter`{.key}
 previews the change: every match, in every row, highlighted in the grid, with the header saying
 how many cells change.
 
@@ -54,7 +54,7 @@ how many cells change.
  PREVIEW  a accept · r reject   replace '@atlas.io' with '@atlas.dev' in email ignoring case  1 col changed (6 cells)
 ```
 
-`a` makes it a step, and `r` leaves the data as it was. `N` goes from one change to the next.
+`a`{.key} makes it a step, and `r`{.key} leaves the data as it was. `N`{.key} goes from one change to the next.
 
 - **Text** (the usual way) replaces the search wherever it's in a value, in text columns.
 - **Whole cell** replaces whole values, in any column that can hold the replacement: `n/a` with
@@ -72,7 +72,7 @@ columns, Sweet says which it left out, and why.
 
 ## As a step
 
-A replacement is written as a step like any other, so you can make it on the command line (`:`)
+A replacement is written as a step like any other, so you can make it on the command line (`:`{.key})
 or in a pipeline, without the find bar:
 
 ```text

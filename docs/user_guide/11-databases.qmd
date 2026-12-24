@@ -19,7 +19,7 @@ sweet mysql://user:password@host:3306/shop         # a MySQL server
 
 {{< termshow file="assets/termshow/databases.termshow.json" autoplay="false" loop="true" poster="10.7" >}}
 
-Go between the tables with `]` and `[`, as you would between files. The tables come first, then
+Go between the tables with `]`{.key} and `[`{.key}, as you would between files. The tables come first, then
 the views, each of which says so in its tab (`big_spenders (view)`) and over the grid (`a view in
 shop.duckdb`). Each one is a sheet like any other: you can sort it, filter it, inspect its
 columns, and change it in steps. Those changes are to the sheet, not to the database.
@@ -27,8 +27,8 @@ columns, and change it in steps. Those changes are to the sheet, not to the data
 ## Only ever read
 
 Sweet never writes to a database. Files open read-only, servers attach read-only, and a query
-has to be a single `SELECT`. When you've changed a sheet from a database, `w` saves it as a file
-(Parquet, unless you say otherwise), and `p` saves its steps as a pipeline beside the database,
+has to be a single `SELECT`. When you've changed a sheet from a database, `w`{.key} saves it as a file
+(Parquet, unless you say otherwise), and `p`{.key} saves its steps as a pipeline beside the database,
 named after the table.
 
 ## Big databases
@@ -45,7 +45,7 @@ else, and fetches its Postgres or MySQL extension the first time you connect to 
 
 ## Connecting from inside Sweet
 
-**Open database…** in the palette (`Ctrl+P`) asks for a `postgres://` or `mysql://` connection
+**Open database…** in the palette (`Ctrl+P`{.key}) asks for a `postgres://` or `mysql://` connection
 string, or the path of a DuckDB or SQLite file, and opens each of its tables and views as a sheet
 alongside the ones you have.
 

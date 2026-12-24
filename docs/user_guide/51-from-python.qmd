@@ -66,7 +66,7 @@ ws.schema
 
 ## Steps
 
-`do` takes steps as lines, written as they are at the viewer's `:` (see
+`do` takes steps as lines, written as they are at the viewer's `:`{.key} (see
 [Steps as lines](21-steps-as-lines.qmd)). Several go on lines of their own, or between `|`s, and
 they apply in turn. If one fails, none of them is applied, and the error says which:
 
@@ -101,7 +101,7 @@ Some steps have methods of their own, too:
 | `transform("df.with_columns(pl.col('fare').round(0))")` | A step of Polars code, on `df` |
 
 `query` reads any of the open sheets, each as a table named after it. A query that reads only
-the active sheet is a step of that sheet, and any other makes a new sheet, as `Q` does in the
+the active sheet is a step of that sheet, and any other makes a new sheet, as `Q`{.key} does in the
 viewer (see [SQL over the sheets](17-sql-over-the-sheets.qmd)). `query_sheets` always makes a
 new sheet and returns its name, and `sheets_read` says which sheets a query reads:
 
@@ -113,7 +113,7 @@ ws.query_sheets("select zone, count(*) as trips from fares group by zone")  # 'q
 
 `steps()` lists a sheet's steps, each with its `label`, `author`, `note`, and whether it's
 `enabled`. `undo()` and `redo()` undo and redo the workspace's last change, whichever sheet it
-was on; `undo("orders")` and `redo("orders")` work on that sheet's, as `u` and `U` do in the
+was on; `undo("orders")` and `redo("orders")` work on that sheet's, as `u`{.key} and `U`{.key} do in the
 viewer.
 
 ## Proposals
@@ -143,9 +143,9 @@ ws.sheet_names    # ['fares', 'big']
 ws.switch("fares")
 ```
 
-`derive_sheet` makes a frequency or pivot sheet, as `#` and `W` do in the viewer: a branch with a
+`derive_sheet` makes a frequency or pivot sheet, as `#`{.key} and `W`{.key} do in the viewer: a branch with a
 `count` or `pivot` step on the end, made the active sheet. `drill_down` filters the sheet it came
-from to the rows behind some of its rows, as `f` does there (see
+from to the rows behind some of its rows, as `f`{.key} does there (see
 [Frequency and pivot sheets](16-frequency-and-pivot-sheets.qmd)):
 
 ```python

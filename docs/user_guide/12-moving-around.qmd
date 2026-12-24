@@ -16,28 +16,28 @@ first: Sweet reads the rows you're looking at when you get to them.
 
 | Key | Goes to |
 |-----|---------|
-| `←` `↓` `↑` `→`, or `h` `j` `k` `l` | The next cell over |
-| `Page Up`, `Page Down` | A screenful up or down |
-| `g` or `Ctrl+Home` | The first row |
-| `G` or `Ctrl+End` | The last row |
-| `Home`, `End` | The first column, the last column |
-| `Ctrl+G` | A row, by its number (`-1` is the last row) |
+| `←`{.key} `↓`{.key} `↑`{.key} `→`{.key}, or `h`{.key} `j`{.key} `k`{.key} `l`{.key} | The next cell over |
+| `Page Up`{.key}, `Page Down`{.key} | A screenful up or down |
+| `g`{.key} or `Ctrl+Home`{.key} | The first row |
+| `G`{.key} or `Ctrl+End`{.key} | The last row |
+| `Home`{.key}, `End`{.key} | The first column, the last column |
+| `Ctrl+G`{.key} | A row, by its number (`-1` is the last row) |
 
 The mouse works too: click a cell to go to it, and scroll the grid with the wheel or the
 trackpad.
 
-`:` takes a row number as well as steps, so `:` and `5000000` and `Enter` goes to the
+`:`{.key} takes a row number as well as steps, so `:`{.key} and `5000000` and `Enter`{.key} goes to the
 five-millionth row. Rows are numbered from 1, as they're shown in the gutter on the left.
 
 ## Columns by name
 
-With many columns, the quickest way to one is the palette. Press `Ctrl+P` and type a few letters
+With many columns, the quickest way to one is the palette. Press `Ctrl+P`{.key} and type a few letters
 of its name: each column has a **Go to column** entry.
 
 ## The palette
 
-The palette (`Ctrl+P`) finds every command by a few of its letters, shows its key beside it,
-and runs it with `Enter`. It's the place to look for anything you don't have a key for yet, and
+The palette (`Ctrl+P`{.key}) finds every command by a few of its letters, shows its key beside it,
+and runs it with `Enter`{.key}. It's the place to look for anything you don't have a key for yet, and
 the only place for a few commands with no key at all, like **Find and replace…**, **Open
 database…**, and **Mask detected PII from agents**.
 
@@ -45,9 +45,9 @@ database…**, and **Mask detected PII from agents**.
 
 ## Selecting
 
-Hold `Shift` with an arrow key to select a block of cells, starting at the cursor. Most commands
-work on what's selected: `Enter` sets every selected cell, `Delete` clears them, `y` copies them,
-`d` drops the selected columns, `x` deletes the selected rows, and `C` and `F` change or fill
+Hold `Shift`{.key} with an arrow key to select a block of cells, starting at the cursor. Most commands
+work on what's selected: `Enter`{.key} sets every selected cell, `Delete`{.key} clears them, `y`{.key} copies them,
+`d`{.key} drops the selected columns, `x`{.key} deletes the selected rows, and `C`{.key} and `F`{.key} change or fill
 all the selected columns at once. [Cells and the clipboard](23-cells-and-clipboard.qmd) has
 more.
 
@@ -57,10 +57,10 @@ The line under the grid says which row you're on, the column and its type, and t
 the cursor (its first 80 characters, however narrow the column is). On a cell a step has
 changed, it says what the value was before, and on a row a step has added or removed, it says
 so. The footer below it lists the keys you'll use most, as many as fit the window, with
-`Ctrl+P` for the rest.
+`Ctrl+P`{.key} for the rest.
 
 ## Sheets
 
 Each file you open (and each table of a database) is a sheet, named in the header at the top.
-`]` goes to the next sheet and `[` to the previous one. `Ctrl+N` starts a new, empty sheet, and
-`Ctrl+O` opens a file as one.
+`]`{.key} goes to the next sheet and `[`{.key} to the previous one. `Ctrl+N`{.key} starts a new, empty sheet, and
+`Ctrl+O`{.key} opens a file as one.
