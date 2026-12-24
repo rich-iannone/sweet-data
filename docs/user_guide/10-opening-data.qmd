@@ -51,8 +51,8 @@ JSON if it starts with `[`, NDJSON if it starts with `{`, and CSV otherwise.
 
 ## Several at once
 
-Give `sweet` several targets and each opens as a sheet of its own, showing the first. `]` goes
-to the next sheet and `[` to the one before.
+Give `sweet` several targets and each opens as a sheet of its own, showing the first. `]`{.key} goes
+to the next sheet and `[`{.key} to the one before.
 
 ```bash
 sweet cities.parquet stores.csv sales.csv
@@ -60,8 +60,8 @@ sweet cities.parquet stores.csv sales.csv
 
 {{< termshow file="assets/termshow/sheets.termshow.json" autoplay="false" loop="true" poster="5.9" >}}
 
-Once you're in, `Ctrl+O` opens another file as a new sheet, and **Open database…** in the
-palette (`Ctrl+P`) connects to a database. Each sheet has its own steps, and its own pipeline
+Once you're in, `Ctrl+O`{.key} opens another file as a new sheet, and **Open database…** in the
+palette (`Ctrl+P`{.key}) connects to a database. Each sheet has its own steps, and its own pipeline
 when you save one.
 
 ## Globs and folders
@@ -141,7 +141,7 @@ sweet -f log
 ## Tables from somewhere else
 
 Not everything you'll want to look at is a file. A table copied from a spreadsheet or a web page
-pastes into Sweet with `Ctrl+V`, as a new sheet if you like (see
+pastes into Sweet with `Ctrl+V`{.key}, as a new sheet if you like (see
 [Cells and the clipboard](23-cells-and-clipboard.qmd)). `sweet new` makes a sheet from column names
 and rows you type (see [New sheets](25-new-sheets.qmd)), and `sweet load` reads a table from a web
 page:
