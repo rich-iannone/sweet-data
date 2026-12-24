@@ -377,6 +377,22 @@ def test_stills_are_described_and_enlarge(page):
     assert undescribed == [] and alone == []
 
 
+#: A still's numbered markers, as JSON between single quotes
+MARKERS = re.compile(r"annotations='([^']*)'")
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
+def test_markers_are_on_their_stills(page):
+    """A still's markers are JSON the lightbox reads (between single quotes, so their text
+    has no apostrophe), numbered from 1, each at a place on the still (in percent)."""
+    for m in MARKERS.finditer(page.read_text()):
+        markers = json.loads(m.group(1))
+        assert [marker["label"] for marker in markers] == [
+            str(n) for n in range(1, len(markers) + 1)
+        ]
+        assert all(0 <= marker["x"] <= 100 and 0 <= marker["y"] <= 100 for marker in markers)
+
+
 def test_keys_page_has_every_key():
     text = (DOCS / "user_guide/52-keys.qmd").read_text()
     missing = [
