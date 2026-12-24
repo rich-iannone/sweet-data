@@ -21,7 +21,9 @@ from sweet.core.steps import (
     float_literals,
     parse_dtype,
     rows_filter_step,
+    sql_holds,
     step_type,
+    text_formats,
     typed_value,
 )
 
@@ -589,6 +591,86 @@ def test_cast_reads_numbers_in_text():
     assert run_code(lenient.to_polars(), bad)["v"].to_list() == [5.0, None]
 
 
+def test_text_formats_are_the_ways_the_values_read():
+    """`01/02/2024` reads two ways, `01/13/2024` one, and ISO's dates as a cast reads them."""
+    text = pl.Series
+    days = text(["01/02/2024", "12/05/2024", None])
+    assert text_formats([days], "Date") == ["%m/%d/%Y", "%d/%m/%Y"]
+    assert text_formats([text(["01/13/2024", "02/01/2024"])], "Date") == ["%m/%d/%Y"]
+    assert text_formats([text(["2024-01-02"])], "Date") == [None]
+    assert text_formats([text(["2 Jan 2024", "13 Feb 2024"])], "Date") == ["%d %b %Y"]
+    assert text_formats([text(["January 2, 2024"])], "Date") == ["%B %d, %Y"]
+    assert text_formats([text(["01/02/24"])], "Date") == ["%m/%d/%y", "%d/%m/%y"]
+    assert text_formats([text(["01/02/2024 21:30"])], "Datetime") == [
+        "%m/%d/%Y %H:%M", "%d/%m/%Y %H:%M"
+    ]  # fmt: skip
+    assert text_formats([text(["9:05 PM", "10:30 AM"])], "Time") == ["%I:%M %p"]
+    assert text_formats([text(["21:05", "10:30"])], "Time") == [None]
+    # Each column read the same way, or none is
+    assert text_formats([text(["01/13/2024"]), text(["13/01/2024"])], "Date") == []
+    assert text_formats([text(["abc"])], "Date") == []
+    assert text_formats([days], "Int64") == []
+    assert text_formats([text([1, 2])], "Date") == []
+
+
+def test_cast_reads_dates_in_a_format():
+    df = pl.DataFrame(
+        {
+            "k": [1, 2, 3],
+            "opened": ["01/02/2024", "03/04/2024", "12/05/2024"],
+            "at": ["9:05 PM", "10:30 AM", None],
+        }
+    )
+    formats = {"opened": "%m/%d/%Y", "at": "%I:%M %p"}
+    step = Step("cast", {"columns": {"opened": "Date", "at": "Time"}, "formats": formats})
+    out = step.apply(df)
+    assert out["opened"].to_list() == [
+        dt.date(2024, 1, 2), dt.date(2024, 3, 4), dt.date(2024, 12, 5)
+    ]  # fmt: skip
+    assert out["at"].to_list() == [dt.time(21, 5), dt.time(10, 30), None]
+    assert step.label == "cast opened: Date as '%m/%d/%Y', at: Time as '%I:%M %p'"
+    assert_frame_equal(run_code(step.to_polars(), df), out)
+    conn = duckdb.connect()
+    conn.register("input", df.to_arrow())
+    sql = step.to_sql('"input"', df.columns)
+    actual = pl.from_arrow(conn.sql(f"SELECT * FROM ({sql}) ORDER BY k").to_arrow_table())
+    assert_frame_equal(actual, out, check_dtypes=False)
+    # Without one, a date that's only read month first says which format reads it
+    late = pl.DataFrame({"k": [1, 2], "late": ["01/13/2024", "02/01/2024"]})
+    with pytest.raises(StepError, match=r"in late doesn't fit Date.*: as '%m/%d/%Y' reads them$"):
+        Step("cast", {"columns": {"late": "Date"}}).apply(late)
+    # Not strictly, what the format doesn't read is null, in Polars and in SQL
+    lenient = Step(
+        "cast", {"columns": {"late": "Date"}, "formats": {"late": "%d/%m/%Y"}, "strict": False}
+    )
+    assert lenient.apply(late)["late"].to_list() == [None, dt.date(2024, 1, 2)]
+    assert_frame_equal(run_code(lenient.to_polars(), late), lenient.apply(late))
+    conn.register("late", late.to_arrow())
+    sql = lenient.to_sql('"late"', late.columns)
+    actual = pl.from_arrow(conn.sql(f"SELECT * FROM ({sql}) ORDER BY k").to_arrow_table())
+    assert actual["late"].to_list() == [None, dt.date(2024, 1, 2)]
+    for params, error in [
+        ({"columns": {"k": "Int32"}, "formats": {"k": "%Y"}}, "for a column cast to a date"),
+        ({"columns": {"late": "Date"}, "formats": ["%Y"]}, "mapping of column -> format"),
+        ({"columns": {"late": "Date"}, "formats": {"late": 5}}, "mapping of column -> format"),
+    ]:
+        with pytest.raises(StepError, match=error):
+            Step("cast", params).apply(late)
+
+
+def test_a_condition_reads_a_date_in_quotes_as_one():
+    """As a filter does: `d >= '2026-01-01'` compares dates (a rule's check, and an alert's)."""
+    df = pl.DataFrame(
+        {
+            "d": [dt.date(2025, 12, 31), dt.date(2026, 1, 1), None],
+            "s": ["2025-12-31", "2026-01-01", None],
+        }
+    )
+    assert sql_holds(df, "d >= '2026-01-01'").to_list() == [False, True, None]
+    assert sql_holds(df, "s >= '2026-01-01'").to_list() == [False, True, None]  # (Text, as text)
+    assert sql_holds(df, "d IS NULL").to_list() == [False, False, True]
+
+
 @pytest.fixture
 def words():
     return pl.DataFrame(
@@ -814,7 +896,7 @@ class TestReshaping:
         assert out.rows() == [(6, 70)]
         for params, error in [
             ({"by": "region", "aggs": {"r": "revenue"}}, "'r = revenue' isn't an aggregate"),
-            ({"by": "region", "aggs": {"region": "count()"}}, "also group columns: region"),
+            ({"by": "region", "aggs": {"region": "count()"}}, "also a group column: region"),
             ({"aggs": {}}, "'aggs' must map output names"),
             ({"by": "nope", "aggs": {"n": "count()"}}, "not found: nope"),
         ]:
@@ -890,7 +972,7 @@ class TestReshaping:
         )
         for params, error in [
             ({"columns": ["q1"], "into": ["x", "x"]}, "'into' must name two columns"),
-            ({"columns": ["q1"], "into": ["region", "v"]}, "already exist: region"),
+            ({"columns": ["q1"], "into": ["region", "v"]}, "already exists: region"),
         ]:
             with pytest.raises(StepError, match=error):
                 Step("unpivot", params).apply(sales)
@@ -907,7 +989,7 @@ class TestReshaping:
         for params, error in [
             ({"into": ["a"]}, "at least two columns"),
             ({"by": "", "into": ["a", "b"]}, "'by' must be a separator"),
-            ({"into": ["a", "region"]}, "already exist: region"),
+            ({"into": ["a", "region"]}, "already exists: region"),
             ({"into": ["name", "b"], "keep": True}, "'name' is kept"),
         ]:
             with pytest.raises(StepError, match=error):
@@ -935,7 +1017,7 @@ class TestReshaping:
             ({"columns": ["region"], "into": "x"}, "at least two different columns"),
             ({"columns": ["region", "month"], "into": "region", "keep": True}, "'region' is kept"),
             ({"columns": ["region", "month"], "into": "x", "separator": 1}, "must be text"),
-            ({"columns": ["region", "month"], "into": "name"}, "already exist: name"),
+            ({"columns": ["region", "month"], "into": "name"}, "already exists: name"),
         ]:
             with pytest.raises(StepError, match=error):
                 Step("combine", params).apply(sales)
@@ -974,7 +1056,7 @@ class TestReshaping:
             ({"breaks": [5, "x"]}, "list of numbers"),
             ({"breaks": [5], "labels": ["a"]}, "2 for 1 break"),
             ({"breaks": [5], "closed": "both"}, "'right' or 'left'"),
-            ({"breaks": [5], "into": "region"}, "already exist: region"),
+            ({"breaks": [5], "into": "region"}, "already exists: region"),
         ]:
             with pytest.raises(StepError, match=error):
                 Step("bin", {"column": "age", **params}).apply(sales)
@@ -1185,7 +1267,7 @@ class TestStepBehavior:
             Step("select", {"columns": ["nope"]}).apply(df)
 
     def test_missing_param(self, df):
-        with pytest.raises(StepError, match="missing parameter"):
+        with pytest.raises(StepError, match="missing a parameter: mapping"):
             Step("rename", {}).apply(df)
 
     def test_unknown_dtype(self, df):

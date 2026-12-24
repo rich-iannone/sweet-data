@@ -308,7 +308,7 @@ class TestBuiltinSteps:
         ws.load_df(pl.DataFrame({"seats": [str(i) for i in range(30)] + ["n/a", "n/a"]}))
         msg = BUILTIN_STEPS["detect_and_cast_types"](ws)
         assert msg == (
-            "Cast 1 column(s): seats. 2 value(s) in seats didn't parse, and are now null: 'n/a'"
+            "Cast 1 column: seats. 2 values in seats didn't parse, and are now null: 'n/a'"
         )
         assert ws.df["seats"].dtype == pl.Int64 and ws.df["seats"].null_count() == 2
 

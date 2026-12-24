@@ -194,7 +194,7 @@ def test_run_shows_its_result(orders, tmp_path):
 
 
 def test_run_names_the_step_that_failed(orders, tmp_path):
-    """And the drift that likely says why: it used to print only `Column(s) not found`."""
+    """And the drift that likely says why: it used to print only `Column not found`."""
     saved = tmp_path / "p.sweet.yaml"
     steps = ("filter amount > 3", "mutate twice = amount * 2", "select id, region")
     assert sweet("do", orders, *steps, "--save", saved).exit_code == 0
@@ -203,7 +203,7 @@ def test_run_names_the_step_that_failed(orders, tmp_path):
     assert result.exit_code == 2
     assert result.output.splitlines() == [
         "  ⚠ missing input column 'region'",
-        "Error: Step 3 of 3 (select id, region): Column(s) not found: region",
+        "Error: Step 3 of 3 (select id, region): Column not found: region",
     ]
     result = sweet("do", orders, "filter amount > 3", "mutate x = region + 1")
     assert result.output.startswith("Error: Step 2 of 2 (mutate x = region + 1): arithmetic")
@@ -301,7 +301,7 @@ def test_a_failed_agent_step_says_why(orders, monkeypatch):
     pl.DataFrame({"seats": seats}).write_parquet("signups.parquet")
     result = sweet("run", "signups.parquet", "detect_and_cast_types")
     assert result.exit_code == 0, result.output
-    assert "didn't parse, and are now null: 'n/a'" in result.stdout
+    assert "1 value in seats didn't parse, and is now null: 'n/a'" in result.stdout
 
 
 def test_a_closed_pipe_ends_quietly(tmp_path):
@@ -448,7 +448,7 @@ def test_validate_fails_a_rule_it_cant_check(orders, tmp_path):
     result = sweet("validate", orders, "-r", rules)
     assert result.exit_code == 1
     lines = result.output.splitlines()
-    assert lines[0] == "  Checked 3 rules: 1 passed, 1 error(s), 0 warning(s), 1 info"
+    assert lines[0] == "  Checked 3 rules: 1 passed, 1 error, 0 warnings, 1 info"
     assert lines[1].startswith(
         "  ✗ [error] amount positive: Can't be checked: 'positive' isn't a check Sweet knows"
     )
@@ -461,6 +461,19 @@ def test_validate_fails_a_rule_it_cant_check(orders, tmp_path):
     rules.write_text("rules: []\n")
     result = sweet("validate", orders, "-r", rules)
     assert result.exit_code == 2 and result.output.endswith("has no rules\n")
+
+
+def test_one_is_said_as_one():
+    """Not "(s)": one rule, one suggestion, and one column."""
+    pl.DataFrame({"id": [1, 2, 3], "name": [" a", "b", None]}).write_csv("t.csv")
+    Path("r.yaml").write_text("rules:\n  - column: id\n    check: not_null\n")
+    assert sweet("validate", "t.csv", "-r", "r.yaml").output == "  ✓ The rule passed.\n"
+    assert sweet("suggest", "t.csv").output.startswith(
+        "  1 suggestion:\n  1. [trim_whitespace] 1 column has leading/trailing whitespace → trim"
+    )
+    assert "Missing values: 1 (16.7% of all cells) across 1 column: name." in (
+        sweet("describe", "t.csv").output
+    )
 
 
 def test_the_viewer_needs_a_terminal(orders, monkeypatch):

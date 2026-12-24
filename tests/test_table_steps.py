@@ -44,6 +44,7 @@ from sweet.core.table_steps import (
     format_kwargs,
     is_table_path,
     python_table,
+    r_option,
     r_save,
     r_table,
     r_untranslated,
@@ -147,7 +148,7 @@ def test_date_styles_are_gts():
         ("color units palette 'red'", "A palette is two or more colors, or a palette's name"),
         ("color units palette 'nope'", "not just 'nope'"),
         ("format region currency USD", "region"),
-        ("hide nope", r"Column\(s\) not found: nope"),
+        ("hide nope", r"Column not found: nope"),
         ("width region 12em", "px"),
     ],
 )
@@ -246,6 +247,7 @@ VOCABULARY = [
     "stripe '#fafafa'",
     "options font google 'Inter', stack humanist, size 14px, width 100%, background 'white', "
     "header left, padding 0.5, hpadding 2, caps, outline '#333' 2px, marks letters",
+    "gt gt.tab_options(column_labels_font_weight='bold', row_striping_include_stub=True)",
 ]
 
 
@@ -288,6 +290,27 @@ def test_each_line_of_the_vocabulary_makes_the_table_and_its_script(line):
     made: dict[str, object] = {"df": KINDS, "pl": pl}
     exec("\n".join([*imports, *lines]), made)
     assert made["table"].as_raw_html() == build_table(KINDS, steps).as_raw_html()
+
+
+@pytest.mark.parametrize(
+    ("name", "r"),
+    [
+        ("table_font_size", "table.font.size"),
+        ("column_labels_font_weight", "column_labels.font.weight"),
+        ("column_labels_text_transform", "column_labels.text_transform"),
+        ("stub_row_group_font_size", "stub_row_group.font.size"),
+        ("grand_summary_row_padding_horizontal", "grand_summary_row.padding.horizontal"),
+        ("row_group_as_column", "row_group.as_column"),
+        ("stub_indent_length", "stub.indent_length"),
+        ("footnotes_spec_ref", "footnotes.spec_ref"),
+        ("row_striping_background_color", "row.striping.background_color"),
+        ("ihtml_use_page_size_select", "ihtml.use_page_size_select"),
+        ("quarto_disable_processing", "quarto.disable_processing"),
+    ],
+)
+def test_tab_options_names_are_gts(name, r):
+    """gt's names have a `.` for each of Great Tables' `_`, but in the parts that keep it."""
+    assert r_option(name) == r
 
 
 def test_the_vocabulary_in_python_and_r():
@@ -849,7 +872,7 @@ def test_a_long_table_warns(cwd):
 def test_do_says_which_table_step_fails(cwd):
     result = sweet("do", "sales.csv", "title 'Sales'", "hide nope")
     assert result.exit_code != 0
-    assert "Step 2 of 2 (hide nope): Column(s) not found: nope" in result.output
+    assert "Step 2 of 2 (hide nope): Column not found: nope" in result.output
 
 
 def test_do_without_steps_lists_the_table_forms(cwd):

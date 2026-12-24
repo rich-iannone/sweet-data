@@ -3,6 +3,7 @@
 (`sweet.core.rule_report`), and an agent's step that breaks one waiting for the person
 (`Session.propose_step`)."""
 
+import datetime as dt
 from types import SimpleNamespace
 
 import polars as pl
@@ -52,6 +53,7 @@ AGREE = pl.DataFrame(
         "s": ["ab", "abc", None, "Xyz", "ab"],
         "d": pl.Series([1, 2, None, 3, 2]).cast(pl.Int32),
         "b": [True, False, None, True, True],
+        "on": [dt.date(2025, 12, 31), dt.date(2026, 1, 1), None, dt.date(2026, 6, 1), None],
     }
 )
 
@@ -85,6 +87,9 @@ AGREE = pl.DataFrame(
         ("i", "max_null_pct(20)"),
         ("i", "max_null_pct(19.9)"),
         (None, "i + g > 2"),
+        ("on", ">= '2026-01-01'"),  # (A date in quotes is a date)
+        ("on", "between('2026-01-01', '2026-03-31')"),
+        (None, "on >= '2026-01-01'"),
         ("gone", "not_null"),  # (A column that isn't there)
         ("i", "regex(x)"),  # (A rule that can't be checked: i isn't text)
         (None, "__import__('os')"),
