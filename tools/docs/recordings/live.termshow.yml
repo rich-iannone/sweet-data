@@ -15,12 +15,12 @@ steps:
   - sleep: 0.3
   - enter
   - sleep: 4.5
-  - marker: "Space freezes the view, and again follows on"
+  - marker: "`Space`{.key} freezes the view, and again follows on"
   - type: " "
   - sleep: 3
   - type: " "
   - sleep: 2
-  - marker: "A adds an alert: a condition every new row should meet"
+  - marker: "`A`{.key} adds an alert: a condition every new row should meet"
   - type: A
   - sleep: 1
   - type: temp_c < 30
