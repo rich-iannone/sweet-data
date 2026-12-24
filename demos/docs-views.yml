@@ -20,12 +20,13 @@ scenes:
     steps:
       - press: down down down right right right
         still: false
+      # (The page as wide as its grid, so the slider between the two is over the grid)
       - press: B
-        browser: {size: [1200, 720]}
+        browser: {size: [600, 720]}
         still: before
         caption: The page, with the cursor where the viewer's is (rep 4, row 4)
       - press: right S
-        browser: {size: [1200, 720]}
+        browser: {size: [600, 720]}
         still: after
         caption: "`S` sorts by revenue in the viewer, and the page follows"
 
