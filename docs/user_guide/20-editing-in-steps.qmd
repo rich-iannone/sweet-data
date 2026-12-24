@@ -15,26 +15,26 @@ saved as a pipeline to run again on tomorrow's data. The file you opened is neve
 
 ## Changes you make with a key
 
-Most changes are a key away. Some are made at once, as you'd expect of a small change (and `u`
+Most changes are a key away. Some are made at once, as you'd expect of a small change (and `u`{.key}
 undoes them), and the bigger ones are shown as a preview first.
 
 | Key | Step | Made |
 |-----|------|------|
-| `f` / `!` | Keep / drop the rows with the value under the cursor | at once |
-| `Enter` | Set the cell (or every selected cell) to a value | at once |
-| `Delete` | Clear the cell (or the selected cells) | at once |
-| `+` / `O` | Insert a row below / above | at once |
-| `x` | Delete the row (or the selected rows) | at once |
-| `d` | Drop the column (or the selected columns) | at once |
-| `=` | Add a column: a name, or `name = SQL` to compute it | at once |
-| `R` | Rename the column (or double-click its header) | at once |
-| `<` / `>` | Move the column left / right | at once |
-| `C` | Change the type of the column (or the selected columns) | previewed |
-| `F` | Fill the column's nulls | previewed |
-| `D` | Remove duplicate rows | previewed |
-| `/` | Find, and replace | previewed |
-| `n` | A step written in SQL or Polars | previewed |
-| `:` | Steps written as lines | at once |
+| `f`{.key} / `!`{.key} | Keep / drop the rows with the value under the cursor | at once |
+| `Enter`{.key} | Set the cell (or every selected cell) to a value | at once |
+| `Delete`{.key} | Clear the cell (or the selected cells) | at once |
+| `+`{.key} / `O`{.key} | Insert a row below / above | at once |
+| `x`{.key} | Delete the row (or the selected rows) | at once |
+| `d`{.key} | Drop the column (or the selected columns) | at once |
+| `=`{.key} | Add a column: a name, or `name = SQL` to compute it | at once |
+| `R`{.key} | Rename the column (or double-click its header) | at once |
+| `<`{.key} / `>`{.key} | Move the column left / right | at once |
+| `C`{.key} | Change the type of the column (or the selected columns) | previewed |
+| `F`{.key} | Fill the column's nulls | previewed |
+| `D`{.key} | Remove duplicate rows | previewed |
+| `/`{.key} | Find, and replace | previewed |
+| `n`{.key} | A step written in SQL or Polars | previewed |
+| `:`{.key} | Steps written as lines | at once |
 
 ## Previews
 
@@ -47,35 +47,35 @@ is and what it changes:
 
 In the grid, the cells it changes are highlighted, the rows it adds are green, and the rows it
 removes are struck through in red. On a changed cell, the line below the grid says what it was.
-`N` goes to the next change, so you can check them one by one.
+`N`{.key} goes to the next change, so you can check them one by one.
 
-`a` accepts the preview, as a step. `r` (or `Esc`) rejects it, and nothing has changed. Until
+`a`{.key} accepts the preview, as a step. `r`{.key} (or `Esc`{.key}) rejects it, and nothing has changed. Until
 you've done one or the other, the sheet waits: other changes ask you to decide on the preview
 first.
 
 ## The forms
 
-`C`, `F`, and `D` each open a short form. `Enter` (or `Ctrl+S`) previews what it describes, and
-`Esc` cancels.
+`C`{.key}, `F`{.key}, and `D`{.key} each open a short form. `Enter`{.key} (or `Ctrl+S`{.key}) previews what it describes, and
+`Esc`{.key} cancels.
 
-**Change type** (`C`) lists the types a column can be: `String`, `Int64`, `Float64`, `Boolean`,
+**Change type** (`C`{.key}) lists the types a column can be: `String`, `Int64`, `Float64`, `Boolean`,
 `Date`, `Datetime`, `Time`, and `Categorical`. It starts on the type the values look like, so
 dates stored as text start on `Date`. For text with numbers in it, like `$1,234.50`, `15%`, or
 `1,250 g`, tick **Numbers in text** and each value is read as the number in it. **Strict** (on
 unless you turn it off) stops the cast if any value doesn't fit; without it, those values become
 null.
 
-**Fill nulls** (`F`) fills with a value you type, or from the next row with a value: **Down**
+**Fill nulls** (`F`{.key}) fills with a value you type, or from the next row with a value: **Down**
 gives each null the value above it, and **Up** the value below. If you've sorted the sheet,
 above and below are as it's sorted.
 
-**Remove duplicate rows** (`D`) treats rows as duplicates when they match on every column, or
+**Remove duplicate rows** (`D`{.key}) treats rows as duplicates when they match on every column, or
 on just the selected ones (select the `email` column, say, for one row per email), and keeps the
 first or the last of each set.
 
 ## Writing a step
 
-`n` opens **New step**, for anything the keys don't cover. Pick what kind of step it is:
+`n`{.key} opens **New step**, for anything the keys don't cover. Pick what kind of step it is:
 
 | Kind | Is |
 |------|----|
@@ -95,7 +95,7 @@ pl.col("revenue") * 1.2
 ```
 
 A SQL step is a whole query, in DuckDB's SQL, with the data as `df`{.gd-no-link} (or, for a query written in
-the SQL editor, `Q`, by the sheet's name: see [SQL over the sheets](17-sql-over-the-sheets.qmd)):
+the SQL editor, `Q`{.key}, by the sheet's name: see [SQL over the sheets](17-sql-over-the-sheets.qmd)):
 
 ```sql
 SELECT region, rep, sum(revenue) AS total
@@ -111,11 +111,11 @@ one in `df`{.gd-no-link}):
 df.group_by("region").agg(pl.col("revenue").sum()).sort("revenue", descending=True)
 ```
 
-`Ctrl+S` previews the step, and `Esc` cancels.
+`Ctrl+S`{.key} previews the step, and `Esc`{.key} cancels.
 
 ## Steps as lines
 
-`:` takes steps written as lines, the way you'd say them, and runs them at once:
+`:`{.key} takes steps written as lines, the way you'd say them, and runs them at once:
 
 ```text
 filter revenue > 500 | sort -revenue | mutate bonus = revenue * 0.1
@@ -126,32 +126,32 @@ each step. [Steps as lines](21-steps-as-lines.qmd) has every one.
 
 ## Editing cells
 
-`Enter` opens the cell under the cursor for editing, with its value ready to change. Leave it
+`Enter`{.key} opens the cell under the cursor for editing, with its value ready to change. Leave it
 blank for null. If what you type doesn't fit the column's type (text in a column of numbers, say),
 Sweet offers to change the column's type first. The first value typed into an empty text column
 (a new one, say) sets its type. [Cells and the clipboard](23-cells-and-clipboard.qmd) has more.
 
 ## Sorting
 
-A sort (`s` or `S`) is a way of looking at the data rather than a change to it, so it isn't a
-step. `s` on a second column sorts by it first and by the earlier one after. The same key again
-takes a column's sort off, and `c` clears it. When you save the data with `w`, the sort you see
+A sort (`s`{.key} or `S`{.key}) is a way of looking at the data rather than a change to it, so it isn't a
+step. `s`{.key} on a second column sorts by it first and by the earlier one after. The same key again
+takes a column's sort off, and `c`{.key} clears it. When you save the data with `w`{.key}, the sort you see
 is saved as a step, so the file comes out in that order. For a sort in a pipeline, write it as a
 step: `sort -revenue, region`.
 
 ## Undo and redo
 
-`u` undoes the last step, and `U` redoes it. Each sheet has its own: on `orders`, `u` undoes
-`orders`' last step, whatever you did since on another sheet. The steps panel (`t`) goes
+`u`{.key} undoes the last step, and `U`{.key} redoes it. Each sheet has its own: on `orders`, `u`{.key} undoes
+`orders`' last step, whatever you did since on another sheet. The steps panel (`t`{.key}) goes
 further: it can switch off, change, move, or remove any step, not just the last. See [The steps panel](22-steps-panel.qmd).
 
 ## Keeping the changes
 
 Nothing you do changes the file you opened. To keep what you've made, save it:
 
-- `w` saves the data as a new file, in any format Sweet writes (the extension you give says
+- `w`{.key} saves the data as a new file, in any format Sweet writes (the extension you give says
   which). For `sales.csv`, it suggests `sales_sweet.csv`.
-- `p` saves the steps as a pipeline (`<file>.sweet.yaml`), to run again on new data. See
+- `p`{.key} saves the steps as a pipeline (`<file>.sweet.yaml`), to run again on new data. See
   [Pipelines](30-pipelines.qmd).
 
 If you quit with changes you haven't saved, Sweet lists them and asks first.
