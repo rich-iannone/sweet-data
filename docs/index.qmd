@@ -162,7 +162,7 @@ update as they arrive, and your steps apply to the new rows as well. `Space`{.ke
 and catches up again, and `A`{.key} adds an alert, a SQL condition every new row should meet.
 
 ```{=html}
-<div class="sw-screen" data-src="assets/termshow/live.termshow.json" data-poster="21.5"></div>
+<div class="sw-screen" data-src="assets/termshow/live.termshow.json" data-poster="21.82"></div>
 ```
 
 [Live data →](user_guide/50-live-data.qmd){.sw-more}
