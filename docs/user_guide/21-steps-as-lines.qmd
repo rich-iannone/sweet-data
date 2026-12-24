@@ -15,17 +15,17 @@ sort -order_date, region
 aggregate by region: total = sum(revenue), orders = count()
 ```
 
-It's the same line everywhere. You write it on the viewer's command line (`:`), give it to
+It's the same line everywhere. You write it on the viewer's command line (`:`{.key}), give it to
 `sweet do` in the shell, and pass it to `Workspace.do` in Python, and an agent proposes steps
 with it. The steps panel shows each step as its line, and a saved pipeline writes it down that
 way too, so a pipeline reads like a list of what was done.
 
 ## The command line
 
-Press `:` and write a step. As you type, the line underneath says how the step is written and
+Press `:`{.key} and write a step. As you type, the line underneath says how the step is written and
 what can come next: first the verbs, then the sheet's columns and the words of the verb's form.
-`Tab` finishes the word you're typing (or `→` takes the rest of it, shown dimmed), and `↑` and
-`↓` go through the lines you've run before. `Enter` runs the line, and `Esc` closes it.
+`Tab`{.key} finishes the word you're typing (or `→`{.key} takes the rest of it, shown dimmed), and `↑`{.key} and
+`↓`{.key} go through the lines you've run before. `Enter`{.key} runs the line, and `Esc`{.key} closes it.
 
 {{< termshow file="assets/termshow/command-line.termshow.json" autoplay="false" loop="true" poster="10.3" >}}
 
@@ -167,6 +167,6 @@ In the shell, `sweet do` with a file and no steps lists every form.
 
 ## From one line to code
 
-Each line is also code. The steps panel shows each step as Polars (or as SQL, with `L`), and a
+Each line is also code. The steps panel shows each step as Polars (or as SQL, with `L`{.key}), and a
 saved pipeline compiles to a Polars script, SQL, a dbt model, a marimo notebook, or a Python or
 R script that makes its table too. See [Pipelines as code](31-pipelines-as-code.qmd).
