@@ -10,7 +10,7 @@ You don't need a file to start: `sweet` on its own opens on a start screen that 
 begin. Here it's run in a folder with a few small files in it: a DuckDB database of a shop, and
 CSVs of stores, support teams, and their support tickets.
 
-{{< termshow file="assets/termshow/demo-first-run.termshow.json" autoplay="false" loop="true" poster="4.9" >}}
+{{< termshow file="assets/termshow/demo-first-run.termshow.json" autoplay="false" loop="true" poster="4.8" >}}
 
 ## What happens
 
