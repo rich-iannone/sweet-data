@@ -1,0 +1,176 @@
+title: "The docs site's views: the HTML view's page, and the panels' images"
+summary: >
+  The User Guide's pictures of what the viewer shows outside the grid's text: the HTML view's
+  page in the browser (`B`), from headless Chrome, and the panels' images (the plot, the table,
+  and the rules' report), as a terminal that shows images draws them. `python -m tools.docs
+  scenes demos/docs-views.yml` records them, and writes each step's still that has a name as
+  `docs/assets/stills/view-<scene>-<name>` (a PNG of the page, or an SVG of the terminal).
+data: docs_data.py
+# (Published as docs/assets/stills/view-<scene>-<still>.png or .svg)
+prefix: view-
+
+scenes:
+  - id: html-follow
+    title: "`B` opens the page, which follows the viewer"
+    note: >
+      240 sales lines. `B` opens the HTML view, and `S` sorts by revenue: the page follows.
+    size: [110, 30]
+    open: [sales.csv]
+    player: false
+    steps:
+      - press: down down down right right right
+        still: false
+      - press: B
+        browser: {size: [1200, 720]}
+        still: before
+        caption: The page, with the cursor where the viewer's is (rep 4, row 4)
+      - press: right S
+        browser: {size: [1200, 720]}
+        still: after
+        caption: "`S` sorts by revenue in the viewer, and the page follows"
+
+  - id: html-parts
+    title: The page's parts, and a preview on it
+    note: >
+      A step of the person's, a proposal and a highlight of an agent's, and then the viewer
+      previewing the proposal.
+    size: [110, 30]
+    open: [sales.csv]
+    player: false
+    steps:
+      - press: right f
+        still: false
+      - agent:
+          - propose_step: {step: "filter revenue >= 300", note: "Small sales are tests"}
+          - highlight: {row: 2, column: revenue, color: red, note: "The lowest in the North?"}
+        still: false
+      - press: B
+        browser: {size: [1280, 820]}
+        still: page
+        caption: The grid, with the agent's highlight, and the steps, with the proposal and its diff
+      - press: t
+        still: false
+      - press: enter
+        browser: {size: [1280, 820]}
+        still: preview
+        caption: Previewing the proposal, the page strikes through the rows it would remove
+
+  - id: html-rules
+    title: The rules on the page
+    note: The sign-ups, checked against checks.yaml, on the page.
+    size: [124, 32]
+    open: [signups.parquet]
+    rules: checks.yaml
+    player: false
+    steps:
+      - press: B
+        browser: {size: [1200, 820]}
+        still: page
+        caption: The rules' Pointblank report, under the steps
+
+  - id: html-table
+    title: The table on the page
+    note: Revenue by region, with a title, labels, and dollars.
+    size: [110, 30]
+    open: [sales.csv]
+    player: false
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue |
+          title 'Revenue by region' | label revenue 'Revenue', sales 'Sales' | format
+          revenue currency USD decimals 0
+        still: false
+      - press: enter
+        still: false
+      - press: B
+        browser: {size: [1100, 640]}
+        still: page
+        caption: The table the table steps make, as Great Tables' HTML
+
+  - id: html-plot
+    title: The plot on the page
+    note: A scatter plot of Ozone against Temp, on the page as SVG.
+    size: [120, 32]
+    open: [airquality.parquet]
+    player: false
+    steps:
+      - press: right P s down down down enter
+        still: false
+      - press: B
+        browser: {size: [1280, 820]}
+        still: page
+        caption: The sheet's plot, as SVG
+
+  - id: plot
+    title: The plot panel's plot, as an image
+    note: Temp over the dates, in a terminal that shows images.
+    size: [120, 32]
+    open: [airquality.parquet]
+    images: halfcell
+    player: false
+    steps:
+      - press: end P l
+        still: false
+      - press: enter
+        wait: 3
+        still: image
+        caption: The line chart as a PNG, on white, as it's saved
+
+  - id: table
+    title: The table panel's table, as an image
+    note: Revenue by region, in a terminal that shows images.
+    size: [120, 30]
+    open: [sales.csv]
+    images: halfcell
+    player: false
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue |
+          title 'Revenue by region' | label revenue 'Revenue', sales 'Sales' | format
+          revenue currency USD decimals 0
+        still: false
+      - press: enter
+        wait: 3
+        still: image
+        caption: The table as it's published, drawn in Chrome
+
+  - id: rules
+    title: The rules panel's report
+    note: The sign-ups, checked against checks.yaml, in a terminal that shows images.
+    size: [140, 36]
+    open: [signups.parquet]
+    rules: checks.yaml
+    images: halfcell
+    player: false
+    steps:
+      - wait: 3
+        still: report
+        caption: The rules as Pointblank's report
+
+  - id: trialforge
+    title: Table 14.1.1 on the page
+    note: The demographics of a mock study, made a table, on the HTML view's page.
+    size: [130, 36]
+    open: ["trialforge://parallel_continuous?seed=1"]
+    player: false
+    steps:
+      - press: colon
+        still: false
+      - paste: >-
+          filter SAFFL = 'Y' | tabulate AGE 'Age (years)', SEX 'Sex', RACE 'Race', ETHNIC
+          'Ethnicity', HEIGHTBL 'Height (cm)', WEIGHTBL 'Weight (kg)' by TRT01P total |
+          title 'Table 14.1.1 Demographics' subtitle 'Safety population' | stub statistic |
+          group by variable | align center | source 'Mock data from trialforge (seed 1)'
+        still: false
+      - press: enter
+        still: false
+      - press: down down down down right right right
+        still: false
+      - press: B
+        browser: {size: [1200, 1200]}
+        still: html
+        caption: The grid, with the cursor on Placebo's count of women, and the table as it's published
