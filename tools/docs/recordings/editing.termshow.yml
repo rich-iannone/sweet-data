@@ -1,0 +1,42 @@
+# Stills for editing in steps: a spreadsheet export as it opens, a preview of a step (each team
+# filled down, the cursor on a cell it changes), and what a value that doesn't fit its column
+# offers
+player: false
+files: [signups.parquet]
+stills:
+  - name: before
+    at: signups
+    keycast: false
+  - name: preview
+    at: "N · the next change"
+  - name: offer
+    at: "Enter · text in a column of numbers"
+steps:
+  - type: sweet signups.parquet
+  - enter
+  - wait_for: "32 rows"
+    screen: true
+  - key: right
+  - sleep: 1
+  - marker: signups
+  - sleep: 1
+  - marker: "`N`{.key} · the next change"
+  - type: F
+  - sleep: 1
+  - key: tab
+  - sleep: 0.5
+  - enter
+  - sleep: 1.6
+  - type: N
+  - sleep: 1
+  - marker: "`Enter`{.key} · text in a column of numbers"
+  - type: r
+  - sleep: 1
+  - key: left
+  - sleep: 0.5
+  - enter
+  - sleep: 0.8
+  - key: ctrl+u
+  - type: TBD
+  - enter
+  - sleep: 1
