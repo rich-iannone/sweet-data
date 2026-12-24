@@ -1,0 +1,49 @@
+# Big data: ten million taxi trips, scanned lazily; a sort and a filter that stay lazy; and a
+# SQL step, which reads its rows into memory, after the filter has cut them down
+title: "Sweet Data scans ten million taxi trips lazily, sorts and filters them, and runs SQL on the rows the filter keeps"
+files: [trips.parquet]
+record:
+  cols: 104
+  timeout: 60
+steps:
+  - hide
+  - type: sweet trips.parquet
+  - enter
+  - wait_for: "10,000,000 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "Ten million trips, scanned lazily, as the header says"
+  - sleep: 3
+  - marker: "`S`{.key} · sorts all ten million by fare, lazily"
+  - key: right
+    count: 5
+    delay: 0.3
+  - sleep: 0.6
+  - type: S
+  - wait_for: "fare f64 = 177.8"
+    screen: true
+  - sleep: 3
+  - marker: "`:`{.key} · a filter, a step that stays lazy"
+  - type: ":"
+  - sleep: 0.6
+  - type: "filter fare > 50"
+    delay: 0.06
+  - sleep: 0.6
+  - enter
+  - wait_for: "143 rows"
+    screen: true
+  - sleep: 3
+  - marker: "`:`{.key} · a SQL step reads its rows into memory: here, just the 143 the filter kept"
+  - type: ":"
+  - sleep: 0.6
+  - type: "sql select borough, count(*) as trips, round(avg(fare), 2) as fare from df group by all order by trips desc"
+    delay: 0.03
+  - sleep: 0.8
+  - enter
+  - wait_for: "Staten Island"
+    screen: true
+  - sleep: 3.4
+  - marker: "`u`{.key} · undoes it, at once"
+  - type: u
+  - sleep: 3
