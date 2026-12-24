@@ -1,0 +1,102 @@
+title: "The docs site's views: the first-party plugins' panels"
+summary: >
+  The User Guide's pictures of the four first-party plugins' panels, as a terminal that shows
+  images draws them: Survival's curves, Smooths' effects, Graph's graph (and a flow), and
+  Meta-analysis' forest plot. They need the plugins' libraries (Greenwood, Whittaker, EdgeCase
+  and glassdelta) and vl-convert, so `python -m tools.docs scenes demos/docs-plugins.yml` is run
+  with them installed, and writes each step's still that has a name as
+  `docs/assets/stills/plugin-<scene>-<name>.svg`.
+data: docs_data.py
+# (Published as docs/assets/stills/plugin-<scene>-<still>.svg)
+prefix: plugin-
+
+scenes:
+  - id: survival
+    title: Survival's Kaplan-Meier curves
+    note: R's lung, its patients' survival, by sex.
+    size: [130, 34]
+    open: [lung.parquet]
+    plugins: [sweet-greenwood]
+    images: halfcell
+    player: false
+    steps:
+      - press: colon
+        still: false
+      - type: "km time status by sex"
+        still: false
+      - press: enter
+        still: false
+      - press: I
+        wait: 2
+        still: km
+        caption: Survival, on lung_km, draws the curves, a curve for each sex
+
+  - id: smooths
+    title: Smooths' terms
+    note: Whittaker's co2, a GAM of a smooth of time and a cyclic one of the month.
+    size: [130, 34]
+    open: [co2.parquet]
+    plugins: [sweet-whittaker]
+    images: halfcell
+    player: false
+    steps:
+      - press: colon
+        still: false
+      - type: "gam 'co2 ~ s(t) + s(month, bs=\"cc\")'"
+        still: false
+      - press: enter
+        still: false
+      - press: I
+        wait: 2
+        still: terms
+        caption: Smooths, on co2_gam, draws each term's effect and its band
+
+  - id: graph
+    title: Graph, on a node, and a flow
+    note: The characters of Les Misérables, and a pipeline as DOT.
+    size: [130, 34]
+    open: [lesmis.graphml]
+    plugins: [sweet-edgecase]
+    images: halfcell
+    player: false
+    steps:
+      - press: right down down down down down down down down down down I
+        wait: 2
+        still: node
+        caption: Graph, on Valjean, picks him and his edges out, and lists his neighbors
+
+  - id: flow
+    title: Graph's flow, of a pipeline
+    note: A pipeline as DOT, a directed graph without cycles.
+    size: [130, 34]
+    open: [pipeline.dot]
+    plugins: [sweet-edgecase]
+    images: halfcell
+    player: false
+    steps:
+      - press: right down down down down I
+        wait: 2
+        still: dag
+        caption: A graph without cycles is drawn as a flow, left to right
+
+  - id: meta
+    title: Meta-analysis' forest plot
+    note: The BCG vaccine trials, their risk ratios pooled.
+    size: [130, 34]
+    open: [bcg.parquet]
+    plugins: [sweet-edgecase, sweet-glassdelta, sweet-greenwood, sweet-whittaker]
+    images: halfcell
+    player: false
+    steps:
+      - press: colon
+        still: false
+      - type: "meta RR tpos, tneg, cpos, cneg labels author"
+        still: false
+      - press: enter
+        still: false
+      - press: I
+        still: false
+      - press: "2"
+        wait: 3
+        still: forest
+        caption: Meta-analysis, on bcg_meta, draws glassdelta's forest plot
