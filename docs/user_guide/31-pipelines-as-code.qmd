@@ -151,6 +151,9 @@ def _(df_0, pl):
     return (df_1,)
 ```
 
+![Two cells of the notebook marimo shows for the pipeline: step 1, the filter, with its code and the first rows of the 60 it keeps, and step 2, the aggregate, with its code and the six months and their revenue](../assets/outputs/marimo-west.png){.lightbox
+  caption="The notebook from sweet compile --to marimo, as marimo shows it: each step a cell, with its result under it"}
+
 ## A script that makes the table
 
 For a pipeline with [table steps](27-tables.qmd), `--to python` writes a script that makes the
