@@ -21,13 +21,17 @@ Besides Termshow's own keys, a script can have:
     clipboard:  what the clipboard has in it to paste
     title:      the player's label for the bundle
     stills:     pictures of it for the pages, each with a `name:` and an `at:` (a marker's
-                label, for the last screen of its chapter, "label + seconds", or a time),
-                written as docs/assets/stills/NAME-name.svg
+                label as text, for the last screen of its chapter, "label + seconds", or a
+                time), written as docs/assets/stills/NAME-name.svg; `keycast: false` leaves
+                out the keycast's strip, for a still with no keys to show
     player:     false for a recording made only for its stills, which writes no bundle
 
 The shell, its environment, the terminal's colors (Sweet's own background), and its window are
 filled in here, so a script only has its `steps:` and what's shown over them. Each `marker:`
-step is a chapter, whose label the player shows in its title bar (and a still, in its own).
+step is a chapter, whose label the player shows in its title bar (and a still, in its own);
+a label writes its key as `` `t`{.key} · the steps ``, drawn as a key cap, and an `at:` names
+it as its text (`t · the steps`). The keycast is on: the keys the steps press, and a `type:`
+of one character, show below the screen, named as the guide names them (`tools/keys.py`).
 Stand-ins for `pbcopy` and `pbpaste` come first on the PATH, so a recording that copies or
 pastes uses a file in its home folder, not the system clipboard. With `--snap`, a PNG of each
 chapter's last screen is written beside the recording, to check by eye.
