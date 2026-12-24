@@ -1,6 +1,15 @@
-# Demos page: a workbook, a file opened from inside, and a folder of CSVs whose columns drifted
+# Demos page: a workbook, a file opened from inside, and a folder of CSVs whose columns drifted.
+# Its stills are for Opening data: the workbook's sheets, the file browser, and what a folder
+# whose files' columns differ asks
 title: "Sweet Data opens a workbook, a file from inside the viewer, and a folder of CSVs as one table"
 files: [orders.xlsx, logs]
+stills:
+  - name: workbook
+    at: "A workbook opens a sheet per worksheet + 3.3"
+  - name: browser
+    at: "`Ctrl+O`{.key} opens another file, as a sheet beside them + 4"
+  - name: mismatch
+    at: "A folder opens as one table, when its files' columns agree; these don't"
 record:
   cols: 104
 steps:
