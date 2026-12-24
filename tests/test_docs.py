@@ -343,6 +343,8 @@ def test_stills_exist_and_are_used():
 
 #: Most a still or an output can weigh, and a page's stills, outputs, and recordings together
 STILL_MOST, PAGE_MOST = 400_000, 4_000_000
+#: A card of the demos page's kiosk, whose recording is fetched as the one before it plays
+CARD = re.compile(r'\{\.sw-demo data-src="[^"]+"')
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
@@ -352,7 +354,7 @@ def test_pages_are_light_enough(page):
     images = {m.group(2) for m in IMAGE.finditer(text)}
     heavy = [name for name in images if (DOCS / name).stat().st_size > STILL_MOST]
     assert heavy == []
-    used = images | {m.group(1) for m in BUNDLE.finditer(text)}
+    used = images | {m.group(1) for m in BUNDLE.finditer(CARD.sub("", text))}
     assert sum((DOCS / name).stat().st_size for name in used) <= PAGE_MOST
 
 
