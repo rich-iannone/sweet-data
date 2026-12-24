@@ -24,6 +24,11 @@ sheet you made, for the sheet. Sweet says how many steps it saved:
 Saved 3 steps to sales.sweet.yaml
 ```
 
+::: {.lightbox-gallery}
+![The sales sheet, filtered, sorted, and with a bonus column, under a dialog that says Save pipeline as, with sales.sweet.yaml in its box](../assets/stills/pipeline-save-name.svg){caption="p asks for the name, starting with the file's"}
+![The same sheet, with a toast that says Saved 3 steps to sales.sweet.yaml](../assets/stills/pipeline-save-saved.svg){caption="Enter saves it, and says how many steps it saved"}
+:::
+
 `sweet do` saves one from the shell, with `--save` (see [In the shell](32-in-the-shell.qmd)).
 
 ## What's in one
@@ -141,6 +146,9 @@ why, and exits with 2, writing nothing:
 Error: Step 3 of 3 (select sale_id, region): Column(s) not found: region
 ```
 
+![A terminal: sweet run on sales_2027.csv warns of a new column, note, and of sale_id as Float64, then shows three rows of the result; sweet run on sales_2028.csv warns that region is missing, and stops at step 3, a select of it](../assets/stills/cli-run-drift.svg){.lightbox
+  caption="One pipeline on two years of new data: the first runs, with warnings, and the second stops at the step that needs region"}
+
 `--json` prints the result as JSON instead: the steps, the rows and columns, the schema, any
 differences in the input, and the first rows. See the
 [`sweet run` reference](../reference/cli/run.qmd) for every option.
@@ -188,6 +196,8 @@ opening it:
   Sheets (1):
     • orders (2 rows × 3 columns, 1 step)
 ```
+
+{{< termshow file="assets/termshow/cli-share.termshow.json" autoplay="false" loop="true" poster="17" >}}
 
 `sweet peek` and `sweet query` read a bundle as they read a database: each sheet's data is a
 table, named for the sheet.
