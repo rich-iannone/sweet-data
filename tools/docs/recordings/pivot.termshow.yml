@@ -1,0 +1,41 @@
+# Pivot sheets: `W` opens the builder, `Ctrl+S` makes the sheet, and `f` on a cell filters the
+# tickets back to the ones counted there
+title: "Sweet Data pivots 400 support tickets into a row for each kind and a column for each priority, and goes back to the four urgent billing tickets"
+files: [tickets.csv]
+record:
+  rows: 30
+stills:
+  - name: builder
+    at: "W · the pivot builder"
+steps:
+  - hide
+  - type: sweet tickets.csv
+  - enter
+  - wait_for: "400 rows"
+    screen: true
+  - key: right
+    count: 3
+  - sleep: 0.5
+  - show
+  - marker: "`W`{.key} · the pivot builder"
+  - sleep: 1
+  - key: shift+right
+  - sleep: 1
+  - type: W
+  - wait_for: "pivot kind by priority: count()"
+    screen: true
+  - sleep: 4
+  - marker: "`Ctrl+S`{.key} · makes the pivot sheet"
+  - key: ctrl+s
+  - wait_for: "tickets_priority_pivot"
+    screen: true
+  - sleep: 3.4
+  - marker: "`f`{.key} · on a cell, filters the tickets to the ones counted there"
+  - key: right
+    count: 4
+    delay: 0.3
+  - sleep: 0.8
+  - type: f
+  - wait_for: "4 rows"
+    screen: true
+  - sleep: 3.4
