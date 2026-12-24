@@ -2,7 +2,7 @@
 # the safety population by arm, table steps make it Table 14.1.1, and `w` saves it for Word
 title: "Sweet Data opens a mock clinical study from trialforge, tabulates its demographics by arm, makes them Table 14.1.1 with table steps, and saves the table for Word"
 record:
-  cols: 130
+  cols: 150
   rows: 34
   timeout: 60
 steps:
