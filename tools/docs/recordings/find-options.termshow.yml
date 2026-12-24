@@ -1,0 +1,33 @@
+# A still for the find bar's options: Regex on, its search a regular expression, and the count
+# saying which of the six matches the cursor is on
+player: false
+files: [signups.parquet]
+record:
+  cols: 104
+stills:
+  - name: regex
+    at: "Regex · the search as a regular expression"
+steps:
+  - type: sweet signups.parquet
+  - enter
+  - wait_for: "32 rows"
+    screen: true
+  - sleep: 0.5
+  - marker: "Regex · the search as a regular expression"
+  - type: /
+  - sleep: 0.6
+  - key: tab
+    count: 3
+    delay: 0.25
+  - key: space
+  - sleep: 0.5
+  - key: shift+tab
+    count: 3
+    delay: 0.25
+  - type: "^(ana|ivan)@"
+    delay: 0.08
+  - sleep: 1
+  - key: down
+    count: 3
+    delay: 0.6
+  - sleep: 0.7
