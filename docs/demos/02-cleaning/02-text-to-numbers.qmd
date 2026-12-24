@@ -16,13 +16,13 @@ as numbers. A cast with `numbers in text` reads them as the numbers they show.
 ## What happens
 
 1. The invoice opens with every column as `str`.
-2. `C` on the amounts sees they're numbers in text, so the form has **Numbers in text** checked,
-   and `Enter` previews them as `Float64`. The status bar shows each cell as it was
-   (`was $1,234.50`). `r` rejects the preview, since a line can do all three columns at once.
-3. `:` opens the command line, and
+2. `C`{.key} on the amounts sees they're numbers in text, so the form has **Numbers in text** checked,
+   and `Enter`{.key} previews them as `Float64`. The status bar shows each cell as it was
+   (`was $1,234.50`). `r`{.key} rejects the preview, since a line can do all three columns at once.
+3. `:`{.key} opens the command line, and
    `cast amount: Float64, discount: Float64, weight: Int64 numbers in text` casts the three: the
    currency sign, the thousands separators, the `%`, and the `g` go, and the numbers stay.
-4. `G` goes to the last row, and `i` opens the inspector on the amounts: the refund in
+4. `G`{.key} goes to the last row, and `i`{.key} opens the inspector on the amounts: the refund in
    parentheses is the smallest of them, at -14.25, as an accountant would read it.
 5. From the shell, `sweet do` runs the same line on the file and prints the result.
 
