@@ -163,7 +163,9 @@ After "rename rep": expected "->" and the new name, not "seller". Write it like:
 Column(s) not found: revnue (did you mean revenue?)
 ```
 
-In the shell, `sweet do` with a file and no steps lists every form.
+In the shell, `sweet do` with a file and no steps lists every form. The
+[command line demo](../demos/02-cleaning/03-command-line.qmd#chapter=a-mistyped-step-or-column-says-what-was-probably-meant)
+mistypes a step and a column, and puts them right.
 
 ## From one line to code
 
