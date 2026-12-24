@@ -37,6 +37,10 @@ steps:
     screen: true
   - sleep: 3.4
   - marker: "`#`{.key} · with kind and priority selected, each kind and priority together"
+  - key: right
+    count: 3
+    delay: 0.3
+  - sleep: 0.4
   - key: shift+right
   - sleep: 1
   - type: "#"
