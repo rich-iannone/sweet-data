@@ -88,6 +88,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("step.new", "New step…", "new_step", "n", "Write a filter, column, SQL, or Polars step (with preview)", True),
     Command("step.line", "Command line…", "command_line", "colon", "Write steps as lines, like filter revenue > 0 (Tab completes verbs and columns)", True, ":"),
     Command("table.column", "Table step…", "table_menu", "T", "A table step for the column (or the selected columns): a label, a format, a style, ..."),
+    Command("table.design", "Design the table…", "table_designer", None, "The table designer: each part of the table (its header, labels, body, footer, ...), a form for it, and the table as it goes (T, then d)"),
     Command("plot.menu", "Plot…", "plot_menu", "P", "Plot the column (or the two selected columns): a histogram, a scatter plot, or a line chart"),
     Command("plot.histogram", "Histogram", "plot('histogram')", None, "A histogram of the column, in the plot panel (P, then h)"),
     Command("plot.bins", "Histogram in bins…", "plot('bins')", None, "A histogram of the column in as many bins as you say (P, then b)"),
