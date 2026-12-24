@@ -142,7 +142,8 @@ class TableView:
     def set_sort(self, sort: list[tuple[str, bool]]) -> None:
         unknown = [c for c, _ in sort if c not in self.columns]
         if unknown:
-            raise ValueError(f"Column(s) not found: {', '.join(unknown)}")
+            said = "Column" if len(unknown) == 1 else "Columns"
+            raise ValueError(f"{said} not found: {', '.join(unknown)}")
         self.sort = list(sort)
         self.invalidate(stats=False)
 
