@@ -27,7 +27,7 @@ steps:
   - sleep: 0.8
   - enter
   - sleep: 3
-  - marker: "W pivots into a new sheet: a row per city, a column per quarter, the sales summed"
+  - marker: "`W`{.key} pivots into a new sheet: a row per city, a column per quarter, the sales summed"
   - type: W
   - sleep: 2
   - type: city
@@ -47,7 +47,7 @@ steps:
   - sleep: 2.4
   - enter
   - sleep: 3.4
-  - marker: "[ goes back to stores, as it was: t shows its two steps, each with its code"
+  - marker: "`[`{.key} goes back to stores, as it was: `t`{.key} shows its two steps, each with its code"
   - type: "["
   - sleep: 1.6
   - type: t
