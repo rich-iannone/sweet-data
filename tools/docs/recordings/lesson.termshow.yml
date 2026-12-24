@@ -12,13 +12,13 @@ steps:
   - wait_for: "0/5"
     screen: true
   - sleep: 2.4
-  - marker: "Space shows each step's change, under what it did and why"
+  - marker: "`Space`{.key} shows each step's change, under what it did and why"
   - type: " "
   - sleep: 3.2
   - type: " "
   - sleep: 3.2
   - type: " "
   - sleep: 3.2
-  - marker: "Backspace goes back one"
+  - marker: "`Backspace`{.key} goes back one"
   - key: backspace
   - sleep: 3
