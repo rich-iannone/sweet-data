@@ -40,4 +40,7 @@ table of next quarter's export.
 
 - [Tables](../../user_guide/27-tables.qmd), for every table step, the table panel, and the files
   a table is saved as.
+- [Designing tables](../../user_guide/28-designing-tables.qmd), for the table designer (`T`{.key}
+  then `d`{.key}), and the table steps for each part of a table: its stub and groups, summary
+  rows, formats, styles, and footnotes.
 - [`sweet run`](../../reference/cli/run.qmd), for running a pipeline, and its options.

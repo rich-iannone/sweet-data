@@ -2500,6 +2500,7 @@ class ViewerApp(App):
         ("r", "stub (row names)", "stub {col}|"),
         ("g", "group by", "group by {col}|"),
         ("t", "title", "title '|'"),
+        ("d", "design the table (every part)", ""),
         ("i", "image or text", ""),
         ("T", "show or hide the table", ""),
     )
@@ -2521,6 +2522,8 @@ class ViewerApp(App):
             line = next((line for k, _, line in self.TABLE_MENU if k == key), None)
             if key == "T":
                 self.action_toggle_table()
+            elif key == "d":
+                self.action_table_designer()
             elif key == "i":
                 self.action_table_image()
             elif line:
@@ -2533,6 +2536,40 @@ class ViewerApp(App):
                 self.command_line.open(self.grid.columns, before + after, len(before))
 
         self.push_screen(KeyMenu(f"Table step for {named}", keys), done)
+
+    def action_table_designer(self) -> None:
+        """The table designer: each part of the sheet's table, a form for it, and the table
+        as the form makes it (on the column under the cursor's cells, to start). Its changes
+        are one change, which one undo takes back."""
+        from .designer import TableDesigner
+
+        view = self.view
+        if view is None or not self._require_live():
+            return
+        sheet, ws = view.sheet, self.workspace
+        head = ws._sheet(sheet).frame.head(self.TABLE_ROWS)
+        head = head.collect() if isinstance(head, pl.LazyFrame) else head
+
+        def done(steps: list[TableStep] | None) -> None:
+            if steps is None:
+                return
+            before = len(ws.table_steps(sheet))
+            try:
+                ws.set_table_steps(steps, sheet_name=sheet)
+            except (StepError, ValueError) as e:
+                self.notify(str(e), severity="error", timeout=8)
+                return
+            after = len(ws.table_steps(sheet))
+            self.notify(
+                f"[b]{escape(sheet)}[/b]: the table, designed "
+                f"({_plural(after, 'table step')}, from {before}) · u undoes it"
+            )
+            self.grid.focus()
+            self._data_changed()
+            self._open_table_panel()
+
+        column = self.grid.current_column
+        self.push_screen(TableDesigner(sheet, head, ws.table_steps(sheet), column=column), done)
 
     def action_toggle_table(self) -> None:
         if self._toggle_panel(self.table_panel):

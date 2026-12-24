@@ -110,20 +110,21 @@ Each change is a step (see [Editing in steps](20-editing-in-steps.qmd)). Some ap
 ## After `T`{.key}
 
 Each key writes its table step on the command line, for the column under the cursor (or the
-selected columns), with the cursor where the rest goes. See [Tables](27-tables.qmd).
+selected columns), with the cursor where the rest goes (but `d`{.key}, `T`{.key}, and `i`{.key},
+which open the table designer or change how the table is shown). See [Tables](27-tables.qmd).
 
 ::: {.sw-keys}
 | Key | Table step | Key | Table step |
 |-----|------------|-----|------------|
 | `l`{.key} | A label for the column | `h`{.key} | Hide the columns |
-| `f`{.key} | A format: number, currency, percent, date | `p`{.key} | Place the columns first, last, or after one |
+| `f`{.key} | A format: number, currency, percent, date, and so on | `p`{.key} | Place the columns first, last, or after one |
 | `a`{.key} | Align left, center, or right | `o`{.key} | A spanner over the columns |
 | `s`{.key} | A style: bold, italic, a color, a fill | `n`{.key} | A footnote on the columns |
 | `c`{.key} | Color the cells by their values | `r`{.key} | The stub: the column as the rows' names |
 | `m`{.key} | What missing values show as | `g`{.key} | Group the rows by the column |
 | `w`{.key} | The column's width | `t`{.key} | The table's title |
 | `T`{.key} | Show or hide the table panel | `Esc`{.key} | Close the list |
-| `i`{.key} | The table as an image or in text (where the terminal shows images) | | |
+| `i`{.key} | The table as an image or in text (where the terminal shows images) | `d`{.key} | The table designer: a form for each part of the table |
 :::
 
 ## Previews and history
@@ -209,6 +210,20 @@ See [Live data](50-live-data.qmd).
 :::
 
 See [The steps panel](22-steps-panel.qmd).
+
+## In the table designer
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `↑`{.key}, `↓`{.key} | On the parts: the part before, or the next, with its form |
+| `Enter`{.key} | On the parts: go into the part's form. In a form: the next field (or, on a source note, a footnote, or another field there can be more of, a field for another) |
+| `Tab`{.key}, `Shift+Tab`{.key} | In a form: the next field, or the one before |
+| `Esc`{.key} | In a form: back to the parts. On the parts: leave the designer, and the table as it was (asking first, if it's changed) |
+| `Ctrl+S`{.key} | Apply the table steps, as one change that `u`{.key} undoes |
+:::
+
+See [Designing tables](28-designing-tables.qmd#the-table-designer).
 
 ## In the find bar, at `:`{.key}, and in forms
 

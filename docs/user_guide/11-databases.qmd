@@ -84,7 +84,7 @@ sweet 'trialforge://parallel_continuous?seed=1'
 ```
 
 **Query database…** runs DuckDB's SQL over its datasets. See
-[Clinical tables](28-clinical-tables.qmd), which makes the study's demographics table.
+[Clinical tables](29-clinical-tables.qmd), which makes the study's demographics table.
 
 Others open the same way: a Hugging Face dataset's splits and a Kaggle dataset's files (see
 [Opening data](10-opening-data.qmd#remote-data)), and the tables a plugin reads from one file

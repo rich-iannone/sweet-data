@@ -12,7 +12,7 @@ report: a title, column labels, numbers formatted as money or percentages, color
 makes the table with [Great Tables](https://posit-dev.github.io/great-tables/), and shows it
 drawn in text (or, in a terminal that shows images, as it's published), or saves it as a file:
 for Word or RTF, a web page, a PNG or PDF, or a Typst or LaTeX document. (For a clinical study's
-tables, see [Clinical tables](28-clinical-tables.qmd).)
+tables, see [Clinical tables](29-clinical-tables.qmd).)
 
 A table step is written as a line, as a step is:
 
@@ -108,13 +108,26 @@ selected, the step is for all of them (`format revenue, sales `). On `revenue`:
 | `r`{.key} | stub (row names) | `stub revenue` |
 | `g`{.key} | group by | `group by revenue` |
 | `t`{.key} | title | `title '█'` |
+| `d`{.key} | the table designer, with a form for each part of the table | |
 | `T`{.key} | show or hide the table | |
 | `i`{.key} | the table as an image or in text (where the terminal shows images) | |
 
 `█` is where the cursor is. `Esc`{.key}, or any other key, closes the list.
 
-![Sweet Data on the revenue column, with the list of its table steps along the bottom: label, format, align, style, color, missing, width, hide, place, spanner over, footnote, stub, group by, title, and show or hide the table](../assets/stills/tables-menu.svg){.lightbox
+![Sweet Data on the revenue column, with the list of its table steps along the bottom: label, format, align, style, color, missing, width, hide, place, spanner over, footnote, stub, group by, title, design the table, and show or hide the table](../assets/stills/tables-menu.svg){.lightbox
   caption="T on revenue: a key for each table step for the column"}
+
+### The table designer
+
+`T`{.key} then `d`{.key} opens the table designer (as does "Design the table…" in the palette):
+the table's parts on the left (its header, column labels, stub and groups, body, summary rows,
+footer, and so on), a form for the one you're on in the middle, and the table on the right,
+drawn as you type. Each field of a form is a table step, and `Ctrl+S`{.key} applies them all as
+one change, which `u`{.key} undoes at once. [Designing tables](28-designing-tables.qmd) goes
+through it, and the table steps for each part.
+
+![The table designer on q4's cells: the parts on the left, the form with q4's format and color, and the table, with the fourth quarter shaded green](../assets/stills/designer-body.svg){.lightbox
+  caption="T then d on q4: the table designer, with a form for q4's cells"}
 
 ### In the steps panel
 
@@ -163,21 +176,27 @@ the viewer says when it's saved. `p`{.key} saves the pipeline, table steps and a
 <tbody>
 <tr><td><code>title</code></td><td><code>title 'text' [subtitle 'text']</code></td><td><code>title 'Sales by region' subtitle 'First quarter'</code></td></tr>
 <tr><td><code>label</code></td><td><code>label col 'text', ...</code></td><td><code>label revenue 'Revenue (USD)', units 'Units'</code></td></tr>
-<tr><td><code>format</code></td><td><code>format cols number [decimals n] | integer | currency [CODE] [decimals n] | percent [decimals n] [unscaled] | date [style]</code></td><td><code>format revenue currency USD</code></td></tr>
+<tr><td><code>format</code></td><td><code>format cols number|integer|currency [CODE]|percent|date [style]|... [decimals n] ...</code></td><td><code>format revenue currency USD</code></td></tr>
+<tr><td><code>substitute</code></td><td><code>substitute [cols] zero|small [n]|large [n]|values value, ... [as 'text']</code></td><td><code>substitute growth small 0.001</code></td></tr>
 <tr><td><code>missing</code></td><td><code>missing [cols] [as 'text']</code></td><td><code>missing as '—'</code></td></tr>
-<tr><td><code>color</code></td><td><code>color cols [palette 'name'|'color', ...] [domain low, high]</code></td><td><code>color growth palette 'red', 'white', 'green' domain -1, 1</code></td></tr>
-<tr><td><code>style</code></td><td><code>style [cols] bold|italic|color 'color'|fill 'color', ... [where &lt;condition&gt;]</code></td><td><code>style revenue bold, fill 'lightyellow' where revenue &gt; 1000</code></td></tr>
+<tr><td><code>color</code></td><td><code>color cols [palette 'name'|'color', ...] [domain low, high] [midpoint n] [reverse] [na 'color']</code></td><td><code>color growth palette 'red', 'white', 'green' domain -1, 1</code></td></tr>
+<tr><td><code>style</code></td><td><code>style [cols] bold|italic|color 'color'|fill 'color'|border ...|..., ... [on part] [where &lt;condition&gt;]</code></td><td><code>style revenue bold, fill 'lightyellow' where revenue &gt; 1000</code></td></tr>
 <tr><td><code>spanner</code></td><td><code>spanner 'label' over cols</code></td><td><code>spanner 'Money' over revenue, cost</code></td></tr>
+<tr><td><code>merge</code></td><td><code>merge cols [as range|uncertainty|n_pct|'pattern']</code></td><td><code>merge first, last as '{1}, {0}'</code></td></tr>
 <tr><td><code>stub</code></td><td><code>stub col</code></td><td><code>stub region</code></td></tr>
-<tr><td><code>group</code></td><td><code>group [by] col</code></td><td><code>group by quarter</code></td></tr>
+<tr><td><code>stubhead</code></td><td><code>stubhead 'label'</code></td><td><code>stubhead 'Region'</code></td></tr>
+<tr><td><code>indent</code></td><td><code>indent [0-5] 'row', ... | indent [0-5] where &lt;condition&gt;</code></td><td><code>indent 'East', 'West'</code></td></tr>
+<tr><td><code>group</code></td><td><code>group [by] col [order 'group', ...] [as column]</code></td><td><code>group by quarter</code></td></tr>
+<tr><td><code>summary</code></td><td><code>summary ['label'] sum|mean|median|min|max|count|sd, ... [of cols] [per group] [top] [as &lt;format&gt;]</code></td><td><code>summary sum, mean of revenue as currency USD</code></td></tr>
 <tr><td><code>place</code></td><td><code>place cols [to] first|last</code> or <code>place cols after col</code></td><td><code>place units after revenue</code></td></tr>
 <tr><td><code>hide</code></td><td><code>hide cols</code></td><td><code>hide internal_id</code></td></tr>
-<tr><td><code>align</code></td><td><code>align [cols] left|center|right</code></td><td><code>align region left</code></td></tr>
+<tr><td><code>align</code></td><td><code>align [cols] left|center|right|decimal</code></td><td><code>align region left</code></td></tr>
 <tr><td><code>width</code></td><td><code>width col npx|n%, ...</code></td><td><code>width region 120px, notes 30%</code></td></tr>
-<tr><td><code>footnote</code></td><td><code>footnote 'text' [on title|subtitle|cols]</code></td><td><code>footnote 'Before tax' on revenue</code></td></tr>
+<tr><td><code>footnote</code></td><td><code>footnote 'text' [on title|subtitle|cols [where &lt;condition&gt;]]</code></td><td><code>footnote 'Before tax' on revenue</code></td></tr>
 <tr><td><code>source</code></td><td><code>source 'text'</code></td><td><code>source 'Source: the sales team'</code></td></tr>
 <tr><td><code>stylize</code></td><td><code>stylize 1-6 [blue|cyan|pink|green|red|gray]</code></td><td><code>stylize 3 gray</code></td></tr>
-<tr><td><code>stripe</code></td><td><code>stripe</code></td><td><code>stripe</code></td></tr>
+<tr><td><code>stripe</code></td><td><code>stripe ['color']</code></td><td><code>stripe</code></td></tr>
+<tr><td><code>options</code></td><td><code>options font [google] 'name', stack name, size npx, width npx|n%, background 'color', header left|center|right, padding n, hpadding n, caps, outline ['color'] [npx], marks numbers|letters|standard|extended</code></td><td><code>options font google 'Inter', size 14px, caps</code></td></tr>
 <tr><td><code>locale</code></td><td><code>locale code</code></td><td><code>locale de-CH</code></td></tr>
 <tr><td><code>gt</code></td><td><code>gt &lt;GT methods on gt&gt;</code></td><td><code>gt gt.tab_options(table_font_size='12px')</code></td></tr>
 </tbody>
@@ -187,16 +206,19 @@ the viewer says when it's saved. `p`{.key} saves the pipeline, table steps and a
 :::
 
 Columns, text, and conditions are written as in a step's line: see
-[Steps as lines](21-steps-as-lines.qmd).
+[Steps as lines](21-steps-as-lines.qmd). [Designing tables](28-designing-tables.qmd) has the rest
+of each: every format and its options, the parts a style can be on, merges, the stub and groups,
+summary rows, and the Great Tables and gt calls each table step makes.
 
 ## A few in more detail
 
 **Formats.** `format` shows a column's numbers as `number`, `integer`, `currency` (dollars,
-unless a code like `EUR` says otherwise), or `percent`, and its dates as `date`, in one of
-Great Tables' styles: `iso` to begin with, or `month_day_year`, `day_month_year`, `yMMMd`, and
-the others. A percentage already out of 100 (`12.5`, not `0.125`) is `percent unscaled`. The
+unless a code like `EUR` says otherwise), `percent`, `scientific`, `bytes`, `duration`, and
+more, its dates as `date`, in one of Great Tables' styles (`iso` to begin with, or
+`month_day_year`, `day_month_year`, `yMMMd`, and the others), and its text as `markdown`, links,
+or flags. A percentage already out of 100 (`12.5`, not `0.125`) is `percent unscaled`. The
 column has to be of the kind the format is for: a number format of a text column says so as
-it's added.
+it's added. See [Formats](28-designing-tables.qmd#formats) for every one.
 
 **Colors.** `color` shades each cell by its value, along a palette: two or more colors, or a
 palette's name (`'viridis'`, `'Blues'`, `'RdYlGn'`, and the rest of

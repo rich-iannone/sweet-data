@@ -1,0 +1,159 @@
+# format revenue currency EUR decimals 1 compact
+  .fmt_currency(columns=["revenue"], currency="EUR", decimals=1, compact=True)
+  fmt_currency(columns = revenue, currency = "EUR", decimals = 1, suffixing = TRUE)
+# format share percent decimals 0 sign
+  .fmt_percent(columns=["share"], decimals=0, force_sign=True)
+  fmt_percent(columns = share, decimals = 0, force_sign = TRUE)
+# format units scientific decimals 2 sign
+  .fmt_scientific(columns=["units"], decimals=2, force_sign_m=True)
+  fmt_scientific(columns = units, decimals = 2, force_sign_m = TRUE)
+# format units engineering
+  .fmt_engineering(columns=["units"])
+  fmt_engineering(columns = units)
+# format units si 'g'
+  .fmt_number_si(columns=["units"], unit="g")
+  fmt_number_si(columns = units, unit = "g")
+# format units bytes decimals 1 binary
+  .fmt_bytes(columns=["units"], standard="binary", decimals=1)
+  fmt_bytes(columns = units, standard = "binary", decimals = 1)
+# format units roman lower
+  .fmt_roman(columns=["units"], case="lower")
+  fmt_roman(columns = units, case = "lower")
+# format share fraction high
+  .fmt_fraction(columns=["share"], accuracy="high")
+  fmt_fraction(columns = share, accuracy = "high")
+# format secs duration seconds colon-sep
+  .fmt_duration(columns=["secs"], input_units="seconds", duration_style="colon-sep")
+  fmt_duration(columns = secs, input_units = "seconds", duration_style = "colon-sep")
+# format day date yMMMd
+  .fmt_date(columns=["day"], date_style="yMMMd")
+  fmt_date(columns = day, date_style = "yMMMd")
+# format at time h_m_p
+  .fmt_time(columns=["at"], time_style="h_m_p")
+  fmt_time(columns = at, time_style = "h_m_p")
+# format ts datetime yMMMd Hm
+  .fmt_datetime(columns=["ts"], date_style="yMMMd", time_style="Hm")
+  fmt_datetime(columns = ts, date_style = "yMMMd", time_style = "Hm")
+# format ts datetime Hm
+  .fmt_datetime(columns=["ts"], time_style="Hm")
+  fmt_datetime(columns = ts, time_style = "Hm")
+# format ok boolean check-mark
+  .fmt_tf(columns=["ok"], tf_style="check-mark")
+  fmt_tf(columns = ok, tf_style = "check-mark")
+# format site url label 'Posit' button
+  .fmt_url(columns=["site"], label="Posit", as_button=True)
+  fmt_url(columns = site, label = "Posit", as_button = TRUE)
+# format mail email label 'Write'
+  .fmt_email(columns=["mail"], display_name="Write")
+  fmt_email(columns = mail, display_name = "Write")
+# format trend nanoplot bar
+  .fmt_nanoplot(columns="trend", plot_type="bar")
+  (Not in R)
+# format note markdown
+  .fmt_markdown(columns=["note"])
+  fmt_markdown(columns = note)
+# format revenue number accounting scale 0.001 pattern '{x}k'
+  .fmt_number(columns=["revenue"], accounting=True, scale_by=0.001, pattern="{x}k")
+  fmt_number(columns = revenue, accounting = TRUE, scale_by = 0.001, pattern = "{x}k")
+# substitute revenue zero as 'nil'
+  .sub_zero(columns=["revenue"], zero_text="nil")
+  sub_zero(columns = revenue, zero_text = "nil")
+# substitute revenue small 0.01
+  .sub_small_vals(columns=["revenue"], threshold=0.01)
+  sub_small_vals(columns = revenue, threshold = 0.01)
+# substitute revenue large 3000 as '>{x}'
+  .sub_large_vals(columns=["revenue"], threshold=3000, large_pattern=">{x}")
+  sub_large_vals(columns = revenue, threshold = 3000, large_pattern = ">{x}")
+# substitute values 'East', 0 as 'E'
+  .sub_values(values=["East", 0], replacement="E")
+  sub_values(values = c("East", 0), replacement = "E")
+# merge low, high as range
+  .cols_merge_range(col_begin="low", col_end="high")
+  cols_merge_range(col_begin = low, col_end = high)
+# merge low, high as '{1} / {0}'
+  .cols_merge(columns=["low", "high"], pattern="{1} / {0}")
+  cols_merge(columns = c(low, high), pattern = "{2} / {1}")
+# merge units, share as n_pct
+  .cols_merge_n_pct(col_n="units", col_pct="share")
+  cols_merge_n_pct(col_n = units, col_pct = share)
+# stubhead 'Region'
+  .tab_stubhead(label="Region")
+  tab_stubhead(label = "Region")
+# indent 2 'West'
+  .tab_stub_indent(rows=["West"], indent=2)
+  tab_stub_indent(rows = c("West"), indent = 2)
+# indent where units > 15
+  .tab_stub_indent(rows=pl.sql_expr("units > 15"))
+  tab_stub_indent(rows = units > 15)
+# group by quarter order 'Q2', 'Q1' as column
+  .row_group_order(groups=["Q2", "Q1"])
+  .tab_options(row_group_as_column=True)
+  row_group_order(groups = c("Q2", "Q1"))
+  tab_options(row_group.as_column = TRUE)
+# summary sum, 'Average' mean of units per group as integer
+  .summary_rows(fns={"Total": pl.col("units").sum(), "Average": pl.col("units").mean()}, fmt=vals.fmt_integer)
+  summary_rows(columns = units, fns = list(Total = ~ sum(., na.rm = TRUE), Average = ~ mean(., na.rm = TRUE)), fmt = ~ fmt_integer(.))
+# summary max of revenue, units top as currency USD
+  .grand_summary_rows(fns={"Max": pl.col("revenue", "units").max()}, fmt=lambda x: vals.fmt_currency(x, currency="USD"), side="top")
+  grand_summary_rows(columns = c(revenue, units), fns = list(Max = ~ max(., na.rm = TRUE)), fmt = ~ fmt_currency(., currency = "USD"), side = "top")
+# summary count
+  .grand_summary_rows(fns={"Count": pl.selectors.numeric().count()})
+  grand_summary_rows(columns = where(is.numeric), fns = list(Count = ~ sum(!is.na(.))))
+# align revenue decimal
+  .cols_align_decimal(columns=["revenue"])
+  cols_align_decimal(columns = revenue)
+# color units palette 'white', 'green' midpoint 20 reverse na 'gray'
+  .data_color(columns=["units"], palette=["white", "green"], midpoint=20, na_color="gray", reverse=True)
+  (Not in R)
+# color units palette 'Blues' reverse
+  .data_color(columns=["units"], palette="Blues", reverse=True)
+  data_color(columns = units, palette = "Blues", reverse = TRUE)
+# style bold, size 18px, transform uppercase on title
+  .tab_style(style=style.text(weight="bold", size="18px", transform="uppercase"), locations=loc.title())
+  tab_style(style = cell_text(weight = "bold", size = px(18), transform = "uppercase"), locations = cells_title(groups = "title"))
+# style revenue border bottom 'gray' 2px on labels
+  .tab_style(style=style.borders(sides="bottom", color="gray", weight="2px"), locations=loc.column_labels(columns=["revenue"]))
+  tab_style(style = cell_borders(sides = "bottom", color = "gray", weight = px(2)), locations = cells_column_labels(columns = revenue))
+# style fill '#f0f0f0' on spanners 'Money'
+  .tab_style(style=style.fill(color="#f0f0f0"), locations=loc.spanner_labels(ids=["Money"]))
+  tab_style(style = cell_fill(color = "#f0f0f0"), locations = cells_column_spanners(spanners = c("Money")))
+# style italic, align right on stub where units > 15
+  .tab_style(style=style.text(style="italic", align="right"), locations=loc.stub(rows=pl.sql_expr("units > 15")))
+  tab_style(style = cell_text(style = "italic", align = "right"), locations = cells_stub(rows = units > 15))
+# style underline on groups
+  .tab_style(style=style.text(decorate="underline"), locations=loc.row_groups())
+  tab_style(style = cell_text(decorate = "underline"), locations = cells_row_groups())
+# style strike, font 'Georgia' on summary
+  .tab_style(style=style.text(font="Georgia", decorate="line-through"), locations=loc.summary())
+  tab_style(style = cell_text(font = "Georgia", decorate = "line-through"), locations = cells_summary())
+# style revenue color 'red' on total
+  .tab_style(style=style.text(color="red"), locations=loc.grand_summary(columns=["revenue"]))
+  tab_style(style = cell_text(color = "red"), locations = cells_grand_summary(columns = revenue))
+# style color 'gray' on footer
+  .tab_style(style=style.text(color="gray"), locations=loc.footer())
+  tab_style(style = cell_text(color = "gray"), locations = list(cells_footnotes(), cells_source_notes()))
+# footnote 'Big' on units where units > 25
+  .tab_footnote(footnote="Big", locations=loc.body(columns=["units"], rows=pl.sql_expr("units > 25")))
+  tab_footnote(footnote = "Big", locations = cells_body(columns = units, rows = units > 25))
+# stripe '#fafafa'
+  .opt_row_striping()
+  .tab_options(row_striping_background_color="#fafafa")
+  opt_row_striping()
+  tab_options(row.striping.background_color = "#fafafa")
+# options font google 'Inter', stack humanist, size 14px, width 100%, background 'white', header left, padding 0.5, hpadding 2, caps, outline '#333' 2px, marks letters
+  .opt_table_font(font=google_font("Inter"), stack="humanist")
+  .tab_options(table_font_size="14px", table_width="100%", table_background_color="white")
+  .opt_align_table_header(align="left")
+  .opt_vertical_padding(scale=0.5)
+  .opt_horizontal_padding(scale=2)
+  .opt_all_caps()
+  .opt_table_outline(color="#333", width="2px")
+  .opt_footnote_marks(marks="letters")
+  opt_table_font(font = google_font("Inter"), stack = "humanist")
+  tab_options(table.font.size = "14px", table.width = "100%", table.background.color = "white")
+  opt_align_table_header(align = "left")
+  opt_vertical_padding(scale = 0.5)
+  opt_horizontal_padding(scale = 2)
+  opt_all_caps()
+  opt_table_outline(color = "#333", width = px(2))
+  opt_footnote_marks(marks = "letters")

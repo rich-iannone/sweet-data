@@ -1,0 +1,123 @@
+title: "Sweet · the table designer"
+summary: >
+  `T` then `d` (or "Design the table…" in the palette) opens the table designer: the table's
+  parts on the left (its header, stubhead, column labels and spanners, stub and groups, body,
+  summary rows, footer, and options, and the code that makes it), a form for the part you're
+  on in the middle, and the table on the right, drawn as the form changes it. Each field is one
+  table step, under which is the Great Tables call it makes, and `Ctrl+S` applies them as one
+  change, which one `u` undoes. Before, a table was made a table step at a time, on the command
+  line or from `T`'s list, with no way to see or change a part's steps together. The table steps
+  grew too: more formats (scientific, bytes, durations, booleans, links, flags, nanoplots, and
+  so on), styles on any part (`on title`, `on stub`, `on total`, ...), merges, a stubhead,
+  indents, groups in an order or as a column, and summary rows. There's no `base`: the designer
+  is new, so there's no before to show.
+data: data.py
+
+scenes:
+  - id: designer
+    title: The table designer, part by part
+    note: >
+      Five stores' revenue in each quarter, each store split into its city and its area, and
+      the quarters in euros. On q4, `T` then `d` opens the designer, and the table is made part
+      by part: q4's color, a title, the areas as the rows' names under their cities, each
+      city's total, and a source note; then the code, and `Ctrl+S` to apply it.
+    size: [140, 34]
+    open: [stores.csv]
+    steps:
+      - press: colon
+        still: false
+      - paste: "split store by ' / ' into city, area | format q1..q4 currency EUR decimals 0"
+        still: false
+      - press: enter
+        wait: 1
+        still: false
+      - press: right right right right right
+        still: false
+      - press: T
+        still: false
+      - press: d
+        wait: 1.5
+        caption: >
+          `T` then `d` on q4 (the `d` is new in `T`'s list): the parts, with q4's cells picked
+          under Body and a count of the table steps beside each part; q4's form, whose Format
+          is the step it shares with q1 to q3 (a change to it is q4's alone); and the table,
+          drawn in text.
+        highlight:
+          - {selector: "#designer-parts", label: "1"}
+          - {selector: "#designer-form", label: "2"}
+          - {selector: "#designer-right", label: "3"}
+          - {match: "With q1, q2, q3: a change is q4's alone", label: "4", color: "#ff4f9a"}
+      - press: tab tab tab tab
+        still: false
+      - type: "palette 'white', 'lightgreen'"
+        caption: >
+          Color, typed: the table shades q4 at once, and under the field is its `data_color`
+          call. A field that's wrong says so there instead, as it's typed.
+        highlight:
+          - {match: "data_color\\(columns=\\[\"q4\"\\],", label: "1"}
+          - {selector: "#designer-preview", label: "2"}
+      - press: escape
+        still: false
+      - press: up up up up up up up up up up up
+        still: false
+      - press: enter
+        still: false
+      - type: Revenue by store
+        still: false
+      - press: enter
+        still: false
+      - type: "In euros, each quarter of 2026"
+        caption: >
+          `Esc` goes back to the parts, and the Header's form has the title and subtitle, and
+          a style field for each (`style ... on title`, and so on): styles on any part are new.
+        highlight:
+          - {selector: "#designer-form", label: "1"}
+      - press: escape down down down down enter enter
+        still: false
+      - press: down down enter
+        wait: 0.5
+        still: false
+      - press: tab
+        still: false
+      - type: by city
+        caption: >
+          Stub and groups: the areas as the rows' names (`stub area`), under their cities
+          (`group by city`). The Indent field and the stub's and groups' styles are new table
+          steps too.
+        highlight:
+          - {selector: "#designer-form", label: "1"}
+          - {selector: "#designer-preview", label: "2"}
+      - press: escape down down down down down down down down enter
+        still: false
+      - type: "sum of q1..q4 per group as currency EUR decimals 0"
+        caption: >
+          Summary rows, new: each city's total, in euros, with `summary_rows`. Without
+          `per group`, it'd be the grand summary, of every store.
+        highlight:
+          - {match: "Total +│ +€27,650 +│ +€30,700 +│ +€35,600 +│ +€30,000", label: "1"}
+      - press: escape down enter
+        still: false
+      - type: From the stores team
+        caption: >
+          The footer: a source note. `Enter` on it would add a field for another, as for
+          footnotes, spanners, summary rows, and styles.
+        highlight:
+          - {selector: "#designer-form", label: "1"}
+      - press: escape down down
+        wait: 0.5
+        caption: >
+          Code: the table in Python, with Great Tables, and in R, with gt, as `sweet compile`
+          writes them. It takes the table's room too, and scrolls sideways for the longest
+          lines.
+        highlight:
+          - {selector: "#designer-form", label: "1"}
+      - press: ctrl+s
+        wait: 1
+        caption: >
+          `Ctrl+S` applies the table steps, as one change: the table panel shows the table, of
+          7 table steps (from 1), and the toast says `u` undoes it.
+      - press: u
+        wait: 1
+        caption: >
+          `u` undoes the designer's change all at once: the table is as it was, with only the
+          format.

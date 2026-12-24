@@ -93,11 +93,18 @@ TABLE_INTRO = (
 )
 TABLE_EXAMPLES = ("format", "color", "style")
 TABLE_NOTES = (
-    "Table steps apply in order, after the data steps. stub, group, and "
+    "Table steps apply in order, after the data steps. stub, stubhead, group, options, and "
     "locale apply to the whole table. format's unscaled is for percentages already out of "
     "100; a palette is a list of colors (or one named palette, like 'viridis'), over the "
-    "domain (default: the data's range). gt is Great Tables methods on gt, for what no line "
-    "says (gt.tab_options(...), say).",
+    "domain (default: the data's range). merge's pattern names its columns by place ({0} is "
+    "the first); summary rows take their format from as, not the column's. gt is Great "
+    "Tables methods on gt, for what no line says (gt.tab_options(...), say).",
+)
+#: Table steps, as propose_step's help names them: the table tool gives their forms
+TABLE_POINTER = (
+    "Table steps say how the data is shown as a table (with Great Tables): "
+    + ", ".join(TABLE_FORMS)
+    + ". The table tool, with forms, gives their forms."
 )
 STEP_HELP = " ".join(
     (
@@ -107,6 +114,12 @@ STEP_HELP = " ".join(
         + "; ".join(FORMS[kind][1] for kind in STEP_EXAMPLES)
         + ".",
         *STEP_NOTES,
+        TABLE_POINTER,
+    )
+)
+#: The table steps' forms, examples, and notes: what the table tool gives with forms
+TABLE_HELP = " ".join(
+    (
         TABLE_INTRO,
         "; ".join(form for form, _ in TABLE_FORMS.values())
         + ". Examples: "
@@ -208,8 +221,8 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="table",
-        description="The sheet's table as its table steps make it (propose_step's result shows a proposal's), on its first rows (default 20), in text: cheap to call after each step. image: a PNG, as it's published. Masked columns stay masked.",
-        inputSchema=_obj({"sheet": SHEET, "rows": INT, "image": B}),
+        description="The sheet's table as its table steps make it (propose_step's result shows a proposal's), on its first rows (default 20), in text: cheap to call after each step. image: a PNG, as it's published. Masked columns stay masked. forms: the table steps' forms and examples, instead of the table.",
+        inputSchema=_obj({"sheet": SHEET, "rows": INT, "image": B, "forms": B}),
     ),
     Tool(
         name="steps",
@@ -331,6 +344,7 @@ PARAM_HELP: dict[str, dict[str, tuple[str, Any]]] = {
     "table": {
         "rows": ("How many of the data's first rows the table shows", 20),
         "image": ("The table as a PNG, as it's published, rather than in text", False),
+        "forms": ("The table steps' forms and examples, rather than the table", False),
     },
     "steps": {
         "action": ("toggle, remove, move, or replace (default: list the steps)", None),
@@ -630,6 +644,8 @@ class SweetMCP:
             if args.get("rule"):
                 return _json(await call("add_alert", rule=args["rule"], sheet=args.get("sheet")))
             return _json(await call("alerts", sheet=args.get("sheet")))
+        if name == "table" and args.pop("forms", False):
+            return TABLE_HELP
         if name == "table" and args.pop("image", False):
             result = await call("table_image", **args)
             return [

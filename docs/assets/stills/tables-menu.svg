@@ -15,10 +15,12 @@
 <g id="l11"><text x="0.0" class="t" fill="#e0e0e0">                                                                                                                        </text></g>
 <g id="l15"><g shape-rendering="crispEdges"><rect x="0.0" width="1008.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#fea62b">▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔▔</text></g>
 <g id="l16"><g shape-rendering="crispEdges"><rect x="0.0" width="1008.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t b" fill="#fea62b">Table step for revenue</text><text x="193.2" class="t" fill="#e0e0e0">                                                                                                 </text></g>
-<g id="l18"><g shape-rendering="crispEdges"><rect x="0.0" width="1008.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t b" fill="#e0e0e0">l</text><text x="16.8" class="t" fill="#e0e0e0">  label                    </text><text x="243.6" class="t b" fill="#e0e0e0">c</text><text x="252.0" class="t" fill="#e0e0e0">  color                    </text><text x="478.8" class="t b" fill="#e0e0e0">p</text><text x="487.2" class="t" fill="#e0e0e0">  place                    </text><text x="714.0" class="t b" fill="#e0e0e0">g</text><text x="722.4" class="t" fill="#e0e0e0">  group by                        </text></g>
-<g id="l20"><g shape-rendering="crispEdges"><rect x="0.0" width="1008.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t b" fill="#e0e0e0">f</text><text x="16.8" class="t" fill="#e0e0e0">  format                   </text><text x="243.6" class="t b" fill="#e0e0e0">m</text><text x="252.0" class="t" fill="#e0e0e0">  missing                  </text><text x="478.8" class="t b" fill="#e0e0e0">o</text><text x="487.2" class="t" fill="#e0e0e0">  spanner over             </text><text x="714.0" class="t b" fill="#e0e0e0">t</text><text x="722.4" class="t" fill="#e0e0e0">  title                           </text></g>
-<g id="l21"><g shape-rendering="crispEdges"><rect x="0.0" width="1008.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t b" fill="#e0e0e0">a</text><text x="16.8" class="t" fill="#e0e0e0">  align                    </text><text x="243.6" class="t b" fill="#e0e0e0">w</text><text x="252.0" class="t" fill="#e0e0e0">  width                    </text><text x="478.8" class="t b" fill="#e0e0e0">n</text><text x="487.2" class="t" fill="#e0e0e0">  footnote                 </text><text x="714.0" class="t b" fill="#e0e0e0">T</text><text x="722.4" class="t" fill="#e0e0e0">  show or hide the table          </text></g>
-<g id="l22"><g shape-rendering="crispEdges"><rect x="0.0" width="1008.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t b" fill="#e0e0e0">s</text><text x="16.8" class="t" fill="#e0e0e0">  style                    </text><text x="243.6" class="t b" fill="#e0e0e0">h</text><text x="252.0" class="t" fill="#e0e0e0">  hide                     </text><text x="478.8" class="t b" fill="#e0e0e0">r</text><text x="487.2" class="t" fill="#e0e0e0">  stub (row names)         </text><text x="714.0" class="t b" fill="#e0e0e0">Esc</text><text x="739.2" class="t" fill="#e0e0e0">  close                         </text></g>
+<g id="l18"><g shape-rendering="crispEdges"><rect x="0.0" width="1008.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t b" fill="#e0e0e0">l</text><text x="16.8" class="t" fill="#e0e0e0">  label                           </text><text x="302.4" class="t b" fill="#e0e0e0">w</text><text x="310.8" class="t" fill="#e0e0e0">  width                           </text><text x="596.4" class="t b" fill="#e0e0e0">g</text><text x="604.8" class="t" fill="#e0e0e0">  group by                                      </text></g>
+<g id="l20"><g shape-rendering="crispEdges"><rect x="0.0" width="1008.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t b" fill="#e0e0e0">f</text><text x="16.8" class="t" fill="#e0e0e0">  format                          </text><text x="302.4" class="t b" fill="#e0e0e0">h</text><text x="310.8" class="t" fill="#e0e0e0">  hide                            </text><text x="596.4" class="t b" fill="#e0e0e0">t</text><text x="604.8" class="t" fill="#e0e0e0">  title                                         </text></g>
+<g id="l21"><g shape-rendering="crispEdges"><rect x="0.0" width="1008.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t b" fill="#e0e0e0">a</text><text x="16.8" class="t" fill="#e0e0e0">  align                           </text><text x="302.4" class="t b" fill="#e0e0e0">p</text><text x="310.8" class="t" fill="#e0e0e0">  place                           </text><text x="596.4" class="t b" fill="#e0e0e0">d</text><text x="604.8" class="t" fill="#e0e0e0">  design the table (every part)                 </text></g>
+<g id="l23"><g shape-rendering="crispEdges"><rect x="0.0" width="1008.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t b" fill="#e0e0e0">s</text><text x="16.8" class="t" fill="#e0e0e0">  style                           </text><text x="302.4" class="t b" fill="#e0e0e0">o</text><text x="310.8" class="t" fill="#e0e0e0">  spanner over                    </text><text x="596.4" class="t b" fill="#e0e0e0">T</text><text x="604.8" class="t" fill="#e0e0e0">  show or hide the table                        </text></g>
+<g id="l24"><g shape-rendering="crispEdges"><rect x="0.0" width="1008.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t b" fill="#e0e0e0">c</text><text x="16.8" class="t" fill="#e0e0e0">  color                           </text><text x="302.4" class="t b" fill="#e0e0e0">n</text><text x="310.8" class="t" fill="#e0e0e0">  footnote                        </text><text x="596.4" class="t b" fill="#e0e0e0">Esc</text><text x="621.6" class="t" fill="#e0e0e0">  close                                       </text></g>
+<g id="l25"><g shape-rendering="crispEdges"><rect x="0.0" width="1008.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t b" fill="#e0e0e0">m</text><text x="16.8" class="t" fill="#e0e0e0">  missing                         </text><text x="302.4" class="t b" fill="#e0e0e0">r</text><text x="310.8" class="t" fill="#e0e0e0">  stub (row names)                                                                 </text></g>
 </defs>
 <g clip-path="url(#win)">
 <rect width="1040.0" height="675.0" fill="#1e1e1e"/>
@@ -50,14 +52,14 @@
 <use href="#l11" y="359.1"/>
 <use href="#l11" y="378.0"/>
 <use href="#l11" y="396.9"/>
-<use href="#l11" y="415.8"/>
-<use href="#l11" y="434.7"/>
-<use href="#l15" y="453.6"/>
-<use href="#l16" y="472.5"/>
-<use href="#l18" y="491.4"/>
-<use href="#l20" y="510.3"/>
-<use href="#l21" y="529.2"/>
-<use href="#l22" y="548.1"/>
+<use href="#l15" y="415.8"/>
+<use href="#l16" y="434.7"/>
+<use href="#l18" y="453.6"/>
+<use href="#l20" y="472.5"/>
+<use href="#l21" y="491.4"/>
+<use href="#l23" y="510.3"/>
+<use href="#l24" y="529.2"/>
+<use href="#l25" y="548.1"/>
 </g>
 <rect y="635.0" width="1040.0" height="40.0" fill="#e0e0e0" fill-opacity="0.04"/>
 <line x1="0" y1="635.0" x2="1040.0" y2="635.0" stroke="#e0e0e0" stroke-opacity="0.12"/>

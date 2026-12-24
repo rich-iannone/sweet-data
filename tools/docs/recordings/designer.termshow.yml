@@ -1,0 +1,118 @@
+# The table designer: `T` then `d` on a quarter's column, its color in the body's form, then
+# the header, the stub and groups, summary rows, and the footer, each from the parts tree, the
+# code the table is, and `Ctrl+S`, which applies it all as one change
+title: "Sweet Data's table designer makes a table of store revenue part by part: a color in the body, a title, the stores' areas as row names under their cities, each city's totals, and a source note, drawn as they're typed, then applied as one change"
+files: [stores.csv]
+record:
+  cols: 140
+  rows: 34
+stills:
+  - name: body
+    at: "Tab to its color, and the table shows it as it's typed"
+  - name: summary
+    at: "Summary rows · each city's total"
+  - name: code
+    at: "Code · the table as Python, with Great Tables, and as R, with gt"
+steps:
+  - hide
+  - type: sweet stores.csv
+  - enter
+  - wait_for: "5 rows"
+    screen: true
+  - type: ":"
+  - type: "split store by ' / ' into city, area | format q1..q4 currency EUR decimals 0"
+  - enter
+  - sleep: 2
+  - key: right
+    count: 5
+  - sleep: 0.5
+  - show
+  - marker: "`T`{.key} then `d`{.key} · the table designer, on q4: its cells' form"
+  - sleep: 1.4
+  - type: T
+  - sleep: 1.2
+  - type: d
+  - wait_for: "Design the table"
+    screen: true
+  - sleep: 3
+  - marker: "`Tab`{.key} to its color, and the table shows it as it's typed"
+  - key: tab
+    count: 4
+    delay: 0.4
+  - sleep: 0.6
+  - type: "palette 'white', 'lightgreen'"
+    delay: 0.05
+  - sleep: 3
+  - marker: "`Esc`{.key} · back to the parts, and the header's title and subtitle"
+  - key: escape
+  - sleep: 0.8
+  - key: up
+    count: 11
+    delay: 0.12
+  - sleep: 0.8
+  - enter
+  - sleep: 0.8
+  - type: Revenue by store
+    delay: 0.05
+  - sleep: 0.4
+  - enter
+  - sleep: 0.4
+  - type: In euros, each quarter of 2026
+    delay: 0.05
+  - sleep: 3
+  - marker: "The stub and groups · each store's area as its row's name, under its city"
+  - key: escape
+  - sleep: 0.6
+  - key: down
+    count: 4
+    delay: 0.2
+  - sleep: 0.6
+  - enter
+  - sleep: 0.6
+  - enter
+  - sleep: 0.8
+  - key: down
+    count: 2
+    delay: 0.4
+  - sleep: 0.4
+  - enter
+  - sleep: 1.4
+  - key: tab
+  - sleep: 0.4
+  - type: by city
+    delay: 0.08
+  - sleep: 3
+  - marker: "Summary rows · each city's total"
+  - key: escape
+  - sleep: 0.6
+  - key: down
+    count: 8
+    delay: 0.12
+  - sleep: 0.6
+  - enter
+  - sleep: 0.6
+  - type: "sum of q1..q4 per group as currency EUR decimals 0"
+    delay: 0.04
+  - sleep: 3.4
+  - marker: "The footer · a source note"
+  - key: escape
+  - sleep: 0.6
+  - key: down
+  - sleep: 0.4
+  - enter
+  - sleep: 0.6
+  - type: From the stores team
+    delay: 0.05
+  - sleep: 3
+  - marker: "Code · the table as Python, with Great Tables, and as R, with gt"
+  - key: escape
+  - sleep: 0.6
+  - key: down
+    count: 2
+    delay: 0.4
+  - sleep: 4
+  - marker: "`Ctrl+S`{.key} · it's applied, as one change that `u`{.key} undoes"
+  - key: ctrl+s
+  - wait_for: "the table, designed"
+    screen: true
+  - sleep: 4
