@@ -12,7 +12,7 @@ as on any sheet. Here five sensors each write a reading every 0.6 seconds, to `f
 (the feed is `examples/sensor_feed.py`, in Sweet's repository), and one of them, `s3`, has
 begun to go wrong.
 
-{{< termshow file="assets/termshow/demo-live-feed.termshow.json" autoplay="false" loop="true" poster="22.1" >}}
+{{< termshow file="assets/termshow/demo-live-feed.termshow.json" autoplay="false" loop="true" poster="21.5" >}}
 
 ## What happens
 
