@@ -10,7 +10,7 @@ tags: [Editing, Find]
 `/`{.key} finds a value anywhere in the sheet, over every row, however big the data. Type a
 replacement as well, and Sweet shows what it would change, as a preview, before it's a step.
 
-{{< termshow file="assets/termshow/find.termshow.json" autoplay="false" loop="true" poster="14.1" >}}
+{{< termshow file="assets/termshow/find.termshow.json" autoplay="false" loop="true" poster="12.4" >}}
 
 ## Finding
 
