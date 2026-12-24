@@ -1,0 +1,24 @@
+# A still for connecting from inside Sweet: Open database…, from the palette, over a sheet of
+# orders, with a connection string typed in (and not connected to)
+player: false
+files: [orders.csv]
+stills:
+  - name: form
+    at: "Open database…"
+    keycast: false  # (Ctrl+P, and Enter on the command, before the typing)
+steps:
+  - type: sweet orders.csv
+  - enter
+  - wait_for: "rows"
+    screen: true
+  - sleep: 0.5
+  - key: ctrl+p
+  - sleep: 0.6
+  - type: Open database
+  - sleep: 0.6
+  - enter
+  - sleep: 1
+  - marker: "Open database…"
+  - type: "postgres://analyst@db.internal/analytics"
+    delay: 0.02
+  - sleep: 1.5
