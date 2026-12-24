@@ -237,12 +237,12 @@ sweet signups.parquet --rules checks.yaml
 
 and each file it opens is checked against them. `--rules` (or `-r`) reads the file first: if it
 can't (the file isn't there, isn't YAML, or has no rules), Sweet says why and doesn't start. In
-the viewer, `Ctrl+P` › **Load rules…** asks for a file, to check the sheet you're looking at
+the viewer, `Ctrl+P`{.key} › **Load rules…** asks for a file, to check the sheet you're looking at
 against; clear the path to stop checking it. A branch is checked against its sheet's rules.
 
 ### The rules panel
 
-`V` shows the rules panel beside the grid (and hides it again). It opens by itself when you
+`V`{.key} shows the rules panel beside the grid (and hides it again). It opens by itself when you
 load rules. Its title says how many of them fail, and each rule has a line: `✓` if it
 holds, and, if it fails, how many rows fail it, a few of their values, and its severity (`✗`
 for an error, in red, `⚠` for a warning, in yellow, `ℹ` for info). Under it is its check, unless
@@ -290,8 +290,8 @@ fails for the whole table, as when its column is gone). It **fixes** one that fa
 **better**. One that does none of these says `changes none of them`. The rules that hold, and
 the ones that fail on as many rows as before, aren't listed.
 
-Accepting a change that breaks an error rule, or makes one worse, asks first. `a` lists what it
-breaks, and `Esc` goes back to the preview, to change it or reject it:
+Accepting a change that breaks an error rule, or makes one worse, asks first. `a`{.key} lists what it
+breaks, and `Esc`{.key} goes back to the preview, to change it or reject it:
 
 ```text
 cast seats: Float64 or null breaks rules the data is checked against:
@@ -302,8 +302,8 @@ Accept it anyway?
 ```
 
 A warning or an info rule that breaks is said, but doesn't ask. A change that applies without a
-preview, such as `d` dropping a column, isn't checked before: the panel shows the rules after it,
-and `u` undoes it. An agent's proposals say what they do to the rules too, and accepting one
+preview, such as `d`{.key} dropping a column, isn't checked before: the panel shows the rules after it,
+and `u`{.key} undoes it. An agent's proposals say what they do to the rules too, and accepting one
 that breaks an error rule asks in the same way (see [Proposals](41-proposals.qmd#rules)).
 
 ## More checks
@@ -331,7 +331,7 @@ $ sweet detect-types signups.parquet
 The `detect-` commands exit 1 when they find something, as `sweet validate` does when a rule
 fails, so a script can stop on personal data in a file meant to have none.
 
-In the viewer, `C` changes a column's type, with a preview (see
+In the viewer, `C`{.key} changes a column's type, with a preview (see
 [Editing in steps](20-editing-in-steps.qmd)), and `--mask-pii` keeps what looks like personal data
 from agents (see [Privacy and masks](42-privacy-and-masks.qmd)). The
 [CLI reference](../reference/cli/index.qmd) has the rest of these commands, under "Checks and
