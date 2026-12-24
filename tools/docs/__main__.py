@@ -14,6 +14,8 @@ from typing import Any
 
 import yaml
 
+from ..keys import written
+
 ROOT = Path(__file__).resolve().parents[2]
 HERE = Path(__file__).resolve().parent
 RECORDINGS = HERE / "recordings"
@@ -29,6 +31,9 @@ THEME = {"base": "default", "bg": "#1e1e1e", "fg": "#e0e0e0", "cursor": "#ff4f9a
 
 #: Where an `at:` names a marker: "label", or "label + seconds"
 MARKER_AT = re.compile(r"^(?P<label>.*?)(?:\s+\+\s*(?P<plus>\d+(?:\.\d+)?))?$")
+
+#: Code in a marker's label, like `` `t`{.key} ``, which an `at:` names as its text (`t`)
+CODE_SPAN = re.compile(r"`([^`]+)`(?:\{[^}]*\})?")
 
 
 # -----------------------------------------------------------------------------
@@ -133,8 +138,12 @@ def _folder(name: str, files: list[str], write: dict[str, str]) -> Path:
     return folder
 
 
+def _plain(label: str) -> str:
+    return CODE_SPAN.sub(r"\1", label)
+
+
 def _markers(recording: Path) -> dict[str, float]:
-    """Each marker's time in a recording, by its label."""
+    """Each marker's time in a recording, by its label as text (as `snap --chapter` takes it)."""
     out, now = {}, 0.0
     with recording.open() as f:
         next(f)
@@ -144,7 +153,7 @@ def _markers(recording: Path) -> dict[str, float]:
             delay, code, data = json.loads(line)
             now += delay
             if code == "m":
-                out[data] = round(now, 3)
+                out[_plain(data)] = round(now, 3)
     return out
 
 
@@ -155,9 +164,10 @@ def _resolve(items: list[dict[str, Any]], markers: dict[str, float], speed: floa
         at = item["at"]
         if isinstance(at, str):
             m = MARKER_AT.match(at)
-            if m["label"] not in markers:
-                sys.exit(f"No marker {m['label']!r} (there are {', '.join(markers)})")
-            at = markers[m["label"]] / speed + float(m["plus"] or 0)
+            label = _plain(m["label"])
+            if label not in markers:
+                sys.exit(f"No marker {label!r} (there are {', '.join(markers)})")
+            at = markers[label] / speed + float(m["plus"] or 0)
         out.append(item | {"at": round(at, 3)})
     return out
 
@@ -195,8 +205,13 @@ def script_as_run(name: str, folder: Path | None, recording: Path | None) -> dic
         "theme": THEME,
         "window_chrome": "colorful",
         "show_cursor": False,  # (Sweet's grid has its own cursor)
+        "keycast": True,
         **script.get("settings", {}),
     }
+    # The keycast names a key as the guide does (Termshow's own names differ for a few)
+    for step in script.get("steps", []):
+        if isinstance(step, dict) and isinstance(step.get("key"), str):
+            step.setdefault("label", written(step["key"]))
     if recording:
         markers = _markers(recording)
         speed = float(script["settings"].get("speed", 1.0))
@@ -267,17 +282,15 @@ def stills(name: str, recording: Path, script: Path, wanted: list[dict[str, Any]
     markers, font = _markers(recording), _player_font()
     speed = float(yaml.safe_load(script.read_text())["settings"].get("speed", 1.0))
     for still in wanted:
-        if still["at"] in markers:
-            # The last screen of its chapter, just before the next marker (as `--chapter` takes
-            # it, which can show the next chapter's label in the title bar)
-            later = sorted(t for t in markers.values() if t > markers[still["at"]])
-            moment = ["--at", f"{later[0] / speed - 0.001:.3f}"] if later else ["--end"]
+        if _plain(still["at"]) in markers:
+            moment = ["--chapter", _plain(still["at"])]  # (Its last screen)
         else:
             moment = ["--at", str(_resolve([still], markers, speed)[0]["at"])]
         out = STILLS / f"{name}-{still['name']}.svg"
+        keycast = [] if still.get("keycast", True) else ["--no-keycast"]
         subprocess.run(
             [_great_docs(), "termshow", "snap", str(recording), *moment, "--script", str(script)]
-            + ["--font-file", str(font), "-o", str(out)],
+            + [*keycast, "--font-file", str(font), "-o", str(out)],
             check=True,
             capture_output=True,
         )
