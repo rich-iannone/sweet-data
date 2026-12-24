@@ -5,7 +5,9 @@ text, HTML, RTF, Typst, Word, ...), and in the Python and R scripts Sweet writes
 The golden files are in tests/golden/table_steps: `SWEET_UPDATE_GOLDEN=1 pytest
 tests/test_table_steps.py` writes them again (look at the diff before keeping it)."""
 
+import datetime as dt
 import hashlib
+import inspect
 import json
 import os
 import subprocess
@@ -26,11 +28,22 @@ from sweet.core.session import Session, SessionError
 from sweet.core.steps import Step, StepError
 from sweet.core.table_steps import (
     DATE_STYLES,
+    DURATION_STYLES,
+    FONT_STACKS,
+    FORMAT_FLAGS,
+    FORMAT_SPECS,
+    FORMATS,
+    SUMMARY_FORMATS,
     TABLE_ID,
+    TF_STYLES,
+    TIME_STYLES,
     TableStep,
     any_step,
     build_table,
+    check_table,
+    format_kwargs,
     is_table_path,
+    python_table,
     r_save,
     r_table,
     r_untranslated,
@@ -154,6 +167,181 @@ def test_lines_name_columns_ignoring_case(ws):
     step = parse_step("label REVENUE 'Revenue'", SALES.schema)
     assert step.params["labels"] == {"revenue": "Revenue"}
     assert step_line(step) == "label revenue 'Revenue'"
+
+
+# -----------------------------------------------------------------------------
+# The Great Tables vocabulary: formats, substitutions, merges, the stub, summaries,
+# styles on any part, and options
+# -----------------------------------------------------------------------------
+
+#: Columns of each kind a format takes
+KINDS = pl.DataFrame(
+    {
+        "region": ["East", "West", "North", "South"],
+        "quarter": ["Q1", "Q1", "Q2", "Q2"],
+        "revenue": [1200.5, 0.0, 3400.25, 0.004],
+        "share": [0.1, 0.2, -0.3, 0.4],
+        "low": [1.0, 2.0, 3.0, 4.0],
+        "high": [5.0, 6.0, 7.0, 8.0],
+        "units": [10, 20, 30, 40],
+        "secs": [65.0, 3600.0, 90.0, 5.0],
+        "day": [dt.date(2024, 1, d) for d in (1, 2, 3, 4)],
+        "at": [dt.time(9, 30), dt.time(12), dt.time(15, 45), dt.time(18, 5)],
+        "ts": [dt.datetime(2024, 1, d, 9) for d in (1, 2, 3, 4)],
+        "ok": [True, False, None, True],
+        "site": ["https://posit.co"] * 4,
+        "mail": ["a@b.org"] * 4,
+        "trend": ["1 2 3", "3 2 1", "1 3 2", "2 2 2"],
+        "note": ["**a**", "b", "c", "d"],
+    }
+)
+#: A line of each format, and of each other step and option the vocabulary has: the golden
+#: file vocabulary.txt has their Python and R
+VOCABULARY = [
+    "format revenue currency EUR decimals 1 compact",
+    "format share percent decimals 0 sign",
+    "format units scientific decimals 2 sign",
+    "format units engineering",
+    "format units si 'g'",
+    "format units bytes decimals 1 binary",
+    "format units roman lower",
+    "format share fraction high",
+    "format secs duration seconds colon-sep",
+    "format day date yMMMd",
+    "format at time h_m_p",
+    "format ts datetime yMMMd Hm",
+    "format ts datetime Hm",
+    "format ok boolean check-mark",
+    "format site url label 'Posit' button",
+    "format mail email label 'Write'",
+    "format trend nanoplot bar",
+    "format note markdown",
+    "format revenue number accounting scale 0.001 pattern '{x}k'",
+    "substitute revenue zero as 'nil'",
+    "substitute revenue small 0.01",
+    "substitute revenue large 3000 as '>{x}'",
+    "substitute values 'East', 0 as 'E'",
+    "merge low, high as range",
+    "merge low, high as '{1} / {0}'",
+    "merge units, share as n_pct",
+    "stubhead 'Region'",
+    "indent 2 'West'",
+    "indent where units > 15",
+    "group by quarter order 'Q2', 'Q1' as column",
+    "summary sum, 'Average' mean of units per group as integer",
+    "summary max of revenue, units top as currency USD",
+    "summary count",
+    "align revenue decimal",
+    "color units palette 'white', 'green' midpoint 20 reverse na 'gray'",
+    "color units palette 'Blues' reverse",
+    "style bold, size 18px, transform uppercase on title",
+    "style revenue border bottom 'gray' 2px on labels",
+    "style fill '#f0f0f0' on spanners 'Money'",
+    "style italic, align right on stub where units > 15",
+    "style underline on groups",
+    "style strike, font 'Georgia' on summary",
+    "style revenue color 'red' on total",
+    "style color 'gray' on footer",
+    "footnote 'Big' on units where units > 25",
+    "stripe '#fafafa'",
+    "options font google 'Inter', stack humanist, size 14px, width 100%, background 'white', "
+    "header left, padding 0.5, hpadding 2, caps, outline '#333' 2px, marks letters",
+]
+
+
+def vocabulary_steps(line: str) -> list[TableStep]:
+    """`line`'s step, after the stub, the groups, and a spanner (for the steps on them)."""
+    step = parse_step(line, KINDS.schema)
+    base = ["stub region", "group by quarter", "spanner 'Money' over revenue, share"]
+    steps = [parse_step(b, KINDS.schema) for b in base if b.split()[0] != step.kind]
+    return [*steps, step]
+
+
+def test_the_styles_and_font_stacks_are_gts():
+    from great_tables import _formats, _helpers
+
+    assert set(TIME_STYLES) == set(typing.get_args(_formats.TimeStyle))
+    assert set(DURATION_STYLES) == set(typing.get_args(_formats.DurationStyle))
+    assert set(TF_STYLES) == set(_formats.TF_FORMATS)
+    assert set(FONT_STACKS) == set(_helpers.FONT_STACKS)
+
+
+def test_each_format_option_is_an_argument_of_its_gt_method():
+    from great_tables import GT, vals
+
+    for kind, spec in FORMAT_SPECS.items():
+        given = {o: not FORMAT_FLAGS[o] if o in FORMAT_FLAGS else "x" for o in spec.options}
+        kwargs = format_kwargs(kind, given)
+        assert len(kwargs) == len(spec.options), kind
+        assert set(kwargs) <= set(inspect.signature(getattr(GT, spec.method)).parameters), kind
+        if kind in SUMMARY_FORMATS:  # (A summary's values are formatted by GT's vals)
+            assert set(kwargs) <= set(inspect.signature(getattr(vals, spec.method)).parameters)
+    assert set(FORMAT_SPECS) == set(FORMATS)
+
+
+@pytest.mark.parametrize("line", VOCABULARY)
+def test_each_line_of_the_vocabulary_makes_the_table_and_its_script(line):
+    steps = vocabulary_steps(line)
+    assert step_line(steps[-1]) == line
+    check_table(KINDS, steps)
+    imports, lines = python_table(steps)
+    made: dict[str, object] = {"df": KINDS, "pl": pl}
+    exec("\n".join([*imports, *lines]), made)
+    assert made["table"].as_raw_html() == build_table(KINDS, steps).as_raw_html()
+
+
+def test_the_vocabulary_in_python_and_r():
+    text = []
+    for line in VOCABULARY:
+        step = parse_step(line, KINDS.schema)
+        calls = python_table([step])[1][3:-1]
+        written = [c.strip().removesuffix(" |>") for c in r_table([step])[2:]]
+        text += [f"# {line}", *[f"  {c.strip()}" for c in calls]]
+        text += [f"  {c}" for c in written] or ["  (Not in R)"]
+    golden("vocabulary.txt", "\n".join(text) + "\n")
+
+
+@pytest.mark.parametrize(
+    ("lines", "error"),
+    [
+        (["format secs duration"], "A duration format of numbers needs their units: format secs"),
+        (["format low, high nanoplot"], "A nanoplot format is on one column at a time"),
+        (["format region currency USD"], "A currency format needs numbers, and region is"),
+        (["summary sum per group"], "A summary per group needs the rows in groups first"),
+        (["summary sum of region"], "A summary aggregates numbers, and region is String"),
+        (["style revenue bold on title"], "A style on title doesn't take columns"),
+        (["style bold on title where units > 1"], "A style on title doesn't take where"),
+        (["style bold on spanners 'Nope'"], "Cannot find these entries: {'Nope'}"),
+        (["merge low, high as '{0} {2}'"], r"pattern has \{0\} to \{1\} for its columns"),
+        (["merge low, high, units as range"], "A merge as range is of two columns, not 3"),
+    ],
+)
+def test_what_the_vocabulary_cant_do_says_why(lines, error):
+    with pytest.raises(StepError, match=error):
+        check_table(KINDS, [parse_step(line, KINDS.schema) for line in lines])
+
+
+@pytest.mark.parametrize(
+    ("line", "error"),
+    [
+        ("format units percent compact", 'expected "decimals", "unscaled", "sign"'),
+        ("format units number decimals 1 decimals 2", "'decimals' is given twice"),
+        ("format day date yMMMdd", r"Unknown date style 'yMMMdd' \(did you mean yMMMd\?\)"),
+        ("format ok boolean yesno", r"Unknown true/false style 'yesno' \(did you mean yes-no"),
+        ("format ts datetime iso fancy", "Unknown time style 'fancy'. Time styles are: iso,"),
+        ("summary sum, sum", "Two summary rows are labeled 'Total': give one of them its own"),
+        ("summary sum as date", 'expected "number", "integer"'),
+        ("options stack old", "Unknown font stack 'old'. Font stacks are: system-ui,"),
+        ("options caps, caps", "'caps' is given twice"),
+        ("options size 14", "expected a size in pixels, like 14px"),
+        ("style size -1px", "expected a size in pixels, like 14px"),
+        ("indent 6 'West'", "expected a level, 0 to 5"),
+        ("footnote 'x' where units > 1", 'didn\'t expect "where units > 1"'),
+    ],
+)
+def test_a_line_of_the_vocabulary_that_cant_be_read_says_why(line, error):
+    with pytest.raises(StepError, match=error):
+        parse_step(line, KINDS.schema)
 
 
 # -----------------------------------------------------------------------------
@@ -535,6 +723,19 @@ async def test_the_table_tool(session):
     assert "format amount currency USD" in table and "$10.00" not in table
     screen = await call("screen")
     assert not any(v in screen for v in SSNS)
+
+
+async def test_the_table_tool_gives_the_table_steps_forms(session):
+    """propose_step's help names the table steps, and `table` with forms gives their forms
+    (so each agent's context holds them only when it makes a table)."""
+    from sweet.session.mcp import STEP_HELP, LocalBackend, SweetMCP
+
+    mcp = SweetMCP(LocalBackend(session, AGENT))
+    (forms,) = await mcp.call_tool("table", {"forms": True})
+    for verb, (form, _) in TABLE_FORMS.items():
+        assert verb in STEP_HELP and form in forms.text, verb
+    assert TABLE_FORMS["summary"][0] not in STEP_HELP
+    assert "Examples: format revenue currency USD;" in forms.text
 
 
 def test_export_the_table_and_its_scripts(session, tmp_path):
