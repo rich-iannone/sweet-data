@@ -2,7 +2,7 @@
 
 `termshow.js`, `termshow.css`, and the two font files are copied unchanged from the
 Termshow player in [Great Docs](https://github.com/posit-dev/great-docs)
-(`great_docs/assets/_extensions/termshow/`, commit 26379415, 2026-12-16).
+(`great_docs/assets/_extensions/termshow/`, commit cdbff178, 2026-12-23).
 
 The player is under the MIT License:
 
