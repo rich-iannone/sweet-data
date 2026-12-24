@@ -60,7 +60,7 @@ sweet --help
 sweet some-file.csv
 ```
 
-and press `q` to quit.
+and press `q`{.key} to quit.
 
 ## Your terminal
 
@@ -69,7 +69,7 @@ Terminal, the terminal in your editor, and the like, locally or over SSH. A term
 color shows it best. The mouse works too: click a cell to move to it, scroll the grid, and
 double-click a cell to edit it or a header to rename its column.
 
-Copying cells (`y`) and pasting a table (`Ctrl+V`) use the system clipboard, through `pbcopy`
+Copying cells (`y`{.key}) and pasting a table (`Ctrl+V`{.key}) use the system clipboard, through `pbcopy`
 and `pbpaste` on macOS, `wl-copy` or `xclip` (or `xsel`) on Linux, and PowerShell on Windows.
 
 In a terminal that shows images (Sixel graphics, as iTerm2, WezTerm, foot, and Windows Terminal
