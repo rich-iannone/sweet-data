@@ -14,13 +14,13 @@ CSVs of stores, support teams, and their support tickets.
 
 ## What happens
 
-1. `sweet` on its own opens the start screen. `Ctrl+O` opens a file, `Ctrl+N` starts an empty
+1. `sweet` on its own opens the start screen. `Ctrl+O`{.key} opens a file, `Ctrl+N`{.key} starts an empty
    sheet, and the palette's **Open database…** connects to Postgres or MySQL.
-2. `Ctrl+O` browses for a file, starting in the folder Sweet was run in. The arrows go to
-   `tickets.csv`, `Enter` picks it, and `Enter` again opens it: 400 tickets.
+2. `Ctrl+O`{.key} browses for a file, starting in the folder Sweet was run in. The arrows go to
+   `tickets.csv`, `Enter`{.key} picks it, and `Enter`{.key} again opens it: 400 tickets.
 3. Another file opened the same way, `teams.csv`, is a second sheet, with a tab for each one.
-   `[` and `]` go to the sheet before and the next one.
-4. `Ctrl+N` starts an empty sheet of ten rows and five columns, and `Enter` types into a cell.
+   `[`{.key} and `]`{.key} go to the sheet before and the next one.
+4. `Ctrl+N`{.key} starts an empty sheet of ten rows and five columns, and `Enter`{.key} types into a cell.
    The first value in a column sets its type, so `North` makes the first one text.
 
 Every way in ends in a sheet like these, and each open file, database table, or query result is
