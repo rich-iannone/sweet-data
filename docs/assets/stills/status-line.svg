@@ -5,18 +5,18 @@
 <clipPath id="win"><rect width="872.0" height="597.2" rx="8" ry="8"/></clipPath>
 <g id="l18"><g shape-rendering="crispEdges"><rect x="0.0" width="840.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t b" fill="#e2e3e5">reviews</text><text x="67.2" class="t" fill="#e2e3e5">  6 rows × 4 cols  </text><text x="226.8" class="t" fill="#a1a5aa">in memory   reviews.csv</text><text x="420.0" class="t" fill="#e0e0e0">                                                  </text></g>
 <g id="l21"><text x="0.0" class="t" fill="#a5a5a5">   i64         </text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#a5a5a5">str         </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#a5a5a5">i64         </text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t" fill="#a5a5a5">str                             </text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
-<g id="l23"><text x="0.0" class="t" fill="#a5a5a5">   </text><text x="25.2" class="t" fill="#45505a">─────────────┼──────────────┼──────────────┼──────────────────────────────────┤ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
-<g id="l26"><text x="0.0" class="t" fill="#a5a5a5"> 3 </text><text x="25.2" class="t" fill="#e0e0e0">           3</text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#e0e0e0">Blender     </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#e0e0e0">           4</text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t" fill="#e0e0e0">Crushes ice without any trouble…</text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
-<g id="l28"><text x="0.0" class="t" fill="#a5a5a5"> 4 </text><text x="25.2" class="t" fill="#e0e0e0">           4</text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#e0e0e0">Desk lamp   </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#e0e0e0">           5</text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t" fill="#e0e0e0">Bright enough to read by, and i…</text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
-<g id="l29"><text x="0.0" class="t" fill="#a5a5a5"> 5 </text><text x="25.2" class="t" fill="#e0e0e0">           5</text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#e0e0e0">Kettle      </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#e0e0e0">           3</text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t" fill="#e0e0e0">Does the job. The lid opens a l…</text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
-<g id="l30"><text x="0.0" class="t" fill="#a5a5a5"> 6 </text><text x="25.2" class="t" fill="#e0e0e0">           6</text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#e0e0e0">Toaster     </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#e0e0e0">           4</text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t" fill="#e0e0e0">Wide slots, so bagels fit. It t…</text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
-<g id="l31"><text x="0.0" class="t" fill="#e0e0e0">                                                                                                    </text></g>
-<g id="l36"><text x="0.0" class="t" fill="#a5a5a5">   </text><text x="25.2" class="t" fill="#fea62b">██████      </text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#fea62b">██▅▅        </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#fea62b">▅▅██        </text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t" fill="#fea62b">██████                          </text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
+<g id="l22"><text x="0.0" class="t" fill="#a5a5a5">   </text><text x="25.2" class="t" fill="#fea62b">██████      </text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#fea62b">██▅▅        </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#fea62b">▅▅██        </text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t" fill="#fea62b">██████                          </text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
+<g id="l24"><text x="0.0" class="t" fill="#a5a5a5">   </text><text x="25.2" class="t" fill="#45505a">─────────────┼──────────────┼──────────────┼──────────────────────────────────┤ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
+<g id="l27"><text x="0.0" class="t" fill="#a5a5a5"> 3 </text><text x="25.2" class="t" fill="#e0e0e0">           3</text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#e0e0e0">Blender     </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#e0e0e0">           4</text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t" fill="#e0e0e0">Crushes ice without any trouble…</text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
+<g id="l29"><text x="0.0" class="t" fill="#a5a5a5"> 4 </text><text x="25.2" class="t" fill="#e0e0e0">           4</text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#e0e0e0">Desk lamp   </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#e0e0e0">           5</text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t" fill="#e0e0e0">Bright enough to read by, and i…</text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
+<g id="l30"><text x="0.0" class="t" fill="#a5a5a5"> 5 </text><text x="25.2" class="t" fill="#e0e0e0">           5</text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#e0e0e0">Kettle      </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#e0e0e0">           3</text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t" fill="#e0e0e0">Does the job. The lid opens a l…</text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
+<g id="l31"><text x="0.0" class="t" fill="#a5a5a5"> 6 </text><text x="25.2" class="t" fill="#e0e0e0">           6</text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#e0e0e0">Toaster     </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#e0e0e0">           4</text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t" fill="#e0e0e0">Wide slots, so bagels fit. It t…</text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
+<g id="l32"><text x="0.0" class="t" fill="#e0e0e0">                                                                                                    </text></g>
 <g id="l40"><g shape-rendering="crispEdges"><rect x="0.0" width="840.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t b" fill="#ffa62b"> ⏎ </text><text x="25.2" class="t" fill="#e0e0e0">Edit cell </text><text x="109.2" class="t b" fill="#ffa62b"> / </text><text x="134.4" class="t" fill="#e0e0e0">Find… </text><text x="184.8" class="t b" fill="#ffa62b"> s </text><text x="210.0" class="t" fill="#e0e0e0">Sort ascending </text><text x="336.0" class="t b" fill="#ffa62b"> f </text><text x="361.2" class="t" fill="#e0e0e0">Filter to this value </text><text x="537.6" class="t b" fill="#ffa62b"> u </text><text x="562.8" class="t" fill="#e0e0e0">Undo                 </text><text x="739.2" class="t" fill="#495259">▏</text><text x="747.6" class="t b" fill="#ffa62b">^p</text><text x="764.4" class="t" fill="#e0e0e0"> palette </text></g>
 <g id="l44"><g shape-rendering="crispEdges"><rect x="403.2" width="268.8" height="18.9" fill="#fea62b"/></g><text x="0.0" class="t" fill="#a5a5a5">   </text><text x="25.2" class="t b" fill="#e1e1e1">review_id   </text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t b" fill="#e1e1e1">product     </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t b" fill="#e1e1e1">stars       </text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t b" fill="#1e1e1e">review                          </text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
 <g id="l47"><text x="0.0" class="t" fill="#a5a5a5"> 1 </text><text x="25.2" class="t" fill="#e0e0e0">           1</text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#e0e0e0">Kettle      </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#e0e0e0">           5</text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t" fill="#e0e0e0">Boils a full litre in under thr…</text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
 <g id="l48"><g shape-rendering="crispEdges"><rect x="25.2" width="100.8" height="18.9" fill="#262626"/><rect x="151.2" width="100.8" height="18.9" fill="#262626"/><rect x="277.2" width="100.8" height="18.9" fill="#262626"/><rect x="403.2" width="268.8" height="18.9" fill="#fea62b"/></g><text x="0.0" class="t" fill="#a5a5a5"> 2 </text><text x="25.2" class="t" fill="#e0e0e0">           2</text><text x="126.0" class="t" fill="#45505a"> │ </text><text x="151.2" class="t" fill="#e0e0e0">Toaster     </text><text x="252.0" class="t" fill="#45505a"> │ </text><text x="277.2" class="t" fill="#e0e0e0">           2</text><text x="378.0" class="t" fill="#45505a"> │ </text><text x="403.2" class="t b" fill="#211505">The left slot browns the bread …</text><text x="672.0" class="t" fill="#45505a"> │ </text><text x="697.2" class="t" fill="#e0e0e0">                 </text></g>
-<g id="l49"><g shape-rendering="crispEdges"><rect x="0.0" width="840.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t" fill="#a7abaf">row 2 · </text><text x="75.6" class="t b" fill="#a7abaf">review</text><text x="126.0" class="t" fill="#a7abaf"> </text><text x="134.4" class="t" fill="#7a8086">str</text><text x="159.6" class="t" fill="#a7abaf"> = The left slot browns the bread unevenly, and the crumb tray sticks when I pu…</text><text x="831.6" class="t" fill="#e0e0e0"> </text></g>
+<g id="l49"><g shape-rendering="crispEdges"><rect x="0.0" width="840.0" height="18.9" fill="#242f38"/></g><text x="0.0" class="t" fill="#e0e0e0"> </text><text x="8.4" class="t" fill="#a7abaf">row 2 · </text><text x="75.6" class="t b" fill="#a7abaf">review</text><text x="126.0" class="t" fill="#a7abaf"> </text><text x="134.4" class="t" fill="#7a8086">str</text><text x="159.6" class="t" fill="#a7abaf"> = The left slot browns the bread unevenly, and the crumb tray sticks.   </text><text x="772.8" class="t" fill="#7a8086">Ctrl+P…</text><text x="831.6" class="t" fill="#e0e0e0"> </text></g>
 </defs>
 <g clip-path="url(#win)">
 <rect width="872.0" height="597.2" fill="#1e1e1e"/>
@@ -29,29 +29,29 @@
 <use href="#l18" y="0.0"/>
 <use href="#l44" y="18.9"/>
 <use href="#l21" y="37.8"/>
-<use href="#l36" y="56.7"/>
-<use href="#l23" y="75.6"/>
+<use href="#l22" y="56.7"/>
+<use href="#l24" y="75.6"/>
 <use href="#l47" y="94.5"/>
 <use href="#l48" y="113.4"/>
-<use href="#l26" y="132.3"/>
-<use href="#l28" y="151.2"/>
-<use href="#l29" y="170.1"/>
-<use href="#l30" y="189.0"/>
-<use href="#l31" y="207.9"/>
-<use href="#l31" y="226.8"/>
-<use href="#l31" y="245.7"/>
-<use href="#l31" y="264.6"/>
-<use href="#l31" y="283.5"/>
-<use href="#l31" y="302.4"/>
-<use href="#l31" y="321.3"/>
-<use href="#l31" y="340.2"/>
-<use href="#l31" y="359.1"/>
-<use href="#l31" y="378.0"/>
-<use href="#l31" y="396.9"/>
-<use href="#l31" y="415.8"/>
-<use href="#l31" y="434.7"/>
-<use href="#l31" y="453.6"/>
-<use href="#l31" y="472.5"/>
+<use href="#l27" y="132.3"/>
+<use href="#l29" y="151.2"/>
+<use href="#l30" y="170.1"/>
+<use href="#l31" y="189.0"/>
+<use href="#l32" y="207.9"/>
+<use href="#l32" y="226.8"/>
+<use href="#l32" y="245.7"/>
+<use href="#l32" y="264.6"/>
+<use href="#l32" y="283.5"/>
+<use href="#l32" y="302.4"/>
+<use href="#l32" y="321.3"/>
+<use href="#l32" y="340.2"/>
+<use href="#l32" y="359.1"/>
+<use href="#l32" y="378.0"/>
+<use href="#l32" y="396.9"/>
+<use href="#l32" y="415.8"/>
+<use href="#l32" y="434.7"/>
+<use href="#l32" y="453.6"/>
+<use href="#l32" y="472.5"/>
 <use href="#l49" y="491.4"/>
 <use href="#l40" y="510.3"/>
 </g>
