@@ -1,0 +1,169 @@
+---
+title: "Clinical tables"
+guide-section: "Editing"
+bread-crumbs: false
+tags: [Data, Steps, Pipelines]
+---
+
+# Clinical tables
+
+A clinical study reports its results in tables of a set kind: a column for each arm of the
+study, a row for each statistic, and the statistics grouped by what they describe. The first is
+usually the demographics, Table 14.1.1. Sweet makes such a table from a study's data with the
+`tabulate` step and [table steps](27-tables.qmd), and saves it as Word or RTF, as a study's
+tables are sent. To try it without a study of your own, Sweet opens a mock one.
+
+## A mock study
+
+[trialforge](https://github.com/rich-iannone/trialforge) makes mock clinical studies: their
+SDTM domains and ADaM datasets, as a real study's are, from a seed. It's an extra:
+
+```bash
+pip install 'sweet-data[trialforge]'
+sweet 'trialforge://parallel_continuous?seed=1'
+```
+
+(Quote the target: the shell would take its `?` for a pattern.) After `trialforge://` comes
+the kind of study, here a randomized, placebo-controlled study with two arms, and after the `?`,
+how it's made, as `name=value`s between `&`s: `n` (the subjects, 300 unless you say), `seed`,
+and the study's own controls, like `indication=hypertension` or `ratio=[1,2]`.
+
+```bash
+sweet 'trialforge://parallel_continuous?n=120&seed=7&indication=hypertension'
+sweet 'trialforge://oncology_solid_tumor?seed=3'
+```
+
+The study opens as a [database](11-databases.qmd) does, a sheet for each dataset, read-only:
+the ADaM datasets first (ADSL, a row per subject, then ADAE, ADLB, ADVS, and the rest), then the
+SDTM domains. **Query database…** in the palette runs DuckDB's SQL over all of them, and
+`--table` picks one in the shell:
+
+```bash
+sweet peek 'trialforge://parallel_continuous?seed=1' --table ADSL
+```
+
+The same kind, seed, and controls always make the same study. Without a seed, trialforge picks
+one, and Sweet adds it to the target, so a pipeline from the study makes the same study again.
+
+## Tabulate
+
+`tabulate` summarizes columns for each group of rows, as a demographics table does:
+
+```text
+filter SAFFL = 'Y' | tabulate AGE 'Age (years)', SEX 'Sex', RACE 'Race', ETHNIC 'Ethnicity', HEIGHTBL 'Height (cm)', WEIGHTBL 'Weight (kg)' by TRT01P total
+```
+
+Each column gets rows of statistics, under its label (or its name):
+
+- A number gets `n`, `Mean (SD)`, `Median`, and `Min, Max`.
+- Anything else gets a row for each of its values, in order, with the count and the percent of
+  the group's rows: `73 (48.7%)`. A missing value is `Missing`.
+
+`by` makes a column for each group, sorted, with its count in the heading (`Placebo (N=150)`),
+and `total` adds a column of all of them. Without `by`, there's just the total. A row with no
+group is left out.
+
+```text
+variable      statistic   Drug A 10 mg (N=150)   Placebo (N=150)   Total (N=300)
+Age (years)   n           150                    150               300
+Age (years)   Mean (SD)   56.0 (9.48)            56.0 (9.77)       56.0 (9.61)
+Age (years)   Median      56.0                   56.0              56.0
+Age (years)   Min, Max    36, 80                 27, 80            27, 80
+Sex           F           73 (48.7%)             66 (44.0%)        139 (46.3%)
+Sex           M           77 (51.3%)             84 (56.0%)        161 (53.7%)
+…
+```
+
+The numbers have one decimal (`decimals 2` for two), the SD one more, and whole numbers' Min and
+Max none. A half is rounded away from zero, as SAS rounds it, and a statistic with too few values
+(the SD of one value, or the mean of none) is `-`. What `tabulate` makes is text, to be shown: the
+table steps come next.
+
+## The table
+
+Table steps make it the table a report has. `stub` makes the statistics the rows' names, and
+`group` puts them under each column's label:
+
+```text
+title 'Table 14.1.1 Demographics' subtitle 'Safety population' | stub statistic | group by variable | align center | source 'Mock data from trialforge (seed 1)'
+```
+
+```text
+Table 14.1.1 Demographics
+Safety population
+┌──────────────────────────────────┬──────────────────────┬─────────────────┬───────────────┐
+│                                  │ Drug A 10 mg (N=150) │ Placebo (N=150) │ Total (N=300) │
+├──────────────────────────────────┴──────────────────────┴─────────────────┴───────────────┤
+│ Age (years)                                                                               │
+├──────────────────────────────────┬──────────────────────┬─────────────────┬───────────────┤
+│ n                                │         150          │       150       │      300      │
+│ Mean (SD)                        │     56.0 (9.48)      │   56.0 (9.77)   │  56.0 (9.61)  │
+│ Median                           │         56.0         │      56.0       │     56.0      │
+│ Min, Max                         │        36, 80        │     27, 80      │    27, 80     │
+├──────────────────────────────────┴──────────────────────┴─────────────────┴───────────────┤
+│ Sex                                                                                       │
+├──────────────────────────────────┬──────────────────────┬─────────────────┬───────────────┤
+│ F                                │      73 (48.7%)      │   66 (44.0%)    │  139 (46.3%)  │
+│ M                                │      77 (51.3%)      │   84 (56.0%)    │  161 (53.7%)  │
+…
+```
+
+The table panel shows it beside the grid:
+
+{{< termshow file="assets/termshow/trialforge.termshow.json" autoplay="false" loop="true" poster="27.0" >}}
+
+[The HTML view](15-html-view.qmd) (`B`{.key}) shows it as Great Tables makes it, with the grid, and the
+cursor where the viewer's is:
+
+![The HTML view's page for the study's ADSL sheet: the grid of the statistics, with the cursor on Placebo's count of women, the steps and the table steps, and Table 14.1.1 as Great Tables makes it](../assets/stills/view-trialforge-html.png){.lightbox
+  caption="The grid, with the cursor on Placebo's count of women, and the table as it's published"}
+
+## Saving it
+
+`w`{.key} saves the table, all of it, as a Word document or RTF (or any of
+[the table's forms](27-tables.qmd#in-the-shell)): name the file `t14-1-1.docx` or
+`t14-1-1.rtf`. `p`{.key} saves the pipeline, which makes the same table from the same study each time:
+
+```bash
+sweet run demographics.sweet.yaml -o t14-1-1.docx
+sweet run demographics.sweet.yaml -o t14-1-1.rtf
+```
+
+![Table 14.1.1 Demographics, Safety population, as a page of a Word document: a column for each arm and the total, the statistics under Age, Sex, Race, Ethnicity, Height, and Weight, and Mock data from trialforge (seed 1) under them](../assets/outputs/t14-1-1.png){.lightbox
+  caption="t14-1-1.docx, as a word processor draws it (here, LibreOffice)"}
+
+## As code
+
+The pipeline's code makes the study again, with trialforge, in Python or in R:
+
+```bash
+sweet compile demographics.sweet.yaml --to python -o t14_1_1.py
+sweet compile demographics.sweet.yaml --to r -o t14_1_1.R
+```
+
+```python
+import polars as pl
+from great_tables import GT
+import duckdb
+import trialforge as tf
+
+df = tf.study('parallel_continuous', seed=1).adam['ADSL']
+
+# Step 1: filter SAFFL = 'Y'
+df = df.filter(pl.sql_expr("SAFFL = 'Y'"))
+
+# Step 2: tabulate AGE 'Age (years)', SEX 'Sex', ...
+df = duckdb.connect().register("df", df).sql(r"""
+...
+""").pl()
+```
+
+`tabulate` runs in DuckDB, in the viewer as in its code, so the Python script and the R one
+(which makes the study with trialforge's R package, and the table with gt) run the same SQL, and
+make the same numbers. The R script needs the R packages DBI, duckdb, gt, and trialforge.
+
+## Agents
+
+An agent opens a study as it opens a file (`open` with `trialforge://...` and `table`{.gd-no-link}), and
+proposes `tabulate` and the table steps as lines. Its `table`{.gd-no-link} tool shows it the table, and
+`export`{.gd-no-link} saves it as `.docx` or `.rtf`.
