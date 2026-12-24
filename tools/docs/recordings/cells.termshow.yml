@@ -12,11 +12,11 @@ steps:
   - key: down
   - sleep: 0.5
   - show
-  - marker: "Shift and the arrows select cells"
+  - marker: "`Shift`{.key} and the arrows select cells"
   - sleep: 1
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 1.6
-  - marker: "Enter sets every selected cell"
+  - marker: "`Enter`{.key} sets every selected cell"
   - enter
   - sleep: 1
   - type: Argentina
@@ -24,24 +24,24 @@ steps:
   - sleep: 0.8
   - enter
   - sleep: 2.4
-  - marker: "Ctrl+V pastes a table: into the cells, as new rows, or as a sheet"
+  - marker: "`Ctrl+V`{.key} pastes a table: into the cells, as new rows, or as a sheet"
   - key: ctrl+v
   - sleep: 3.2
   - key: ctrl+s
   - sleep: 2.6
-  - marker: "y copies cells as tab-separated text, for a spreadsheet"
+  - marker: "`y`{.key} copies cells as tab-separated text, for a spreadsheet"
   - type: g
   - key: home
   - sleep: 0.4
-  - type: "\e[1;2C"
+  - key: shift+right
   - sleep: 0.4
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 0.3
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 0.3
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 0.3
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 0.6
   - type: y
   - sleep: 3
