@@ -12,7 +12,7 @@ have open. It reads the sheets you're looking at, points at rows and columns in 
 its changes come to you as proposals: nothing changes until you accept one. You see its work as
 it happens, and you can stop it with a key.
 
-{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="15.4" >}}
+{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="15.2" >}}
 
 ## Setting up
 
