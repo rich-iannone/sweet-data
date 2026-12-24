@@ -5,7 +5,9 @@ runs steps; each step presses keys, types or pastes text, clicks, or resizes the
 can have a caption and highlights. The recorder drives the real app headlessly (Textual's
 Pilot), captures the screen after each step, and writes a page with a Termshow player per
 scene and a still per captioned step. With `compare: true` a scene is also recorded from a base
-git ref, and its stills show before and after.
+git ref, and its stills show before and after. The keys a step presses show below the screen
+(the player's keycast, and in the strip below each still), named as the guide names them
+(`tools/keys.py`): each key of a `press`, a `type` of one character, and Cmd+V for a `paste`.
 
 Script keys:
 
