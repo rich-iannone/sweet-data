@@ -9,14 +9,14 @@ steps:
     screen: true
   - sleep: 0.5
   - show
-  - marker: "The : line takes a step as a line of text"
+  - marker: "The `:`{.key} line takes a step as a line of text"
   - sleep: 0.8
   - type: ":"
   - sleep: 1.6
   - type: filter rev
     delay: 0.12
   - sleep: 0.8
-  - marker: Tab completes a verb or a column, and the hint says what comes next
+  - marker: "`Tab`{.key} completes a verb or a column, and the hint says what comes next"
   - key: tab
   - sleep: 1.6
   - type: " > 500"
