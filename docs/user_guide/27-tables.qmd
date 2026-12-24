@@ -59,6 +59,9 @@ changes the data) draws it again. It's as wide as the table, up to 100 columns, 
 wider than that is drawn whole, scrolling sideways. In a window too narrow for it beside the
 grid, it opens over the grid, and `Esc`{.key} closes it.
 
+The [presentation table demo](../demos/06-sharing/02-tables.qmd#chapter=table-steps-go-on-the-command-line-too-and-the-table-panel-draws-the-table)
+makes a table of a store's revenue this way, and then with `T`{.key}.
+
 ### As an image
 
 In a terminal that shows images, the table panel shows the table as a PNG of it, as it's
