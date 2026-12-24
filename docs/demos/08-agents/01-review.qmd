@@ -22,16 +22,16 @@ the chat on the left and the viewer it opens on the right.
 3. It calls `highlight` for each, and they're marked in red in the grid, each with a note that
    the status line shows with the cursor on it: `A refund, recorded as a fare`.
 4. It calls `propose_step` with `filter fare >= 0`, and why, then `wait`. A toast says
-   `agent:claude proposes`, with the keys for it: `a` accepts, `r` rejects, and `t` reviews.
-5. `t` opens the steps panel with the proposal in it, and `Enter` previews it: the six rows
+   `agent:claude proposes`, with the keys for it: `a`{.key} accepts, `r`{.key} rejects, and `t`{.key} reviews.
+5. `t`{.key} opens the steps panel with the proposal in it, and `Enter`{.key} previews it: the six rows
    struck through, and `removes 6 of 5,000 rows`, with the agent's note.
-6. `a` accepts it, and it's a step like any other, with the Polars code under it and
+6. `a`{.key} accepts it, and it's a step like any other, with the Polars code under it and
    `agent:claude` beside it. The agent's `wait` hears that it was accepted, and it says that
    4,994 trips are left.
 
 The agent here is a script, so the recording is the same each time, but its calls are the MCP
-tools that Claude Code, Cursor, or any MCP client would make. `M` sets what an agent may do,
-from looking only to making steps itself, and `Ctrl+X` stops every agent at once.
+tools that Claude Code, Cursor, or any MCP client would make. `M`{.key} sets what an agent may do,
+from looking only to making steps itself, and `Ctrl+X`{.key} stops every agent at once.
 
 ## Read more
 
