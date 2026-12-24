@@ -19,7 +19,7 @@ output it gave last time. Each can be anything Sweet opens (a file, a glob, or a
 needn't be in the same format. With `-k`, rows are matched by a key column, so Sweet can say
 which rows were added, which were removed, and which changed, and in which columns:
 
-{{< termshow file="assets/termshow/cli-checks.termshow.json" autoplay="false" loop="true" poster="6.8" >}}
+{{< termshow file="assets/termshow/cli-checks.termshow.json" autoplay="false" loop="true" poster="6.9" >}}
 
 ```bash
 sweet diff sales.csv sales-v2.csv -k sale_id -n 0
@@ -151,7 +151,7 @@ ws.checkout("6d29").export("sales-june.csv")  # June's data, as a file again
 The [versions demo](../demos/05-checks-and-history/02-versions.qmd) does all of this with a
 month of sales:
 
-{{< termshow file="assets/termshow/demo-versions.termshow.json" autoplay="false" loop="true" poster="20" >}}
+{{< termshow file="assets/termshow/demo-versions.termshow.json" autoplay="false" loop="true" poster="18" >}}
 
 ## Is it what you expect
 
@@ -172,7 +172,7 @@ rules:
     severity: warning
 ```
 
-{{< termshow file="assets/termshow/cli-checks.termshow.json" autoplay="false" loop="true" poster="17.5" >}}
+{{< termshow file="assets/termshow/cli-checks.termshow.json" autoplay="false" loop="true" poster="17.9" >}}
 
 ```bash
 sweet validate signups.parquet -r checks.yaml
