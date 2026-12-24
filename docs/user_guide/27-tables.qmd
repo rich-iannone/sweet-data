@@ -29,7 +29,7 @@ time it's run, on its data or on new data.
 
 ## In the viewer
 
-Table steps go on the command line (`:`) like any step, and a line can have both, between `|`s:
+Table steps go on the command line (`:`{.key}) like any step, and a line can have both, between `|`s:
 
 ```text
 aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue | title 'Revenue by region' | label revenue 'Revenue', sales 'Sales' | format revenue currency USD decimals 0
@@ -57,7 +57,7 @@ Revenue by region
 The panel follows the table: each table step you add, toggle, or remove (and each step that
 changes the data) draws it again. It's as wide as the table, up to 100 columns, and a table
 wider than that is drawn whole, scrolling sideways. In a window too narrow for it beside the
-grid, it opens over the grid, and `Esc` closes it.
+grid, it opens over the grid, and `Esc`{.key} closes it.
 
 ### As an image
 
@@ -67,7 +67,7 @@ terminal's are dark), at about the size of the terminal's text. That's a termina
 graphics (iTerm2, WezTerm, foot, or Windows Terminal, say) or Kitty's graphics protocol (Kitty
 or Ghostty). Elsewhere, the table is in text, as above.
 
-`T` then `i` switches the panel between the image and the table in text (as does "Table as
+`T`{.key} then `i`{.key} switches the panel between the image and the table in text (as does "Table as
 image or text" in the palette). Drawing the table takes a moment, so it's drawn in the
 background: after a change, the panel shows the table as it was until the new image is ready.
 Without Chrome or Chromium, the table is in text, and the viewer says so once (see
@@ -79,35 +79,35 @@ doesn't say so (as through some multiplexers).
 
 ### A table step for a column
 
-`T` on a column lists the table steps for it, along the bottom of the screen. A key writes the
+`T`{.key} on a column lists the table steps for it, along the bottom of the screen. A key writes the
 step's line on the command line, with the column in it and the cursor where the rest goes, and
-the line under it says how the step is written; finish it, and `Enter` adds it. With columns
+the line under it says how the step is written; finish it, and `Enter`{.key} adds it. With columns
 selected, the step is for all of them (`format revenue, sales `). On `revenue`:
 
 | Key | Table step | Written |
 |-----|------------|---------|
-| `l` | label | `label revenue '█'` |
-| `f` | format | `format revenue █` |
-| `a` | align | `align revenue █` |
-| `s` | style | `style revenue █` |
-| `c` | color | `color revenue █` |
-| `m` | missing | `missing revenue as '█'` |
-| `w` | width | `width revenue █` |
-| `h` | hide | `hide revenue` |
-| `p` | place | `place revenue █` |
-| `o` | spanner over | `spanner '█' over revenue` |
-| `n` | footnote | `footnote '█' on revenue` |
-| `r` | stub (row names) | `stub revenue` |
-| `g` | group by | `group by revenue` |
-| `t` | title | `title '█'` |
-| `T` | show or hide the table | |
-| `i` | the table as an image or in text (where the terminal shows images) | |
+| `l`{.key} | label | `label revenue '█'` |
+| `f`{.key} | format | `format revenue █` |
+| `a`{.key} | align | `align revenue █` |
+| `s`{.key} | style | `style revenue █` |
+| `c`{.key} | color | `color revenue █` |
+| `m`{.key} | missing | `missing revenue as '█'` |
+| `w`{.key} | width | `width revenue █` |
+| `h`{.key} | hide | `hide revenue` |
+| `p`{.key} | place | `place revenue █` |
+| `o`{.key} | spanner over | `spanner '█' over revenue` |
+| `n`{.key} | footnote | `footnote '█' on revenue` |
+| `r`{.key} | stub (row names) | `stub revenue` |
+| `g`{.key} | group by | `group by revenue` |
+| `t`{.key} | title | `title '█'` |
+| `T`{.key} | show or hide the table | |
+| `i`{.key} | the table as an image or in text (where the terminal shows images) | |
 
-`█` is where the cursor is. `Esc`, or any other key, closes the list.
+`█` is where the cursor is. `Esc`{.key}, or any other key, closes the list.
 
 ### In the steps panel
 
-The steps panel (`t`) lists the table steps after the steps, under **Table**, numbered `T1`,
+The steps panel (`t`{.key}) lists the table steps after the steps, under **Table**, numbered `T1`,
 `T2`, and so on, each with its Great Tables call:
 
 ```text
@@ -127,17 +127,17 @@ Table
    .fmt_currency(columns=["revenue"], currency="USD", decimals=0)
 ```
 
-`Enter` on a table step shows the table as it is with the table steps up to there. On `T2`, the
+`Enter`{.key} on a table step shows the table as it is with the table steps up to there. On `T2`, the
 table panel is titled "Table as of T2 (of 3 table steps)", and the revenue isn't in dollars yet.
-`Esc` goes back to the table with all of them.
+`Esc`{.key} goes back to the table with all of them.
 
-`Space` turns a table step off or on, `x` removes it, `K` and `J` move it earlier and later
-(among the table steps), and `e` edits its line. `u` undoes each of these, as it does a step.
+`Space`{.key} turns a table step off or on, `x`{.key} removes it, `K`{.key} and `J`{.key} move it earlier and later
+(among the table steps), and `e`{.key} edits its line. `u`{.key} undoes each of these, as it does a step.
 
-To save the table, save the data (`w`) as a table's file: `.html`, `.png`, `.pdf`, `.docx`,
+To save the table, save the data (`w`{.key}) as a table's file: `.html`, `.png`, `.pdf`, `.docx`,
 `.pptx`, `.rtf`, `.typ`, `.tex`, `.svg`, or `.txt` (or `.xlsx`, when there are table steps).
 Any other file is the data, as before. A PNG or PDF is drawn in Chrome, in the background, and
-the viewer says when it's saved. `p` saves the pipeline, table steps and all.
+the viewer says when it's saved. `p`{.key} saves the pipeline, table steps and all.
 
 ## Every table step
 
@@ -359,9 +359,9 @@ with the webshot2 package); for the others, the script says to use the Python sc
 
 An agent proposes a table step as it does a step, as a line (`propose_step`), and its preview is
 the table, drawn in text, rather than a diff of the data. In the steps panel, a proposed table
-step is numbered as the table step it would be, `◐ T4`. `Enter` on it previews it: the table
+step is numbered as the table step it would be, `◐ T4`. `Enter`{.key} on it previews it: the table
 panel shows the table with it, titled "Proposed: ..." (with the agent's name), and the header
-says PREVIEW. `a` accepts it, `r` rejects it, and `Esc` goes back to the table without it.
+says PREVIEW. `a`{.key} accepts it, `r`{.key} rejects it, and `Esc`{.key} goes back to the table without it.
 Proposals apply in order, steps and table steps alike. See [Proposals](41-proposals.qmd).
 
 The agent's `table`{.gd-no-link} tool draws the table as its table steps make it, the agent's and yours, of
