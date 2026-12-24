@@ -12,7 +12,7 @@ whole pipeline out as code to run without Sweet: a Polars script, a DuckDB SQL q
 model, a marimo notebook, or a Python or R script that makes its table too. What you worked out
 by looking at the data becomes code that's easy to read, to review, and to schedule.
 
-{{< termshow file="assets/termshow/cli-pipelines.termshow.json" autoplay="false" loop="true" poster="20.3" >}}
+{{< termshow file="assets/termshow/cli-pipelines.termshow.json" autoplay="false" loop="true" poster="19" >}}
 
 The examples here compile this pipeline (with its `id`s left out):
 
