@@ -59,6 +59,8 @@ changes the data) draws it again. It's as wide as the table, up to 100 columns, 
 wider than that is drawn whole, scrolling sideways. In a window too narrow for it beside the
 grid, it opens over the grid, and `Esc`{.key} closes it.
 
+{{< termshow file="assets/termshow/tables.termshow.json" autoplay="false" loop="true" poster="22.4" >}}
+
 The [presentation table demo](../demos/06-sharing/02-tables.qmd#chapter=table-steps-go-on-the-command-line-too-and-the-table-panel-draws-the-table)
 makes a table of a store's revenue this way, and then with `T`{.key}.
 
@@ -69,6 +71,9 @@ published: drawn in Chrome, with its fonts and its colors (its light ones, even 
 terminal's are dark), at about the size of the terminal's text. That's a terminal with Sixel
 graphics (iTerm2, WezTerm, foot, or Windows Terminal, say) or Kitty's graphics protocol (Kitty
 or Ghostty). Elsewhere, the table is in text, as above.
+
+![Sweet Data with revenue by region in the grid, and beside it the table panel's table as an image: Revenue by region, with the revenue in dollars, as Great Tables publishes it](../assets/stills/view-table-image.svg){.lightbox
+  caption="The table panel in a terminal that shows images: the table as it's published, drawn in Chrome"}
 
 `T`{.key} then `i`{.key} switches the panel between the image and the table in text (as does "Table as
 image or text" in the palette). Drawing the table takes a moment, so it's drawn in the
@@ -108,6 +113,9 @@ selected, the step is for all of them (`format revenue, sales `). On `revenue`:
 
 `█` is where the cursor is. `Esc`{.key}, or any other key, closes the list.
 
+![Sweet Data on the revenue column, with the list of its table steps along the bottom: label, format, align, style, color, missing, width, hide, place, spanner over, footnote, stub, group by, title, and show or hide the table](../assets/stills/tables-menu.svg){.lightbox
+  caption="T on revenue: a key for each table step for the column"}
+
 ### In the steps panel
 
 The steps panel (`t`{.key}) lists the table steps after the steps, under **Table**, numbered `T1`,
@@ -133,6 +141,9 @@ Table
 `Enter`{.key} on a table step shows the table as it is with the table steps up to there. On `T2`, the
 table panel is titled "Table as of T2 (of 3 table steps)", and the revenue isn't in dollars yet.
 `Esc`{.key} goes back to the table with all of them.
+
+![The steps panel with T2, label revenue 'Revenue', picked under Table, and the table panel titled Table as of T2 (of 3 table steps), with the revenue labeled but not in dollars](../assets/stills/tables-as-of.svg){.lightbox
+  caption="Enter on T2: the table as of it, with the label, and not in dollars yet"}
 
 `Space`{.key} turns a table step off or on, `x`{.key} removes it, `K`{.key} and `J`{.key} move it earlier and later
 (among the table steps), and `e`{.key} edits its line. `u`{.key} undoes each of these, as it does a step.
@@ -266,6 +277,9 @@ the Chrome or Chromium that's installed. Where there's none, it says so, and
 sweet install-chrome
 sweet do sales.csv "..." -o table.png
 ```
+
+![The table as a PNG: Revenue by region, January to June 2026, the four regions with their revenue in dollars and their sales, and From the sales team under them](../assets/outputs/table-revenue.png){.lightbox
+  caption="The table from sweet do above, as -o table.png saves it"}
 
 `--save` keeps the steps and the table steps as a pipeline, and `sweet run` makes the table
 again, from the pipeline's data or from new data:
