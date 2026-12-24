@@ -1,0 +1,53 @@
+# Clinical tables: a mock study from trialforge, a sheet for each dataset; `tabulate` summarizes
+# the safety population by arm, table steps make it Table 14.1.1, and `w` saves it for Word
+title: "Sweet Data opens a mock clinical study from trialforge, tabulates its demographics by arm, makes them Table 14.1.1 with table steps, and saves the table for Word"
+record:
+  cols: 130
+  rows: 34
+  timeout: 60
+steps:
+  - hide
+  - type: "sweet 'trialforge://parallel_continuous?seed=1'"
+  - enter
+  - wait_for: "300 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "A mock study, a sheet for each of its datasets: ADSL, a row per subject, first"
+  - sleep: 3.4
+  - marker: "`]`{.key} · the next dataset, ADAE: the adverse events"
+  - type: "]"
+  - sleep: 3
+  - marker: "`:`{.key} · on ADSL, `tabulate` summarizes the safety population by arm"
+  - type: "["
+  - sleep: 1
+  - type: ":"
+  - sleep: 0.6
+  - type: "filter SAFFL = 'Y' | tabulate AGE 'Age (years)', SEX 'Sex', RACE 'Race', ETHNIC 'Ethnicity', HEIGHTBL 'Height (cm)', WEIGHTBL 'Weight (kg)' by TRT01P total"
+    delay: 0.03
+  - sleep: 0.8
+  - enter
+  - wait_for: "Placebo (N=150)"
+    screen: true
+  - sleep: 3.4
+  - marker: "`:`{.key} · table steps make it Table 14.1.1, which the table panel draws"
+  - type: ":"
+  - sleep: 0.6
+  - type: "title 'Table 14.1.1 Demographics' subtitle 'Safety population' | stub statistic | group by variable | align center | source 'Mock data from trialforge (seed 1)'"
+    delay: 0.03
+  - sleep: 0.8
+  - enter
+  - wait_for: "Table · 5 table steps"
+    screen: true
+  - sleep: 4
+  - marker: "`w`{.key} · saves the table, as a Word document"
+  - type: w
+  - sleep: 1
+  - key: ctrl+u
+  - type: t14-1-1.docx
+    delay: 0.06
+  - sleep: 0.6
+  - enter
+  - wait_for: "Saved the table"
+    screen: true
+  - sleep: 3
