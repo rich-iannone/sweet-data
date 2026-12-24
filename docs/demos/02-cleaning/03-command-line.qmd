@@ -20,7 +20,7 @@ was done to a table. The `:`{.key} key opens a command line under the grid for t
    `filter hours is not null` leaves the 349 tickets that are closed.
 2. A line with a typo isn't run, and says what was probably meant: `srot` is
    `Unknown step 'srot'. Did you mean sort?`. Fixed, the line still has `huors`, which is
-   `Column(s) not found: huors (did you mean hours?)`. The line stays where it was typed, to be
+   `Column not found: huors (did you mean hours?)`. The line stays where it was typed, to be
    fixed, and `sort -hours` sorts by hours, largest first.
 3. `aggregate by team: tickets = count(), hours = avg(hours)` makes a row for each team, with a
    count of its tickets and their average hours.
