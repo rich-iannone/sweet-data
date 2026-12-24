@@ -271,6 +271,7 @@ nav_icons:
     "New sheets": file-plus
     "Summarizing and reshaping": table-2
     "Tables": table
+    "Designing tables": paintbrush
     "Clinical tables": stethoscope
     "Pipelines": git-branch
     "Pipelines as code": file-code
