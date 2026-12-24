@@ -180,6 +180,7 @@ def script_as_run(name: str, folder: Path | None, recording: Path | None) -> dic
     """A recording's script with the shell, its environment, and the terminal filled in, and
     `at:`s that name markers (with the recording made) turned into times."""
     script = yaml.safe_load((RECORDINGS / f"{name}.termshow.yml").read_text())
+    plugins = script.pop("plugins", [])
     for key in ("files", "write", "title", "clipboard", "stills", "player"):  # (Ours)
         script.pop(key, None)
     home = WORK / "home"
@@ -204,6 +205,10 @@ def script_as_run(name: str, folder: Path | None, recording: Path | None) -> dic
     }
     if folder:
         record["cwd"] = str(folder)
+        if plugins:  # (Installed as `pip install -e` would, as a scene's are)
+            from ..demo.capture import plugin_paths
+
+            record["env"]["PYTHONPATH"] = os.pathsep.join(plugin_paths(plugins, folder))
     script["record"] = record
     script["settings"] = {
         "theme": THEME,
