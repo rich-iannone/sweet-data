@@ -1,6 +1,7 @@
 # Stills for editing in steps: a spreadsheet export as it opens, a preview of a step (each team
 # filled down, the cursor on a cell it changes), and what a value that doesn't fit its column
-# offers
+# offers. The first two are a before and after, so neither has the keycast, and they're the
+# same size
 player: false
 files: [signups.parquet]
 stills:
@@ -9,6 +10,7 @@ stills:
     keycast: false
   - name: preview
     at: "N · the next change"
+    keycast: false
   - name: offer
     at: "Enter · text in a column of numbers"
 steps:
