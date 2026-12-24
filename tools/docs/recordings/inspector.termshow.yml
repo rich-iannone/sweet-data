@@ -8,6 +8,7 @@ stills:
     keycast: false
   - name: pick
     at: "Top values"
+    keycast: false  # (Tab, Tab, and Down, and only Down is still in it)
 steps:
   - type: sweet fares.parquet
   - enter
