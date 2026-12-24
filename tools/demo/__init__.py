@@ -44,7 +44,8 @@ Script keys:
         wait: seconds       real time to wait before the capture (background work)
         browser: true       a still of the HTML view's page (B opens it) beside the terminal's,
                             from headless Chrome; or {click: selector, size: [w, h], scheme,
-                            delay}, to click on the page first (the terminal is shot after)
+                            delay, window: true}, to click on the page first (the terminal is
+                            shot after), or to shoot only the window, not the whole page
         timed: true         time each key until the grid has moved (or re-sorted) and its
                             rows on screen are loaded; the still is labeled with the total
         caption: text       the chapter label and the still's caption
