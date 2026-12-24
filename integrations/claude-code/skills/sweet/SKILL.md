@@ -75,7 +75,16 @@ highlight, and every change you propose, as a diff they accept or reject.
   percentages, colors), use table steps. They're lines too, through `propose_step`:
   `"title 'Revenue by region'"`, `"label revenue 'Revenue'"`,
   `"format revenue currency USD"`. They change how the table looks, not the data, and
-  apply after the steps. `propose_step`'s description has their forms.
+  apply after the steps. `propose_step`'s description names them; `table` with
+  `forms: true` gives their forms and examples (call it once, before the first one).
+- They make every part of the table: the header (`title`), the column labels (`label`,
+  `spanner`, `width`, `hide`, `place`), the stub and row groups (`stub`, `stubhead`,
+  `group`, `indent`), the body (`format`, `color`, `missing`, `substitute`, `merge`,
+  `align`), summary rows (`"summary sum, mean of revenue per group as currency USD"`),
+  the footer (`source`, `footnote`), and the table as a whole (`options`, `stripe`,
+  `stylize`, `locale`). `style` styles any of them, with `on` (`"style bold on title"`).
+- The person can design the table themselves, part by part, in the viewer (T, then d:
+  the table designer). Its changes are one change, which one undo takes back.
 - A table step's preview is the table, drawn in text. `table` draws the table as its table
   steps make it now (the person's too), on the first 20 rows: it's cheap, so check it after
   each step. With masks on, it's masked, and it says which table steps it left out because
