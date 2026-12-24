@@ -17,23 +17,23 @@ steps:
   - enter
   - sleep: 2
   - show
-  - marker: "t · the steps, each with its code"
+  - marker: "`t`{.key} · the steps, each with its code"
   - sleep: 0.8
   - type: t
   - sleep: 2.8
-  - marker: "Space · a step off, and on again"
+  - marker: "`Space`{.key} · a step off, and on again"
   - key: up
   - sleep: 0.6
   - type: " "
   - sleep: 2.8
   - type: " "
   - sleep: 1.6
-  - marker: "L · the code as SQL"
+  - marker: "`L`{.key} · the code as SQL"
   - type: L
   - sleep: 3
-  - marker: "Enter · the data as it was then"
+  - marker: "`Enter`{.key} · the data as it was then"
   - enter
   - sleep: 3
-  - marker: "Esc · back to the data as it is now"
+  - marker: "`Esc`{.key} · back to the data as it is now"
   - key: escape
   - sleep: 3
