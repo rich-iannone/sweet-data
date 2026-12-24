@@ -1,0 +1,28 @@
+# A still for the introduction: the steps so far in the steps panel, and the next one, which
+# drops the duplicate rows, previewed in the grid (the rows it removes struck through)
+player: false
+files: [signups.parquet]
+record:
+  cols: 104
+stills:
+  - name: preview
+    at: "`D`{.key} · a preview"
+steps:
+  - type: sweet signups.parquet
+  - enter
+  - wait_for: "32 rows"
+    screen: true
+  - type: ":"
+  - type: "fill team down | fill referrer with 'unknown'"
+    delay: 0.01
+  - enter
+  - sleep: 1
+  - type: t
+  - sleep: 1
+  - marker: "`D`{.key} · a preview"
+  - key: escape
+  - sleep: 0.5
+  - type: D
+  - sleep: 1
+  - enter
+  - sleep: 2
