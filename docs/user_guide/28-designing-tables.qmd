@@ -1,0 +1,411 @@
+---
+title: "Designing tables"
+guide-section: "Editing"
+bread-crumbs: false
+tags: [Editing, Steps, Pipelines]
+---
+
+# Designing tables
+
+A table made with [Great Tables](https://posit-dev.github.io/great-tables/) has parts: a header
+over it, column labels and the spanners over them, a stub of the rows' names at its left, groups
+of rows, the body of cells, summary rows, and a footer under it. Each table step makes or changes
+one of them, and the table designer has a form for each. This page goes through the parts, the
+designer, and the table steps for each part. [Tables](27-tables.qmd) is about table steps as
+such: where they go, and how the table is shown and saved.
+
+## The parts of a table
+
+![A table of revenue by store, as Great Tables publishes it: a title and subtitle, Store over the stores, a Quarter spanner over Q1 to Q4, the stores grouped under Lisbon, Porto, and Braga, euros with the fourth quarter shaded green, a Total row for each city, an All stores row, a footnote, and a source note](../assets/outputs/table-parts.png){.lightbox
+  caption="Every part of a table, from the table steps below"
+  annotations='[
+    {"x": 75, "y": 4, "label": "1", "text": "The header: the title and the subtitle (title)"},
+    {"x": 14, "y": 17.6, "label": "2", "text": "The stubhead: the label over the stub (stubhead)"},
+    {"x": 69.6, "y": 12.7, "label": "3", "text": "A spanner: a label over a few columns labels (spanner)"},
+    {"x": 65.2, "y": 17.6, "label": "4", "text": "The column labels (label, and the columns place, width, and alignment)"},
+    {"x": 18.6, "y": 23.1, "label": "5", "text": "A row group label: a group of rows by their city (group)"},
+    {"x": 16.1, "y": 29, "label": "6", "text": "The stub: each row by its name, the store (stub, and indent)"},
+    {"x": 81.5, "y": 34.7, "label": "7", "text": "The body: the cells, in euros (format), and the fourth quarter colored by its values (color)"},
+    {"x": 16.1, "y": 40.5, "label": "8", "text": "A summary row: the citys totals (summary, per group)"},
+    {"x": 11, "y": 84.6, "label": "9", "text": "The grand summary: the totals of every store (summary)"},
+    {"x": 53.4, "y": 92.8, "label": "10", "text": "A footnote, marked on the cell it is about (footnote)"},
+    {"x": 42.2, "y": 96.9, "label": "11", "text": "A source note (source)"}
+  ]'}
+
+That's `stores.csv`, each store a city and an area, and its revenue each quarter, with these
+steps and table steps:
+
+```bash
+sweet do stores.csv "split store by ' / ' into city, area" \
+  "title 'Revenue by store' subtitle 'In euros, each quarter of 2026' | style bold on title" \
+  "stub area | stubhead 'Store' | group by city | style bold on groups" \
+  "spanner 'Quarter' over q1..q4 | label q1 'Q1', q2 'Q2', q3 'Q3', q4 'Q4'" \
+  "format q1..q4 currency EUR decimals 0 | color q4 palette 'white', 'lightgreen'" \
+  "summary 'Total' sum of q1..q4 per group as currency EUR decimals 0" \
+  "summary 'All stores' sum of q1..q4 as currency EUR decimals 0 | style bold on total" \
+  "style fill 'whitesmoke' on summary" \
+  "footnote 'The store opened in March' on q1 where area = 'Foz'" \
+  "source 'From the stores team'" -o table.png
+```
+
+Each part, and the table steps that make it:
+
+| Part | Table steps |
+|------|-------------|
+| Header | `title`, and `style ... on title`, `on subtitle`, or `on header` |
+| Stubhead | `stubhead`, `style ... on stubhead` |
+| Column labels | `label`, `width`, `place`, `hide`, `style ... on labels` |
+| Spanners | `spanner`, `style ... on spanners 'label'` |
+| Stub and row groups | `stub`, `group`, `indent`, `style ... on stub`, `style ... on groups` |
+| Body | `format`, `align`, `color`, `missing`, `substitute`, `merge`, `style` |
+| Summary rows | `summary`, `style ... on summary`, `style ... on total` |
+| Footer | `source`, `footnote`, `style ... on source`, `on footnotes`, or `on footer` |
+| The whole table | `options`, `stripe`, `stylize`, `locale`, `gt` |
+
+## The table designer
+
+`T`{.key} then `d`{.key} opens the table designer over the grid (as does "Design the table…" in
+the palette). The parts of the table are on the left, the form for the part you're on is in the
+middle, and the table is on the right, drawn as the form changes it, of the data's first 20 rows.
+
+{{< termshow file="assets/termshow/designer.termshow.json" autoplay="false" loop="true" poster="40.5" >}}
+
+`↑`{.key} and `↓`{.key} move among the parts, and the form follows. The number beside a part is
+how many table steps make it. Column labels and Body have a part for each column, and the
+designer opens on the body of the column the cursor is on. `Enter`{.key} goes into the form,
+`Tab`{.key} or `Enter`{.key} goes to the next field, and `Esc`{.key} goes back to the parts.
+
+Each field is a table step: you write the rest of its line, after the verb and the column, and
+under the field is the Great Tables call it makes (or what's wrong with it, as you type). On q4,
+the Color field's `palette 'white', 'lightgreen'` is `color q4 palette 'white', 'lightgreen'`,
+and the table shows it at once. A format's field is a list of the formats the column's type
+takes (`currency`, `percent`, `date`, and so on), with its options beside it.
+
+![The table designer on q4's cells: the parts on the left, with q4 picked under Body; the form, with currency EUR decimals 0 as the format and palette white, lightgreen as the color, each with its Great Tables call under it; and the table, with the fourth quarter shaded green](../assets/stills/designer-body.svg){.lightbox
+  caption="On q4's cells: a field for each of its table steps, and the table as they make it"}
+
+A field changes its table step where it is among the table steps, and clearing it removes the
+step. A column's field can show a step that's for other columns too (`format q1, q2, q3, q4 ...`),
+and says so: "With q1, q2, q3: a change is q4's alone". Changing it makes q4 a step of its own,
+and leaves the step as it was for the others. Some fields are for steps there can be more than
+one of (source notes, footnotes, spanners, summary rows, styles, and so on): once one is written,
+`Enter`{.key} on it adds a field for another.
+
+![The table designer on Summary rows: sum of q1..q4 per group as currency EUR decimals 0 in the form, with its summary_rows call, and the table with a Total row under each city](../assets/stills/designer-summary.svg){.lightbox
+  caption="Summary rows: each city's total, in euros"}
+
+The last part, Code, is the table as code: Great Tables in Python, and gt in R, as
+`sweet compile` writes them.
+
+![The table designer on Code: the Python that makes the table with Great Tables, from GT(df, rowname_col="area", groupname_col="city") through each table step's call, and under it the R that makes it with gt](../assets/stills/designer-code.svg){.lightbox
+  caption="Code: the table in Python, with Great Tables, and in R, with gt"}
+
+`Ctrl+S`{.key} applies the table steps, as the designer has them, as one change: `u`{.key}
+undoes all of it at once. A field with a problem keeps it from applying until it's mended or
+cleared. `Esc`{.key} on the parts leaves without applying, and asks first if anything has changed.
+
+The forms, part by part:
+
+| Part | Fields |
+|------|--------|
+| Header | Title (and subtitle), and the title's, subtitle's, and header's styles |
+| Stubhead | Label, Style |
+| Column labels | Every label's style, Place; for a column: Label, Width, Hidden, Style |
+| Spanners | Spanner, Style |
+| Stub and groups | Row names, Groups, Indent, the stub's and the groups' styles |
+| Body | Missing values, Align, Substitute, Merge, Style; for a column: Format, Align, Color, Missing values, Substitute, Style |
+| Summary rows | Summary rows, their style, the grand summary's style |
+| Footer | Source note, Footnote, and the source notes', footnotes', and footer's styles |
+| Options | Options, Stripes, Theme (`stylize`), Locale, Great Tables (`gt`) |
+| Code | The table's code, in Python and in R |
+
+## The header
+
+`title` gives the table a title, and a subtitle under it. A style `on title` or `on subtitle`
+is for one of them, and `on header` for both:
+
+```text
+title 'Revenue by store' subtitle 'In euros, each quarter of 2026'
+style bold, size 20px on title
+style italic, color 'gray' on subtitle
+footnote 'Before tax' on subtitle
+```
+
+## Column labels and spanners
+
+`label` gives columns their labels, in place of their names. `spanner` puts a label over a few
+columns' labels, and a spanner can be over others. `width` sets columns' widths, in pixels or as
+a share of the table's, `place` moves columns, and `hide` leaves them out of the table (but not
+out of the data: a merge or a condition can still use them):
+
+```text
+label q1 'Q1', q2 'Q2', q3 'Q3', q4 'Q4'
+spanner 'Quarter' over q1..q4
+width area 140px, q1 15%
+place q4 first
+place notes after q4
+hide internal_id
+style bold, border bottom 'gray' 2px on labels
+style italic on spanners 'Quarter'
+```
+
+`options caps` puts the column labels, the stub, and the row groups' labels in capitals, a
+little smaller.
+
+## The stub and row groups
+
+`stub` makes a column the stub: each row's name, at the table's left, apart from the body.
+`stubhead` labels it. `group by` puts the rows under a heading for each of a column's values,
+in the order the rows come in, or in the order `order` gives; `as column` puts the groups in a
+column of their own, at the left, rather than as headings:
+
+```text
+stub area
+stubhead 'Store'
+group by city order 'Porto', 'Lisbon', 'Braga'
+group by city as column
+```
+
+`indent` indents rows' names in the stub, by their names or where a condition holds, to a level
+from 0 to 5 (or one more than they are):
+
+```text
+indent 'Foz', 'Baixa'
+indent 2 where city = 'Porto'
+```
+
+`stub`, `group`, and `locale` are for the whole table, wherever they are among the table steps,
+and if there are two of one, the later one counts.
+
+## The body
+
+### Formats
+
+`format` shows columns' values in a format: numbers as money or percentages, dates in a style,
+and so on. Each is a Great Tables `fmt_` method, and its options are the method's:
+
+| Format | Of | Options | Great Tables |
+|--------|----|---------|--------------|
+| `number` | numbers | `decimals n`, `compact`, `sign`, `accounting`, `scale n`, `pattern '{x}'` | `fmt_number` |
+| `integer` | numbers | `compact`, `sign`, `accounting`, `scale n`, `pattern` | `fmt_integer` |
+| `currency` | numbers | a code (`EUR`; dollars by default), `decimals n`, and the number's options | `fmt_currency` |
+| `percent` | numbers | `decimals n`, `unscaled`, `sign`, `accounting`, `pattern` | `fmt_percent` |
+| `scientific` | numbers | `decimals n`, `sign`, `scale n`, `pattern` | `fmt_scientific` |
+| `engineering` | numbers | `decimals n`, `sign`, `scale n`, `pattern` | `fmt_engineering` |
+| `si` | numbers | a unit (`'g'`), `decimals n`, `sign`, `scale n`, `pattern` | `fmt_number_si` |
+| `bytes` | numbers | `binary`, `decimals n`, `sign`, `pattern` | `fmt_bytes` |
+| `roman` | numbers | `lower`, `pattern` | `fmt_roman` |
+| `fraction` | numbers | `low`, `med`, or `high` (its accuracy), `pattern` | `fmt_fraction` |
+| `duration` | numbers, or durations | the numbers' units (`seconds` to `weeks`), a style (`narrow`, `wide`, `colon-sep`, `iso`), `sign`, `pattern` | `fmt_duration` |
+| `date` | dates | a style (`iso`, `yMMMd`, `month_day_year`, ...), `pattern` | `fmt_date` |
+| `time` | times | a style (`iso`, `h_m_p`, `Hm`, ...), `pattern` | `fmt_time` |
+| `datetime` | dates or datetimes | a date style and a time style, `pattern` | `fmt_datetime` |
+| `boolean` | true/false values | a style (`true-false`, `yes-no`, `check-mark`, `arrows`, ...), `pattern` | `fmt_tf` |
+| `markdown` | text | | `fmt_markdown` |
+| `units` | text (`m^2`, `kg/m^3`) | `pattern` | `fmt_units` |
+| `flag` | text (countries' codes) | | `fmt_flag` |
+| `url` | text | `label 'text'`, `button` | `fmt_url` |
+| `email` | text | `label 'text'`, `button` | `fmt_email` |
+| `nanoplot` | lists of numbers, or text of them (`'1 3 2'`) | `line` or `bar` | `fmt_nanoplot` |
+
+```text
+format q1..q4 currency EUR decimals 0
+format growth percent decimals 1 sign
+format share percent unscaled
+format population number decimals 1 compact
+format weight number pattern '{x} kg'
+format size bytes binary
+format wait duration minutes wide
+format opened date yMMMd
+format at datetime yMMMd h_m_p
+format open boolean check-mark
+format country flag
+format site url label 'Our site' button
+format trend nanoplot bar
+```
+
+`compact` shortens big numbers (`1.2M`), `sign` shows a plus on positive ones, `accounting`
+puts negative ones in parentheses, `scale n` multiplies them first, and `pattern` puts the value
+in text, where `{x}` is. A percentage already out of 100 (`12.5`, not `0.125`) is `percent
+unscaled`. A format is for the column's type: a number format of a text column says so as it's
+added, and the designer's Format field lists only the formats the column takes. The date, time,
+and true/false styles are Great Tables' own: a wrong one says what they are.
+
+### Missing values and substitutes
+
+`missing` shows missing values as some text, in columns or in all of them. `substitute` shows
+other values as text: zeros, values under a threshold or over one, or values given:
+
+```text
+missing as '—'
+substitute growth zero as 'nil'
+substitute p_value small 0.001
+substitute population large 1000000000 as 'a billion or more'
+substitute code values -1, 999 as 'n/a'
+```
+
+Small values are shown as the threshold after a `<` (`<0.001`), and large ones after a `>=`,
+unless `as` gives other text for them, where `{x}` is the threshold.
+
+### Merges
+
+`merge` puts columns' values together in the first of them, and hides the rest: as a range, a
+value and its uncertainty, a count and its percentage, or in a pattern, where `{0}` is the first
+column's value, `{1}` the next's, and so on:
+
+```text
+merge low, high as range
+merge estimate, error as uncertainty
+merge n, pct as n_pct
+merge first, last as '{1}, {0}'
+```
+
+### Colors, alignment, and styles
+
+`color` shades cells by their values, along a palette: two or more colors, or a palette's name
+(`'Blues'`, `'RdYlGn'`, and the rest of [ColorBrewer's](https://colorbrewer2.org), or
+`'viridis'`, `'magma'`, `'inferno'`, `'plasma'`, or `'cividis'`). It goes from the smallest value to the largest, unless `domain` gives the
+range; `midpoint` centers it on a value, `reverse` turns it around, and `na` colors missing
+values:
+
+```text
+color q4 palette 'white', 'lightgreen'
+color growth palette 'red', 'white', 'green' domain -1, 1 midpoint 0
+color score palette 'Blues' reverse na 'whitesmoke'
+```
+
+`align` aligns columns left, center, or right, or numbers on their decimal points (`align
+growth decimal`). `style` styles the cells, in the columns named, or all, and with `where`, only
+in the rows a SQL condition holds for:
+
+```text
+style revenue bold, color 'darkred' where revenue < 0
+style fill 'lightyellow' where area = 'Foz'
+```
+
+## Summary rows
+
+`summary` adds rows of aggregates: `sum`, `mean`, `median`, `min`, `max`, `count`, or `sd`, of
+the columns named (or of every number column). A row's label is the aggregate's (`Total`, `Mean`,
+and so on), unless a label is given first. With `per group`, there's a row for each group (with
+`group by`), and without it, for the whole table: the grand summary. They're at the bottom of the
+group or the table, or with `top`, at the top, and `as` gives them a format, as `format` does:
+
+```text
+summary sum of q1..q4 per group as currency EUR decimals 0
+summary 'All stores' sum of q1..q4 as currency EUR decimals 0
+summary mean, median of q1..q4 top
+style fill 'whitesmoke' on summary
+style bold on total
+```
+
+The summary rows are styled `on summary`, and the grand summary's `on total`.
+
+## The footer
+
+`source` adds a source note under the table, and `footnote` a footnote, marked where it's
+about: the title, the subtitle, or columns' labels, or with `where`, the columns' cells in the
+rows a condition holds for. A footnote with no `on` is unmarked:
+
+```text
+source 'From the stores team'
+footnote 'Before tax' on q1..q4
+footnote 'The store opened in March' on q1 where area = 'Foz'
+footnote 'In euros' on subtitle
+options marks letters
+```
+
+Footnotes are marked with numbers, unless `options marks` says `letters`, `standard` (`*`, `†`,
+`‡`, `§`), or `extended`.
+
+## The whole table
+
+`options` sets the table's font (by its name, or from Google Fonts with `google`, or as a stack
+of fonts, like `humanist`), its text's size, its width, its background, its header's alignment,
+the padding of its rows (`padding`, from 0 to 3, and `hpadding` across), small capitals for its
+labels (`caps`), an outline, and its footnotes' marks. `stripe` shades every other row,
+`stylize` gives the table one of Great Tables' six themes, in a color, and `locale` formats
+its numbers and dates as a place does:
+
+```text
+options font google 'Inter', size 14px, caps
+options stack humanist, width 100%, background 'ivory', header left
+options padding 0.5, outline 'black' 2px
+stripe 'aliceblue'
+stylize 3 gray
+locale pt
+```
+
+`gt` takes Great Tables methods, chained on `gt`, for what no other table step says (see
+[Tables](27-tables.qmd#a-few-in-more-detail)).
+
+## Styling any part
+
+`style` styles the body's cells unless `on` names another part: `title`, `subtitle`, `header`,
+`labels`, `spanners 'label', ...` (the spanners with those labels), `stubhead`, `stub`, `groups`,
+`summary`, `total`, `footer`, `source`, or `footnotes`. On the body, the labels, the summary
+rows, and the grand summary, the style can be for columns, and on the body and the stub, for the
+rows where a condition holds:
+
+```text
+style bold on title
+style transform uppercase, size 12px on labels
+style q4 color 'darkgreen' on labels
+style italic on stub where city = 'Porto'
+style border top 'black' 2px on total
+```
+
+A style is any of these, between commas:
+
+| Style | Does |
+|-------|------|
+| `bold`, `italic`, `underline`, `strike` | The text's weight, slant, or line |
+| `color 'color'` | The text's color |
+| `fill 'color'` | The cell's background |
+| `size npx` | The text's size |
+| `font 'name'` | The text's font |
+| `transform uppercase`, `lowercase`, or `capitalize` | The text's case |
+| `align left`, `center`, `right`, or `justify` | The text's alignment |
+| `border [top, bottom, left, or right] ['color'] [npx]` | The cell's borders: all four, or one side |
+
+In the designer, each part's form has a field for its style, written without the `on`: in the
+Header's form, "Title's style" as `bold` is `style bold on title`. (The Spanners' Style says which
+spanners: `bold on spanners 'Quarter'`.)
+
+## Table steps and Great Tables
+
+Each table step is Great Tables methods, in Python, and gt's functions, in R, which the steps
+panel, the designer's Code, and `sweet compile` show:
+
+| Table step | Great Tables | gt |
+|------------|--------------|----|
+| `title` | `tab_header` | `tab_header()` |
+| `label` | `cols_label` | `cols_label()` |
+| `format` | `fmt_number`, `fmt_currency`, and the rest (see [Formats](#formats)) | the same, but for a nanoplot |
+| `substitute` | `sub_zero`, `sub_small_vals`, `sub_large_vals`, `sub_values` | the same |
+| `missing` | `sub_missing` | `sub_missing()` |
+| `color` | `data_color` | `data_color()` |
+| `style` | `tab_style`, with `loc.body()`, `loc.title()`, and so on | `tab_style()`, with `cells_body()`, `cells_title()`, and so on |
+| `spanner` | `tab_spanner` | `tab_spanner()` |
+| `merge` | `cols_merge`, `cols_merge_range`, `cols_merge_uncert`, `cols_merge_n_pct` | the same |
+| `stub` | `GT(rowname_col=...)` | `gt(rowname_col = ...)` |
+| `stubhead` | `tab_stubhead` | `tab_stubhead()` |
+| `indent` | `tab_stub_indent` | `tab_stub_indent()` |
+| `group` | `GT(groupname_col=...)`, `row_group_order` | `gt(groupname_col = ...)`, `row_group_order()` |
+| `summary` | `summary_rows` (per group), `grand_summary_rows` | the same |
+| `place` | `cols_move`, `cols_move_to_start`, `cols_move_to_end` | the same |
+| `hide` | `cols_hide` | `cols_hide()` |
+| `align` | `cols_align` | `cols_align()` |
+| `width` | `cols_width` | `cols_width()` |
+| `footnote` | `tab_footnote` | `tab_footnote()` |
+| `source` | `tab_source_note` | `tab_source_note()` |
+| `stylize` | `opt_stylize` | `opt_stylize()` |
+| `stripe` | `opt_row_striping` | `opt_row_striping()` |
+| `options` | `opt_table_font`, `tab_options`, `opt_align_table_header`, `opt_vertical_padding`, `opt_horizontal_padding`, `opt_all_caps`, `opt_table_outline`, `opt_footnote_marks` | the same |
+| `locale` | `GT(locale=...)` | `gt(locale = ...)` |
+| `gt` | the methods it calls | the same, where they're of plain values |
+
+A table step Sweet can't write in R is a comment in the R script that says so: a nanoplot, a
+`units` format with a pattern, a `style` whose condition isn't comparisons, `and`, `or`, `not`,
+`is null`, and `in`, or a `gt` step whose calls aren't of plain values. See
+[Tables](27-tables.qmd#as-code).
