@@ -11,7 +11,7 @@ a lesson: `sweet demo` plays it on the data, a step at a time, each with what it
 its note, for someone learning the data or checking the cleaning. Here it's the five steps that
 tidy a team's sign-ups, from a spreadsheet that was pasted together by hand.
 
-{{< termshow file="assets/termshow/demo-lessons.termshow.json" autoplay="false" loop="true" poster="19" >}}
+{{< termshow file="assets/termshow/demo-lessons.termshow.json" autoplay="false" loop="true" poster="19.1" >}}
 
 ## What happens
 
