@@ -42,7 +42,7 @@ scenes:
         still: false
       - agent:
           - propose_step: {step: "filter revenue >= 300", note: "Small sales are tests"}
-          - highlight: {row: 2, column: revenue, color: red, note: "The lowest in the North?"}
+          - highlight: {row: 2, column: revenue, color: red, note: "A big one for March?"}
         still: false
       - press: B
         browser: {size: [1280, 820]}
@@ -66,7 +66,7 @@ scenes:
       - press: B
         browser: {size: [1200, 820]}
         still: page
-        caption: The rules' Pointblank report, under the steps
+        caption: The rules' Pointblank report, beside the grid
 
   - id: html-table
     title: The table on the page
@@ -170,7 +170,9 @@ scenes:
         still: false
       - press: down down down down right right right
         still: false
+      # (The window, not the whole page: the page's table is made from the first 20 rows, as the
+      # table panel's is, so its last row isn't in it)
       - press: B
-        browser: {size: [1200, 1200]}
+        browser: {size: [1560, 1000], window: true}
         still: html
         caption: The grid, with the cursor on Placebo's count of women, and the table as it's published
