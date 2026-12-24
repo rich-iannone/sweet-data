@@ -1,0 +1,26 @@
+# The quick start's steps as lines: a filter and a sort, written at `:`, on the taxi trips
+title: Sweet Data runs two steps written as lines, a filter and a sort, on ten million taxi trips
+files: [trips.parquet]
+record:
+  cols: 104
+steps:
+  - hide
+  - type: sweet trips.parquet
+  - enter
+  - wait_for: "10,000,000 rows"
+    screen: true
+  - sleep: 1
+  - show
+  - marker: ": · steps as lines"
+  - sleep: 1
+  - type: ":"
+  - sleep: 1.2
+  - type: "filter fare > 50 and tip = 0 | sort -fa"
+    delay: 0.07
+  - sleep: 1.6
+  - marker: "Tab · finish the word"
+  - key: tab
+  - sleep: 2
+  - marker: "Enter · run them"
+  - enter
+  - sleep: 4
