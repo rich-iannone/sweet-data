@@ -1,0 +1,53 @@
+# Plots: `P` lists them, `h` a histogram, `b` one in so many bins, `s` a scatter plot against a
+# column from a list, and `l` a line chart over the dates, all in braille in the plot panel
+title: "Sweet Data plots New York's air in 1973: a histogram of the ozone, in six bins, a scatter plot against the temperature, and a line of the temperature over the dates"
+files: [airquality.parquet]
+record:
+  cols: 120
+  rows: 32
+steps:
+  - hide
+  - type: sweet airquality.parquet
+  - enter
+  - wait_for: "153 rows"
+    screen: true
+  - key: right
+  - sleep: 0.5
+  - show
+  - marker: "`P`{.key} · the plots for the column under the cursor"
+  - sleep: 1
+  - type: P
+  - sleep: 3
+  - marker: "`h`{.key} · a histogram, in the plot panel"
+  - type: h
+  - sleep: 3.6
+  - marker: "`b`{.key} · a histogram in so many bins"
+  - type: P
+  - sleep: 0.8
+  - type: b
+  - sleep: 1.4
+  - key: ctrl+u
+  - type: "6"
+  - sleep: 0.8
+  - enter
+  - sleep: 3.4
+  - marker: "`s`{.key} · a scatter plot, against a column from a list"
+  - type: P
+  - sleep: 0.8
+  - type: s
+  - sleep: 1.8
+  - key: down
+    count: 3
+    delay: 0.4
+  - sleep: 0.6
+  - enter
+  - sleep: 3.6
+  - marker: "`l`{.key} · a line chart, over the dates"
+  - key: end
+  - sleep: 0.8
+  - type: P
+  - sleep: 0.8
+  - type: l
+  - sleep: 1.8
+  - enter
+  - sleep: 4
