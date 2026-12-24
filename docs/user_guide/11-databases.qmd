@@ -17,7 +17,7 @@ sweet postgres://user:password@host:5432/analytics # a Postgres server
 sweet mysql://user:password@host:3306/shop         # a MySQL server
 ```
 
-{{< termshow file="assets/termshow/databases.termshow.json" autoplay="false" loop="true" poster="10.7" >}}
+{{< termshow file="assets/termshow/databases.termshow.json" autoplay="false" loop="true" poster="10.6" >}}
 
 Go between the tables with `]`{.key} and `[`{.key}, as you would between files. The tables come first, then
 the views, each of which says so in its tab (`big_spenders (view)`) and over the grid (`a view in
