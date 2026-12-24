@@ -78,7 +78,7 @@ You took control. The agent waits until you resume (ctrl+r).
   annotations='[
     {"x": 62.0, "y": 8.2, "label": "1", "text": "The step the agent proposed, with its caption and note, still previewed"},
     {"x": 90.3, "y": 59.9, "label": "2", "text": "A row it removes, struck through: a copy of the row above"},
-    {"x": 38.8, "y": 79.5, "label": "3", "text": "The strip says the viewer is yours, until Ctrl+R gives it back"}
+    {"x": 82.2, "y": 85.4, "label": "3", "text": "The toast and the strip say the viewer is yours, until Ctrl+R gives it back"}
   ]'}
 
 | Key | Does, in a demonstration |
