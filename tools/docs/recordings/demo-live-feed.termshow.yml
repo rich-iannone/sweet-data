@@ -16,7 +16,7 @@ steps:
   - sleep: 0.3
   - enter
   - sleep: 4.5
-  - marker: "A adds an alert: a condition each new row should meet"
+  - marker: "`A`{.key} adds an alert: a condition each new row should meet"
   - type: A
   - sleep: 1
   - type: temp_c < 30
@@ -31,7 +31,7 @@ steps:
   - sleep: 0.6
   - enter
   - sleep: 7
-  - marker: "p saves the step, and sweet run --follow keeps running it on the feed"
+  - marker: "`p`{.key} saves the step, and sweet run --follow keeps running it on the feed"
   - type: p
   - sleep: 1.2
   - key: ctrl+u
