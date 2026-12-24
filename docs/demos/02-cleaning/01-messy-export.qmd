@@ -11,7 +11,7 @@ its first row only, two rows were pasted in twice, and the dates and seat counts
 text, one of the counts as `n/a`. Every fix here is a step: Sweet shows it as a preview first,
 with the cells it changes marked, and does nothing until you accept it.
 
-{{< termshow file="assets/termshow/demo-messy-export.termshow.json" autoplay="false" loop="true" poster="12.6" >}}
+{{< termshow file="assets/termshow/demo-messy-export.termshow.json" autoplay="false" loop="true" poster="11.7" >}}
 
 ## What happens
 
