@@ -43,7 +43,27 @@ from decimal import Decimal
 from typing import Any
 
 from .steps import PIVOT_AGGS, Step, StepError, columns_not_found, parse_dtype
-from .table_steps import DATE_STYLES, FORMATS, STYLIZE_COLORS, WIDTH, TableStep
+from .table_steps import (
+    DATE_STYLES,
+    DURATION_STYLES,
+    DURATION_UNITS,
+    FONT_STACKS,
+    FORMAT_FLAGS,
+    FORMAT_OPTIONS,
+    FORMAT_SPECS,
+    FORMATS,
+    PIXELS,
+    STYLE_PARTS,
+    STYLIZE_COLORS,
+    SUMMARY_AGGS,
+    SUMMARY_FORMATS,
+    TF_STYLES,
+    TIME_STYLES,
+    WIDTH,
+    OptionsStep,
+    StyleStep,
+    TableStep,
+)
 
 #: Each verb's form ([optional] parts, a|b for one or the other, ... for more), and an
 #: example of it
@@ -105,33 +125,65 @@ TABLE_FORMS: dict[str, tuple[str, str]] = {
     "title": ("title 'text' [subtitle 'text']", "title 'Sales by region' subtitle 'First quarter'"),
     "label": ("label col 'text', ...", "label revenue 'Revenue (USD)', units 'Units'"),
     "format": (
-        "format cols number [decimals n] | integer | currency [CODE] [decimals n] "
-        "| percent [decimals n] [unscaled] | date [style]",
+        "format cols number|integer|currency [CODE]|percent|scientific|engineering"
+        "|si ['unit']|bytes|roman|fraction [low|med|high] [decimals n] [compact] [sign] "
+        "[accounting] [scale n] [unscaled] [binary] [lower] [pattern '{x}'] "
+        "| duration [units] [style] | date|time|datetime|boolean [style] "
+        "| markdown|units|flag | url|email [label 'text'] [button] | nanoplot [line|bar]",
         "format revenue currency USD",
+    ),
+    "substitute": (
+        "substitute [cols] zero|small [n]|large [n]|values value, ... [as 'text']",
+        "substitute growth small 0.001",
     ),
     "missing": ("missing [cols] [as 'text']", "missing as '—'"),
     "color": (
-        "color cols [palette 'name'|'color', ...] [domain low, high]",
+        "color cols [palette 'name'|'color', ...] [domain low, high] [midpoint n] [reverse] "
+        "[na 'color']",
         "color growth palette 'red', 'white', 'green' domain -1, 1",
     ),
     "style": (
-        "style [cols] bold|italic|color 'color'|fill 'color', ... [where <condition>]",
+        "style [cols] bold|italic|underline|strike|color 'color'|fill 'color'|size npx"
+        "|font 'name'|transform uppercase|lowercase|capitalize|align left|center|right|justify"
+        "|border [all|top|bottom|left|right ...] ['color'] [npx], ... "
+        "[on body|title|subtitle|header|labels|spanners 'label', ...|stubhead|stub|groups"
+        "|summary|total|footer|source|footnotes] [where <condition>]",
         "style revenue bold, fill 'lightyellow' where revenue > 1000",
     ),
     "spanner": ("spanner 'label' over cols", "spanner 'Money' over revenue, cost"),
+    "merge": (
+        "merge cols [as range|uncertainty|n_pct|'pattern']",
+        "merge first, last as '{1}, {0}'",
+    ),
     "stub": ("stub col", "stub region"),
-    "group": ("group [by] col", "group by quarter"),
+    "stubhead": ("stubhead 'label'", "stubhead 'Region'"),
+    "indent": (
+        "indent [0-5] 'row', ... | indent [0-5] where <condition>",
+        "indent 'East', 'West'",
+    ),
+    "group": ("group [by] col [order 'group', ...] [as column]", "group by quarter"),
+    "summary": (
+        "summary ['label'] sum|mean|median|min|max|count|sd, ... [of cols] [per group] [top] "
+        "[as <format>]",
+        "summary sum, mean of revenue as currency USD",
+    ),
     "place": ("place cols [to] first|last | place cols after col", "place units after revenue"),
     "hide": ("hide cols", "hide internal_id"),
-    "align": ("align [cols] left|center|right", "align region left"),
+    "align": ("align [cols] left|center|right|decimal", "align region left"),
     "width": ("width col npx|n%, ...", "width region 120px, notes 30%"),
     "footnote": (
-        "footnote 'text' [on title|subtitle|cols]",
+        "footnote 'text' [on title|subtitle|cols [where <condition>]]",
         "footnote 'Before tax' on revenue",
     ),
     "source": ("source 'text'", "source 'Source: the sales team'"),
     "stylize": ("stylize 1-6 [blue|cyan|pink|green|red|gray]", "stylize 3 gray"),
-    "stripe": ("stripe", "stripe"),
+    "stripe": ("stripe ['color']", "stripe"),
+    "options": (
+        "options font [google] 'name', stack name, size npx, width npx|n%, "
+        "background 'color', header left|center|right, padding n, hpadding n, caps, "
+        "outline ['color'] [npx], marks numbers|letters|standard|extended",
+        "options font google 'Inter', size 14px, caps",
+    ),
     "locale": ("locale code", "locale de-CH"),
     "gt": ("gt <GT methods on gt>", "gt gt.tab_options(table_font_size='12px')"),
 }
@@ -165,16 +217,31 @@ KEYWORDS: dict[str, tuple[str, ...]] = {
     "window_agg": ("every", "of", "by"),
     # (Table steps)
     "title": ("subtitle",),
-    "format": (*FORMATS, "decimals", "unscaled"),
+    "format": (
+        *FORMATS, "decimals", "compact", "sign", "accounting", "scale", "pattern", "unscaled",
+        "binary", "lower", "label", "button", "low", "med", "high", "line", "bar",
+        *DURATION_UNITS,
+    ),
+    "substitute": ("zero", "small", "large", "values", "as"),
     "missing": ("as",),
-    "color": ("palette", "domain"),
-    "style": ("bold", "italic", "color", "fill", "where"),
+    "color": ("palette", "domain", "midpoint", "reverse", "na"),
+    "style": (
+        "bold", "italic", "underline", "strike", "color", "fill", "size", "font", "transform",
+        "align", "border", "on", "where",
+    ),
     "spanner": ("over",),
-    "group": ("by",),
+    "merge": ("as", "range", "uncertainty", "n_pct"),
+    "indent": ("where",),
+    "group": ("by", "order", "as", "column"),
+    "summary": (*SUMMARY_AGGS, "of", "per", "group", "top", "as", *SUMMARY_FORMATS),
     "place": ("to", "first", "last", "after"),
-    "align": ("left", "center", "right"),
-    "footnote": ("on", "title", "subtitle"),
+    "align": ("left", "center", "right", "decimal"),
+    "footnote": ("on", "title", "subtitle", "where"),
     "stylize": STYLIZE_COLORS,
+    "options": (
+        "font", "google", "stack", "size", "width", "background", "header", "padding",
+        "hpadding", "caps", "outline", "marks",
+    ),
 }
 
 #: Params a step's line doesn't say: the types the forms record for exact code (a fill's,
@@ -209,8 +276,12 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
     "join": {"how": "left", "format": None},
     "concat": {"format": None},
     "window_agg": {"by": None},
-    "format": {"scaled": True},
-    "style": {"bold": False, "italic": False},
+    "format": dict(FORMAT_FLAGS),
+    "style": {"bold": False, "italic": False, "underline": False, "strike": False, "on": "body"},
+    "summary": {**FORMAT_FLAGS, "per_group": False, "side": "bottom"},
+    "group": {"as_column": False},
+    "color": {"reverse": False},
+    "options": {"google": False, "caps": False, "outline": False},
 }
 
 #: Params that name columns (or new columns), where one name is the same as a list of it
@@ -225,6 +296,7 @@ _LISTS: dict[str, tuple[str, ...]] = {
     "spanner": ("columns",), "place": ("columns",), "hide": ("columns",),
     "align": ("columns",), "format": ("columns",), "missing": ("columns",),
     "color": ("columns",), "style": ("columns",), "footnote": ("columns",),
+    "substitute": ("columns",), "merge": ("columns",), "summary": ("columns",),
 }  # fmt: skip
 
 _PLAIN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -927,10 +999,117 @@ def _read_polars(r: _Reader) -> dict[str, Any]:
 
 #: A locale's code (`de`, `de-CH`, `zh_Hant_TW`)
 _LOCALE = re.compile(r"[A-Za-z]{2,3}(?:[-_][A-Za-z0-9]+)*")
-#: A date style's name (`iso`, `yMMMd`, `year.mn.day`)
-_DATE_STYLE = re.compile(r"[A-Za-z][A-Za-z.]*")
+#: A style's name: a date's (`iso`, `yMMMd`, `year.mn.day`), a time's (`iso-short`), a
+#: duration's (`colon-sep`), a true/false one's (`yes-no`), a font stack's (`old-style`)
+_STYLE_NAME = re.compile(r"[A-Za-z][A-Za-z0-9._-]*")
 #: The words that start a style's parts
-_STYLE_WORDS = ("bold", "italic", "color", "fill")
+_STYLE_WORDS = (
+    "bold", "italic", "underline", "strike", "color", "fill", "size", "font", "transform",
+    "align", "border",
+)  # fmt: skip
+#: The words of a format's options (after its kind and its style), in the order a line
+#: writes them, and the option each one is
+_FORMAT_WORDS = {
+    "decimals": "decimals", "compact": "compact", "unscaled": "scaled", "binary": "binary",
+    "lower": "lower", "sign": "sign", "accounting": "accounting", "scale": "scale",
+    "pattern": "pattern", "label": "label", "button": "button",
+}  # fmt: skip
+#: The formats with a style, what it's called, and its styles
+_STYLES = {
+    "date": ("date style", DATE_STYLES), "datetime": ("date style", DATE_STYLES),
+    "time": ("time style", TIME_STYLES), "duration": ("duration style", DURATION_STYLES),
+    "boolean": ("true/false style", TF_STYLES),
+}  # fmt: skip
+
+
+def _read_named(r: _Reader, what: str, names: tuple[str, ...]) -> str:
+    """One of `names` (a date style, say), or an error with the closest one."""
+    r.at_end()
+    start = r.pos
+    m = _STYLE_NAME.match(r.line, r.pos, r.end)
+    name = m.group() if m else ""
+    if m is None or name not in names:
+        close = difflib.get_close_matches(name, names, n=1)
+        hint = f" (did you mean {close[0]}?)" if close else ""
+        raise StepError(
+            f"Unknown {what} '{name or r.line[start:r.end].strip()}'{hint}. "
+            f"{what[0].upper()}{what[1:]}s are: {', '.join(names)}"
+        )
+    r.pos = m.end()
+    return name
+
+
+def _read_pixels(r: _Reader, what: str) -> str:
+    """A size in pixels (`14px`)."""
+    start = r.pos
+    number = r.number_text(what)
+    if r.keyword("px") is None or number.startswith("-"):
+        r.pos = start
+        raise r.error(what)
+    return number + "px"
+
+
+def _pixels_next(r: _Reader) -> bool:
+    return not r.at_end() and _NUMBER.match(r.line, r.pos, r.end) is not None
+
+
+def _read_format_rest(r: _Reader, kind: str, params: dict[str, Any]) -> None:
+    """A format's options, after its kind (in `format`, or a summary's `as`), into `params`:
+    its currency, unit, units, style, accuracy, or plot first, then the options' words."""
+
+    def styled() -> bool:  # (Is something other than an option's word next?)
+        return not r.at_end() and r.peek_word() not in _FORMAT_WORDS
+
+    if kind == "currency" and styled() and r.peek_word() is not None:
+        params["currency"] = r.name("a currency's code, like USD")
+    elif kind == "si" and r.peek("'"):
+        params["unit"] = r.string("a unit, in single quotes, like 'g'")
+    elif kind == "duration":
+        units = r.keyword(*DURATION_UNITS)
+        if units is not None:
+            params["input"] = units
+        if styled():
+            params["style"] = _read_named(r, *_STYLES[kind])
+    elif kind == "datetime" and styled():
+        m = _STYLE_NAME.match(r.line, r.pos, r.end)
+        if m is not None and m.group() not in DATE_STYLES and m.group() in TIME_STYLES:
+            params["time_style"] = m.group()  # (Just the time's style)
+            r.pos = m.end()
+        else:
+            params["style"] = _read_named(r, *_STYLES[kind])
+            if styled():
+                params["time_style"] = _read_named(r, "time style", TIME_STYLES)
+    elif kind in _STYLES and styled():
+        params["style"] = _read_named(r, *_STYLES[kind])
+    elif kind == "fraction":
+        accuracy = r.keyword("low", "med", "high")
+        if accuracy is not None:
+            params["accuracy"] = accuracy
+    elif kind == "nanoplot":
+        plot = r.keyword("line", "bar")
+        if plot is not None:
+            params["plot"] = plot
+    options = FORMAT_SPECS[kind].options
+    words = tuple(word for word, option in _FORMAT_WORDS.items() if option in options)
+    seen: set[str] = set()
+    while words and not r.at_end():
+        start = r.pos
+        word = r.expect(*words)
+        if word in seen:
+            r.pos = start
+            raise StepError(f"'{word}' is given twice. {r.example()}")
+        seen.add(word)
+        option = _FORMAT_WORDS[word]
+        if option == "decimals":
+            params[option] = r.whole("a number of decimal places, like 2")
+        elif option == "scale":
+            params[option] = r.number("a number to multiply the values by, like 100")
+        elif option == "pattern":
+            params[option] = r.string("a pattern with {x} for the value, like '{x} kg'")
+        elif option == "label":
+            params[option] = r.string("the text to show, in single quotes")
+        else:
+            params[option] = option != "scaled"  # (unscaled)
 
 
 def _read_stub(r: _Reader) -> dict[str, Any]:
@@ -941,7 +1120,13 @@ def _read_group(r: _Reader) -> dict[str, Any]:
     start = r.pos
     if r.keyword("by") and r.at_end():
         r.pos = start  # (A column called by)
-    return {"column": r.column("the column to group the rows by")}
+    params: dict[str, Any] = {"column": r.column("the column to group the rows by")}
+    if r.keyword("order"):
+        params["order"] = r.strings("the groups' names, in order, in single quotes")
+    if r.keyword("as"):
+        r.expect("column")
+        params["as_column"] = True
+    return params
 
 
 def _read_locale(r: _Reader) -> dict[str, Any]:
@@ -990,12 +1175,13 @@ def _read_hide(r: _Reader) -> dict[str, Any]:
 
 def _read_align(r: _Reader) -> dict[str, Any]:
     start = r.pos
-    word = r.keyword("left", "center", "right")
+    words = ("left", "center", "right", "decimal")
+    word = r.keyword(*words)
     if word is not None and r.at_end():
         return {"align": word}
     r.pos = start
     columns = r.columns_list()
-    return {"columns": columns, "align": r.expect("left", "center", "right")}
+    return {"columns": columns, "align": r.expect(*words)}
 
 
 def _read_width(r: _Reader) -> dict[str, Any]:
@@ -1017,30 +1203,28 @@ def _read_format(r: _Reader) -> dict[str, Any]:
     columns = r.columns_list()
     kind = r.expect(*FORMATS)
     params: dict[str, Any] = {"columns": columns, "as": kind}
-    if kind == "currency" and r.peek_word() not in (None, "decimals"):
-        params["currency"] = r.name("a currency's code, like USD")
-    if kind == "date" and not r.at_end():
-        start = r.pos
-        m = _DATE_STYLE.match(r.line, r.pos, r.end)
-        style = m.group() if m else ""
-        if style not in DATE_STYLES:
-            close = difflib.get_close_matches(style, DATE_STYLES, n=1)
-            hint = f" (did you mean {close[0]}?)" if close else ""
-            raise StepError(
-                f"Unknown date style '{style or r.line[start:r.end].strip()}'{hint}. Date "
-                f"styles are: {', '.join(DATE_STYLES)}"
-            )
-        r.pos = m.end()  # type: ignore[union-attr]
-        params["style"] = style
-    options = {
-        "number": ("decimals",), "currency": ("decimals",), "percent": ("decimals", "unscaled"),
-    }  # fmt: skip
-    while not r.at_end() and options.get(kind):
-        word = r.expect(*options[kind])
-        if word == "decimals":
-            params["decimals"] = r.whole("a number of decimal places, like 2")
-        else:
-            params["scaled"] = False
+    _read_format_rest(r, kind, params)
+    return params
+
+
+def _read_substitute(r: _Reader) -> dict[str, Any]:
+    words = ("zero", "small", "large", "values")
+    params: dict[str, Any] = {}
+    if r.peek_word() not in words:
+        params["columns"] = r.columns_list()
+    what = params["what"] = r.expect(*words)
+    if what in ("small", "large") and not r.at_end() and r.peek_word() != "as":
+        params["threshold"] = r.number("a threshold, like 0.01")
+    if what == "values":
+        values: list[Any] = []
+        prompt = "a value: text in single quotes, or a number"
+        while True:
+            values.append(r.string(prompt) if r.peek("'") else r.number(prompt))
+            if not r.punct(","):
+                break
+        params["values"] = values
+    if r.keyword("as"):
+        params["text"] = r.string("the text to show, in single quotes")
     return params
 
 
@@ -1056,17 +1240,23 @@ def _read_missing(r: _Reader) -> dict[str, Any]:
 def _read_color(r: _Reader) -> dict[str, Any]:
     params: dict[str, Any] = {"columns": r.columns_list()}
     while not r.at_end():
-        word = r.expect("palette", "domain")
+        word = r.expect("palette", "domain", "midpoint", "reverse", "na")
         if word == "palette":
             palette = r.strings("a palette's name, or colors, in single quotes")
             params["palette"] = palette[0] if len(palette) == 1 else palette
-        else:
+        elif word == "domain":
             start = r.pos
             domain = r.numbers("the lowest and highest values, like 0, 100")
             if len(domain) != 2 or domain[0] >= domain[1]:
                 r.pos = start
                 raise r.error("the lowest and highest values, like 0, 100")
             params["domain"] = domain
+        elif word == "midpoint":
+            params["midpoint"] = r.number("the value in the palette's middle, like 0")
+        elif word == "reverse":
+            params["reverse"] = True
+        else:
+            params["na"] = r.string("a color for missing values, like 'gray'")
     return params
 
 
@@ -1076,13 +1266,34 @@ def _read_style(r: _Reader) -> dict[str, Any]:
         params["columns"] = r.columns_list()
     while True:
         word = r.expect(*_STYLE_WORDS)
-        if word in ("bold", "italic"):
+        if word in ("bold", "italic", "underline", "strike"):
             params[word] = True
-        else:
+        elif word in ("color", "fill"):
             params[word] = r.string("a color, like 'red' or '#ffd700'")
+        elif word == "size":
+            params["size"] = _read_pixels(r, "a size in pixels, like 14px")
+        elif word == "font":
+            params["font"] = r.string("a font's name, in single quotes")
+        elif word == "transform":
+            params["transform"] = r.expect(*StyleStep.TRANSFORMS)
+        elif word == "align":
+            params["align"] = r.expect(*StyleStep.ALIGNS)
+        else:
+            sides: list[str] = []
+            while (side := r.keyword(*StyleStep.SIDES)) is not None:
+                sides.append(side)
+            params["border"] = sides or ["all"]
+            if r.peek("'"):
+                params["border_color"] = r.string("the border's color, like 'gray'")
+            if _pixels_next(r):
+                params["border_weight"] = _read_pixels(r, "the border's weight, like 2px")
         r.punct(",")
-        if r.at_end() or r.peek_word() == "where":
+        if r.at_end() or r.peek_word() in ("on", "where"):
             break
+    if r.keyword("on"):
+        on = params["on"] = r.expect(*STYLE_PARTS)
+        if on == "spanners":
+            params["spanners"] = r.strings("the spanners' labels, in single quotes")
     if r.keyword("where"):
         params["where"] = r.rest("a condition, like revenue > 1000")
     return params
@@ -1098,6 +1309,8 @@ def _read_footnote(r: _Reader) -> dict[str, Any]:
         else:
             r.pos = start
             params["columns"] = r.columns_list("title, subtitle, or a column")
+            if r.keyword("where"):
+                params["where"] = r.rest("a condition, like revenue > 1000")
     return params
 
 
@@ -1119,7 +1332,115 @@ def _read_stylize(r: _Reader) -> dict[str, Any]:
 
 
 def _read_stripe(r: _Reader) -> dict[str, Any]:
-    return {}
+    if r.at_end():
+        return {}
+    return {"color": r.string("the stripes' color, like '#f4f4f4'")}
+
+
+def _read_merge(r: _Reader) -> dict[str, Any]:
+    params: dict[str, Any] = {"columns": r.columns_list()}
+    if r.keyword("as"):
+        if r.peek("'"):
+            params["pattern"] = r.string("a pattern of the columns, like '{0}–{1}'")
+        else:
+            params["as"] = r.expect("range", "uncertainty", "n_pct")
+    return params
+
+
+def _read_stubhead(r: _Reader) -> dict[str, Any]:
+    return {"label": r.string("the stubhead's label, in single quotes")}
+
+
+def _read_indent(r: _Reader) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    if _pixels_next(r):
+        start = r.pos
+        level = r.whole("a level, 0 to 5")
+        if level > 5:
+            r.pos = start
+            raise r.error("a level, 0 to 5")
+        params["level"] = level
+    if r.keyword("where"):
+        params["where"] = r.rest("a condition, like region = 'East'")
+    else:
+        params["rows"] = r.strings("the rows' labels in single quotes, or where and a condition")
+    return params
+
+
+def _read_summary(r: _Reader) -> dict[str, Any]:
+    aggs: dict[str, str] = {}
+    while True:
+        start = r.pos
+        label = r.string("a row's label, in single quotes") if r.peek("'") else None
+        agg = r.expect(*SUMMARY_AGGS)
+        label = SUMMARY_AGGS[agg] if label is None else label
+        if label in aggs:
+            r.pos = start
+            raise StepError(
+                f"Two summary rows are labeled '{label}': give one of them its own label, "
+                f"like 'Grand total' {agg}. {r.example()}"
+            )
+        aggs[label] = agg
+        if not r.punct(","):
+            break
+    params: dict[str, Any] = {"aggs": aggs}
+    if r.keyword("of"):
+        params["columns"] = r.columns_list()
+    if r.keyword("per"):
+        r.expect("group")
+        params["per_group"] = True
+    if r.keyword("top"):
+        params["side"] = "top"
+    if r.keyword("as"):
+        kind = params["as"] = r.expect(*SUMMARY_FORMATS)
+        _read_format_rest(r, kind, params)
+    return params
+
+
+def _read_options(r: _Reader) -> dict[str, Any]:
+    words = tuple(
+        key for key in OptionsStep.KEYS if key not in ("google", "outline_color", "outline_weight")
+    )
+    params: dict[str, Any] = {}
+    while True:
+        start = r.pos
+        word = r.expect(*words)
+        if word in params:
+            r.pos = start
+            raise StepError(f"'{word}' is given twice. {r.example()}")
+        if word == "font":
+            if r.keyword("google"):
+                params["google"] = True
+            params["font"] = r.string("a font's name, in single quotes")
+        elif word == "stack":
+            params["stack"] = _read_named(r, "font stack", FONT_STACKS)
+        elif word == "size":
+            params["size"] = _read_pixels(r, "a size in pixels, like 14px")
+        elif word == "width":
+            at = r.pos
+            number = r.number_text("a width, like 800px or 100%")
+            unit = "%" if r.punct("%") else r.keyword("px")
+            if unit is None or float(number) <= 0:
+                r.pos = at
+                raise r.error("a width, like 800px or 100%")
+            params["width"] = number + unit
+        elif word == "background":
+            params["background"] = r.string("a color, like 'white'")
+        elif word == "header":
+            params["header"] = r.expect("left", "center", "right")
+        elif word in ("padding", "hpadding"):
+            params[word] = r.number("a scale from 0 to 3 (1 is as it is), like 0.5")
+        elif word in ("caps", "outline"):
+            params[word] = True
+            if word == "outline" and r.peek("'"):
+                params["outline_color"] = r.string("the outline's color, like 'gray'")
+            if word == "outline" and _pixels_next(r):
+                params["outline_weight"] = _read_pixels(r, "the outline's weight, like 2px")
+        else:
+            params["marks"] = r.expect(*OptionsStep.MARKS)
+        r.punct(",")
+        if r.at_end():
+            return params
 
 
 def _read_gt(r: _Reader) -> dict[str, Any]:
@@ -1132,7 +1453,9 @@ _TABLE_READERS: dict[str, Callable[[_Reader], dict[str, Any]]] = {
     "align": _read_align, "width": _read_width, "format": _read_format,
     "missing": _read_missing, "color": _read_color, "style": _read_style,
     "footnote": _read_footnote, "source": _read_source, "stylize": _read_stylize,
-    "stripe": _read_stripe, "gt": _read_gt,
+    "stripe": _read_stripe, "substitute": _read_substitute, "merge": _read_merge,
+    "stubhead": _read_stubhead, "indent": _read_indent, "summary": _read_summary,
+    "options": _read_options, "gt": _read_gt,
 }  # fmt: skip
 
 
@@ -1658,12 +1981,81 @@ def _write_polars(p: dict[str, Any]) -> str:
 # -- table steps --------------------------------------------------------------------
 
 
+def _flag(p: Mapping[str, Any], key: str) -> bool:
+    """Whether a flag is on (a line writes it when it is)."""
+    value = p.get(key)
+    if value is None or value is False:
+        return False
+    if value is not True:
+        raise _NoLine
+    return True
+
+
+def _pixels(value: Any) -> str:
+    if not isinstance(value, str) or not PIXELS.fullmatch(value):
+        raise _NoLine
+    return value
+
+
+def _format_rest(kind: str, p: Mapping[str, Any]) -> list[str]:
+    """A format's options as a line says them, after its kind (see `_read_format_rest`)."""
+    options = FORMAT_SPECS[kind].options
+    given = [
+        o
+        for o in FORMAT_OPTIONS
+        if p.get(o) is not None and not (o in FORMAT_FLAGS and p[o] is FORMAT_FLAGS[o])
+    ]
+    if any(o not in options for o in given):
+        raise _NoLine
+    parts: list[str] = []
+    if "currency" in given:
+        code = p["currency"]
+        if not isinstance(code, str) or not _PLAIN.fullmatch(code) or code.lower() in _FORMAT_WORDS:
+            raise _NoLine
+        parts.append(code)
+    if "unit" in given:
+        parts.append(_text(p["unit"]))
+    if "input" in given:
+        parts.append(_word(p["input"], DURATION_UNITS))
+    if "style" in given:
+        parts.append(_word(p["style"], _STYLES[kind][1]))
+    if "time_style" in given:
+        style = _word(p["time_style"], TIME_STYLES)
+        if "style" not in given and style in DATE_STYLES:
+            parts.append("iso")  # (`datetime iso` would be the date's style)
+        parts.append(style)
+    if "accuracy" in given:
+        parts.append(_word(p["accuracy"], ("low", "med", "high")))
+    if "plot" in given:
+        parts.append(_word(p["plot"], ("line", "bar")))
+    for word, option in _FORMAT_WORDS.items():
+        if option not in given:
+            continue
+        value = p[option]
+        if option in FORMAT_FLAGS:
+            if value is not (not FORMAT_FLAGS[option]):
+                raise _NoLine
+            parts.append(word)
+        elif option == "decimals":
+            parts.append(f"decimals {_whole(value)}")
+        elif option == "scale":
+            parts.append(f"scale {_number(value)}")
+        else:
+            parts.append(f"{word} {_text(value)}")
+    return parts
+
+
 def _write_stub(p: dict[str, Any]) -> str:
     return f"stub {_name(p['column'])}"
 
 
 def _write_group(p: dict[str, Any]) -> str:
-    return f"group by {_name(p['column'])}"
+    line = f"group by {_name(p['column'])}"
+    if p.get("order") is not None:
+        if not isinstance(p["order"], list) or not p["order"]:
+            raise _NoLine
+        line += " order " + ", ".join(_text(g) for g in p["order"])
+    return line + (" as column" if _flag(p, "as_column") else "")
 
 
 def _write_locale(p: dict[str, Any]) -> str:
@@ -1699,7 +2091,7 @@ def _write_hide(p: dict[str, Any]) -> str:
 
 
 def _write_align(p: dict[str, Any]) -> str:
-    align = _word(p["align"], ("left", "center", "right"))
+    align = _word(p["align"], ("left", "center", "right", "decimal"))
     if p.get("columns") is None:
         return f"align {align}"
     return f"align {_names(p['columns'], KEYWORDS['align'])} {align}"
@@ -1717,20 +2109,25 @@ def _write_width(p: dict[str, Any]) -> str:
 
 def _write_format(p: dict[str, Any]) -> str:
     kind = _word(p["as"], FORMATS)
-    line = f"format {_names(p['columns'])} {kind}"
-    if p.get("currency") is not None:
-        code = p["currency"]
-        if kind != "currency" or not isinstance(code, str) or not _PLAIN.fullmatch(code):
+    if any(key not in ("columns", "as", *FORMAT_OPTIONS) for key in p):
+        raise _NoLine
+    return " ".join([f"format {_names(p['columns'])} {kind}", *_format_rest(kind, p)])
+
+
+def _write_substitute(p: dict[str, Any]) -> str:
+    line = "substitute"
+    if p.get("columns") is not None:
+        line += f" {_names(p['columns'], KEYWORDS['substitute'])}"
+    line += f" {_word(p['what'], ('zero', 'small', 'large', 'values'))}"
+    if p.get("threshold") is not None:
+        line += f" {_number(p['threshold'])}"
+    values = p.get("values")
+    if values is not None:
+        if not isinstance(values, list) or not values:
             raise _NoLine
-        if code.lower() == "decimals":
-            raise _NoLine
-        line += f" {code}"
-    if p.get("style") is not None:
-        line += f" {_word(p['style'], DATE_STYLES if kind == 'date' else ())}"
-    if p.get("decimals") is not None:
-        line += f" decimals {_whole(p['decimals'])}"
-    if p.get("scaled") is False:
-        line += " unscaled"
+        line += " " + ", ".join(_text(v) if isinstance(v, str) else _number(v) for v in values)
+    if p.get("text") is not None:
+        line += f" as {_text(p['text'])}"
     return line
 
 
@@ -1756,18 +2153,54 @@ def _write_color(p: dict[str, Any]) -> str:
         if not isinstance(domain, list) or len(domain) != 2:
             raise _NoLine
         line += " domain " + ", ".join(_number(d) for d in domain)
+    if p.get("midpoint") is not None:
+        line += f" midpoint {_number(p['midpoint'])}"
+    if _flag(p, "reverse"):
+        line += " reverse"
+    if p.get("na") is not None:
+        line += f" na {_text(p['na'])}"
     return line
 
 
 def _write_style(p: dict[str, Any]) -> str:
-    parts = [word for word in ("bold", "italic") if p.get(word) is True]
+    parts = [word for word in ("bold", "italic") if _flag(p, word)]
     parts += [f"{word} {_text(p[word])}" for word in ("color", "fill") if p.get(word)]
+    parts += [word for word in ("underline", "strike") if _flag(p, word)]
+    if p.get("size") is not None:
+        parts.append(f"size {_pixels(p['size'])}")
+    if p.get("font") is not None:
+        parts.append(f"font {_text(p['font'])}")
+    if p.get("transform") is not None:
+        parts.append(f"transform {_word(p['transform'], StyleStep.TRANSFORMS)}")
+    if p.get("align") is not None:
+        parts.append(f"align {_word(p['align'], StyleStep.ALIGNS)}")
+    border = p.get("border")
+    if border is not None:
+        if not isinstance(border, list) or not border:
+            raise _NoLine
+        sides = [] if border == ["all"] else [_word(s, StyleStep.SIDES) for s in border]
+        part = " ".join(["border", *sides])
+        if p.get("border_color") is not None:
+            part += f" {_text(p['border_color'])}"
+        if p.get("border_weight") is not None:
+            part += f" {_pixels(p['border_weight'])}"
+        parts.append(part)
+    elif p.get("border_color") is not None or p.get("border_weight") is not None:
+        raise _NoLine
     if not parts:
         raise _NoLine
     line = "style"
     if p.get("columns") is not None:
-        line += f" {_names(p['columns'], (*_STYLE_WORDS, 'where'))}"
+        line += f" {_names(p['columns'], KEYWORDS['style'])}"
     line += " " + ", ".join(parts)
+    if p.get("on") is not None:
+        line += f" on {_word(p['on'], STYLE_PARTS)}"
+        if p["on"] == "spanners":
+            if not isinstance(p.get("spanners"), list) or not p["spanners"]:
+                raise _NoLine
+            line += " " + ", ".join(_text(s) for s in p["spanners"])
+    if p.get("spanners") is not None and p.get("on") != "spanners":
+        raise _NoLine
     if p.get("where") is not None:
         line += f" where {_code(p['where'])}"
     return line
@@ -1778,7 +2211,11 @@ def _write_footnote(p: dict[str, Any]) -> str:
     if p.get("on") is not None:
         return line + f" on {_word(p['on'], ('title', 'subtitle'))}"
     if p.get("columns") is not None:
-        return line + f" on {_names(p['columns'], ('title', 'subtitle'))}"
+        line += f" on {_names(p['columns'], KEYWORDS['footnote'])}"
+        if p.get("where") is not None:
+            line += f" where {_code(p['where'])}"
+    elif p.get("where") is not None:
+        raise _NoLine
     return line
 
 
@@ -1792,9 +2229,106 @@ def _write_stylize(p: dict[str, Any]) -> str:
 
 
 def _write_stripe(p: dict[str, Any]) -> str:
-    if p:
+    if any(key != "color" for key in p):
         raise _NoLine
-    return "stripe"
+    return "stripe" + (f" {_text(p['color'])}" if p.get("color") is not None else "")
+
+
+def _write_merge(p: dict[str, Any]) -> str:
+    line = f"merge {_names(p['columns'], KEYWORDS['merge'])}"
+    if p.get("pattern") is not None:
+        if p.get("as") is not None:
+            raise _NoLine
+        return line + f" as {_text(p['pattern'])}"
+    if p.get("as") is not None:
+        return line + f" as {_word(p['as'], ('range', 'uncertainty', 'n_pct'))}"
+    return line
+
+
+def _write_stubhead(p: dict[str, Any]) -> str:
+    return f"stubhead {_text(p['label'])}"
+
+
+def _write_indent(p: dict[str, Any]) -> str:
+    line = "indent"
+    if p.get("level") is not None:
+        line += f" {_whole(p['level'])}"
+    if p.get("where") is not None:
+        if p.get("rows") is not None:
+            raise _NoLine
+        return line + f" where {_code(p['where'])}"
+    rows = p["rows"]
+    if not isinstance(rows, list) or not rows:
+        raise _NoLine
+    return line + " " + ", ".join(_text(row) for row in rows)
+
+
+def _write_summary(p: dict[str, Any]) -> str:
+    aggs = p["aggs"]
+    if not isinstance(aggs, dict) or not aggs:
+        raise _NoLine
+    keys = ("aggs", "columns", "per_group", "side", "as", *FORMAT_OPTIONS)
+    if any(key not in keys for key in p):
+        raise _NoLine
+    parts = []
+    for label, agg in aggs.items():
+        agg = _word(agg, tuple(SUMMARY_AGGS))
+        parts.append(agg if label == SUMMARY_AGGS[agg] else f"{_text(label)} {agg}")
+    line = "summary " + ", ".join(parts)
+    if p.get("columns") is not None:
+        line += f" of {_names(p['columns'], KEYWORDS['summary'])}"
+    if _flag(p, "per_group"):
+        line += " per group"
+    if p.get("side") is not None:
+        line += f" {_word(p['side'], ('top',))}"
+    options = {key: value for key, value in p.items() if key in FORMAT_OPTIONS}
+    if p.get("as") is None:
+        if options:
+            raise _NoLine
+        return line
+    kind = _word(p["as"], SUMMARY_FORMATS)
+    return " ".join([f"{line} as {kind}", *_format_rest(kind, options)])
+
+
+def _write_options(p: dict[str, Any]) -> str:
+    if any(key not in OptionsStep.KEYS for key in p):
+        raise _NoLine
+    parts = []
+    if p.get("font") is not None:
+        parts.append(f"font {'google ' if _flag(p, 'google') else ''}{_text(p['font'])}")
+    elif _flag(p, "google"):
+        raise _NoLine
+    if p.get("stack") is not None:
+        parts.append(f"stack {_word(p['stack'], FONT_STACKS)}")
+    if p.get("size") is not None:
+        parts.append(f"size {_pixels(p['size'])}")
+    if p.get("width") is not None:
+        if not isinstance(p["width"], str) or not WIDTH.fullmatch(p["width"]):
+            raise _NoLine
+        parts.append(f"width {p['width']}")
+    if p.get("background") is not None:
+        parts.append(f"background {_text(p['background'])}")
+    if p.get("header") is not None:
+        parts.append(f"header {_word(p['header'], ('left', 'center', 'right'))}")
+    for key in ("padding", "hpadding"):
+        if p.get(key) is not None:
+            parts.append(f"{key} {_number(p[key])}")
+    if _flag(p, "caps"):
+        parts.append("caps")
+    if _flag(p, "outline"):
+        part = "outline"
+        if p.get("outline_color") is not None:
+            part += f" {_text(p['outline_color'])}"
+        if p.get("outline_weight") is not None:
+            part += f" {_pixels(p['outline_weight'])}"
+        parts.append(part)
+    elif p.get("outline_color") is not None or p.get("outline_weight") is not None:
+        raise _NoLine
+    if p.get("marks") is not None:
+        parts.append(f"marks {_word(p['marks'], OptionsStep.MARKS)}")
+    if not parts:
+        raise _NoLine
+    return "options " + ", ".join(parts)
 
 
 def _write_gt(p: dict[str, Any]) -> str:
@@ -1818,6 +2352,8 @@ _WRITERS: dict[str, Callable[[dict[str, Any]], str]] = {
     "width": _write_width, "format": _write_format, "missing": _write_missing,
     "color": _write_color, "style": _write_style, "footnote": _write_footnote,
     "source": _write_source, "stylize": _write_stylize, "stripe": _write_stripe,
+    "substitute": _write_substitute, "merge": _write_merge, "stubhead": _write_stubhead,
+    "indent": _write_indent, "summary": _write_summary, "options": _write_options,
     "gt": _write_gt,
 }  # fmt: skip
 
