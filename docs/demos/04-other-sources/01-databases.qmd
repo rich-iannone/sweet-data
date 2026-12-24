@@ -17,20 +17,20 @@ the sheets reads from both of them.
 
 1. `sweet shop.duckdb app.sqlite` opens both databases, with a sheet for each of their tables
    and views. A note for each says how many tables it opened, and that **Query database…** in
-   the palette (`Ctrl+P`) runs SQL in that database.
-2. `]` and `[` go through the sheets, as they would through files, and the top bar says which
+   the palette (`Ctrl+P`{.key}) runs SQL in that database.
+2. `]`{.key} and `[`{.key} go through the sheets, as they would through files, and the top bar says which
    database each came from. A view is a sheet too: `big_spenders` in `shop.duckdb` is the six
    customers who've spent over 800, and `admins` in `app.sqlite` is the two users who are
    admins.
-3. `Q` writes SQL over the sheets, with each sheet a table, so a view from one database can be
+3. `Q`{.key} writes SQL over the sheets, with each sheet a table, so a view from one database can be
    joined to a table from the other. Matching each big spender's name to a user's email, it
    reads their plan and credits. Under the query, Sweet says what it reads (`big_spenders` and
-   `users`) and that it makes a new sheet. `Ctrl+S` runs it, and the new sheet,
+   `users`) and that it makes a new sheet. `Ctrl+S`{.key} runs it, and the new sheet,
    `query`{.gd-no-link}, has the six of them, from Dev and Hana, who spent 2,964, down to Ben and
    Fay, on every plan from free to team.
 
 Sweet only reads a database, and never writes to one. A sheet from one can be sorted, filtered,
-and changed in steps like any other, and `w` saves it as a file.
+and changed in steps like any other, and `w`{.key} saves it as a file.
 
 ## Read more
 
