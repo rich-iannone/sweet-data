@@ -18,14 +18,14 @@ with the same command, and says what's wrong when it can't.
 1. `ls` shows the two: `orders.xlsx`, and `logs/`, with a CSV in it for each month from January
    to March.
 2. `sweet orders.xlsx` opens a sheet for each worksheet, with a tab for each: the 15 orders,
-   with the dates read as dates, and the 10 customers. `]` and `[` go between them.
-3. `Ctrl+O` opens the file browser, where the arrow keys and `Enter` open the `logs` folder and
+   with the dates read as dates, and the 10 customers. `]`{.key} and `[`{.key} go between them.
+3. `Ctrl+O`{.key} opens the file browser, where the arrow keys and `Enter`{.key} open the `logs` folder and
    pick January's log. It opens as a sheet beside the other two.
 4. `sweet logs` opens a folder as one table, with the rows of each file after the last, when the
    files have the same columns. These don't: February's log has a `region` column that
    January's hasn't, and Sweet says so, and asks whether to open them anyway, matching their
    columns by name.
-5. `Enter` opens them so (as `sweet logs --union-by-name` would). The 12 requests are one table,
+5. `Enter`{.key} opens them so (as `sweet logs --union-by-name` would). The 12 requests are one table,
    with every column any of the files has, and nulls in `region` for January's. The times are
    whole milliseconds in two of the files and fractions of one in March's, so they're decimals in
    all of them.
