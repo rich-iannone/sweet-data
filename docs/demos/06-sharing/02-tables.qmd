@@ -21,19 +21,19 @@ revenue in each quarter, and save it for Word.
 3. `:title 'Revenue by store' subtitle 'In euros, each quarter of 2026'` is a table step, and the
    table panel opens on the right, with the table drawn in text. Then
    `:format q1..q4 currency EUR decimals 0` makes the quarters euros, like `€18,400`.
-4. `T` on the `city` column lists the table steps for a column, each with its key: a label, a
-   format, a spanner over it, a footnote, and so on. `g` groups the rows by city, so Lisbon,
+4. `T`{.key} on the `city` column lists the table steps for a column, each with its key: a label, a
+   format, a spanner over it, a footnote, and so on. `g`{.key} groups the rows by city, so Lisbon,
    Porto, and Braga are rows of their own, over their stores.
-5. With the four quarters selected (`Shift` and `→`), `T` and then `o` asks for a spanner's
+5. With the four quarters selected (`Shift`{.key} and `→`{.key}), `T`{.key} and then `o`{.key} asks for a spanner's
    label, and `Quarter` goes over the four of them.
 6. `:label area 'Store', q1 'Q1', …` names the columns as the table shows them. That's five
    table steps, and the grid is the same as it was after the split.
-7. `p` saves the pipeline as `stores.sweet.yaml`, with the table steps after the steps.
+7. `p`{.key} saves the pipeline as `stores.sweet.yaml`, with the table steps after the steps.
    `sweet run stores.sweet.yaml -o revenue.docx` makes the table again, for Word, and without
    `-o`, `sweet run` draws it in the terminal.
 
 A table's file can be a web page, a PNG or PDF, RTF, or a Typst or LaTeX document as well, and
-`w` in the viewer saves one too. Since the pipeline keeps the table steps, `-i` makes the same
+`w`{.key} in the viewer saves one too. Since the pipeline keeps the table steps, `-i` makes the same
 table of next quarter's export.
 
 ## Read more
