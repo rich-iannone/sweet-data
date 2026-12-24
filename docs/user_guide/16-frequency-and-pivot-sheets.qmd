@@ -45,6 +45,8 @@ shipping   normal        32       8.0
 
 The new sheet's top bar says where it came from: `from tickets · f or ! filters tickets`.
 
+{{< termshow file="assets/termshow/frequency.termshow.json" autoplay="false" loop="true" poster="4.2" >}}
+
 ## Back to the rows
 
 On a frequency sheet, `f`{.key} filters the sheet it came from to the rows with the values on the row
@@ -82,6 +84,9 @@ columns. It asks for:
 - **Combined by**: how the values that land in one cell combine: `sum`, `mean`, `min`, `max`,
   `median`, `count`, `first`, or `last`.
 
+![Sweet Data's pivot builder over 400 tickets: a row for each kind, a column for each priority, cells from the rows counted, and under the lists, the step it makes: pivot kind by priority: count()](../assets/stills/pivot-builder.svg){.lightbox
+  caption="W on priority: the line under the lists is the step the builder makes"}
+
 The line under the lists is the step as it would be written on the command line, or what's wrong
 with it. `Enter`{.key} (or `Ctrl+S`{.key}) makes the sheet, and `Esc`{.key} closes the builder. For
 `pivot kind by priority: count()`, the builder makes `tickets_priority_pivot`:
@@ -101,6 +106,8 @@ left out, as the eight tickets with no priority are here. With `hours` in the ce
 to combine them, `pivot kind by team: median(hours)` shows how long each kind of ticket takes,
 team by team. The [reshaping demo](../demos/02-cleaning/04-reshaping.qmd#chapter=w-pivots-into-a-new-sheet-a-row-per-city-a-column-per-quarter-the-sales-summed)
 pivots a store's sales into a row per city and a column per quarter.
+
+{{< termshow file="assets/termshow/pivot.termshow.json" autoplay="false" loop="true" poster="9.2" >}}
 
 ## Back to the rows, from a cell
 
