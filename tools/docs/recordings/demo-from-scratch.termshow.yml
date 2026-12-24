@@ -12,31 +12,31 @@ steps:
   - wait_for: "10 rows"
     screen: true
   - sleep: 2.4
-  - marker: "Ctrl+V pastes rows copied from a spreadsheet, at the cursor"
+  - marker: "`Ctrl+V`{.key} pastes rows copied from a spreadsheet, at the cursor"
   - key: ctrl+v
   - sleep: 3.4
   - key: ctrl+s
   - sleep: 2.4
-  - marker: "Shift and the arrows select rows, and x deletes them"
+  - marker: "`Shift`{.key} and the arrows select rows, and `x`{.key} deletes them"
   - key: down
     count: 3
     delay: 0.3
   - sleep: 0.4
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 0.25
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 0.25
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 0.25
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 0.25
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 0.25
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 1.2
   - type: x
   - sleep: 2.2
-  - marker: "+ adds a row, and Enter types into a cell"
+  - marker: "`+`{.key} adds a row, and `Enter`{.key} types into a cell"
   - type: "+"
   - sleep: 1
   - enter
@@ -52,7 +52,7 @@ steps:
     delay: 0.1
   - enter
   - sleep: 2
-  - marker: "= adds a column: a name, or a name and the SQL to compute it"
+  - marker: "`=`{.key} adds a column: a name, or a name and the SQL to compute it"
   - key: end
   - sleep: 0.4
   - type: "="
@@ -62,7 +62,7 @@ steps:
   - sleep: 0.8
   - enter
   - sleep: 2.4
-  - marker: "R renames a column"
+  - marker: "`R`{.key} renames a column"
   - key: left
     count: 2
     delay: 0.3
@@ -74,21 +74,21 @@ steps:
   - sleep: 0.6
   - enter
   - sleep: 2
-  - marker: "y copies the selected cells as tab-separated text, for a spreadsheet"
+  - marker: "`y`{.key} copies the selected cells as tab-separated text, for a spreadsheet"
   - type: g
   - key: home
   - sleep: 0.4
-  - type: "\e[1;2C"
+  - key: shift+right
   - sleep: 0.3
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 0.3
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 0.3
-  - type: "\e[1;2B"
+  - key: shift+down
   - sleep: 0.8
   - type: y
   - sleep: 2.6
-  - marker: "p keeps the sheet, rows and all, as a pipeline, and sweet run replays it"
+  - marker: "`p`{.key} keeps the sheet, rows and all, as a pipeline, and sweet run replays it"
   - type: p
   - sleep: 1.6
   - enter
@@ -99,6 +99,6 @@ steps:
   - sleep: 0.4
   - run: sweet run targets.sweet.yaml --show 5
   - sleep: 3.6
-  - marker: "What y copied, as a spreadsheet would paste it"
+  - marker: "What `y`{.key} copied, as a spreadsheet would paste it"
   - run: pbpaste; echo
   - sleep: 3.4
