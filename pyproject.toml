@@ -111,6 +111,16 @@ test = [
     "pytest-textual-snapshot>=1.0.0",
     "ipython>=8.0.0",
 ]
+# For the docs' pictures of the first-party plugins' panels (`python -m tools.docs`): their
+# libraries, and the PNGs of their plots. With `uv sync --group docs-assets`, install each plugin
+# as CI's plugins job does: `uv pip install --no-deps -e plugins/sweet-greenwood`, and so on
+docs-assets = [
+    "greenwood[pl]>=0.9",
+    "whittaker[pl]>=0.3",
+    "edgecase>=0.3",
+    "glassdelta[pl]>=0.1",
+    "vl-convert-python>=1.0",
+]
 
 [project.urls]
 homepage = "https://github.com/rich-iannone/sweet-data"
