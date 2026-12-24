@@ -37,7 +37,7 @@ steps:
   - marker: "`:`{.key} · a SQL step reads its rows into memory: here, just the 143 the filter kept"
   - type: ":"
   - sleep: 0.6
-  - type: "sql select borough, count(*) as trips, round(avg(fare), 2) as fare from df group by all order by trips desc"
+  - type: "sql select borough, count(*) as trips, round(avg(fare), 2) as fare from df group by all"
     delay: 0.03
   - sleep: 0.8
   - enter
