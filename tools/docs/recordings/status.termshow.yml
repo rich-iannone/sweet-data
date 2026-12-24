@@ -1,0 +1,40 @@
+# Stills for moving around: the line under the grid, on a review too long for its column (the
+# line has all of it), and a block of cells selected with Shift and the arrows
+player: false
+write:
+  reviews.csv: |
+    review_id,product,stars,review
+    1,Kettle,5,"Boils a full litre in under three minutes, and the handle stays cool the whole time."
+    2,Toaster,2,"The left slot browns the bread unevenly, and the crumb tray sticks when I pull it out."
+    3,Blender,4,"Crushes ice without any trouble, though it's louder than the one it replaced."
+    4,Desk lamp,5,"Bright enough to read by, and it folds flat."
+    5,Kettle,3,"Does the job. The lid opens a little too far, and it spits now and then."
+    6,Toaster,4,"Wide slots, so bagels fit. It takes a while to warm up."
+stills:
+  - name: line
+    at: "The line under the grid"
+    keycast: false
+  - name: select
+    at: "`Shift`{.key} and the arrows select a block"
+steps:
+  - type: sweet reviews.csv
+  - enter
+  - wait_for: "6 rows"
+    screen: true
+  - key: right
+  - key: right
+  - key: right
+  - key: down
+  - sleep: 1
+  - marker: "The line under the grid"
+  - sleep: 1.5
+  - marker: "`Shift`{.key} and the arrows select a block"
+  - key: left
+  - key: left
+  - sleep: 0.5
+  - key: shift+right
+  - sleep: 0.3
+  - key: shift+down
+  - sleep: 0.3
+  - key: shift+down
+  - sleep: 1
