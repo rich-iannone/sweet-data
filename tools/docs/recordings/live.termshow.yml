@@ -10,6 +10,7 @@ stills:
     keycast: false  # (Only the Enter that ran it)
   - name: frozen
     at: "`Space`{.key} freezes the view"
+    keycast: false  # (Its chip gone, by the time the new rows are counted)
   - name: alert
     at: "`A`{.key} adds an alert: a condition every new row should meet"
     keycast: false
