@@ -250,6 +250,33 @@ def test_recordings_have_sources():
         assert bundle.name.removesuffix(".termshow.json") in agents | scripts, bundle.name
 
 
+#: An image on a page: its alt text, its path from `docs/`, and its `{.lightbox`
+IMAGE = re.compile(r"!\[([^\]\n]*)\]\((?:\.\./)*([^)\s]+)\)(\{\.lightbox\b)?")
+
+
+def test_stills_exist_and_are_used():
+    """A still is a picture of a recording, made with it (named in its script's `stills:`),
+    and each one made is in `assets/stills/` and on a page."""
+    made = {
+        f"assets/stills/{script.name.removesuffix('.termshow.yml')}-{still['name']}.svg"
+        for script in (ROOT / "tools/docs/recordings").glob("*.termshow.yml")
+        for still in yaml.safe_load(script.read_text()).get("stills", [])
+    }
+    shown = {m.group(2) for page in PAGES for m in IMAGE.finditer(page.read_text())}
+    files = {f"assets/stills/{p.name}" for p in (DOCS / "assets/stills").glob("*")}
+    assert shown - files == set(), "A page shows an image that isn't a still"
+    assert files - made == set(), "A still no recording makes"
+    assert made - shown == set(), "A still no page shows"
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
+def test_stills_are_described_and_enlarge(page):
+    """A still's alt text says what's on screen, and it opens in the lightbox, where it's big
+    enough to read (and its caption says what to notice)."""
+    images = IMAGE.finditer(page.read_text())
+    assert [m.group(0) for m in images if not m.group(1).strip() or not m.group(3)] == []
+
+
 KEY_NAMES = {
     "enter": "Enter", "delete": "Delete", "backspace": "Backspace", "escape": "Esc",
     "space": "Space", "slash": "/", "colon": ":", "plus": "+", "equals_sign": "=",
@@ -271,9 +298,52 @@ def test_keys_page_has_every_key():
         for command in COMMANDS
         if command.key
         for key in command.key.split(",")
-        if f"`{_written(key)}`" not in text
+        if f"`{_written(key)}`{{.key}}" not in text
     ]
     assert missing == []
+
+
+#: A key that can only be a key: a named one, a combination, or a modifier alone
+NAMED_KEY = re.compile(
+    r"(?:(?:Ctrl|Shift|Alt|Cmd)\+)*(?:Enter|Esc|Tab|Space|Backspace|Delete|Home|End|Page Up"
+    r"|Page Down|F\d{1,2}|[←↑→↓])|(?:(?:Ctrl|Shift|Alt|Cmd)\+)+\S|Ctrl|Shift|Alt|Cmd"
+)
+CODE = re.compile(r"(?<![`\\])`([^`\n]+)`(?!`)(\{[^}\n]*\})?")
+FENCE = re.compile(r"\s*(`{3,}|~{3,})")
+
+
+def _prose(page: Path):
+    """A page's lines outside its fenced code, with their numbers."""
+    fence = None
+    for n, line in enumerate(page.read_text().split("\n"), 1):
+        if m := FENCE.match(line):
+            mark = m.group(1)
+            if fence is None:
+                fence = mark
+            elif mark[0] == fence[0] and len(mark) >= len(fence) and not line.strip()[len(mark) :]:
+                fence = None
+        elif fence is None:
+            yield n, line
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
+def test_keys_are_written_as_keys(page):
+    """A key to press is `Ctrl+P`{.key}, which `assets/keys.lua` draws as keys: every named key
+    and combination, and whatever is in a table's Key column (but the keys of a JSON object,
+    in a table of what they mean)."""
+    unmarked, columns = [], None
+    for n, line in _prose(page):
+        cells = line.split("|") if line.lstrip().startswith("|") else None
+        if cells is None:
+            columns = None
+        elif columns is None:
+            headers = [cell.strip() for cell in cells]
+            columns = {i for i, h in enumerate(headers) if h == "Key" and "Means" not in headers}
+        for m in CODE.finditer(line):
+            in_column = cells is not None and line[: m.start()].count("|") in columns
+            if (NAMED_KEY.fullmatch(m.group(1)) or in_column) and m.group(2) != "{.key}":
+                unmarked.append(f"{n}: {m.group(0)}")
+    assert unmarked == []
 
 
 def test_steps_as_lines_has_every_verb():
