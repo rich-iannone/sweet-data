@@ -80,9 +80,9 @@ Once an agent is attached, a strip at the foot of the viewer names it and its mo
 
 - **What it points at.** An agent highlights a row, a column, or a cell to show you something,
   often with a note. The cursor goes to it (unless the sheet is sorted), and the note shows in
-  the status line while the cursor is there. `H` clears the highlights.
+  the status line while the cursor is there. `H`{.key} clears the highlights.
 - **What it proposes.** Each step it proposes is listed in a toast as it comes, with the keys
-  that decide it: `a` accepts, `r` rejects, and `t` opens the steps panel to preview each one
+  that decide it: `a`{.key} accepts, `r`{.key} rejects, and `t`{.key} opens the steps panel to preview each one
   first. See [Proposals](41-proposals.qmd).
 - **What it says.** An agent can put a line in the strip, to say what it's doing. In a
   demonstration, it does so as each step shows its change. See
@@ -94,12 +94,12 @@ the rows in view, the sort, and the panels that are open. It can run viewer comm
 (sort a column, open the inspector), but not the ones that are yours: accepting a proposal,
 changing its mode, masking a column, saving, the clipboard, or the browser.
 
-[The HTML view](15-html-view.qmd) (`B`) shows all of this in your browser, too: the agent's
+[The HTML view](15-html-view.qmd) (`B`{.key}) shows all of this in your browser, too: the agent's
 highlights and their notes, what it says, and each proposal with a diff of the rows it changes.
 
 ## The agent's mode
 
-What an agent may do depends on its mode, which you set. `M` cycles through them:
+What an agent may do depends on its mode, which you set. `M`{.key} cycles through them:
 
 | Mode | The agent can |
 |------|---------------|
@@ -108,12 +108,12 @@ What an agent may do depends on its mode, which you set. `M` cycles through them
 | auto | Make steps itself, and undo, redo, and change them, as you would |
 
 In auto mode, each of the agent's steps still shows in the steps panel, with the agent's name
-beside it, and `u` undoes it. A step that would break one of the sheet's data quality rules (an
+beside it, and `u`{.key} undoes it. A step that would break one of the sheet's data quality rules (an
 error rule: see [Checks and comparisons](33-checks.qmd#rules-in-the-viewer)) doesn't apply,
 though: it waits for you as a proposal (see [Proposals](41-proposals.qmd#rules)). An agent can
 lower its own mode but never raise it.
 
-`Ctrl+X` stops every agent at once: they drop to read-only, any demonstration ends, and their
+`Ctrl+X`{.key} stops every agent at once: they drop to read-only, any demonstration ends, and their
 highlights are cleared.
 
 ## What it reads
