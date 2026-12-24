@@ -437,6 +437,25 @@ def _r_call(name: str, *args: str, **kwargs: str) -> str:
     return f"{name}({', '.join([*args, *(f'{k} = {v}' for k, v in kwargs.items())])})"
 
 
+#: The parts of gt's `tab_options` names that keep their underscores, as in
+#: `column_labels.text_transform` (where Great Tables has `_` for each `.`)
+_R_OPTION_PARTS = re.compile(
+    r"(?:grand_summary_row|stub_row_group|column_labels|source_notes|summary_row|table_body"
+    r"|row_group|data_row|text_transform|additional_css|as_column|indent_length|spec_ref"
+    r"|spec_ftr|default_label|units_pattern|no_data_message)(?=_|$)|[^_]+"
+)
+
+
+def r_option(name: str) -> str:
+    """A `tab_options` option's name in Great Tables as gt names it: `table_font_size` is
+    `table.font.size`, `column_labels_font_weight` is `column_labels.font.weight`, and
+    `row_striping_include_stub` is `row.striping.include_stub`."""
+    for head in ("ihtml_", "quarto_", "row_striping_"):  # (Whose options are one part)
+        if name.startswith(head):
+            return f"{head[:-1].replace('_', '.')}.{name[len(head) :]}"
+    return ".".join(_R_OPTION_PARTS.findall(name))
+
+
 def r_px(size: str) -> str:
     """A size in pixels (`2px`) as gt writes it, `px(2)`."""
     return f"px({size.removesuffix('px')})"
@@ -581,9 +600,8 @@ class TableStepType:
     def validate(self, params: dict[str, Any], schema: pl.Schema | None = None) -> None:
         missing = [k for k in self.required if k not in params]
         if missing:
-            raise StepError(
-                f"'{self.kind}' table step is missing parameter(s): {', '.join(missing)}"
-            )
+            said = "a parameter" if len(missing) == 1 else "parameters"
+            raise StepError(f"'{self.kind}' table step is missing {said}: {', '.join(missing)}")
         self.check(params)
         if schema is not None:
             names = list(schema.names())
@@ -2024,7 +2042,7 @@ class OptionsStep(TableStepType):
         out = []
         for method, kwargs in self.calls(params):
             if method == "tab_options":
-                kwargs = {k.replace("_", "."): v for k, v in kwargs.items()}
+                kwargs = {r_option(k): v for k, v in kwargs.items()}
             written = {}
             for k, v in kwargs.items():
                 if isinstance(v, _Call):  # (google_font("Inter"))
@@ -2143,7 +2161,7 @@ class GtStep(TableStepType):
                 if k.arg is None:
                     return None
                 # (R's tab_options names its options with dots: table.font.size)
-                name = k.arg.replace("_", ".") if method == "tab_options" else k.arg
+                name = r_option(k.arg) if method == "tab_options" else k.arg
                 kwargs.append((name, _r_literal(k.value)))
             if None in args or any(v is None for _, v in kwargs):
                 return None
