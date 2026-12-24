@@ -17,16 +17,16 @@ with the cells it changes marked, and does nothing until you accept it.
 
 1. `sweet signups.parquet` opens the 32 sign-ups. Most of the team column is empty (84% of it, as
    its header says), and `joined` and `seats` are text.
-2. `F` on the team column fills each team down into the empty cells below it. The preview marks
-   the 27 cells it fills, and `a` accepts it (`r` would reject it).
-3. `D` drops the rows that are exact copies of another: 32 rows become 30.
-4. `C` on `joined` changes its type. Sweet sees the text is dates, so `Enter` previews it as dates.
-5. `C` on `seats`, as whole numbers, fails at first: Strict is on, and `n/a` isn't a number.
+2. `F`{.key} on the team column fills each team down into the empty cells below it. The preview marks
+   the 27 cells it fills, and `a`{.key} accepts it (`r`{.key} would reject it).
+3. `D`{.key} drops the rows that are exact copies of another: 32 rows become 30.
+4. `C`{.key} on `joined` changes its type. Sweet sees the text is dates, so `Enter`{.key} previews it as dates.
+5. `C`{.key} on `seats`, as whole numbers, fails at first: Strict is on, and `n/a` isn't a number.
    Unchecking Strict makes it `cast seats: Int64 or null`, so the `n/a` becomes empty, and the
    preview says that's one cell.
-6. `t` opens the steps panel: the four steps, in order, each with the Polars code it runs. `u`
-   undoes the last one, and `U` does it again.
-7. `p` saves the steps as a pipeline, `signups.sweet.yaml`.
+6. `t`{.key} opens the steps panel: the four steps, in order, each with the Polars code it runs. `u`{.key}
+   undoes the last one, and `U`{.key} does it again.
+7. `p`{.key} saves the steps as a pipeline, `signups.sweet.yaml`.
 8. From the shell, `sweet run signups.sweet.yaml` replays them on the file, and would on next
    month's export too.
 
