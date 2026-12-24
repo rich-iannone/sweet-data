@@ -52,7 +52,8 @@ Script keys:
         hold: seconds       how long the step shows (default 2.5 with a caption, else 1)
         keep_toasts: true   the toasts on screen stay (each step clears them first): one the
                             viewer showed as it opened, say
-        still: false        no still for this step
+        still: false        no still for this step (or a name: the docs publish the stills
+                            that have one, as `docs/assets/stills/<scene>-<name>.svg`)
         compare: false      this step's still shows only "after" (once the base has diverged)
 
 Run: `uv run python -m tools.demo demos/r1-look.yml [--png] [--open]`.
