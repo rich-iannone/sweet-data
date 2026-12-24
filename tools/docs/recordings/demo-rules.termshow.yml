@@ -21,14 +21,14 @@ steps:
   - wait_for: "2 of 4 fail"
     screen: true
   - sleep: 3.4
-  - marker: "D removes the duplicate rows, and the preview says which rule that fixes"
+  - marker: "`D`{.key} removes the duplicate rows, and the preview says which rule that fixes"
   - type: D
   - sleep: 1.8
   - enter
   - sleep: 4
   - type: a
   - sleep: 1.6
-  - marker: "F fills each team down; in the preview, all four rules hold"
+  - marker: "`F`{.key} fills each team down; in the preview, all four rules hold"
   - key: right
   - sleep: 0.4
   - type: F
@@ -39,7 +39,7 @@ steps:
   - sleep: 4
   - type: a
   - sleep: 2
-  - marker: "w writes the fixed sign-ups, which sweet validate passes"
+  - marker: "`w`{.key} writes the fixed sign-ups, which sweet validate passes"
   - type: w
   - sleep: 1.2
   - key: ctrl+u
