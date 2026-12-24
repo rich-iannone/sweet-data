@@ -30,6 +30,9 @@ and so does starting the viewer with `--mask-pii` (or with `SWEET_MASK_PII=1` se
 sweet contacts.csv --mask-pii
 ```
 
+The [masking personal data demo](../demos/08-agents/03-personal-data.qmd#chapter=in-the-viewer-their-headers-say-pii)
+finds a table's personal data, then masks it a column at a time, and all at once.
+
 Personal data, here, means columns whose values look like emails, phone numbers, card numbers,
 Social Security numbers, or IP addresses, or whose names say what they hold (`name`,
 `first_name`, `customer`, `ship_address`, `dob`, `passport`, and the like). A name says it in
