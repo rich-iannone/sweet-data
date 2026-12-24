@@ -469,6 +469,27 @@ def _trimmed(path: Path, margin: int = 24) -> None:
         image.crop(box).save(path, optimize=True)
 
 
+def _shot(folder: Path, shot: dict[str, Any], path: Path) -> None:
+    """A PNG of a page a command wrote (a notebook's, say): of the parts `select:` names, once
+    the page has drawn them and `ready:` (a script, which can tidy the page first) is true."""
+    import nokap
+
+    select = shot["select"] if isinstance(shot["select"], list) else [shot["select"]]
+    drawn = " && ".join(f"document.querySelector({json.dumps(part)})" for part in select)
+    nokap.webshot(
+        folder / shot["page"],
+        path,
+        vwidth=shot.get("width", 1000),
+        vheight=shot.get("height", 2600),
+        selector=select,
+        expand=16,
+        zoom=2,
+        delay=1,
+        wait_js=f"({drawn}) && ({shot.get('ready', 'true')})",
+        strict=True,
+    )
+
+
 def outputs(wanted: list[str]) -> None:
     """Run the commands in `outputs.yml`, each output's in a fresh folder with this checkout's
     `sweet` first on the PATH, and keep the file each one names, as `docs/assets/outputs/`."""
@@ -485,6 +506,10 @@ def outputs(wanted: list[str]) -> None:
         "PATH": f"{_sweet_bin()}:{os.environ['PATH']}",
         "HOME": str(home),
         "SWEET_SESSIONS_DIR": str(home / "sessions"),
+        # (For a command that runs in an environment uvx makes, with this checkout in it, and
+        # uv's own cache, which the HOME here would leave empty)
+        "SWEET_ROOT": str(ROOT),
+        "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", str(Path.home() / ".cache" / "uv")),
     }
     for output in declared:
         if wanted and output["name"] not in wanted:
@@ -495,6 +520,8 @@ def outputs(wanted: list[str]) -> None:
         for command in output["run"]:
             subprocess.run(command, shell=True, cwd=folder, env=env, check=True)
         made = folder / output.get("file", output["name"])
+        if output.get("shot"):
+            _shot(folder, output["shot"], made)
         if output.get("trim"):
             _trimmed(made)
         target = OUTPUTS / output["name"]
