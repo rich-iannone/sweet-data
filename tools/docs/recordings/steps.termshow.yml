@@ -1,6 +1,10 @@
-# The steps panel: time travel, toggling, and SQL
+# The steps panel: time travel, toggling, and SQL. Its still is for the steps panel's page: a
+# step turned off
 title: Sweet Data's steps panel goes back to an earlier step, turns one off, and shows SQL
 files: [sales.csv]
+stills:
+  - name: "off"  # (Quoted, or YAML reads it as false)
+    at: "`Space`{.key} turns a step off (and on again) + 5.1"
 record:
   cols: 104
 steps:
