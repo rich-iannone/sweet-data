@@ -11,7 +11,7 @@ read. Sweet finds the columns that look like personal data, and masks the ones y
 agents: you go on seeing every value, while an agent reads dots in their place. Here that's ten
 customers' contacts, with their names, emails, phones, SSNs, addresses, IPs, and card numbers.
 
-{{< termshow file="assets/termshow/demo-personal-data.termshow.json" autoplay="false" loop="true" poster="27.6" >}}
+{{< termshow file="assets/termshow/demo-personal-data.termshow.json" autoplay="false" loop="true" poster="27.5" >}}
 
 ## What happens
 
