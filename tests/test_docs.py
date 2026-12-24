@@ -307,34 +307,73 @@ def test_recordings_have_sources():
 IMAGE = re.compile(r"!\[([^\]\n]*)\]\((?:\.\./)*([^)\s]+)\)(\{\.lightbox\b)?")
 
 
+OUTPUTS = yaml.safe_load((ROOT / "tools/docs/outputs.yml").read_text())["outputs"]
+
+
 def test_stills_exist_and_are_used():
     """A still is a picture of a recording, made with it (named in its script's `stills:`), or
-    of a scene's step (with a `still:` name: an SVG, or a PNG of the HTML view's page), and
-    each one made is in `assets/stills/` and on a page."""
-    made = {
-        f"assets/stills/{script.name.removesuffix('.termshow.yml')}-{still['name']}.svg"
-        for script in SCRIPTS
-        for still in yaml.safe_load(script.read_text()).get("stills", [])
-    } | {
-        f"assets/stills/{prefix}{scene['id']}-{step['still']}."
-        + ("png" if step.get("browser") else "svg")
-        for prefix, scene in SCENES
-        for step in scene.get("steps", [])
-        if isinstance(step.get("still"), str)
-    }
+    of a scene's step (with a `still:` name: an SVG, or a PNG of the HTML view's page), and an
+    output is a file Sweet writes (`tools/docs/outputs.yml`): each one made is in
+    `assets/stills/` or `assets/outputs/`, and on a page."""
+    made = (
+        {
+            f"assets/stills/{script.name.removesuffix('.termshow.yml')}-{still['name']}.svg"
+            for script in SCRIPTS
+            for still in yaml.safe_load(script.read_text()).get("stills", [])
+        }
+        | {
+            f"assets/stills/{prefix}{scene['id']}-{step['still']}."
+            + ("png" if step.get("browser") else "svg")
+            for prefix, scene in SCENES
+            for step in scene.get("steps", [])
+            if isinstance(step.get("still"), str)
+        }
+        | {f"assets/outputs/{output['name']}" for output in OUTPUTS}
+    )
     shown = {m.group(2) for page in PAGES for m in IMAGE.finditer(page.read_text())}
-    files = {f"assets/stills/{p.name}" for p in (DOCS / "assets/stills").glob("*")}
-    assert shown - files == set(), "A page shows an image that isn't a still"
-    assert files - made == set(), "A still no recording makes"
-    assert made - shown == set(), "A still no page shows"
+    files = {
+        f"assets/{folder}/{p.name}"
+        for folder in ("stills", "outputs")
+        for p in (DOCS / "assets" / folder).glob("*")
+    }
+    assert shown - files == set(), "A page shows an image that isn't a still or an output"
+    assert files - made == set(), "A still or output nothing makes"
+    assert made - shown == set(), "A still or output no page shows"
+
+
+#: Most a still or an output can weigh, and a page's stills, outputs, and recordings together
+STILL_MOST, PAGE_MOST = 400_000, 4_000_000
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
+def test_pages_are_light_enough(page):
+    """A page loads its pictures and recordings, so each is kept small, and so are they all."""
+    text = page.read_text()
+    images = {m.group(2) for m in IMAGE.finditer(text)}
+    heavy = [name for name in images if (DOCS / name).stat().st_size > STILL_MOST]
+    assert heavy == []
+    used = images | {m.group(1) for m in BUNDLE.finditer(text)}
+    assert sum((DOCS / name).stat().st_size for name in used) <= PAGE_MOST
+
+
+#: A set of pictures Great Docs' lightbox shows as one: a gallery, or a before and after
+SET = re.compile(r"^::: \{\.lightbox-(?:gallery|compare)\b.*?^:::$", re.MULTILINE | re.DOTALL)
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
 def test_stills_are_described_and_enlarge(page):
     """A still's alt text says what's on screen, and it opens in the lightbox, where it's big
-    enough to read (and its caption says what to notice)."""
-    images = IMAGE.finditer(page.read_text())
-    assert [m.group(0) for m in images if not m.group(1).strip() or not m.group(3)] == []
+    enough to read (and its caption says what to notice): with `{.lightbox}`, or in a gallery
+    or a before and after, which are."""
+    text = page.read_text()
+    sets = [m.span() for m in SET.finditer(text)]
+    undescribed = [m.group(0) for m in IMAGE.finditer(text) if not m.group(1).strip()]
+    alone = [
+        m.group(0)
+        for m in IMAGE.finditer(text)
+        if not m.group(3) and not any(start < m.start() < end for start, end in sets)
+    ]
+    assert undescribed == [] and alone == []
 
 
 def test_keys_page_has_every_key():
