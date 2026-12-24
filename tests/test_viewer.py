@@ -951,7 +951,7 @@ async def test_T_writes_a_table_step_for_the_column(trips):
         await pilot.press("f")
         await settle(pilot)
         hint = str(app.command_line.query_one("#line-hint").render())
-        assert "currency [CODE] [decimals n]" in hint
+        assert "currency [CODE]|percent" in hint and "[decimals n] [compact]" in hint
         await pilot.press("escape")
         # The selected columns (with a name in quotes), for the steps of columns
         app.grid.move_cursor(column=app.grid.columns.index("vendor"))
@@ -965,6 +965,195 @@ async def test_T_writes_a_table_step_for_the_column(trips):
         await pilot.press("T")  # (Hides the table)
         await settle(pilot)
         assert not app.screen_state()["table_panel_open"]
+
+
+from textual.widgets import Checkbox, Select, Tree  # noqa: E402
+
+from sweet.ui.viewer.designer import Field, TableDesigner  # noqa: E402
+
+
+def designer_note(field) -> str:
+    return str(field.query_one(".field-note").render())
+
+
+async def designer_part(pilot, part):
+    """The designer's fields for `part`, once it shows them (and the table's redrawn)."""
+    await pilot.app.screen.show_part(part)
+    await settle(pilot, 0.3)
+    return list(pilot.app.screen.query(Field))
+
+
+async def test_the_table_designer_designs_the_table_part_by_part(trips):
+    """T, then d, opens the table designer on the column's cells: its fields change the
+    steps in place (a column's own, apart from a step it shares), with the table drawn as
+    they do. Ctrl+S applies the steps, as one change: one undo takes it back."""
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE, notifications=True) as pilot:
+        await settle(pilot)
+        app.workspace.do("format fare, trip_id number decimals 1")
+        app.goto_column("fare")
+        await pilot.press("T")
+        await settle(pilot)
+        assert "d  design the table (every part)" in str(
+            app.screen.query_one("#menu-keys").render()
+        )
+        await pilot.press("d")
+        await settle(pilot, 0.6)
+        designer = app.screen
+        assert isinstance(designer, TableDesigner) and designer.part == ("body", "fare")
+        form, *_ = fields = list(designer.query(Field))
+        assert [f.field_name for f in fields] == [
+            "Format", "Align", "Color", "Missing values", "Substitute", "Style"
+        ]
+        assert designer_note(form).startswith("(With trip_id: a change is fare's alone)")
+        form.query_one(Select).value = "currency"
+        form.query_one(Input).value = "USD"
+        await settle(pilot, 0.4)
+        assert [s.label for s in designer.steps] == [
+            "format trip_id number decimals 1", "format fare currency USD"
+        ]
+        assert designer_note(form) == '.fmt_currency(columns=["fare"], currency="USD")'
+        assert "$45.95" in str(designer.query_one("#designer-table").render())
+        # A title (a subtitle wants one), and the parts' counts of steps
+        title, *_ = await designer_part(pilot, "header")
+        title.query_one(".subtitle", Input).value = "By vendor"
+        await settle(pilot)
+        assert title.problem == "A subtitle goes under a title: write the title too"
+        await pilot.press("ctrl+s")  # (Not while a field's wrong)
+        await settle(pilot)
+        assert app.screen is designer and toasts(app, "Title: A subtitle goes under")
+        title.query_one(".title", Input).value = "Trips"
+        await settle(pilot, 0.4)
+        assert designer_note(title) == '.tab_header(title="Trips", subtitle="By vendor")'
+        parts = [str(n.label) for n in designer.query_one(Tree).root.children]
+        assert parts[0] == "Header 1" and parts[5] == "Body 2" and parts[1] == "Stubhead"
+        assert "Trips" in str(designer.query_one("#designer-table").render())
+        # A column's label and whether it's hidden; and the code
+        assert [s.kind for s in app.workspace.table_steps()] == ["format"]
+        label, width, hidden, _ = await designer_part(pilot, ("labels", "fare"))
+        label.query_one(Input).value = "Fare"
+        hidden.query_one(Checkbox).value = True
+        await settle(pilot, 0.4)
+        assert designer.steps[-2:][0].label == "label fare 'Fare'"
+        assert designer.steps[-1].label == "hide fare"
+        hidden.query_one(Checkbox).value = False
+        await settle(pilot, 0.4)
+        await designer_part(pilot, "code")
+        code = str(designer.query_one("#designer-code").render())
+        assert '.cols_label(fare="Fare")' in code and "# In R" in code
+        await pilot.press("ctrl+s")
+        await settle(pilot)
+        assert not isinstance(app.screen, TableDesigner)
+        assert [s.label for s in app.workspace.table_steps()] == [
+            "format trip_id number decimals 1",
+            "format fare currency USD",
+            "title 'Trips' subtitle 'By vendor'",
+            "label fare 'Fare'",
+        ]
+        assert toasts(app, "the table, designed (4 table steps, from 1)")
+        assert app.screen_state()["table_panel_open"] and "Trips" in table_panel(app)[2]
+        await pilot.press("u")
+        await settle(pilot)
+        assert [s.label for s in app.workspace.table_steps()] == [
+            "format fare, trip_id number decimals 1"
+        ]
+
+
+async def test_the_table_designer_adds_another_and_asks_before_leaving(trips):
+    """A field for another step of its kind (a source note, say), once written, has ⏎ add
+    another. Esc goes from a form back to the parts, and from the parts asks before it
+    leaves the steps as they were (and doesn't, unchanged)."""
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.workspace.do("label fare 'Fare', vendor 'Vendor'")
+        app.run_command("table.design")
+        await settle(pilot, 0.6)
+        designer = app.screen
+        assert isinstance(designer, TableDesigner)
+        await pilot.press("escape")  # (Nothing changed: it leaves)
+        await settle(pilot)
+        assert not isinstance(app.screen, TableDesigner)
+        app.run_command("table.design")
+        await settle(pilot, 0.6)
+        designer = app.screen
+        label, *_ = await designer_part(pilot, ("labels", "fare"))
+        assert label.query_one(Input).value == "Fare"
+        label.query_one(Input).value = "Fare (USD)"
+        await settle(pilot)
+        assert [s.label for s in designer.steps] == ["label fare 'Fare (USD)', vendor 'Vendor'"]
+        label.query_one(Input).value = ""
+        await settle(pilot)
+        assert [s.label for s in designer.steps] == ["label vendor 'Vendor'"]
+        tree = designer.query_one(Tree)
+        tree.focus()
+        tree.move_cursor(next(n for n in tree.root.children if n.data == "footer"))
+        await settle(pilot)
+        await pilot.press("enter")  # (Its form)
+        await settle(pilot)
+        source, *_ = designer.query(Field)
+        assert app.focused is source.query_one(Input)
+        await pilot.press(*"NYC TLC", "enter")
+        await settle(pilot)
+        sources = [f for f in designer.query(Field) if f.kind == "source"]
+        assert len(sources) == 2 and app.focused is sources[1].query_one(Input)
+        await pilot.press(*"Trips of 2025", "enter")
+        await settle(pilot)
+        assert [s.label for s in designer.steps if s.kind == "source"] == [
+            "source 'NYC TLC'", "source 'Trips of 2025'"
+        ]
+        await pilot.press("escape")
+        await settle(pilot)
+        assert app.screen is designer and app.focused is designer.query_one(Tree)
+        await pilot.press("escape")
+        await settle(pilot)
+        assert isinstance(app.screen, ConfirmScreen)
+        await pilot.press("escape")  # (Back to the designer)
+        await settle(pilot)
+        assert app.screen is designer
+        await pilot.press("escape")
+        await settle(pilot)
+        await pilot.press("enter")
+        await settle(pilot)
+        assert not isinstance(app.screen, (TableDesigner, ConfirmScreen))
+        assert [s.label for s in app.workspace.table_steps()] == [
+            "label fare 'Fare', vendor 'Vendor'"
+        ]
+
+
+async def test_the_table_designer_shows_the_column_it_is_on(tmp_path):
+    """On a column's part, the designer's table scrolls sideways to the column (by its
+    label), and back to its left edge for the table's other parts, whose fields all show.
+    The code takes the table's room too."""
+    wide = tmp_path / "wide.csv"
+    pl.DataFrame({f"quarter_{n}_revenue": [1_000 * n] for n in range(1, 9)}).write_csv(wide)
+    app = ViewerApp([str(wide)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.workspace.do("label quarter_8_revenue 'Q8'")
+        app.goto_column("quarter_8_revenue")
+        app.action_table_designer()
+        await settle(pilot, 0.6)
+        designer = app.screen
+        preview = designer.query_one("#designer-preview")
+        assert preview.max_scroll_x > 0 and preview.scroll_x == preview.max_scroll_x
+        await designer_part(pilot, ("body", "quarter_1_revenue"))
+        assert preview.scroll_x == 0
+        await designer_part(pilot, ("labels", "quarter_8_revenue"))
+        assert preview.scroll_x > 0
+        form = designer.query_one("#designer-form")
+        fields = await designer_part(pilot, "header")
+        assert preview.scroll_x == 0
+        assert [f.field_name for f in fields] == [
+            "Title", "Title's style", "Subtitle's style", "Header's style"
+        ]
+        assert all(f.region.bottom <= form.region.bottom for f in fields)
+        assert designer.query_one("#designer-preview-title").region.y < preview.region.y
+        await designer_part(pilot, "code")  # (The code, as wide as the form and the table)
+        assert not designer.query_one("#designer-right").display
+        assert form.region.width > 80
+        await designer_part(pilot, "footer")
+        assert designer.query_one("#designer-right").display and form.region.width == 46
 
 
 async def test_the_table_panel_follows_the_table_steps(trips):
