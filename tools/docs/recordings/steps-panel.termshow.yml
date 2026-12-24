@@ -1,0 +1,51 @@
+# Stills for the steps panel: a step turned off, a step edited (its parameters in YAML, and the
+# edit's preview), and a branch from partway through. The fill should have been down, not up
+player: false
+files: [signups.parquet]
+record:
+  cols: 104
+stills:
+  - name: yaml
+    at: "`e`{.key} · edit a step"
+    keycast: false  # (The keys that got to the end of a line, and the typing)
+  - name: preview
+    at: "`Ctrl+S`{.key} · the edit, as a preview"
+  - name: branch
+    at: "`b`{.key} · a branch, after step 1"
+steps:
+  - hide
+  - type: sweet signups.parquet
+  - enter
+  - wait_for: "32 rows"
+    screen: true
+  - type: ":"
+  - type: "fill team up | fill referrer with 'unknown'"
+    delay: 0.01
+  - enter
+  - sleep: 1
+  - type: t
+  - sleep: 1
+  - key: up
+  - sleep: 0.5
+  - show
+  - marker: "`e`{.key} · edit a step"
+  - type: e
+  - sleep: 1
+  - key: down
+  - key: down
+  - key: end
+  - key: backspace
+  - key: backspace
+  - type: down
+  - sleep: 1.5
+  - marker: "`Ctrl+S`{.key} · the edit, as a preview"
+  - key: ctrl+s
+  - sleep: 1.5
+  - marker: "`a`{.key} · accept it"
+  - type: a
+  - sleep: 1.5
+  - marker: "`b`{.key} · a branch, after step 1"
+  - type: b
+  - sleep: 1
+  - enter
+  - sleep: 1.5
