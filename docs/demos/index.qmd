@@ -8,7 +8,7 @@ bread-crumbs: false
 
 Each demo is a minute or less of Sweet at work on a small, made-up table, recorded in a terminal
 as it ran. The screen below plays them all, one after another, and the first again after the
-last. `Space` pauses it, `N` and `P` go to the next demo and the one before, and `F` shows it full
+last. `Space`{.key} pauses it, `N`{.key} and `P`{.key} go to the next demo and the one before, and `F`{.key} shows it full
 screen. Each demo has a page of its own, with its recording, what happens in it, and where the
 user guide says more.
 
@@ -60,7 +60,7 @@ Money, percentages, and weights kept as text, read as numbers, a refund in paren
 ::: {.sw-demo data-src="../assets/termshow/demo-steps-as-lines.termshow.json"}
 [The command line](02-cleaning/03-command-line.qmd)
 
-Steps typed as lines, with `Tab` to complete them and typos caught, and the same lines run from
+Steps typed as lines, with `Tab`{.key} to complete them and typos caught, and the same lines run from
 the shell.
 :::
 
@@ -185,7 +185,7 @@ accept.
 [An agent demonstrates](08-agents/02-demonstrate.qmd)
 
 An agent makes a table of orders and shows five steps on it, each one waiting for you to press
-`Space`.
+`Space`{.key}.
 :::
 
 ::: {.sw-demo data-src="../assets/termshow/demo-personal-data.termshow.json"}
