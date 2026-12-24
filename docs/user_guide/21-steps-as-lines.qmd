@@ -27,7 +27,7 @@ what can come next: first the verbs, then the sheet's columns and the words of t
 `Tab`{.key} finishes the word you're typing (or `→`{.key} takes the rest of it, shown dimmed), and `↑`{.key} and
 `↓`{.key} go through the lines you've run before. `Enter`{.key} runs the line, and `Esc`{.key} closes it.
 
-{{< termshow file="assets/termshow/command-line.termshow.json" autoplay="false" loop="true" poster="10.3" >}}
+{{< termshow file="assets/termshow/command-line.termshow.json" autoplay="false" loop="true" poster="9.3" >}}
 
 Put several steps on a line between `|`s, and they run in turn:
 
