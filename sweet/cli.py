@@ -1478,7 +1478,7 @@ def suggest(file: str, max_suggestions: int, as_json: bool):
         if not suggestions:
             click.echo("  ✓ No suggestions — data looks clean.")
         else:
-            click.echo(f"  {len(suggestions)} suggestion(s):")
+            click.echo(f"  {counted(len(suggestions), 'suggestion')}:")
             for i, s in enumerate(suggestions, 1):
                 conf = f"{s['confidence']:.0%}"
                 click.echo(f"  {i}. [{s['kind']}] {s['description']} ({conf})")
@@ -2496,11 +2496,12 @@ def validate_cmd(file: str, rules: str, as_json: bool):
         passed = result["rules_passed"]
 
         if not result["violations"]:
-            click.echo(f"  ✓ All {checked} rules passed.")
+            click.echo(f"  ✓ {'The rule' if checked == 1 else f'All {checked} rules'} passed.")
         else:
             click.echo(
-                f"  Checked {checked} rules: {passed} passed, {result['error_count']} error(s), "
-                f"{result['warning_count']} warning(s), {result['info_count']} info"
+                f"  Checked {counted(checked, 'rule')}: {passed} passed, "
+                f"{counted(result['error_count'], 'error')}, "
+                f"{counted(result['warning_count'], 'warning')}, {result['info_count']} info"
             )
             icons = {"error": "✗", "warning": "⚠", "info": "ℹ"}
             for v in result["violations"]:
