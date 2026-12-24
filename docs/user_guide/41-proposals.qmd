@@ -12,7 +12,7 @@ comes to you as a proposal: a step that isn't applied yet, which you accept or r
 what it would change before it does, and the agent waits to hear what you decided. Several can
 wait at once, each on top of the one before.
 
-{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="20.8" >}}
+{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="19.9" >}}
 
 ## When one comes
 
