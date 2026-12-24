@@ -13,6 +13,7 @@ from sweet.cli import main
 from sweet.core.text_form import FORMS, TABLE_FORMS
 from sweet.session.mcp import PARAM_HELP, TOOLS, _for_readers
 from sweet.ui.viewer.commands import COMMANDS
+from tools.keys import written
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -277,20 +278,6 @@ def test_stills_are_described_and_enlarge(page):
     assert [m.group(0) for m in images if not m.group(1).strip() or not m.group(3)] == []
 
 
-KEY_NAMES = {
-    "enter": "Enter", "delete": "Delete", "backspace": "Backspace", "escape": "Esc",
-    "space": "Space", "slash": "/", "colon": ":", "plus": "+", "equals_sign": "=",
-    "exclamation_mark": "!", "less_than_sign": "<", "greater_than_sign": ">",
-    "left_square_bracket": "[", "right_square_bracket": "]", "number_sign": "#",
-}  # fmt: skip
-
-
-def _written(key: str) -> str:
-    if key.startswith("ctrl+"):
-        return "Ctrl+" + key.removeprefix("ctrl+").upper()
-    return KEY_NAMES.get(key, key)
-
-
 def test_keys_page_has_every_key():
     text = (DOCS / "user_guide/52-keys.qmd").read_text()
     missing = [
@@ -298,7 +285,7 @@ def test_keys_page_has_every_key():
         for command in COMMANDS
         if command.key
         for key in command.key.split(",")
-        if f"`{_written(key)}`{{.key}}" not in text
+        if f"`{written(key)}`{{.key}}" not in text
     ]
     assert missing == []
 
@@ -328,8 +315,8 @@ def _prose(page: Path):
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
 def test_keys_are_written_as_keys(page):
-    """A key to press is `Ctrl+P`{.key}, which `assets/keys.lua` draws as keys: every named key
-    and combination, and whatever is in a table's Key column (but the keys of a JSON object,
+    """A key to press is `Ctrl+P`{.key}, which Great Docs draws as keys: every named key and
+    combination, and whatever is in a table's Key column (but the keys of a JSON object,
     in a table of what they mean)."""
     unmarked, columns = [], None
     for n, line in _prose(page):
