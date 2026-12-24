@@ -5,7 +5,7 @@ write:
   reviews.csv: |
     review_id,product,stars,review
     1,Kettle,5,"Boils a full litre in under three minutes, and the handle stays cool the whole time."
-    2,Toaster,2,"The left slot browns the bread unevenly, and the crumb tray sticks when I pull it out."
+    2,Toaster,2,"The left slot browns the bread unevenly, and the crumb tray sticks."
     3,Blender,4,"Crushes ice without any trouble, though it's louder than the one it replaced."
     4,Desk lamp,5,"Bright enough to read by, and it folds flat."
     5,Kettle,3,"Does the job. The lid opens a little too far, and it spits now and then."
