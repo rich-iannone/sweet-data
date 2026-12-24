@@ -7,15 +7,41 @@
   --gd-tp-chapter-color: #ff8cc0;
   --gd-tp-ann-border: rgba(255, 79, 154, 0.45);
   --gd-tp-radius: 12px;
+}
+
+/* The stills (pictures of a recording, in Great Docs' lightbox) are set off from the text as
+   the recordings are, on the same shadow. (The lightbox's wrapper is an inline block, whose
+   margin adds to a paragraph's rather than overlapping it; `body` outranks the lightbox's
+   rule, which comes later) */
+body .gd-lightbox-wrapper {
+  display: block;
+  margin: 1.5em 0;
+}
+
+.gd-termshow,
+body .gd-lightbox-wrapper {
   box-shadow:
     0 22px 44px -30px rgba(120, 20, 70, 0.5),
     0 2px 6px -3px rgba(0, 0, 0, 0.25);
 }
 
-:is(body.quarto-dark, html.quarto-dark, [data-bs-theme="dark"]) .gd-termshow {
+:is(body.quarto-dark, html.quarto-dark, [data-bs-theme="dark"])
+  :is(.gd-termshow, .gd-lightbox-wrapper) {
   box-shadow:
     0 22px 44px -26px rgba(0, 0, 0, 0.9),
     0 0 0 1px rgba(255, 140, 192, 0.08);
+}
+
+/* Keys to press (`Ctrl+P`{.key}, which assets/keys.lua draws as Great Docs' keycaps): the
+   <code> around them has none of code's own look. `body` and `:not(.sourceCode)` outrank the
+   rules for code in a paragraph, and in dark mode */
+body code.sw-key:not(.sourceCode) {
+  padding: 0;
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  white-space: nowrap;
 }
 
 /* Tables of keys and of step forms, in the guides */
@@ -29,7 +55,8 @@
 }
 
 @media print {
-  .gd-termshow {
+  .gd-termshow,
+  .gd-lightbox-wrapper {
     box-shadow: none;
   }
 }
