@@ -58,7 +58,7 @@ While rows arrive, the header says so, and how fast they come:
 ● LIVE 12 rows/s  feed  1,240 rows × 4 cols  1,240 ingested   feed.ndjson
 ```
 
-![A feed of sensor readings followed: the header says LIVE, 6 rows a second, 55 rows, and 55 ingested, over the rows of ts, sensor, temp_c, and humidity, with the cursor on the newest, row 55](../assets/stills/live-header.svg){.lightbox
+![A feed of sensor readings followed: the header says LIVE, 5 rows a second, 50 rows, and 50 ingested, over the rows of ts, sensor, temp_c, and humidity, with the cursor on the newest, row 50](../assets/stills/live-header.svg){.lightbox
   caption="sweet --follow on a feed of five sensors: the header says how fast the rows come, and the cursor stays on the newest"}
 
 With the cursor on the last row, it stays on the newest row as more come; move up, and it
@@ -78,8 +78,8 @@ the header counts them:
  FROZEN  125 new rows · space to catch up  feed  1,240 rows × 4 cols  1,365 ingested
 ```
 
-![The same feed, frozen: the header says FROZEN, 15 new rows, space to catch up, with 55 rows shown and 70 ingested](../assets/stills/live-frozen.svg){.lightbox
-  caption="Frozen, three seconds on: the rows shown stay as they were, and the header counts the 15 that came since"}
+![The same feed, frozen: the header says FROZEN, 20 new rows, space to catch up, with 50 rows shown and 70 ingested](../assets/stills/live-frozen.svg){.lightbox
+  caption="Frozen, three seconds on: the rows shown stay as they were, and the header counts the 20 that came since"}
 
 `Space`{.key} again catches up with them, and follows the newest row again.
 
@@ -96,16 +96,17 @@ temp_c < 30
 From then on, each row that breaks it flashes in the grid, and a toast says how many did:
 
 ```text
-⚠ feed: 3 new row(s) violate temp_c < 30
+⚠ feed: 3 new rows violate temp_c < 30
 ```
 
-![The feed, with an alert on temp_c < 30: the rows of sensor s3 that read over 30 are red in the grid, and a toast says 1 new row violates temp_c < 30, 3 rows so far, in 3 batches](../assets/stills/live-alert.svg){.lightbox
+![The feed, with an alert on temp_c < 30: the rows of sensor s3 that read over 30 are red in the grid, and a toast says 1 new row violates temp_c < 30, 4 rows so far, in 4 batches](../assets/stills/live-alert.svg){.lightbox
   caption="An alert on temp_c < 30, as sensor s3 runs hot: its rows that break it flash red, and the one toast counts them"}
 
 A feed that keeps breaking it keeps the one toast, counting the rows (`41 rows so far, in 9
 batches`) rather than adding one each time. A row for which the condition is null (one with
-no `temp_c`, here) doesn't break it, as with a check constraint in SQL. A condition is checked
-on the rows after the sheet's steps, when the steps work a row at a time: filter out one
+no `temp_c`, here) doesn't break it, as with a check constraint in SQL. A date in quotes is a
+date, as in a filter: `read_at < '2026-12-24 09:00'`. A condition is checked on the rows after
+the sheet's steps, when the steps work a row at a time: filter out one
 sensor, and its rows can't set it off. The
 [following a live feed demo](../demos/07-live-data/01-live-feed.qmd#chapter=a-adds-an-alert-a-condition-each-new-row-should-meet)
 adds an alert to a feed of sensors.
@@ -189,7 +190,7 @@ watch a feed for you, calling `watch` in a loop, and tell you what it finds:
 {
   "alert": {
     "rule": "temp_c < 30", "kind": "row", "sheet": "feed", "severity": "warning",
-    "message": "1 new row(s) violate temp_c < 30", "count": 1,
+    "message": "1 new row violates temp_c < 30", "count": 1,
     "samples": [
       {"ts": "2026-12-19T19:15:41.793+00:00", "sensor": "s3", "temp_c": 30.35,
        "humidity": 35.6}
