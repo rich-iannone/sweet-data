@@ -20,6 +20,7 @@ RECORDINGS = HERE / "recordings"
 WORK = ROOT / ".docs-work"
 SITE = ROOT / "docs"
 BUNDLES = SITE / "assets" / "termshow"
+STILLS = SITE / "assets" / "stills"
 LOGO = SITE / "assets"
 AGENTS = ROOT / "demos" / "docs-agents.yml"
 
@@ -165,7 +166,7 @@ def script_as_run(name: str, folder: Path | None, recording: Path | None) -> dic
     """A recording's script with the shell, its environment, and the terminal filled in, and
     `at:`s that name markers (with the recording made) turned into times."""
     script = yaml.safe_load((RECORDINGS / f"{name}.termshow.yml").read_text())
-    for key in ("files", "write", "title", "clipboard"):  # (Ours, not Termshow's)
+    for key in ("files", "write", "title", "clipboard", "stills", "player"):  # (Ours)
         script.pop(key, None)
     home = WORK / "home"
     record = {
@@ -245,22 +246,63 @@ def record(name: str) -> None:
     )
 
 
+def _player_font() -> Path:
+    """The font the site's player draws the terminal in (Great Docs' JetBrains Mono), for a
+    still to carry: an SVG shown as an image can't use the page's fonts, and in another
+    monospace font a row's text drifts off its cells."""
+    python = Path(_great_docs()).resolve().parent / "python"
+    found = subprocess.run(
+        [str(python), "-c", "import great_docs; print(great_docs.__file__)"],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    termshow = Path(found.stdout.strip()).parent / "assets" / "_extensions" / "termshow"
+    return termshow / "JetBrainsMono-Regular.subset.woff2"
+
+
+def stills(name: str, recording: Path, script: Path, wanted: list[dict[str, Any]]) -> None:
+    """The pictures of a recording that the pages show (its script's `stills:`), as SVGs."""
+    STILLS.mkdir(parents=True, exist_ok=True)
+    markers, font = _markers(recording), _player_font()
+    speed = float(yaml.safe_load(script.read_text())["settings"].get("speed", 1.0))
+    for still in wanted:
+        if still["at"] in markers:
+            # The last screen of its chapter, just before the next marker (as `--chapter` takes
+            # it, which can show the next chapter's label in the title bar)
+            later = sorted(t for t in markers.values() if t > markers[still["at"]])
+            moment = ["--at", f"{later[0] / speed - 0.001:.3f}"] if later else ["--end"]
+        else:
+            moment = ["--at", str(_resolve([still], markers, speed)[0]["at"])]
+        out = STILLS / f"{name}-{still['name']}.svg"
+        subprocess.run(
+            [_great_docs(), "termshow", "snap", str(recording), *moment, "--script", str(script)]
+            + ["--font-file", str(font), "-o", str(out)],
+            check=True,
+            capture_output=True,
+        )
+        print(f"Wrote {out.relative_to(ROOT)} ({out.stat().st_size / 1024:.0f} KB)")
+
+
 def export(name: str, snap: bool = False) -> None:
     recording = WORK / f"{name}.termshow"
     if not recording.exists():
         sys.exit(f"There's no recording of {name}: record it first")
+    source = yaml.safe_load((RECORDINGS / f"{name}.termshow.yml").read_text())
     script = _write_script(name, script_as_run(name, None, recording))
-    BUNDLES.mkdir(parents=True, exist_ok=True)
-    bundle = BUNDLES / f"{name}.termshow.json"
-    command = [_great_docs(), "termshow", "export", str(recording), "--bundle"]
-    subprocess.run([*command, "--script", str(script), "-o", str(bundle)], check=True)
-    # The player's label for it (a recording is titled with its file's name)
-    title = yaml.safe_load((RECORDINGS / f"{name}.termshow.yml").read_text()).get("title")
-    if title:
-        data = json.loads(bundle.read_text())
-        data["title"] = title
-        bundle.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
-    print(f"Wrote {bundle.relative_to(ROOT)} ({bundle.stat().st_size / 1024:.0f} KB)")
+    if source.get("player", True):
+        BUNDLES.mkdir(parents=True, exist_ok=True)
+        bundle = BUNDLES / f"{name}.termshow.json"
+        command = [_great_docs(), "termshow", "export", str(recording), "--bundle"]
+        subprocess.run([*command, "--script", str(script), "-o", str(bundle)], check=True)
+        # The player's label for it (a recording is titled with its file's name)
+        if source.get("title"):
+            data = json.loads(bundle.read_text())
+            data["title"] = source["title"]
+            bundle.write_text(json.dumps(data, ensure_ascii=False, separators=(",", ":")))
+        print(f"Wrote {bundle.relative_to(ROOT)} ({bundle.stat().st_size / 1024:.0f} KB)")
+    if source.get("stills"):
+        stills(name, recording, script, source["stills"])
     if snap:
         snaps = WORK / "snaps"
         snaps.mkdir(exist_ok=True)
