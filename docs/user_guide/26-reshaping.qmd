@@ -12,7 +12,7 @@ month, a row per quarter, two columns from one. Each is a line on the command li
 the same line works in `sweet do` and in a pipeline. On the command line, a step is made at once,
 and `u`{.key} undoes it.
 
-{{< termshow file="assets/termshow/reshape.termshow.json" autoplay="false" loop="true" poster="14.5" >}}
+{{< termshow file="assets/termshow/reshape.termshow.json" autoplay="false" loop="true" poster="13" >}}
 
 ## Summarizing
 
