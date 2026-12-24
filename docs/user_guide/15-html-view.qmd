@@ -37,18 +37,42 @@ The page has five parts:
 - **The plot.** The sheet's plot, if it has one, as SVG: the plot panel's plot, drawn again
   as the data changes, and as `sweet run` saves it (see [Plots](18-plots.qmd)).
 
+::: {.lightbox-gallery}
+![The HTML view's page for 32 sign-ups: the grid, and beside it the rules' Pointblank report, titled Rules · 2 of 4 fail](../assets/stills/view-html-rules-page.png){caption="The rules from checks.yaml, as Pointblank's report of them"}
+![The HTML view's page for revenue by region: the grid of four regions, the steps and the table steps, and the table they make, titled Revenue by region, with the revenue in dollars](../assets/stills/view-html-table-page.png){caption="The table the table steps make, as Great Tables' HTML"}
+![The HTML view's page for the airquality data: the grid, and beside it the sheet's scatter plot of Ozone against Temp](../assets/stills/view-html-plot-page.png){caption="The sheet's plot, as SVG"}
+:::
+
 The bar at the top names the sheets (click one to go to it), says where the cursor is and how
 the sheet is sorted, and says when the viewer is previewing a step, showing an earlier one, or
 running a lesson. An agent's narration shows there too.
 
+![The HTML view's page for 60 sales in the North: the bar, the grid with a cell highlighted in red, and beside it the steps, with an agent's proposal to filter revenue >= 300 and a few of the rows it would remove](../assets/stills/view-html-parts-page.png){.lightbox
+  caption="The grid, with an agent's highlight, and the steps, with a proposal and its diff"
+  annotations='[
+    {"x": 24.0, "y": 2.4, "label": "1", "text": "The bar: the sheets, and where the cursor is"},
+    {"x": 33.5, "y": 10.0, "label": "2", "text": "A column: its name, its type, and a sparkline of its values"},
+    {"x": 33.5, "y": 21.5, "label": "3", "text": "The cursor, on a cell an agent highlighted (hover over it for the note)"},
+    {"x": 70.5, "y": 9.1, "label": "4", "text": "The steps, as the steps panel lists them"},
+    {"x": 71.0, "y": 16.7, "label": "5", "text": "A proposal waiting for you: its note, what it would do, and a few of the rows it changes"}
+  ]'}
+
 A preview shows on the page as it does in the viewer: rows a step would remove are struck
 through, added ones are green, and a changed cell shows its old value beside its new one.
+
+![The HTML view's page previewing the proposal: the bar says Preview: −14 rows, the rows the filter would remove are struck through in red, and the proposal is marked as the one in the viewer's preview](../assets/stills/view-html-parts-preview.png){.lightbox
+  caption="Previewing the proposal, the page strikes through the rows it would remove"}
 
 ## Following and clicking
 
 The page follows the viewer, not the other way round. Clicking a cell moves the viewer's cursor
 to it, clicking a header moves it to that column, and clicking a row's number moves it to that
 row. The page changes nothing else: edits, steps, and answers to proposals stay in the viewer.
+
+::: {.lightbox-compare}
+![The HTML view's page for 240 sales, with the cursor on row 4's rep](../assets/stills/view-html-follow-before.png){caption="The page"}
+![The same page after S in the viewer: the rows sorted by revenue, largest first, and the bar saying so](../assets/stills/view-html-follow-after.png){caption="After S in the viewer"}
+:::
 
 One page follows the viewer at a time. Press `B`{.key} again (or open the link in another tab) and the
 newer page takes over: the older one says it stopped following, with a button to follow there
@@ -57,8 +81,12 @@ again. When the viewer closes, the page says so.
 ## Over SSH
 
 Over SSH, the browser is on your machine and the viewer is on the other one, so `B`{.key} doesn't
-open a browser. It says the page's link instead, and how to forward its port. With
-`ssh -L`, forward the port when you connect:
+open a browser. It says the page's link instead, and how to forward its port.
+
+![Sweet Data over SSH, with a message beside the grid: the HTML view is at a link on port 8765, and over SSH, forward its port with ssh -L or rex forward open](../assets/stills/html-ssh.svg){.lightbox
+  caption="Over SSH, B says the link, and how to forward its port"}
+
+With `ssh -L`, forward the port when you connect:
 
 ```bash
 ssh -L 8765:127.0.0.1:8765 server
