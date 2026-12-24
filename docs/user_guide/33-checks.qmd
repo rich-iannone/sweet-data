@@ -149,7 +149,9 @@ ws.checkout("6d29").export("sales-june.csv")  # June's data, as a file again
 ```
 
 The [versions demo](../demos/05-checks-and-history/02-versions.qmd) does all of this with a
-month of sales.
+month of sales:
+
+{{< termshow file="assets/termshow/demo-versions.termshow.json" autoplay="false" loop="true" poster="20" >}}
 
 ## Is it what you expect
 
@@ -305,6 +307,9 @@ A warning or an info rule that breaks is said, but doesn't ask. A change that ap
 preview, such as `d`{.key} dropping a column, isn't checked before: the panel shows the rules after it,
 and `u`{.key} undoes it. An agent's proposals say what they do to the rules too, and accepting one
 that breaks an error rule asks in the same way (see [Proposals](41-proposals.qmd#rules)).
+
+The [checking against rules demo](../demos/05-checks-and-history/01-rules.qmd#chapter=d-removes-the-duplicate-rows-and-the-preview-says-which-rule-that-fixes)
+fixes a team's sign-ups in the viewer, with the rules beside them, until every rule holds.
 
 ## More checks
 
