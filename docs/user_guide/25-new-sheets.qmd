@@ -11,7 +11,7 @@ Not every table starts as a file. Sweet makes a sheet from nothing, to type into
 column names and rows, in the shell; or from a table on the clipboard. A sheet you make keeps its
 data in its pipeline, so it saves and replays like any other.
 
-{{< termshow file="assets/termshow/new.termshow.json" autoplay="false" loop="true" poster="7.3" >}}
+{{< termshow file="assets/termshow/new.termshow.json" autoplay="false" loop="true" poster="7.1" >}}
 
 ## An empty sheet
 
