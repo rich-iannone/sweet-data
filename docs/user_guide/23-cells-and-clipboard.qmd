@@ -8,15 +8,15 @@ tags: [Editing, Clipboard]
 # Cells and the clipboard
 
 Sweet edits like a spreadsheet: type into a cell, select a block and set it, copy cells out to a
-spreadsheet, and paste a table in from one (or from a web page). Every edit is a step, so `u`
+spreadsheet, and paste a table in from one (or from a web page). Every edit is a step, so `u`{.key}
 undoes it, and the file you opened is never changed.
 
 {{< termshow file="assets/termshow/cells.termshow.json" autoplay="false" loop="true" poster="8.0" >}}
 
 ## Setting cells
 
-`Enter` (or `e`) opens the cell under the cursor, with its value ready to change. `Enter` again
-sets it, and `Esc` leaves it as it was. A blank value is null, in any column (and so is `∅`, as
+`Enter`{.key} (or `e`{.key}) opens the cell under the cursor, with its value ready to change. `Enter`{.key} again
+sets it, and `Esc`{.key} leaves it as it was. A blank value is null, in any column (and so is `∅`, as
 Sweet shows a null).
 
 If what you type doesn't fit the column (`n/a` in a column of whole numbers, say), Sweet offers
@@ -31,34 +31,34 @@ sets its type, without asking: type `2026-12-16`, and the column becomes a `Date
 
 ## Selecting
 
-`Shift` with an arrow key selects a block of cells, from where you started to the cursor. With
-a selection, `Enter` sets every selected cell to the same value (the prompt says how many), and
-`Delete` (or `Backspace`) clears them all to null. Without one, they work on the cell under the
+`Shift`{.key} with an arrow key selects a block of cells, from where you started to the cursor. With
+a selection, `Enter`{.key} sets every selected cell to the same value (the prompt says how many), and
+`Delete`{.key} (or `Backspace`{.key}) clears them all to null. Without one, they work on the cell under the
 cursor.
 
-The other keys that work on a selection do so by its rows or columns: `x` deletes the selected
-rows, and `d` drops the selected columns, `C` changes their type, `F` fills their nulls, `D`
-removes rows that are duplicates in them, and `<` and `>` move them. Moving the cursor without
-`Shift` ends the selection.
+The other keys that work on a selection do so by its rows or columns: `x`{.key} deletes the selected
+rows, and `d`{.key} drops the selected columns, `C`{.key} changes their type, `F`{.key} fills their nulls, `D`{.key}
+removes rows that are duplicates in them, and `<`{.key} and `>`{.key} move them. Moving the cursor without
+`Shift`{.key} ends the selection.
 
 ## Rows
 
 | Key | Does |
 |-----|------|
-| `+` | Insert an empty row below the cursor |
-| `O` | Insert an empty row above the cursor |
-| `x` | Delete the row under the cursor (or the selected rows) |
+| `+`{.key} | Insert an empty row below the cursor |
+| `O`{.key} | Insert an empty row above the cursor |
+| `x`{.key} | Delete the row under the cursor (or the selected rows) |
 
 ## Copying
 
-`y` copies the cell under the cursor, or the selected cells as tab-separated text, the way a
+`y`{.key} copies the cell under the cursor, or the selected cells as tab-separated text, the way a
 spreadsheet pastes them as cells. Nulls copy as empty cells. Sweet puts the text on the system
 clipboard (with `pbcopy` on a Mac, `wl-copy`, `xclip`, or `xsel` on Linux, and PowerShell on
 Windows) and on the terminal's, so copying works over SSH too, in a terminal that allows it.
 
 ## Pasting
 
-`Ctrl+V` pastes what's on the clipboard, and so does your terminal's own paste (`Cmd+V`, say).
+`Ctrl+V`{.key} pastes what's on the clipboard, and so does your terminal's own paste (`Cmd+V`{.key}, say).
 A single value sets the cell under the cursor, or every selected cell, as if you'd typed it.
 
 A table (copied from a spreadsheet, a CSV file, or a web page) opens **Paste a table**, which
@@ -85,7 +85,7 @@ As a new sheet       2 rows × 4 columns, each column with its own type
 
 Sweet starts on the choice that fits: after the last row if at least half of the table's column
 names are the sheet's, as a new sheet if none are, and at the cursor otherwise. A choice that can't
-work says why and can't be picked. `Ctrl+S` pastes, and `Esc` cancels.
+work says why and can't be picked. `Ctrl+S`{.key} pastes, and `Esc`{.key} cancels.
 
 A table copied from a web page (one of Wikipedia's, say) comes with footnote markers, headers
 split over two rows, and rows split in two. Sweet untangles these, so the rows come out as the
@@ -97,24 +97,24 @@ page shows them, and numbers lose their thousands separators and read `−` as a
 
 | Key | Does |
 |-----|------|
-| `=` | Add a column, to the right of the cursor: a name, or `name = SQL` to compute it |
-| `R` | Rename the column (or double-click its header) |
-| `<` / `>` | Move the column (or the selected columns) left / right |
-| `d` | Drop the column (or the selected columns) |
-| `C` | Change the column's type (or the selected columns' types) |
+| `=`{.key} | Add a column, to the right of the cursor: a name, or `name = SQL` to compute it |
+| `R`{.key} | Rename the column (or double-click its header) |
+| `<`{.key} / `>`{.key} | Move the column (or the selected columns) left / right |
+| `d`{.key} | Drop the column (or the selected columns) |
+| `C`{.key} | Change the column's type (or the selected columns' types) |
 
-`=` with a name alone (`notes`) adds an empty text column to type into. With an expression, in
+`=`{.key} with a name alone (`notes`) adds an empty text column to type into. With an expression, in
 DuckDB's SQL, it computes the column: `bonus = revenue / 10`, or `region_code = upper(left(region,
 2))`. Give an expression to a column that exists, and Sweet shows the new values as a preview
 first.
 
-Presses of `<` or `>` in a row make a single step, and moving the columns back to where they
+Presses of `<`{.key} or `>`{.key} in a row make a single step, and moving the columns back to where they
 started takes the step away. **Move column to the start** and **Move column to the end** are in
-the command palette (`Ctrl+P`).
+the command palette (`Ctrl+P`{.key}).
 
 ## Changing a column's type
 
-`C` lists the types a column can be, starting on the one its values look like: a column of
+`C`{.key} lists the types a column can be, starting on the one its values look like: a column of
 dates stored as text starts on `Date`.
 
 | Type | For |
@@ -141,7 +141,7 @@ Tea tin   ($14.25)     0%        120 g
 
 **Numbers in text** reads the number in each value: `$1,234.50` as `1234.5`, `($14.25)` (the
 way accounts write a negative amount) as `-14.25`, `15%` as `15`, and `1,250 g` as `1250`. When
-a column looks like numbers in text, `C` starts with it ticked. For several columns at once,
+a column looks like numbers in text, `C`{.key} starts with it ticked. For several columns at once,
 select them first. If a value doesn't fit, the form says which, and what would help:
 
 ```text
@@ -151,7 +151,7 @@ Tick “Numbers in text” to read the number in each value
 
 **Strict** (ticked to begin with) stops the change if any value doesn't fit, and the form says
 to untick it if that's what would help. Untick it, and those values become null instead. Either
-way, the change is shown as a preview first: `a` makes it, and `r` doesn't.
+way, the change is shown as a preview first: `a`{.key} makes it, and `r`{.key} doesn't.
 
 ## Edits in a pipeline
 
@@ -165,4 +165,4 @@ and [Steps as lines](21-steps-as-lines.qmd)).
 
 Keys that work on rows (setting, clearing, copying, pasting, and deleting them) take up to
 10,000 rows at a time. Sweet says what to do instead for more: a `filter`{.gd-no-link} to remove rows, a step
-(`n`) to change them, or `w` to save them to a file rather than copy them.
+(`n`{.key}) to change them, or `w`{.key} to save them to a file rather than copy them.
