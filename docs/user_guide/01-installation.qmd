@@ -32,7 +32,7 @@ A few parts of Sweet need packages not everyone wants, so they're extras:
 |-------|------|
 | `sweet-data[mcp]` | `sweet mcp`, the server agents connect through |
 | `sweet-data[stream]` | WebSocket feeds (`sweet wss://...`) |
-| `sweet-data[trialforge]` | Mock clinical studies (`sweet trialforge://...`): see [Clinical tables](28-clinical-tables.qmd) |
+| `sweet-data[trialforge]` | Mock clinical studies (`sweet trialforge://...`): see [Clinical tables](29-clinical-tables.qmd) |
 | `sweet-data[kaggle]` | Kaggle datasets (`sweet kaggle://owner/dataset`): see [Opening data](10-opening-data.qmd) |
 
 Ask for the ones you want in brackets (quoted, so your shell leaves the brackets alone):
