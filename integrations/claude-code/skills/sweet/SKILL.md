@@ -60,8 +60,9 @@ highlight, and every change you propose, as a diff they accept or reject.
   `query` instead, and make it a step only when the person wants the table.
 - A cast stops at a value that doesn't fit the type, and the error says what would let it
   through: `numbers in text` reads the number in text like "$1,234.50"
-  (`"cast price: Float64 numbers in text"`), and `or null` makes the values that don't fit
-  null. Only use `or null` when losing them is right.
+  (`"cast price: Float64 numbers in text"`), `as` reads dates written another way
+  (`"cast opened: Date as '%m/%d/%Y'"`: without it, 01/02/2024 is the 1st of February), and
+  `or null` makes the values that don't fit null. Only use `or null` when losing them is right.
 - In `propose` mode, proposals stack: each is previewed on top of the ones still pending,
   so you can propose a short chain (a cast, then a column computed from it). Keep it to a
   few steps the person can review one by one.
