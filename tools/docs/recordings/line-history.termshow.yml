@@ -1,0 +1,50 @@
+# The command line: → takes the rest of a word, shown dimmed, and ↑ and ↓ go through the lines
+# run before
+title: "Sweet Data's command line: → takes the dimmed rest of a word, and ↑ brings back a line run before"
+files: [sales.csv]
+steps:
+  - hide
+  - type: sweet sales.csv
+  - enter
+  - wait_for: "240 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "`→`{.key} takes the rest of a word, shown dimmed"
+  - sleep: 0.8
+  - type: ":"
+  - sleep: 1
+  - type: filter reg
+    delay: 0.12
+  - sleep: 1.4
+  - key: right
+  - sleep: 1
+  - type: " = 'West'"
+    delay: 0.1
+  - sleep: 1
+  - enter
+  - sleep: 1.6
+  - type: ":"
+  - sleep: 0.6
+  - type: sort -revenue
+    delay: 0.1
+  - sleep: 0.8
+  - enter
+  - sleep: 1.6
+  - marker: "`↑`{.key} and `↓`{.key} go through the lines run before"
+  - type: u
+  - sleep: 0.6
+  - type: u
+  - sleep: 1
+  - type: ":"
+  - sleep: 0.8
+  - key: up
+  - sleep: 1.4
+  - key: up
+  - sleep: 1.4
+  - key: down
+  - sleep: 1.4
+  - key: up
+  - sleep: 1
+  - enter
+  - sleep: 2.4
