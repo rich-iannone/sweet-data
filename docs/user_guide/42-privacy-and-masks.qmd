@@ -15,7 +15,7 @@ column's values, it gets dots, a hash, or the last few characters in their place
 
 ## Masking a column
 
-`m` masks the column under the cursor, and `m` again lets agents see it again. Masked columns
+`m`{.key} masks the column under the cursor, and `m`{.key} again lets agents see it again. Masked columns
 have a `🔒` in their header, and the agent strip says how many masks there are:
 
 ```text
@@ -23,7 +23,7 @@ have a `🔒` in their header, and the agent strip says how many masks there are
 ```
 
 Sweet marks the columns that look like personal data, too: their header says `PII?` until they're
-masked. **Mask detected PII from agents**, in the palette (`Ctrl+P`), masks all of them at once,
+masked. **Mask detected PII from agents**, in the palette (`Ctrl+P`{.key}), masks all of them at once,
 and so does starting the viewer with `--mask-pii` (or with `SWEET_MASK_PII=1` set):
 
 ```bash
@@ -68,7 +68,7 @@ A mask hides values in one of four ways:
 
 | Method | The agent reads |
 |--------|-----------------|
-| `redact` | `•••`, for every value (what `m` and PII masking do) |
+| `redact` | `•••`, for every value (what `m`{.key} and PII masking do) |
 | `hash` | A hash, like `h:1488152683` |
 | `partial` | The last four characters, like `•••0134` |
 | `null` | Nulls |
@@ -123,7 +123,7 @@ Agents can't weaken the mask on 'email'
 Only a person can turn off PII masking
 ```
 
-You can, with `m` and the palette.
+You can, with `m`{.key} and the palette.
 
 ## What a mask doesn't do
 
