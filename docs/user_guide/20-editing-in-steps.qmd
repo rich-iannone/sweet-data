@@ -11,7 +11,7 @@ Every change you make in Sweet is a *step*: a filter, a fill, a change of type, 
 one cell. Steps are kept in order, so each can be undone, looked at as code, switched off, or
 saved as a pipeline to run again on tomorrow's data. The file you opened is never changed.
 
-{{< termshow file="assets/termshow/edit.termshow.json" autoplay="false" loop="true" poster="8.1" >}}
+{{< termshow file="assets/termshow/edit.termshow.json" autoplay="false" loop="true" poster="6.5" >}}
 
 ## Changes you make with a key
 
