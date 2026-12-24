@@ -344,7 +344,7 @@ def _captions(
     numbered = [n for n, step in enumerate(steps) if step.get("caption")]
     for n, step in enumerate(steps):
         parts, bx = [], x
-        badges = [(label, False) for label in _counted((step.get("keys") or "").split())]
+        badges = [(label, False) for label in _counted(step.get("keys") or [])]
         badges += [(label, True) for label in _counted(step.get("calls", []))]
         for label, agent in badges:
             w = len(label) * 7.2 + 16
