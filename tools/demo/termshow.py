@@ -38,11 +38,17 @@ UI_CHAR_WIDTH = 0.56
 
 
 def step_label(step: dict[str, Any]) -> str:
-    """A step's chapter label: its keys, then its caption's first sentence (as plain text)."""
+    """A step's chapter label: its keys, as `` `t`{.key} `` (which the player draws as keys, a
+    key pressed again counted, as `` `↓`{.key} ×3 ``), then its caption's first sentence (as
+    plain text). A caption that starts with the key says it once: `` `a`{.key} accepts it ``."""
     caption = (step.get("caption") or "").strip().split(". ")[0].rstrip(".")
     caption = caption.replace("`", "").replace("**", "")
-    keys = " ".join(step.get("keys") or [])
-    return f"{keys}  ·  {caption}" if keys and caption else caption
+    keys = [[key, len(list(run))] for key, run in itertools.groupby(step.get("keys") or [])]
+    if not keys or not caption:
+        return caption
+    marked = " ".join(f"`{key}`{{.key}}" + (f" ×{n}" if n > 1 else "") for key, n in keys)
+    said = len(keys) == 1 and keys[0][1] == 1 and caption.startswith(keys[0][0] + " ")
+    return f"{marked} {caption[len(keys[0][0]) + 1 :]}" if said else f"{marked} · {caption}"
 
 
 def _padded(shot: dict[str, Any], cols: int, rows: int) -> list[list[Any]]:
@@ -116,7 +122,8 @@ def manifest(capture: dict[str, Any], title: str) -> dict[str, Any]:
         if frame == len(frames):
             frames.append({"lines": ids})
         if not keyframes or keyframes[-1]["frame"] != frame:
-            keyframes.append({"time": shot["time"], "frame": frame})
+            # (The first screen shows from the start, as the format has it)
+            keyframes.append({"time": shot["time"] if keyframes else 0, "frame": frame})
         shot["frame"] = frame  # For stills
 
     steps = capture["steps"]
