@@ -1,0 +1,22 @@
+# A still for a line that's wrong: it stays as it was written, with what was expected under it
+player: false
+files: [sales.csv]
+stills:
+  - name: rename
+    at: "A line that's wrong"
+    keycast: false  # (Only the Enter that ran it)
+steps:
+  - type: sweet sales.csv
+  - enter
+  - wait_for: "240 rows"
+    screen: true
+  - sleep: 0.5
+  - type: ":"
+  - sleep: 0.4
+  - type: rename rep seller
+    delay: 0.03
+  - sleep: 0.6
+  - enter
+  - sleep: 1
+  - marker: "A line that's wrong"
+  - sleep: 1
