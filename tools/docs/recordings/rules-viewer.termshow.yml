@@ -42,7 +42,7 @@ steps:
   - sleep: 4.4
   - marker: "`a`{.key} · a change that breaks an error rule asks first"
   - type: a
-  - wait_for: "Accept it anyway?"
+  - wait_for: "Accept it anyway"
     screen: true
   - sleep: 3.6
   - marker: "`Esc`{.key} · back to the preview, and `r`{.key} rejects it"
