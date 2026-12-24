@@ -24,7 +24,10 @@ SITE = ROOT / "docs"
 BUNDLES = SITE / "assets" / "termshow"
 STILLS = SITE / "assets" / "stills"
 LOGO = SITE / "assets"
-AGENTS = ROOT / "demos" / "docs-agents.yml"
+DEMOS = ROOT / "demos"
+AGENTS = DEMOS / "docs-agents.yml"
+#: The player's fonts (vendored with `tools.demo`), for a scene's stills to carry
+FONTS = ROOT / "tools" / "demo" / "player"
 
 #: Sweet's own background and text (as in `tools.demo`), so the terminal is the viewer's color
 THEME = {"base": "default", "bg": "#1e1e1e", "fg": "#e0e0e0", "cursor": "#ff4f9a"}
@@ -340,21 +343,96 @@ def _names(given: list[str]) -> list[str]:
 
 
 # -----------------------------------------------------------------------------
-# The agent scenes
+# Scenes: the agent scenes, and the views a terminal recording can't show
 # -----------------------------------------------------------------------------
 
 
-def agents(snap: bool = False) -> None:
-    """Record the agent scenes with `tools.demo`, and copy their bundles here (with `snap`,
-    its stills are in `demos/out/docs-agents/stills/`)."""
-    command = [sys.executable, "-m", "tools.demo", str(AGENTS)] + (["--png"] if snap else [])
-    subprocess.run(command, cwd=ROOT, check=True)
-    out = ROOT / "demos" / "out" / AGENTS.stem
+def scene_files(given: list[str]) -> list[Path]:
+    """The scene files named (all of `demos/docs-*.yml`, by default)."""
+    known = sorted(DEMOS.glob("docs-*.yml"))
+    paths = [Path(name).resolve() for name in given]
+    for path in paths:
+        if path not in known:
+            sys.exit(f"{path} isn't a scene file (there are {', '.join(p.name for p in known)})")
+    return paths or known
+
+
+def _fonts() -> str:
+    """The player's font, as CSS for an SVG to carry: an SVG shown as an image can't use the
+    page's fonts, and in another monospace font a row's text drifts off its cells."""
+    import base64
+
+    faces = []
+    for name, weight in [("Regular", 400), ("Bold", 700)]:
+        data = base64.b64encode((FONTS / f"JetBrainsMono-{name}.subset.woff2").read_bytes())
+        faces.append(
+            '@font-face{font-family:"JetBrains Mono";font-weight:%d;'
+            "src:url(data:font/woff2;base64,%s)}" % (weight, data.decode())
+        )
+    return "".join(faces)
+
+
+def scene_still(data: dict[str, Any], capture: dict[str, Any], step: dict[str, Any]) -> str:
+    """A scene's step as a still, as `tools.demo` draws it (with its highlights, the PNGs on
+    screen, and the keycast), with the player's font in it."""
+    from ..demo import termshow
+
+    shot = capture["shots"][step["shot"]]
+    images = [{**item, "src": capture["images"][item["image"]]} for item in shot.get("images", [])]
+    svg = termshow.frame_svg(
+        data, shot["frame"], step["highlights"], tuple(shot["size"]), images, step["shown"]
+    )
+    return svg.replace("<style>", f"<style>{_fonts()}", 1) + "\n"
+
+
+def _page_png(data: bytes) -> bytes:
+    """A shot of the HTML view's page, in 256 colors (a page of text and flat color loses
+    nothing you'd see, at about a third of the size)."""
+    import io
+
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(data)).convert("RGB")
+    out = io.BytesIO()
+    image.quantize(256, method=Image.Quantize.MEDIANCUT).save(out, "PNG", optimize=True)
+    return min(out.getvalue(), data, key=len)
+
+
+def scenes(files: list[Path], snap: bool = False) -> None:
+    """Record scene files with `tools.demo` (an agent scene in a scratch Rex session), and
+    publish them: each scene's bundle as `<prefix><id>.termshow.json` (but a scene's with
+    `player: false`), and each step's still that has a name (`still: name`) as
+    `<prefix><id>-<name>.svg`, or for a `browser` step, the HTML view's page, as
+    `<prefix><id>-<name>.png`. With `snap`, `tools.demo` writes its PNGs of the stills too."""
+    import base64
+
     BUNDLES.mkdir(parents=True, exist_ok=True)
-    for bundle in sorted(out.glob("*.termshow.json")):
-        target = BUNDLES / f"agent-{bundle.name}"
-        shutil.copy2(bundle, target)
-        print(f"Wrote {target.relative_to(ROOT)} ({target.stat().st_size / 1024:.0f} KB)")
+    STILLS.mkdir(parents=True, exist_ok=True)
+    for file in files:
+        script = yaml.safe_load(file.read_text())
+        command = [sys.executable, "-m", "tools.demo", str(file), "--captures"]
+        subprocess.run(command + (["--png"] if snap else []), cwd=ROOT, check=True)
+        out = DEMOS / "out" / file.stem
+        for scene in script["scenes"]:
+            name = script.get("prefix", "") + scene["id"]
+            bundle = out / f"{scene['id']}.termshow.json"
+            if scene.get("player", True):
+                shutil.copy2(bundle, BUNDLES / f"{name}.termshow.json")
+                target = BUNDLES / f"{name}.termshow.json"
+                print(f"Wrote {target.relative_to(ROOT)} ({target.stat().st_size / 1024:.0f} KB)")
+            data = json.loads(bundle.read_text())
+            capture = json.loads((out / f"{scene['id']}.capture.json").read_text())
+            for step in capture["steps"]:
+                if not isinstance(step["still"], str):
+                    continue
+                if step.get("browser"):
+                    target = STILLS / f"{name}-{step['still']}.png"
+                    shot = capture["browsers"][step["browser"]["image"]]
+                    target.write_bytes(_page_png(base64.b64decode(shot)))
+                else:
+                    target = STILLS / f"{name}-{step['still']}.svg"
+                    target.write_text(scene_still(data, capture, step))
+                print(f"Wrote {target.relative_to(ROOT)} ({target.stat().st_size / 1024:.0f} KB)")
 
 
 def main() -> None:
@@ -370,14 +448,19 @@ def main() -> None:
         sub = commands.add_parser(command, help=about)
         sub.add_argument("names", nargs="*", help="recordings (default: all of them)")
         sub.add_argument("--snap", action="store_true", help="also a PNG at each marker")
+    sub = commands.add_parser("scenes", help="record the scenes in demos/docs-*.yml (tools.demo)")
+    sub.add_argument("files", nargs="*", help="scene files (default: all of them)")
+    sub.add_argument("--snap", action="store_true", help="also a PNG of each still")
     sub = commands.add_parser("agents", help="record the agent scenes (in a scratch Rex session)")
     sub.add_argument("--snap", action="store_true", help="also a PNG of each still")
     args = parser.parse_args()
 
     if args.command == "logo":
         write_logo()
+    elif args.command == "scenes":
+        scenes(scene_files(args.files), args.snap)
     elif args.command == "agents":
-        agents(args.snap)
+        scenes([AGENTS], args.snap)
     else:
         for name in _names(args.names):
             if args.command == "record":
