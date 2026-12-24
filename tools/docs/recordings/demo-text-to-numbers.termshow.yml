@@ -13,7 +13,7 @@ steps:
   - show
   - marker: "An invoice, its money, percentages, and weights stored as text"
   - sleep: 2.6
-  - marker: "C sees they're numbers in text, and previews them as numbers"
+  - marker: "`C`{.key} sees they're numbers in text, and previews them as numbers"
   - key: right
   - sleep: 0.5
   - type: C
@@ -22,7 +22,7 @@ steps:
   - sleep: 3
   - type: r
   - sleep: 1.4
-  - marker: "Or as a line on the : command line, for all three columns at once"
+  - marker: "Or as a line on the `:`{.key} command line, for all three columns at once"
   - type: ":"
   - sleep: 0.6
   - type: "cast amount: Float64, discount: Float64, weight: Int64 numbers in text"
