@@ -10,7 +10,7 @@ steps:
   - wait_for: "population"
     screen: true
   - sleep: 2.2
-  - marker: "] and [ go from sheet to sheet"
+  - marker: "`]`{.key} and `[`{.key} go from sheet to sheet"
   - type: "]"
   - sleep: 2
   - type: "]"
@@ -19,6 +19,6 @@ steps:
   - sleep: 2
   - type: "]"
   - sleep: 2
-  - marker: "o: every column of the sheet at once"
+  - marker: "`o`{.key} · every column of the sheet at once"
   - type: o
   - sleep: 4
