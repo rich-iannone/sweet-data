@@ -7,7 +7,7 @@
 <g id="l48"><text x="0.0" class="t" fill="#e0e0e0">$ sweet run sales.sweet.yaml -i sales_2027.csv --show 3</text></g>
 <g id="l49"><text x="0.0" class="t" fill="#e0e0e0">  ⚠ new input column 'note'</text></g>
 <g id="l50"><text x="0.0" class="t" fill="#e0e0e0">  ⚠ column 'sale_id' is Float64 (pipeline expects Int64)</text></g>
-<g id="l51"><text x="0.0" class="t" fill="#e0e0e0">  ✓ 3 steps on sales_2027.csv: 4 rows × 4 columns in 0.05s</text></g>
+<g id="l51"><text x="0.0" class="t" fill="#e0e0e0">  ✓ 3 steps on sales_2027.csv: 4 rows × 4 columns in 0.02s</text></g>
 <g id="l52"><text x="0.0" class="t" fill="#e0e0e0">┌────────────┬────────────┬────────────┬────────────┐</text></g>
 <g id="l53"><text x="0.0" class="t" fill="#e0e0e0">│</text><text x="8.4" class="t b" fill="#e0e0e0">    sale_id </text><text x="109.2" class="t" fill="#e0e0e0">│</text><text x="117.6" class="t b" fill="#e0e0e0"> region     </text><text x="218.4" class="t" fill="#e0e0e0">│</text><text x="226.8" class="t b" fill="#e0e0e0">    revenue </text><text x="327.6" class="t" fill="#e0e0e0">│</text><text x="336.0" class="t b" fill="#e0e0e0">      bonus </text><text x="436.8" class="t" fill="#e0e0e0">│</text></g>
 <g id="l54"><text x="0.0" class="t" fill="#e0e0e0">│</text><text x="8.4" class="t" fill="#888888">        f64 </text><text x="109.2" class="t" fill="#e0e0e0">│</text><text x="117.6" class="t" fill="#888888"> str        </text><text x="218.4" class="t" fill="#e0e0e0">│</text><text x="226.8" class="t" fill="#888888">        i64 </text><text x="327.6" class="t" fill="#e0e0e0">│</text><text x="336.0" class="t" fill="#888888">        f64 </text><text x="436.8" class="t" fill="#e0e0e0">│</text></g>
@@ -19,7 +19,7 @@
 <g id="l60"><text x="0.0" class="t" fill="#e0e0e0">  … 1 more row</text></g>
 <g id="l65"><text x="0.0" class="t" fill="#e0e0e0">$ sweet run sales.sweet.yaml -i sales_2028.csv</text></g>
 <g id="l66"><text x="0.0" class="t" fill="#e0e0e0">  ⚠ missing input column 'region'</text></g>
-<g id="l67"><text x="0.0" class="t" fill="#e0e0e0">Error: Step 3 of 3 (select sale_id, region, revenue, bonus): Column(s) not found: region</text></g>
+<g id="l67"><text x="0.0" class="t" fill="#e0e0e0">Error: Step 3 of 3 (select sale_id, region, revenue, bonus): Column not found: region</text></g>
 </defs>
 <g clip-path="url(#win)">
 <rect width="872.0" height="446.0" fill="#1e1e1e"/>
