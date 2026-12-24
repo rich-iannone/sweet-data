@@ -97,7 +97,9 @@ A feed that keeps breaking it keeps the one toast, counting the rows (`41 rows s
 batches`) rather than adding one each time. A row for which the condition is null (one with
 no `temp_c`, here) doesn't break it, as with a check constraint in SQL. A condition is checked
 on the rows after the sheet's steps, when the steps work a row at a time: filter out one
-sensor, and its rows can't set it off.
+sensor, and its rows can't set it off. The
+[following a live feed demo](../demos/07-live-data/01-live-feed.qmd#chapter=a-adds-an-alert-a-condition-each-new-row-should-meet)
+adds an alert to a feed of sensors.
 
 ### Drift
 
