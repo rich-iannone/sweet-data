@@ -54,6 +54,9 @@ memory:
   [Inspector and overview](13-inspector-and-overview.qmd)).
 - **Find.** Matches are counted over every row.
 
+The [ten million rows demo](../demos/03-exploring/02-big-data.qmd#chapter=s-sorts-by-fare-largest-first-over-all-ten-million)
+sorts a file of ten million taxi trips, counts it, filters it, and inspects it, all lazily.
+
 A few steps need every row in memory at once: Polars and SQL steps, and pivots. On a lazy sheet,
 Sweet reads the data in before running one. That's fine for most data, but on a very big table
 it's worth filtering it first, or writing the step as one of the steps that stay lazy (an
