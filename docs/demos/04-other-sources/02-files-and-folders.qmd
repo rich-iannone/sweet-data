@@ -11,7 +11,7 @@ orders and one of customers, and a folder of a web server's logs, a CSV for each
 logging changed over the three months, so the files don't quite agree. Sweet opens each of them
 with the same command, and says what's wrong when it can't.
 
-{{< termshow file="assets/termshow/demo-files-and-folders.termshow.json" autoplay="false" loop="true" poster="32.2" >}}
+{{< termshow file="assets/termshow/demo-files-and-folders.termshow.json" autoplay="false" loop="true" poster="30.7" >}}
 
 ## What happens
 
