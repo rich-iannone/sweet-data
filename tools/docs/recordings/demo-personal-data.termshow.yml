@@ -16,7 +16,7 @@ steps:
   - wait_for: "10 rows"
     screen: true
   - sleep: 3
-  - marker: "m masks a column from agents: you still see its values, and an agent gets dots"
+  - marker: "`m`{.key} masks a column from agents: you still see its values, and an agent gets dots"
   - key: right
   - sleep: 0.6
   - type: m
