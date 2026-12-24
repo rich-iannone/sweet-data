@@ -1,0 +1,29 @@
+# Pipelines: a pipeline with its data, as a .sweet bundle: made, described, and opened
+title: "sweet share keeps a pipeline's data with its steps, as a .sweet bundle, and sweet open opens it"
+files: [orders.csv]
+write:
+  orders.sweet.yaml: |
+    name: orders
+    source:
+      path: orders.csv
+    steps:
+      - do: filter status = 'completed'
+        note: Refunds and pending orders are left out.
+      - do: select order_id, customer_id, product_id, quantity
+steps:
+  - marker: "sweet share runs a pipeline, and keeps its data with its steps"
+  - sleep: 0.4
+  - run: sweet share orders.sweet.yaml orders -d "Completed orders"
+  - sleep: 2.6
+  - marker: "--info says what a bundle holds"
+  - run: sweet open orders.sweet --info
+  - sleep: 3.4
+  - marker: "sweet open opens it, with its steps in the steps panel"
+  - run: clear
+  - type: sweet open orders.sweet
+  - enter
+  - wait_for: "13 rows"
+    screen: true
+  - sleep: 1
+  - type: t
+  - sleep: 3.5
