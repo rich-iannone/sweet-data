@@ -1,0 +1,18 @@
+# A still for the HTML view's page: what `B` says over SSH (the page's link, and how to forward
+# its port). The recorder's shell isn't over SSH, so SSH_CONNECTION says it is
+player: false
+files: [sales.csv]
+stills:
+  - name: ssh
+    at: "B · over SSH"
+steps:
+  - type: SWEET_HTML_PORT=8765 SSH_CONNECTION=1 sweet sales.csv
+  - enter
+  - wait_for: "240 rows"
+    screen: true
+  - sleep: 1
+  - marker: "`B`{.key} · over SSH"
+  - type: B
+  - wait_for: "Over SSH, forward its port"
+    screen: true
+  - sleep: 1
