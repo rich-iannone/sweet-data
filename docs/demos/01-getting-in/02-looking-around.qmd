@@ -15,17 +15,17 @@ you'd guess, and a few more say what's in a column without your scrolling throug
 
 ## What happens
 
-1. The arrows and `Page Down` move as they do anywhere. `Ctrl+G` goes to a row by its number,
-   here row 300, and `g` goes back to the first.
-2. `/` finds text in every column as you type it, here `refund`, and counts the matches (55 of
-   them). `↓` goes to the next one, `↑` to the one before, and `Esc` closes the search.
-3. `S` sorts by the column under the cursor, largest first (`s` sorts smallest first), and `c`
+1. The arrows and `Page Down`{.key} move as they do anywhere. `Ctrl+G`{.key} goes to a row by its number,
+   here row 300, and `g`{.key} goes back to the first.
+2. `/`{.key} finds text in every column as you type it, here `refund`, and counts the matches (55 of
+   them). `↓`{.key} goes to the next one, `↑`{.key} to the one before, and `Esc`{.key} closes the search.
+3. `S`{.key} sorts by the column under the cursor, largest first (`s`{.key} sorts smallest first), and `c`{.key}
    clears the sort.
-4. `i` opens the inspector on the column under the cursor: its type, how many are empty, and how
+4. `i`{.key} opens the inspector on the column under the cursor: its type, how many are empty, and how
    many are distinct. For the hours, a number, it adds the range, the mean, the quartiles, and a
    histogram. It follows the cursor, so two columns over, on the teams, it lists the most common
-   values, and `Enter` on one filters to it.
-5. `o` opens the overview, with every column summarized at once.
+   values, and `Enter`{.key} on one filters to it.
+5. `o`{.key} opens the overview, with every column summarized at once.
 
 A sort, like a search, only changes how you see the table: the file is as it was. Changes are
 steps, which the next demos make.
