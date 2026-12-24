@@ -33,23 +33,23 @@ steps:
   - sleep: 0.6
   - enter
   - sleep: 2.6
-  - marker: "T lists the table steps for the column: g groups the rows by city"
+  - marker: "`T`{.key} lists the table steps for the column: `g`{.key} groups the rows by city"
   - type: T
   - sleep: 2
   - type: g
   - sleep: 1.4
   - enter
   - sleep: 2.6
-  - marker: "On the quarters, selected, o puts a spanner over them"
+  - marker: "On the quarters, selected, `o`{.key} puts a spanner over them"
   - key: right
     count: 2
     delay: 0.3
   - sleep: 0.4
-  - type: "\e[1;2C"
+  - key: shift+right
   - sleep: 0.3
-  - type: "\e[1;2C"
+  - key: shift+right
   - sleep: 0.3
-  - type: "\e[1;2C"
+  - key: shift+right
   - sleep: 0.8
   - type: T
   - sleep: 1.4
@@ -67,7 +67,7 @@ steps:
   - sleep: 0.6
   - enter
   - sleep: 3
-  - marker: "p keeps the table steps with the steps, and sweet run makes the table again"
+  - marker: "`p`{.key} keeps the table steps with the steps, and sweet run makes the table again"
   - type: p
   - sleep: 1.4
   - enter
