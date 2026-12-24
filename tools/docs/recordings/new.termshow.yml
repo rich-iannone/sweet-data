@@ -11,7 +11,7 @@ steps:
   - wait_for: "2 rows"
     screen: true
   - sleep: 2.4
-  - marker: "+ adds a row, and Enter types into a cell"
+  - marker: "`+`{.key} adds a row, and `Enter`{.key} types into a cell"
   - type: G
   - type: "+"
   - sleep: 1
@@ -28,7 +28,7 @@ steps:
     delay: 0.1
   - enter
   - sleep: 2.4
-  - marker: "p saves it as a pipeline, rows and all"
+  - marker: "`p`{.key} saves it as a pipeline, rows and all"
   - type: p
   - sleep: 1.4
   - enter
