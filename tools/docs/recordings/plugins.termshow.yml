@@ -1,0 +1,33 @@
+# Plugins: sweet-geo (the plugin `sweet plugins new` starts) installed: what `sweet plugins list`
+# says it adds, its step as a line in the viewer, and its panel beside the grid
+title: "sweet-geo, a plugin: sweet plugins list says what it adds, its step is a line, and I shows its panel"
+files: [sweet-geo, fares.parquet]
+plugins: [sweet-geo]
+stills:
+  - name: panel
+    at: "`I` · the plugin's panel"
+steps:
+  - marker: "sweet plugins list says what each plugin adds"
+  - sleep: 0.4
+  - run: sweet plugins list
+  - sleep: 3
+  - marker: "The plugin's step is a line like any other"
+  - run: clear
+  - type: sweet fares.parquet
+  - enter
+  - wait_for: "5,000 rows"
+    screen: true
+  - sleep: 0.8
+  - type: ":"
+  - sleep: 0.6
+  - type: zscore fare into fare_z
+  - sleep: 0.6
+  - enter
+  - wait_for: fare_z
+    screen: true
+  - sleep: 2.5
+  - marker: "`I` · the plugin's panel"
+  - type: I
+  - wait_for: Spread
+    screen: true
+  - sleep: 3
