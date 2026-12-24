@@ -12,7 +12,7 @@ program, or a WebSocket feed. The sheet grows as rows come in, and everything el
 as on any sheet. You can stop it to look closer, and have Sweet tell you when a new row breaks a
 rule you give it.
 
-{{< termshow file="assets/termshow/live.termshow.json" autoplay="false" loop="true" poster="21.5" >}}
+{{< termshow file="assets/termshow/live.termshow.json" autoplay="false" loop="true" poster="21.82" >}}
 
 ## Following a feed
 
