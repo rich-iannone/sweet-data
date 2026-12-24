@@ -355,9 +355,12 @@ tags:
 include_in_header:
   - file: assets/players.html
 
-# Styles on every page (the homepage has its own besides, in `index.qmd`)
-# -----------------------------------------------------------------------
+# Styles and keycaps on every page (the homepage has its own styles besides, in `index.qmd`)
+# -----------------------------------------------------------------------------------------
 quarto:
   format:
     html:
       css: assets/site.css
+      # `Ctrl+P`{.key} drawn as the keys to press
+      filters:
+        - assets/keys.lua
