@@ -143,7 +143,7 @@ why, and exits with 2, writing nothing:
 
 ```text
   ⚠ missing input column 'region'
-Error: Step 3 of 3 (select sale_id, region): Column(s) not found: region
+Error: Step 3 of 3 (select sale_id, region): Column not found: region
 ```
 
 ![A terminal: sweet run on sales_2027.csv warns of a new column, note, and of sale_id as Float64, then shows three rows of the result; sweet run on sales_2028.csv warns that region is missing, and stops at step 3, a select of it](../assets/stills/cli-run-drift.svg){.lightbox
