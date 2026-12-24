@@ -11,7 +11,7 @@ Ask an agent to walk you through something, and it can demonstrate it in your vi
 time, each one shown as what it changed, with what it did and why, while you press `Space`{.key} to go
 on. The steps save as a lesson, which anyone can play again, on the same data or on next month's.
 
-{{< termshow file="assets/termshow/agent-demonstrate.termshow.json" autoplay="false" loop="true" poster="16.2" >}}
+{{< termshow file="assets/termshow/agent-demonstrate.termshow.json" autoplay="false" loop="true" poster="16.9" >}}
 
 ## Asking for one
 
@@ -93,7 +93,7 @@ sweet demo tidy-signups.sweet.yaml
 sweet demo tidy-signups.sweet.yaml -i signups-2027.parquet
 ```
 
-{{< termshow file="assets/termshow/lesson.termshow.json" autoplay="false" loop="true" poster="10.5" >}}
+{{< termshow file="assets/termshow/lesson.termshow.json" autoplay="false" loop="true" poster="9.4" >}}
 
 The viewer opens the data before the first step. Each `Space`{.key} makes the next step, showing what
 it changed, and the header and caption say how far along you are:
