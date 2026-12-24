@@ -1,7 +1,8 @@
-title: "The docs site's views: the first-party plugins' panels"
+title: "The docs site's views: the plugins' panels"
 summary: >
-  The User Guide's pictures of the four first-party plugins' panels, as a terminal that shows
-  images draws them: Survival's curves, Smooths' effects, Graph's graph (and a flow), and
+  The User Guide's pictures of plugins' panels, as a terminal that shows images draws them:
+  the spread of sweet-geo (the plugin `sweet plugins new` starts), and the four first-party
+  plugins': Survival's curves, Smooths' effects, Graph's graph (and a flow), and
   Meta-analysis' forest plot. They need the plugins' libraries (Greenwood, Whittaker, EdgeCase
   and glassdelta) and vl-convert, so `python -m tools.docs scenes demos/docs-plugins.yml` is run
   with them installed, and writes each step's still that has a name as
@@ -11,6 +12,22 @@ data: docs_data.py
 prefix: plugin-
 
 scenes:
+  - id: spread
+    title: sweet-geo's spread
+    note: >
+      The taxi fares, with sweet-geo installed: its panel shows the quartiles of the cursor's
+      column, and a box of them, an SVG drawn in Chrome.
+    size: [130, 34]
+    open: [fares.parquet]
+    plugins: [sweet-geo]
+    images: halfcell
+    player: false
+    steps:
+      - press: right right right I
+        wait: 2
+        still: fare
+        caption: Spread, on fare, gives its quartiles, and draws them as a box
+
   - id: survival
     title: Survival's Kaplan-Meier curves
     note: R's lung, its patients' survival, by sex.
