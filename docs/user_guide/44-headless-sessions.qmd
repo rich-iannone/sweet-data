@@ -12,7 +12,7 @@ own, with no screen: it opens data, makes steps, checks what they did, and saves
 the pipeline that makes it. It's how an agent tidies a table while you do something else, or
 works where there's no terminal for a viewer, as in CI.
 
-{{< termshow file="assets/termshow/agent-headless.termshow.json" autoplay="false" loop="true" poster="12.6" >}}
+{{< termshow file="assets/termshow/agent-headless.termshow.json" autoplay="false" loop="true" poster="12.5" >}}
 
 ## How it starts
 
