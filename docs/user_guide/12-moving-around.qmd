@@ -51,13 +51,25 @@ work on what's selected: `Enter`{.key} sets every selected cell, `Delete`{.key} 
 all the selected columns at once. [Cells and the clipboard](23-cells-and-clipboard.qmd) has
 more.
 
+![Six reviews, with a block of six cells selected, product and stars on rows 2 to 4, and the cursor on the last of them](../assets/stills/status-select.svg){.lightbox
+  caption="From product on row 2, Shift+Right and then Shift+Down twice select a block of six cells"}
+
 ## Where you are
 
 The line under the grid says which row you're on, the column and its type, and the value under
-the cursor (its first 80 characters, however narrow the column is). On a cell a step has
-changed, it says what the value was before, and on a row a step has added or removed, it says
-so. The footer below it lists the keys you'll use most, as many as fit the window, with
-`Ctrl+P`{.key} for the rest.
+the cursor (its first 80 characters, however narrow the column is). In a preview of a step (see
+[Editing in steps](20-editing-in-steps.qmd#previews)), on a cell the step changes, it says what
+the value was before, and on a row it adds or removes, it says so. The footer below it lists the
+keys you'll use most, as many as fit the window, with `Ctrl+P`{.key} for the rest.
+
+![Six reviews, with the cursor on row 2 of the review column, which shows only the start of it; the line under the grid says row 2, review, str, and the whole review, and the footer under that lists keys](../assets/stills/status-line.svg){.lightbox
+  caption="The line under the grid, on a review too long for its column"
+  annotations='[
+    {"x": 4.0, "y": 86.6, "label": "1", "text": "The row you are on, the column, and its type"},
+    {"x": 83.0, "y": 29.1, "label": "2", "text": "The column shows as much of the review as fits"},
+    {"x": 50.0, "y": 86.6, "label": "3", "text": "The line under the grid has all of it (its first 80 characters)"},
+    {"x": 93.5, "y": 86.6, "label": "4", "text": "Below it, the footer: the keys you will use most, and Ctrl+P for the rest"}
+  ]'}
 
 ## Sheets
 
