@@ -77,6 +77,9 @@ have, or Kitty's graphics protocol, as kitty and Ghostty have), the table panel 
 presentation table as it's published. `SWEET_IMAGES=0` keeps it in text. See
 [Tables](27-tables.qmd#as-an-image).
 
+![Sweet Data with revenue by region in the grid, and beside it the table panel's table as an image: Revenue by region, with the revenue in dollars, as Great Tables publishes it](../assets/stills/view-table-image.svg){.lightbox
+  caption="The table panel in a terminal that shows images: the table as it's published, drawn in Chrome"}
+
 ## Chrome, for PNGs and PDFs
 
 A table saved as a PNG or PDF, or shown as an image, is drawn in a headless Chrome or Chromium.
