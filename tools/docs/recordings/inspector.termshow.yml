@@ -1,0 +1,30 @@
+# Stills for the inspector and the overview: a column's header, the inspector's top values with
+# one picked, and the inspector as a drawer, in a narrow window
+player: false
+files: [fares.parquet]
+stills:
+  - name: headers
+    at: The headers
+    keycast: false
+  - name: pick
+    at: "Top values"
+steps:
+  - type: sweet fares.parquet
+  - enter
+  - wait_for: "5,000 rows"
+    screen: true
+  - key: right
+  - sleep: 1.5
+  - marker: The headers
+  - sleep: 1
+  - marker: "Top values"
+  - type: i
+  - wait_for: "Top values"
+    screen: true
+  - sleep: 1
+  - key: tab
+  - sleep: 0.6
+  - key: tab
+  - sleep: 0.6
+  - key: down
+  - sleep: 1
