@@ -136,6 +136,9 @@ values), 'rep' (9 unique values).
 `sweet diff` compares two tables, and `sweet validate` checks one against rules: see
 [Checks and comparisons](33-checks.qmd).
 
+The [answers from the shell demo](../demos/05-checks-and-history/03-one-shots.qmd#chapter=sweet-describe-says-what-s-in-a-table-a-sentence-to-a-line)
+describes a table, queries it, finds the numbers kept in it as text, and exports it.
+
 ## In scripts
 
 Every command takes `--json`, and prints its result as JSON instead, for a script or an agent to
