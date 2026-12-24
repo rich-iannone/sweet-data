@@ -49,6 +49,9 @@ else, and fetches its Postgres or MySQL extension the first time you connect to 
 string, or the path of a DuckDB or SQLite file, and opens each of its tables and views as a sheet
 alongside the ones you have.
 
+![A dialog over a sheet of 15 orders: Open a database, a postgres:// or mysql:// connection string, or a DuckDB or SQLite file, each of its tables and views opens as a sheet, with postgres://analyst@db.internal/analytics typed in its box](../assets/stills/db-open-form.svg){.lightbox
+  caption="Open database…, from the palette, over the sheet you have open: Enter connects, and opens each table beside it"}
+
 `--db` does the same from the command line, beside any files you open:
 
 ```bash
