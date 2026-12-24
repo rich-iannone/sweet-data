@@ -11,7 +11,7 @@ Ask an agent to walk you through something, and it can demonstrate it in your vi
 time, each one shown as what it changed, with what it did and why, while you press `Space`{.key} to go
 on. The steps save as a lesson, which anyone can play again, on the same data or on next month's.
 
-{{< termshow file="assets/termshow/agent-demonstrate.termshow.json" autoplay="false" loop="true" poster="16.2" >}}
+{{< termshow file="assets/termshow/agent-demonstrate.termshow.json" autoplay="false" loop="true" poster="16.9" >}}
 
 ## Asking for one
 
@@ -29,11 +29,14 @@ says) waits until you press `Space`{.key}. What it says shows in the strip, in i
 ● agent:claude (propose)  ·  demo (space: next)  ·  “First, the duplicates”  ·  ctrl+x stop agents · M mode
 ```
 
+![32 sign-ups, with the strip under the grid saying agent:claude (propose), demo (space: next), and, in italics, First, the duplicates](../assets/stills/agents-demo-strip.svg){.lightbox
+  caption="A demonstration on the sign-ups: the strip says so, and what the agent says first"}
+
 ## Each step
 
 Each step the agent proposes is previewed as it comes, in the grid, as its diff: the cells it
 changes are highlighted, the rows it adds are green, and the ones it removes are struck through.
-The header says whose step it is and what it changes, and the caption below the grid says what it
+The header says whose step it is and what it changes, and the caption under it says what it
 did and, in italics, the agent's note on why:
 
 ```text
@@ -70,6 +73,14 @@ around or try something.
 You took control. The agent waits until you resume (ctrl+r).
 ```
 
+![The preview of dedupe, with its header, its caption, and the note Two rows were pasted twice; row 13, a copy of row 12, struck through in red; the strip saying you have control; and a toast that says You took control. The agent waits until you resume (ctrl+r)](../assets/stills/agents-demo-took-control.svg){.lightbox
+  caption="Down, during the preview of the agent's dedupe, takes control: the step waits, previewed"
+  annotations='[
+    {"x": 62.0, "y": 8.2, "label": "1", "text": "The step the agent proposed, with its caption and note, still previewed"},
+    {"x": 90.3, "y": 59.9, "label": "2", "text": "A row it removes, struck through: a copy of the row above"},
+    {"x": 82.2, "y": 85.4, "label": "3", "text": "The toast and the strip say the viewer is yours, until Ctrl+R gives it back"}
+  ]'}
+
 | Key | Does, in a demonstration |
 |-----|--------------------------|
 | `Space`{.key} | Accept the step shown, and let the agent go on |
@@ -93,7 +104,7 @@ sweet demo tidy-signups.sweet.yaml
 sweet demo tidy-signups.sweet.yaml -i signups-2027.parquet
 ```
 
-{{< termshow file="assets/termshow/lesson.termshow.json" autoplay="false" loop="true" poster="10.5" >}}
+{{< termshow file="assets/termshow/lesson.termshow.json" autoplay="false" loop="true" poster="9.4" >}}
 
 The viewer opens the data before the first step. Each `Space`{.key} makes the next step, showing what
 it changed, and the header and caption say how far along you are:

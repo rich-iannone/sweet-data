@@ -11,7 +11,7 @@ changed. Sweet keeps versions of a file's data the way git keeps versions of cod
 keeps the data as it is, with a message, and the file can be compared with it after the next
 export lands on top. Here that's 240 sales, June's export and then July's.
 
-{{< termshow file="assets/termshow/demo-versions.termshow.json" autoplay="false" loop="true" poster="20" >}}
+{{< termshow file="assets/termshow/demo-versions.termshow.json" autoplay="false" loop="true" poster="18" >}}
 
 ## What happens
 

@@ -10,7 +10,7 @@ steps:
   - key: right
   - sleep: 0.5
   - show
-  - marker: "Ctrl+P: every command, with its key"
+  - marker: "`Ctrl+P`{.key} · every command, with its key"
   - sleep: 1
   - key: ctrl+p
   - sleep: 3
@@ -18,6 +18,6 @@ steps:
   - type: nulls
     delay: 0.15
   - sleep: 2.4
-  - marker: "Enter runs it: here, the form to fill the team's nulls"
+  - marker: "`Enter`{.key} runs it: here, the form to fill the team's nulls"
   - enter
   - sleep: 3.5

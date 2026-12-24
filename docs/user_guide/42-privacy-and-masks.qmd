@@ -22,6 +22,11 @@ have a `🔒` in their header, and the agent strip says how many masks there are
 ● agent:claude (propose)  ·  🔒 1 mask rule(s)  ·  ctrl+x stop agents · M mode
 ```
 
+::: {.lightbox-compare}
+![Ten contacts, with an agent attached and the cursor on email: the headers of full_name, email, phone, ssn, and address say PII?](../assets/stills/agents-mask-before.svg){caption="Before"}
+![The same contacts after m: the header of email has a lock in place of PII?, the strip says 1 mask rule(s), and a toast says email is masked from agents](../assets/stills/agents-mask-after.svg){caption="After m on email"}
+:::
+
 Sweet marks the columns that look like personal data, too: their header says `PII?` until they're
 masked. **Mask detected PII from agents**, in the palette (`Ctrl+P`{.key}), masks all of them at once,
 and so does starting the viewer with `--mask-pii` (or with `SWEET_MASK_PII=1` set):
@@ -29,6 +34,12 @@ and so does starting the viewer with `--mask-pii` (or with `SWEET_MASK_PII=1` se
 ```bash
 sweet contacts.csv --mask-pii
 ```
+
+![The same contacts after Mask detected PII from agents: the headers of full_name, email, phone, ssn, and address each have a lock, the strip says 2 mask rule(s), and a toast says Detected PII is masked from agents](../assets/stills/agents-mask-all.svg){.lightbox
+  caption="Mask detected PII from agents, from the palette: every column that says PII? is masked"}
+
+The [masking personal data demo](../demos/08-agents/03-personal-data.qmd#chapter=in-the-viewer-their-headers-say-pii)
+finds a table's personal data, then masks it a column at a time, and all at once.
 
 Personal data, here, means columns whose values look like emails, phone numbers, card numbers,
 Social Security numbers, or IP addresses, or whose names say what they hold (`name`,

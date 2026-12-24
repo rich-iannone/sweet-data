@@ -10,7 +10,7 @@ steps:
   - key: end
   - sleep: 0.5
   - show
-  - marker: "= adds a column: a name, or name = SQL"
+  - marker: "`=`{.key} adds a column: a name, or name = SQL"
   - sleep: 0.8
   - type: "="
   - sleep: 1
@@ -19,7 +19,7 @@ steps:
   - sleep: 0.8
   - enter
   - sleep: 2.2
-  - marker: "R renames the column under the cursor"
+  - marker: "`R`{.key} renames the column under the cursor"
   - key: left
     count: 2
     delay: 0.3
@@ -31,14 +31,14 @@ steps:
   - sleep: 0.6
   - enter
   - sleep: 2
-  - marker: "< and > move it"
+  - marker: "`<`{.key} and `>`{.key} move it"
   - type: "<"
   - sleep: 0.8
   - type: "<"
   - sleep: 0.8
   - type: "<"
   - sleep: 1.6
-  - marker: "d drops one"
+  - marker: "`d`{.key} drops one"
   - key: right
   - sleep: 0.6
   - type: d

@@ -36,6 +36,14 @@ those is quick, and so that none of the work is lost.
   viewer you have open. You see what it reads and what it points at, and its changes wait as
   proposals until you accept them.
 
+![Sweet Data previewing dedupe on 32 sign-ups, beside the steps panel: the PREVIEW header says dedupe, −2 rows; the panel lists the source and two steps, fill team down and fill referrer with 'unknown'; and row 13, a copy of row 12, is struck through](../assets/stills/intro-preview.svg){.lightbox
+  caption="Two steps so far, in the steps panel, and a third, which drops the duplicate rows, previewed in the grid"
+  annotations='[
+    {"x": 49.7, "y": 8.9, "label": "1", "text": "The preview: the step, what it changes, and the keys that decide it"},
+    {"x": 22.1, "y": 43.9, "label": "2", "text": "The steps so far, in the steps panel (t): each can be undone, switched off, or edited"},
+    {"x": 73.4, "y": 59.3, "label": "3", "text": "A row the step removes, struck through: a copy of the row above"}
+  ]'}
+
 ## How this guide is laid out
 
 The guide follows the order you'd meet things in:

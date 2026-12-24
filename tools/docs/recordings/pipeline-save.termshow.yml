@@ -1,0 +1,25 @@
+# Stills for pipelines: what p asks (the name, beside the data), and what it says once it has
+# saved the steps
+player: false
+files: [sales.csv]
+stills:
+  - name: name
+    at: "`p`{.key} · save the pipeline"
+  - name: saved
+    at: "`Enter`{.key} · saved"
+steps:
+  - type: sweet sales.csv
+  - enter
+  - wait_for: "240 rows"
+    screen: true
+  - type: ":"
+  - type: "filter revenue > 500 | sort -revenue | mutate bonus = revenue * 0.1"
+    delay: 0.01
+  - enter
+  - sleep: 1.5
+  - marker: "`p`{.key} · save the pipeline"
+  - type: p
+  - sleep: 1
+  - marker: "`Enter`{.key} · saved"
+  - enter
+  - sleep: 1

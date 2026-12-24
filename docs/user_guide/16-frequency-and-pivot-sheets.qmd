@@ -45,6 +45,8 @@ shipping   normal        32       8.0
 
 The new sheet's top bar says where it came from: `from tickets · f or ! filters tickets`.
 
+{{< termshow file="assets/termshow/frequency.termshow.json" autoplay="false" loop="true" poster="4.2" >}}
+
 ## Back to the rows
 
 On a frequency sheet, `f`{.key} filters the sheet it came from to the rows with the values on the row
@@ -65,6 +67,9 @@ last filter made from the same frequency sheet, while that's still a step. So go
 to look at one value and then another, doesn't pile up filters. A filter you've removed isn't
 replaced: the next one is a new step.
 
+The [counts, plots, and SQL demo](../demos/03-exploring/01-summaries.qmd#chapter=counts-the-values-in-a-column-as-a-sheet-of-its-own)
+counts these tickets, then filters them to one of the counts.
+
 ## A pivot sheet
 
 `W`{.key} opens the pivot builder, with the column under the cursor as the one whose values become
@@ -78,6 +83,9 @@ columns. It asks for:
   rows that land in each.
 - **Combined by**: how the values that land in one cell combine: `sum`, `mean`, `min`, `max`,
   `median`, `count`, `first`, or `last`.
+
+![Sweet Data's pivot builder over 400 tickets: a row for each kind, a column for each priority, cells from the rows counted, and under the lists, the step it makes: pivot kind by priority: count()](../assets/stills/pivot-builder.svg){.lightbox
+  caption="W on priority: the line under the lists is the step the builder makes"}
 
 The line under the lists is the step as it would be written on the command line, or what's wrong
 with it. `Enter`{.key} (or `Ctrl+S`{.key}) makes the sheet, and `Esc`{.key} closes the builder. For
@@ -96,7 +104,10 @@ shipping     19    23       32        5
 The new columns are sorted by name, as text. Rows with a null in the column that's spread out are
 left out, as the eight tickets with no priority are here. With `hours` in the cells and `median`
 to combine them, `pivot kind by team: median(hours)` shows how long each kind of ticket takes,
-team by team.
+team by team. The [reshaping demo](../demos/02-cleaning/04-reshaping.qmd#chapter=w-pivots-into-a-new-sheet-a-row-per-city-a-column-per-quarter-the-sales-summed)
+pivots a store's sales into a row per city and a column per quarter.
+
+{{< termshow file="assets/termshow/pivot.termshow.json" autoplay="false" loop="true" poster="9.2" >}}
 
 ## Back to the rows, from a cell
 

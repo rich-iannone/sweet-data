@@ -5,6 +5,8 @@ summary: >
   session, with a scripted agent on the left talking to `sweet mcp` over stdio, as Claude
   Code does, and the viewer it opens on the right.
 data: docs_data.py
+# (Published as docs/assets/termshow/agent-<scene>.termshow.json)
+prefix: agent-
 
 scenes:
   - id: review

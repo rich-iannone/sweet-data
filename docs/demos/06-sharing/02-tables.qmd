@@ -11,7 +11,7 @@ numbers as money, the rows in groups, and the columns named for a reader. Table 
 table, beside the data, and they leave the data as it is. Here they make one of five stores'
 revenue in each quarter, and save it for Word.
 
-{{< termshow file="assets/termshow/demo-tables.termshow.json" autoplay="false" loop="true" poster="45.6" >}}
+{{< termshow file="assets/termshow/demo-tables.termshow.json" autoplay="false" loop="true" poster="44.8" >}}
 
 ## What happens
 

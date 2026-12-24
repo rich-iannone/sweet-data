@@ -1,0 +1,17 @@
+# A still for the plots page: what `P` says on a column it can't plot (tickets' kinds, as text)
+player: false
+files: [tickets.csv]
+stills:
+  - name: text
+    at: "P · on text"
+steps:
+  - type: sweet tickets.csv
+  - enter
+  - wait_for: "400 rows"
+    screen: true
+  - key: right
+    count: 3
+  - sleep: 1
+  - marker: "`P`{.key} · on text"
+  - type: P
+  - sleep: 1

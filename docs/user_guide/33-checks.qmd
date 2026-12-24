@@ -19,7 +19,7 @@ output it gave last time. Each can be anything Sweet opens (a file, a glob, or a
 needn't be in the same format. With `-k`, rows are matched by a key column, so Sweet can say
 which rows were added, which were removed, and which changed, and in which columns:
 
-{{< termshow file="assets/termshow/cli-checks.termshow.json" autoplay="false" loop="true" poster="6.8" >}}
+{{< termshow file="assets/termshow/cli-checks.termshow.json" autoplay="false" loop="true" poster="6.9" >}}
 
 ```bash
 sweet diff sales.csv sales-v2.csv -k sale_id -n 0
@@ -149,7 +149,9 @@ ws.checkout("6d29").export("sales-june.csv")  # June's data, as a file again
 ```
 
 The [versions demo](../demos/05-checks-and-history/02-versions.qmd) does all of this with a
-month of sales.
+month of sales:
+
+{{< termshow file="assets/termshow/demo-versions.termshow.json" autoplay="false" loop="true" poster="18" >}}
 
 ## Is it what you expect
 
@@ -170,7 +172,7 @@ rules:
     severity: warning
 ```
 
-{{< termshow file="assets/termshow/cli-checks.termshow.json" autoplay="false" loop="true" poster="17.5" >}}
+{{< termshow file="assets/termshow/cli-checks.termshow.json" autoplay="false" loop="true" poster="17.9" >}}
 
 ```bash
 sweet validate signups.parquet -r checks.yaml
@@ -240,6 +242,8 @@ can't (the file isn't there, isn't YAML, or has no rules), Sweet says why and do
 the viewer, `Ctrl+P`{.key} › **Load rules…** asks for a file, to check the sheet you're looking at
 against; clear the path to stop checking it. A branch is checked against its sheet's rules.
 
+{{< termshow file="assets/termshow/rules-viewer.termshow.json" autoplay="false" loop="true" poster="29.1" >}}
+
 ### The rules panel
 
 `V`{.key} shows the rules panel beside the grid (and hides it again). It opens by itself when you
@@ -273,6 +277,9 @@ rule, with the rows it checked, how many passed and failed, and the threshold it
 as report or text**, in the palette, switches between the report and the text. Without Chrome or
 Chromium, the rules are in text, and the viewer says why.
 
+![Sweet Data with the 32 sign-ups and, beside them, the rules panel as Pointblank's report: Rules from checks.yaml, a row for each of the four rules, with the rows it checked, how many passed and failed, and the threshold it reached](../assets/stills/view-rules-report.svg){.lightbox
+  caption="The rules panel in a terminal that shows images: Pointblank's report of them"}
+
 ### What a change does to them
 
 A preview says what its change would do to the rules: in the top bar, after the keys, it names
@@ -305,6 +312,9 @@ A warning or an info rule that breaks is said, but doesn't ask. A change that ap
 preview, such as `d`{.key} dropping a column, isn't checked before: the panel shows the rules after it,
 and `u`{.key} undoes it. An agent's proposals say what they do to the rules too, and accepting one
 that breaks an error rule asks in the same way (see [Proposals](41-proposals.qmd#rules)).
+
+The [checking against rules demo](../demos/05-checks-and-history/01-rules.qmd#chapter=d-removes-the-duplicate-rows-and-the-preview-says-which-rule-that-fixes)
+fixes a team's sign-ups in the viewer, with the rules beside them, until every rule holds.
 
 ## More checks
 

@@ -72,6 +72,9 @@ steps:
   - do: mutate bonus = revenue * 0.1
 ```
 
+![The steps panel beside 240 sales, with step 1, filter revenue > 500, marked with an open circle and struck through, so the grid has all 240 rows, sorted by revenue](../assets/stills/steps-off.svg){.lightbox
+  caption="The filter turned off: the sort and the new column still apply, to all 240 rows"}
+
 Turning a step off, removing it, and moving it each replay the steps from the source, so the
 steps after it work on the data as it now is. If a later step can't, Sweet says why and leaves
 the steps as they were:
@@ -97,12 +100,20 @@ strategy: down
 `Ctrl+S`{.key} shows the edit as a preview, of the data with the step changed and every step after it
 replayed. `a`{.key} accepts it, and `r`{.key} leaves the step as it was.
 
+::: {.lightbox-gallery}
+![The Edit step dialog for fill team up, over the steps panel: Parameters for fill (YAML), with columns, team, and strategy, changed from up to down, and buttons to cancel or preview it](../assets/stills/steps-panel-yaml.svg){caption="e on fill team up opens its parameters, and up becomes down"}
+![The preview of the edit: the header says Edit: fill team down, 1 col changed (27 cells), and the grid has each null in team filled from above, highlighted](../assets/stills/steps-panel-preview.svg){caption="Ctrl+S previews the edit: each team fills the rows below it"}
+:::
+
 ## Branches
 
 `b`{.key} makes a new sheet from the data as it was after a step, with the steps up to there: a way to
 try a different route without losing the one you're on. On the source, it's a sheet of the data
 as it was opened. Sweet asks for the new sheet's name (`sales_branch`, to begin with) and opens
 it as a sheet of its own, beside the first; `]`{.key} and `[`{.key} go between them.
+
+![A new sheet, signups_branch, beside signups, with its steps panel open on its one step, fill team down, and a toast that says Branched signups_branch after step 1](../assets/stills/steps-panel-branch.svg){.lightbox
+  caption="b on step 1 of 2: the branch has the fill, and not the step after it"}
 
 ## Polars or SQL
 

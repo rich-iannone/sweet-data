@@ -1,0 +1,143 @@
+title: "The docs site's stills of an agent in the viewer"
+summary: >
+  The User Guide's pictures of what an agent does in the viewer: its strip, its modes, its
+  proposals (in a toast, in the steps panel, and previewed), a proposal that breaks a rule,
+  masks, and a demonstration. The agent is a script of calls on the viewer's session, as
+  `sweet mcp` makes them, so the viewer is recorded alone, without the chat (the agent scenes,
+  `demos/docs-agents.yml`, have both). `python -m tools.docs scenes demos/docs-agent-views.yml`
+  records them, and writes each step's still that has a name as
+  `docs/assets/stills/agents-<scene>-<name>.svg`.
+data: docs_data.py
+# (Published as docs/assets/stills/agents-<scene>-<still>.svg)
+prefix: agents-
+
+scenes:
+  - id: view
+    title: An agent in the viewer, and its modes
+    note: >
+      The taxi fares, with an agent attached: it says what it's doing, and points at a
+      refund. Then the step it proposes, in propose mode and in auto mode, and what it can do
+      in read-only mode.
+    size: [100, 30]
+    open: [fares.parquet]
+    player: false
+    steps:
+      - agent:
+          - connect: {}
+          - narrate: {text: Looking for fares below zero}
+          - highlight: {row: 2, column: fare, color: red, note: "A refund, recorded as a fare"}
+        still: strip
+        caption: The agent says what it's doing, in the strip, and points at a refund
+      - agent:
+          - propose_step: {step: filter fare >= 0, note: Negative fares are refunds.}
+        still: propose
+        caption: In propose mode, its step waits for you
+      # (Rejected, and the mode changed: its toast is cleared, and the mode's kept)
+      - press: r
+        still: false
+      - press: M
+        still: false
+      - agent:
+          - narrate: {text: Leaving out the refunds}
+          - propose_step: {step: filter fare >= 0, note: Negative fares are refunds.}
+        still: false
+        keep_toasts: true
+      - press: t
+        still: auto
+        keep_toasts: true
+        caption: In auto mode, its step applies, with its name beside it
+      - press: t M
+        still: false
+      - agent:
+          - narrate: {text: Looking at the tips}
+          - highlight: {column: tip, color: yellow, note: Only the trips paid by card are tipped}
+        still: read-only
+        caption: In read-only mode, it can look and point, and change nothing
+
+  - id: proposals
+    title: Two proposals, in a toast, in the steps panel, and previewed
+    note: >
+      Eight fares as text: the agent proposes reading them as numbers, and then leaving out the
+      negative ones. The person opens the steps panel on them, and previews the first.
+    size: [100, 30]
+    open: [fares.csv]
+    player: false
+    steps:
+      - agent:
+          - connect: {}
+          - propose_step: {step: "cast fare: Float64 numbers in text", note: The fares came in as text.}
+          - propose_step: {step: filter fare >= 0, note: Negative fares are refunds.}
+        still: toast
+        caption: The toast lists both, with the keys that decide them
+      - press: t
+        still: panel
+        caption: In the steps panel, each is marked, with the keys for it
+      - press: enter
+        still: preview
+        caption: Enter previews the first, with its note
+
+  - id: rules
+    title: A proposal that breaks a rule
+    note: >
+      The sign-ups, checked against checks.yaml: the agent proposes emptying the seats that say
+      n/a, which breaks the rule that every sign-up has seats. Accepting it asks first.
+    size: [100, 30]
+    open: [signups.parquet]
+    rules: checks.yaml
+    player: false
+    steps:
+      - agent:
+          - connect: {}
+          - propose_step: {step: "mutate seats = NULLIF(seats, 'n/a')"}
+        still: toast
+        caption: The toast says what the step does to the rules
+      - press: a
+        still: ask
+        caption: Accepting it asks first, listing what it breaks
+
+  - id: mask
+    title: A column masked from agents
+    note: >
+      Contacts, with an agent attached: the headers of the columns that look like personal
+      data say PII?, `m` masks the email column, and the palette masks them all.
+    size: [100, 30]
+    open: [contacts.csv]
+    player: false
+    steps:
+      - press: right right
+        agent:
+          - connect: {}
+        still: before
+        caption: The columns that look like personal data say PII?
+      - press: m
+        still: after
+        caption: "`m` masks email: its header has a lock, and the strip counts the masks"
+      - press: ctrl+p
+        still: false
+      - type: Mask detected
+        still: false
+      - press: enter
+        still: all
+        caption: The palette masks all of them at once
+
+  - id: demo
+    title: A demonstration, and taking over
+    note: >
+      The sign-ups: the agent starts a demonstration a step at a time, says what's first, and
+      proposes it. A key of the person's takes control.
+    size: [100, 30]
+    open: [signups.parquet]
+    player: false
+    steps:
+      - agent:
+          - connect: {}
+          - start_demo: {mode: step}
+          - narrate: {text: "First, the duplicates"}
+        still: strip
+        caption: The strip says it's a demonstration, and what the agent says
+      - agent:
+          - propose_step: {step: dedupe, note: Two rows were pasted twice.}
+        still: false
+      - press: down
+        still: took-control
+        caption: Any other key takes control

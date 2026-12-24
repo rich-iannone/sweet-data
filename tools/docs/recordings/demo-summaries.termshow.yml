@@ -12,44 +12,44 @@ steps:
     screen: true
   - sleep: 0.5
   - show
-  - marker: "Two files open as two sheets: ] and [ go between them"
+  - marker: "Two files open as two sheets: `]`{.key} and `[`{.key} go between them"
   - sleep: 2
   - type: "]"
   - sleep: 2.4
   - type: "["
   - sleep: 2.4
-  - marker: "# counts the values in a column, as a sheet of its own"
+  - marker: "`#`{.key} counts the values in a column, as a sheet of its own"
   - key: right
     count: 3
     delay: 0.3
   - sleep: 0.6
   - type: "#"
   - sleep: 3
-  - marker: "f on a row of the counts filters the tickets to that value"
+  - marker: "`f`{.key} on a row of the counts filters the tickets to that value"
   - key: down
   - sleep: 0.8
   - type: f
   - sleep: 3.2
   - type: u
   - sleep: 1.6
-  - marker: "P plots the column under the cursor: h makes a histogram"
+  - marker: "`P`{.key} plots the column under the cursor: `h`{.key} makes a histogram"
   - key: end
   - sleep: 0.8
   - type: P
   - sleep: 1.6
   - type: h
   - sleep: 3.4
-  - marker: "Q writes SQL over the sheets: a query over two of them makes a new one"
+  - marker: "`Q`{.key} writes SQL over the sheets: a query over two of them makes a new one"
   - type: Q
   - sleep: 1.6
-  - type: "\e[1;2H"
+  - key: shift+home
   - sleep: 0.4
   - type: "select team, lead, count(*) as tickets, round(avg(hours - target_hours), 1) as over from tickets join teams using (team) group by all order by over desc"
     delay: 0.03
   - sleep: 2
   - key: ctrl+s
   - sleep: 3.4
-  - marker: "] and [ go through them all: the files, the counts, and the query"
+  - marker: "`]`{.key} and `[`{.key} go through them all: the files, the counts, and the query"
   - type: "["
   - sleep: 1.8
   - type: "["

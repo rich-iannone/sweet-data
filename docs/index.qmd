@@ -123,17 +123,17 @@ it suggests touches your data until you accept it.
   <a class="sw-card" href="user-guide/proposals.html">
     <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><circle cx="6" cy="6" r="2.5"/><circle cx="6" cy="18" r="2.5"/><circle cx="18" cy="18" r="2.5"/><path d="M6 8.5v7M18 15.5V9a3 3 0 0 0-3-3h-4M13 4l-2 2 2 2"/></svg>
     <span class="sw-card-title">Proposals, not changes</span>
-    <span class="sw-card-text">An agent's steps wait for you: <code>a</code> accepts one, <code>r</code> rejects it, and the steps panel previews each first.</span>
+    <span class="sw-card-text">An agent's steps wait for you: <code class="gd-keys-combo"><kbd class="gd-keys">a</kbd></code> accepts one, <code class="gd-keys-combo"><kbd class="gd-keys">r</kbd></code> rejects it, and the steps panel previews each first.</span>
   </a>
   <a class="sw-card" href="user-guide/privacy-and-masks.html">
     <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3l18 18"/><path d="M10.6 5.1A10 10 0 0 1 12 5c6.4 0 10 7 10 7a17 17 0 0 1-3.2 4.1M6.6 6.6C3.9 8.4 2 12 2 12s3.6 7 10 7a9.7 9.7 0 0 0 5.4-1.6"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/></svg>
     <span class="sw-card-title">Masks it can't loosen</span>
-    <span class="sw-card-text"><code>m</code> masks a column, so the agent sees <code>•••</code> where you see the data. It can tighten a mask, but never loosen one.</span>
+    <span class="sw-card-text"><code class="gd-keys-combo"><kbd class="gd-keys">m</kbd></code> masks a column, so the agent sees <code>•••</code> where you see the data. It can tighten a mask, but never loosen one.</span>
   </a>
   <a class="sw-card" href="user-guide/agents-in-your-view.html">
     <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h12"/><circle cx="16" cy="6" r="2"/><circle cx="10" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg>
     <span class="sw-card-title">You set its mode</span>
-    <span class="sw-card-text"><code>M</code> goes from read-only to propose to auto, and <code>Ctrl+X</code> stops the agent at once.</span>
+    <span class="sw-card-text"><code class="gd-keys-combo"><kbd class="gd-keys">M</kbd></code> goes from read-only to propose to auto, and <code class="gd-keys-combo"><kbd class="gd-keys">Ctrl</kbd><span class="gd-keys-sep">+</span><kbd class="gd-keys">X</kbd></code> stops the agent at once.</span>
   </a>
 </div>
 ```
@@ -162,7 +162,7 @@ update as they arrive, and your steps apply to the new rows as well. `Space`{.ke
 and catches up again, and `A`{.key} adds an alert, a SQL condition every new row should meet.
 
 ```{=html}
-<div class="sw-screen" data-src="assets/termshow/live.termshow.json" data-poster="21.5"></div>
+<div class="sw-screen" data-src="assets/termshow/live.termshow.json" data-poster="21.82"></div>
 ```
 
 [Live data →](user_guide/50-live-data.qmd){.sw-more}
@@ -256,7 +256,7 @@ What you'd usually do, struck through the way Sweet marks a row it's about to re
   <a class="sw-card" href="user-guide/keys.html">
     <svg class="sw-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="2" y="6" width="20" height="12" rx="2"/><path d="M6 10h.01M10 10h.01M14 10h.01M18 10h.01M7 14h10"/></svg>
     <span class="sw-card-title">Every key</span>
-    <span class="sw-card-text">Each key the viewer knows, on one page; <code>Ctrl+P</code> finds them all by name.</span>
+    <span class="sw-card-text">Each key the viewer knows, on one page; <code class="gd-keys-combo"><kbd class="gd-keys">Ctrl</kbd><span class="gd-keys-sep">+</span><kbd class="gd-keys">P</kbd></code> finds them all by name.</span>
   </a>
 </div>
 ```

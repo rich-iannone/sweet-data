@@ -1,0 +1,79 @@
+# Tables: sales totaled by region, then `T` on the revenue column for a title, a label, and a
+# format, which the table panel draws as they're added, and the steps panel's table as of T2
+title: "Sweet Data makes a presentation table of the revenue by region: a title, a label, and the revenue as dollars, each from T on the column, drawn in the table panel beside the grid"
+files: [sales.csv]
+record:
+  cols: 120
+  rows: 30
+stills:
+  - name: menu
+    at: "T · on a column, the table steps for it"
+  - name: as-of
+    at: "Enter · on a table step, the table as of it"
+steps:
+  - hide
+  - type: sweet sales.csv
+  - enter
+  - wait_for: "240 rows"
+    screen: true
+  - type: ":"
+  - type: "aggregate by region: revenue = sum(revenue), sales = count() | sort -revenue"
+  - enter
+  - wait_for: "4 rows"
+    screen: true
+  - key: right
+  - sleep: 0.5
+  - show
+  - marker: "`T`{.key} · on a column, the table steps for it"
+  - sleep: 1
+  - type: T
+  - sleep: 3
+  - marker: "`t`{.key} · a title, and `Enter`{.key} adds it: the table panel draws the table"
+  - type: t
+  - sleep: 1
+  - type: Revenue by region
+    delay: 0.05
+  - sleep: 0.6
+  - enter
+  - wait_for: "Table · 1 table step"
+    screen: true
+  - sleep: 3
+  - marker: "`l`{.key} · the column's label"
+  - type: T
+  - sleep: 0.8
+  - type: l
+  - sleep: 0.8
+  - type: Revenue
+    delay: 0.06
+  - sleep: 0.6
+  - enter
+  - wait_for: "Table · 2 table steps"
+    screen: true
+  - sleep: 3
+  - marker: "`f`{.key} · its format: the revenue in dollars"
+  - type: T
+  - sleep: 0.8
+  - type: f
+  - sleep: 0.8
+  - type: currency USD decimals 0
+    delay: 0.05
+  - sleep: 0.6
+  - enter
+  - wait_for: "Table · 3 table steps"
+    screen: true
+  - sleep: 3.4
+  - marker: "`t`{.key} · the steps panel lists them under Table"
+  - type: t
+  - sleep: 3.4
+  - marker: "`Enter`{.key} · on a table step, the table as of it"
+  - key: down
+    count: 2
+    delay: 0.5
+  - sleep: 0.6
+  - enter
+  - wait_for: "Table as of T2"
+    screen: true
+  - sleep: 3.4
+  - marker: "`Esc`{.key} · back to the table with all three"
+  - key: escape
+  - sleep: 3

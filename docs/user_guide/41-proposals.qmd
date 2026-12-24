@@ -12,7 +12,7 @@ comes to you as a proposal: a step that isn't applied yet, which you accept or r
 what it would change before it does, and the agent waits to hear what you decided. Several can
 wait at once, each on top of the one before.
 
-{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="20.8" >}}
+{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="19.9" >}}
 
 ## When one comes
 
@@ -26,6 +26,9 @@ agent:claude proposes 2 steps
 2. filter fare >= 0
 a accepts 1 · r rejects it · t review
 ```
+
+![Eight fares, written as text with a dollar sign, with a toast that says agent:claude proposes 2 steps, lists the cast and the filter, and has the keys a accepts 1, r rejects it, and t review](../assets/stills/agents-proposals-toast.svg){.lightbox
+  caption="Two proposals for eight fares written as text: the toast lists both, with the keys that decide them"}
 
 | Key | Does |
 |-----|------|
@@ -54,6 +57,9 @@ Steps (0) · 2 proposed · polars
    ⏎ preview · r reject · a after 1
 ```
 
+![The steps panel beside the fares: Steps (0), 2 proposed, then the source, and the two proposals, each marked with a half circle and agent:claude, the first with the keys preview, a accept, and r reject, and the second with a after 1](../assets/stills/agents-proposals-panel.svg){.lightbox
+  caption="t opens the steps panel on the first proposal: the second can be accepted only after it"}
+
 `Enter`{.key} previews the proposal under the cursor, as a diff, just as a change of your own is
 previewed (see [Editing in steps](20-editing-in-steps.qmd)): the cells it changes are
 highlighted, the rows it adds are green, and the ones it removes are struck through, in red. `N`{.key}
@@ -64,12 +70,20 @@ changes, in all:
  PREVIEW  a accept · r reject   1 of 2: cast fare: Float64 numbers in text (agent:claude)  1 type change · 1 col changed (8 cells)
 ```
 
-Below the grid, the caption says what the step does, and, in italics, the agent's note on why:
+Under the header, the caption says what the step does, and, in italics, the agent's note on why:
 
 ```text
 cast fare: Float64 numbers in text: makes fare Float64
 The fares came in as text.
 ```
+
+![The preview of the cast: the PREVIEW header says 1 of 2, cast fare: Float64 numbers in text (agent:claude); under it, the caption and the note, The fares came in as text; and the fare column, now numbers, highlighted](../assets/stills/agents-proposals-preview.svg){.lightbox
+  caption="Enter previews the first proposal: every fare changes, from text to a number"
+  annotations='[
+    {"x": 81.0, "y": 8.2, "label": "1", "text": "The header: which proposal, whose, and what it changes, with the keys to decide it"},
+    {"x": 61.3, "y": 8.2, "label": "2", "text": "The caption: what the step does, and the note of the agent on why"},
+    {"x": 86.8, "y": 50.9, "label": "3", "text": "The cells it changes, highlighted: each fare, as a number"}
+  ]'}
 
 `a`{.key} accepts it, and the next proposal's preview comes up, so you can go through them all with
 `a`{.key}. `r`{.key} rejects it, and `Esc`{.key} goes back to the data, leaving it to wait. In the steps panel, `a`{.key}
@@ -142,6 +156,11 @@ a accept · r reject · t review
 and so does its line in the steps panel. Its preview says so in the top bar, and the rules panel
 (`V`{.key}) lists each rule it changes. Accepting one that breaks an error rule asks first, previewed
 or not, listing what it breaks; `Esc`{.key} leaves it waiting.
+
+::: {.lightbox-gallery}
+![The sign-ups beside the rules panel, with a toast that says agent:claude proposes mutate seats = NULLIF(seats, 'n/a'), then, in red, breaks every sign-up has seats, and the keys](../assets/stills/agents-rules-toast.svg){caption="The proposal says, in red, which error rule it breaks"}
+![A dialog over the sign-ups: mutate seats = NULLIF(seats, 'n/a') (agent:claude) breaks rules the data is checked against, breaks every sign-up has seats (error): 1 row fails, Accept it anyway?, with Cancel and Accept](../assets/stills/agents-rules-ask.svg){caption="a asks first, listing what it breaks"}
+:::
 
 In auto mode, an agent's step that breaks an error rule doesn't apply: it waits for you, as a
 proposal, as if the agent were in propose mode. Its other steps apply as they come, warning

@@ -13,7 +13,7 @@ steps:
   - wait_for: "10,000,000 rows"
     screen: true
   - sleep: 3
-  - marker: "S sorts by fare, largest first, over all ten million"
+  - marker: "`S`{.key} sorts by fare, largest first, over all ten million"
   - key: right
     count: 5
     delay: 0.3
@@ -22,7 +22,7 @@ steps:
   - wait_for: "fare f64 = 177.8"
     screen: true
   - sleep: 3
-  - marker: "# counts the boroughs, and f on one filters the trips to it"
+  - marker: "`#`{.key} counts the boroughs, and `f`{.key} on one filters the trips to it"
   - key: left
     count: 3
     delay: 0.3
@@ -37,7 +37,7 @@ steps:
   - wait_for: "1,800,536 rows"
     screen: true
   - sleep: 2.6
-  - marker: "i: the inspector, on fare, over the 1.8 million trips that are left"
+  - marker: "`i`{.key} · the inspector, on fare, over the 1.8 million trips that are left"
   - key: end
   - sleep: 0.3
   - key: left
@@ -48,7 +48,7 @@ steps:
   - sleep: 4.4
   - type: i
   - sleep: 0.8
-  - marker: "G goes to the last row, and Ctrl+G to any row"
+  - marker: "`G`{.key} goes to the last row, and `Ctrl+G`{.key} to any row"
   - type: G
   - sleep: 2.4
   - key: ctrl+g

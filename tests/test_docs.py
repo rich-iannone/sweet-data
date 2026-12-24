@@ -4,6 +4,7 @@ cover every command, tool, key, and step."""
 import inspect
 import json
 import re
+import unicodedata
 from pathlib import Path
 
 import pytest
@@ -221,6 +222,41 @@ def test_links_go_to_pages(page):
     assert broken == []
 
 
+def _slug(label: str) -> str:
+    """A chapter's label as a link names it, as Great Docs' player reads it: its text, without
+    the marks of its keys and code, lowercase, with a `-` between words."""
+    text = unicodedata.normalize("NFKD", CODE.sub(r"\1", label))
+    text = "".join(c for c in text if not unicodedata.combining(c)).lower()
+    return re.sub(r"[\W_]+", "-", text).strip("-")
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
+def test_chapter_links_go_to_chapters(page):
+    """A link to a moment of a recording (`02-big-data.qmd#chapter=...`) names a chapter of the
+    page's first recording (or of the one in the element with the link's `player=` id), by its
+    label or its number."""
+    broken = []
+    for m in LINK.finditer(page.read_text()):
+        params = dict(
+            part.split("=", 1) for part in (m.group(2) or "#").lstrip("#").split("&") if "=" in part
+        )
+        if "chapter" not in params:
+            continue
+        text = (page.parent / m.group(1)).read_text()
+        if "player" in params:
+            text = text[text.index(f'id="{params["player"]}"') :]
+        found = BUNDLE.search(text)
+        chapters = json.loads((DOCS / found.group(1)).read_text())["chapters"] if found else []
+        chapter = params["chapter"]
+        if chapter.isdigit():
+            ok = 1 <= int(chapter) <= len(chapters)
+        else:
+            ok = any(_slug(c["label"]) == _slug(chapter) for c in chapters)
+        if not ok:
+            broken.append(f"{m.group(1)}#chapter={chapter}")
+    assert broken == []
+
+
 SPLIT_LINK = re.compile(r"\[[^\]\[\n]*\n[^\]\[\n]*\]\(")
 
 
@@ -240,42 +276,121 @@ def test_recordings_exist_and_are_used():
     assert bundles - used == set(), "A recording no page plays"
 
 
+#: The recordings' scripts, and the scenes (`demos/docs-*.yml`) with the prefix of their names
+SCRIPTS = sorted((ROOT / "tools/docs/recordings").glob("*.termshow.yml"))
+SCENES = [
+    (script.get("prefix", ""), scene)
+    for path in sorted((ROOT / "demos").glob("docs-*.yml"))
+    for script in [yaml.safe_load(path.read_text())]
+    for scene in script["scenes"]
+]
+
+
 def test_recordings_have_sources():
-    """Each recording is made by `python -m tools.docs`: from a script, or an agent scene."""
-    scenes = yaml.safe_load((ROOT / "demos/docs-agents.yml").read_text())["scenes"]
-    agents = {f"agent-{scene['id']}" for scene in scenes}
+    """Each recording is made by `python -m tools.docs`: from a script, or a scene (which
+    `tools.demo` records, like the agent scenes)."""
+    scenes = {prefix + scene["id"] for prefix, scene in SCENES if scene.get("player", True)}
     scripts = {
-        p.name.removesuffix(".termshow.yml") for p in (ROOT / "tools/docs/recordings").glob("*.yml")
+        p.name.removesuffix(".termshow.yml")
+        for p in SCRIPTS
+        if yaml.safe_load(p.read_text()).get("player", True)
     }
-    for bundle in (DOCS / "assets/termshow").glob("*.json"):
-        assert bundle.name.removesuffix(".termshow.json") in agents | scripts, bundle.name
+    made = {
+        bundle.name.removesuffix(".termshow.json")
+        for bundle in (DOCS / "assets/termshow").glob("*.json")
+    }
+    assert made - (scenes | scripts) == set(), "A recording no script or scene makes"
+    assert (scenes | scripts) - made == set(), "A script or scene not recorded"
 
 
 #: An image on a page: its alt text, its path from `docs/`, and its `{.lightbox`
 IMAGE = re.compile(r"!\[([^\]\n]*)\]\((?:\.\./)*([^)\s]+)\)(\{\.lightbox\b)?")
 
 
+OUTPUTS = yaml.safe_load((ROOT / "tools/docs/outputs.yml").read_text())["outputs"]
+
+
 def test_stills_exist_and_are_used():
-    """A still is a picture of a recording, made with it (named in its script's `stills:`),
-    and each one made is in `assets/stills/` and on a page."""
-    made = {
-        f"assets/stills/{script.name.removesuffix('.termshow.yml')}-{still['name']}.svg"
-        for script in (ROOT / "tools/docs/recordings").glob("*.termshow.yml")
-        for still in yaml.safe_load(script.read_text()).get("stills", [])
-    }
+    """A still is a picture of a recording, made with it (named in its script's `stills:`), or
+    of a scene's step (with a `still:` name: an SVG, or a PNG of the HTML view's page), and an
+    output is a file Sweet writes (`tools/docs/outputs.yml`): each one made is in
+    `assets/stills/` or `assets/outputs/`, and on a page."""
+    made = (
+        {
+            f"assets/stills/{script.name.removesuffix('.termshow.yml')}-{still['name']}.svg"
+            for script in SCRIPTS
+            for still in yaml.safe_load(script.read_text()).get("stills", [])
+        }
+        | {
+            f"assets/stills/{prefix}{scene['id']}-{step['still']}."
+            + ("png" if step.get("browser") else "svg")
+            for prefix, scene in SCENES
+            for step in scene.get("steps", [])
+            if isinstance(step.get("still"), str)
+        }
+        | {f"assets/outputs/{output['name']}" for output in OUTPUTS}
+    )
     shown = {m.group(2) for page in PAGES for m in IMAGE.finditer(page.read_text())}
-    files = {f"assets/stills/{p.name}" for p in (DOCS / "assets/stills").glob("*")}
-    assert shown - files == set(), "A page shows an image that isn't a still"
-    assert files - made == set(), "A still no recording makes"
-    assert made - shown == set(), "A still no page shows"
+    files = {
+        f"assets/{folder}/{p.name}"
+        for folder in ("stills", "outputs")
+        for p in (DOCS / "assets" / folder).glob("*")
+    }
+    assert shown - files == set(), "A page shows an image that isn't a still or an output"
+    assert files - made == set(), "A still or output nothing makes"
+    assert made - shown == set(), "A still or output no page shows"
+
+
+#: Most a still or an output can weigh, and a page's stills, outputs, and recordings together
+STILL_MOST, PAGE_MOST = 400_000, 4_000_000
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
+def test_pages_are_light_enough(page):
+    """A page loads its pictures and recordings, so each is kept small, and so are they all."""
+    text = page.read_text()
+    images = {m.group(2) for m in IMAGE.finditer(text)}
+    heavy = [name for name in images if (DOCS / name).stat().st_size > STILL_MOST]
+    assert heavy == []
+    # (The demos page's cards aren't counted: each is fetched as the one before it plays)
+    used = images | {m.group(1) for m in BUNDLE.finditer(CARD.sub("", text))}
+    assert sum((DOCS / name).stat().st_size for name in used) <= PAGE_MOST
+
+
+#: A set of pictures Great Docs' lightbox shows as one: a gallery, or a before and after
+SET = re.compile(r"^::: \{\.lightbox-(?:gallery|compare)\b.*?^:::$", re.MULTILINE | re.DOTALL)
 
 
 @pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
 def test_stills_are_described_and_enlarge(page):
     """A still's alt text says what's on screen, and it opens in the lightbox, where it's big
-    enough to read (and its caption says what to notice)."""
-    images = IMAGE.finditer(page.read_text())
-    assert [m.group(0) for m in images if not m.group(1).strip() or not m.group(3)] == []
+    enough to read (and its caption says what to notice): with `{.lightbox}`, or in a gallery
+    or a before and after, which are."""
+    text = page.read_text()
+    sets = [m.span() for m in SET.finditer(text)]
+    undescribed = [m.group(0) for m in IMAGE.finditer(text) if not m.group(1).strip()]
+    alone = [
+        m.group(0)
+        for m in IMAGE.finditer(text)
+        if not m.group(3) and not any(start < m.start() < end for start, end in sets)
+    ]
+    assert undescribed == [] and alone == []
+
+
+#: A still's numbered markers, as JSON between single quotes
+MARKERS = re.compile(r"annotations='([^']*)'")
+
+
+@pytest.mark.parametrize("page", PAGES, ids=lambda p: str(p.relative_to(DOCS)))
+def test_markers_are_on_their_stills(page):
+    """A still's markers are JSON the lightbox reads (between single quotes, so their text
+    has no apostrophe), numbered from 1, each at a place on the still (in percent)."""
+    for m in MARKERS.finditer(page.read_text()):
+        markers = json.loads(m.group(1))
+        assert [marker["label"] for marker in markers] == [
+            str(n) for n in range(1, len(markers) + 1)
+        ]
+        assert all(0 <= marker["x"] <= 100 and 0 <= marker["y"] <= 100 for marker in markers)
 
 
 def test_keys_page_has_every_key():
@@ -297,6 +412,7 @@ NAMED_KEY = re.compile(
 )
 CODE = re.compile(r"(?<![`\\])`([^`\n]+)`(?!`)(\{[^}\n]*\})?")
 FENCE = re.compile(r"\s*(`{3,}|~{3,})")
+HTML_CODE = re.compile(r"<code>([^<\n]+)</code>")
 
 
 def _prose(page: Path):
@@ -330,7 +446,40 @@ def test_keys_are_written_as_keys(page):
             in_column = cells is not None and line[: m.start()].count("|") in columns
             if (NAMED_KEY.fullmatch(m.group(1)) or in_column) and m.group(2) != "{.key}":
                 unmarked.append(f"{n}: {m.group(0)}")
+        # (In raw HTML, as the homepage's cards are, a key is drawn as the `{.key}` would be)
+        unmarked += [
+            f"{n}: {m.group(0)}"
+            for m in HTML_CODE.finditer(line)
+            if NAMED_KEY.fullmatch(m.group(1))
+        ]
     assert unmarked == []
+
+
+def test_recordings_press_keys_by_name():
+    """A recording presses a key by its name (`key: shift+right`), not as the characters it
+    sends, which the keycast below the screen doesn't show (and can't name)."""
+    typed = [
+        f"{script.name}: {step['type']!r}"
+        for script in SCRIPTS
+        for step in yaml.safe_load(script.read_text())["steps"]
+        if isinstance(step, dict) and "\x1b" in str(step.get("type", ""))
+    ]
+    assert typed == []
+
+
+#: A named key or a combination, as a word of a chapter's label
+LABEL_KEY = re.compile(rf"(?<![\w+])(?:{NAMED_KEY.pattern})(?![\w+])")
+
+
+def test_chapters_write_keys_as_keys():
+    """A chapter's label marks its keys as `Ctrl+P`{.key}, which the player draws as keys."""
+    bare = [
+        f"{bundle.name}: {chapter['label']}"
+        for bundle in sorted((DOCS / "assets/termshow").glob("*.json"))
+        for chapter in json.loads(bundle.read_text()).get("chapters", [])
+        if LABEL_KEY.search(CODE.sub("", chapter["label"]))
+    ]
+    assert bare == []
 
 
 def test_steps_as_lines_has_every_verb():

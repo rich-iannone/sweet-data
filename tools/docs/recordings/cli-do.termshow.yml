@@ -2,7 +2,7 @@
 title: "sweet do runs steps written as lines on a file, and saves them as a pipeline"
 files: [sales.csv]
 steps:
-  - marker: "sweet do: steps written as the : line writes them"
+  - marker: "sweet do: steps written as the `:`{.key} line writes them"
   - sleep: 0.4
   - run: "sweet do sales.csv \"filter region = 'West'\" \"aggregate by month: revenue = sum(revenue)\""
   - sleep: 3.4

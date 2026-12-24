@@ -13,7 +13,7 @@ steps:
   - wait_for: "32 rows"
     screen: true
   - sleep: 3
-  - marker: "F fills each team down into the empty cells, as a preview: a accepts it"
+  - marker: "`F`{.key} fills each team down into the empty cells, as a preview: `a`{.key} accepts it"
   - key: right
   - sleep: 0.5
   - type: F
@@ -24,14 +24,14 @@ steps:
   - sleep: 2.8
   - type: a
   - sleep: 1.4
-  - marker: "D drops the rows pasted twice"
+  - marker: "`D`{.key} drops the rows pasted twice"
   - type: D
   - sleep: 1.6
   - enter
   - sleep: 2.8
   - type: a
   - sleep: 1.4
-  - marker: "C makes the dates stored as text dates"
+  - marker: "`C`{.key} makes the dates stored as text dates"
   - key: right
     count: 2
     delay: 0.3
@@ -42,7 +42,7 @@ steps:
   - sleep: 2.6
   - type: a
   - sleep: 1.4
-  - marker: "C on seats: one says n/a, so it can't be strict, and n/a is left empty"
+  - marker: "`C`{.key} on seats: one says n/a, so it can't be strict, and n/a is left empty"
   - key: right
   - sleep: 0.4
   - type: C
@@ -61,7 +61,7 @@ steps:
   - sleep: 2.8
   - type: a
   - sleep: 1.4
-  - marker: "t: the steps, each with its code; u undoes one, and U does it again"
+  - marker: "`t`{.key} · the steps, each with its code; `u`{.key} undoes one, and `U`{.key} does it again"
   - type: t
   - sleep: 3
   - type: u
@@ -70,7 +70,7 @@ steps:
   - sleep: 2
   - type: t
   - sleep: 0.4
-  - marker: "p saves the steps as a pipeline"
+  - marker: "`p`{.key} saves the steps as a pipeline"
   - type: p
   - sleep: 1.6
   - enter

@@ -35,6 +35,8 @@ sweet plugins list
       sources: kaggle
 ```
 
+{{< termshow file="assets/termshow/plugins.termshow.json" autoplay="false" loop="true" poster="13.2" >}}
+
 `sweet plugins list` shows each installed plugin, with its package and version, and what it
 adds, and then the plugins that come with Sweet. Its steps are then lines like any other:
 
@@ -183,6 +185,9 @@ See [Pipelines](30-pipelines.qmd) and [Pipelines as code](31-pipelines-as-code.q
 A plugin's panel shows something of the data where the cursor is, beside the grid. Press `I`{.key} to
 show it, and `I`{.key} again to hide it. With more than one panel, `I`{.key} lists them, by number, and the
 one shown is marked; **Plugin panel:** in the command palette (`Ctrl+P`{.key}) shows each too.
+
+![The taxi fares, with the panel Spread beside the grid, from the plugin geo: the cursor is on fare, and the panel lists its min, quartiles, and max, with a box of them under the numbers, on white](../assets/stills/plugin-spread-fare.svg){.lightbox
+  caption="sweet-geo's panel, Spread, on fare: its quartiles, and a box of them, in a terminal that shows images"}
 
 A panel follows the sheet, the cursor's column, or the cursor's cell, as it says it does, and is
 drawn again when that changes: move to another column, and a panel of the column shows that

@@ -182,16 +182,18 @@
 
   const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
-  // A chapter's label, with the key it starts with (an agent scene's "a  ·  ...") as a key,
-  // and said once when the caption starts with it too ("a  ·  a accepts it"). (The key has a
-  // class, so Great Docs' look for a bare <kbd> in a page isn't put over this list's own)
-  const label = (text) => {
-    const [key, rest] = text.split("  ·  ");
-    if (rest === undefined) return escape(text);
-    const said = rest.toLowerCase().startsWith(key.toLowerCase() + " ");
-    const caption = escape(said ? rest.slice(key.length + 1) : rest);
-    return `<kbd class="sw-ch-key">${escape(key)}</kbd> ${caption}`;
-  };
+  // A chapter's label, with its keys (`a`{.key}) as keys and its code (`sweet run`) as code,
+  // as the player draws them. (A key has a class, so Great Docs' look for a bare <kbd> in a
+  // page isn't put over this list's own)
+  const label = (text) =>
+    text
+      .split(/(`[^`]+`(?:\{\.key\})?)/)
+      .map((part) => {
+        const m = part.match(/^`([^`]+)`(\{\.key\})?$/);
+        if (!m) return escape(part);
+        return m[2] ? `<kbd class="sw-ch-key">${escape(m[1])}</kbd>` : `<code>${escape(m[1])}</code>`;
+      })
+      .join("");
 
   function screen(box) {
     let player = null;

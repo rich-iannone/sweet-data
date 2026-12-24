@@ -11,7 +11,7 @@ a session of its own, with no screen: it opens the data, makes its steps, and sa
 while you do something else. Here it's asked to tidy a table of sign-ups that came out of a
 spreadsheet, and to save the cleanup for next month's file.
 
-{{< termshow file="assets/termshow/agent-headless.termshow.json" autoplay="false" loop="true" poster="12.6" >}}
+{{< termshow file="assets/termshow/agent-headless.termshow.json" autoplay="false" loop="true" poster="12.5" >}}
 
 ## What happens
 

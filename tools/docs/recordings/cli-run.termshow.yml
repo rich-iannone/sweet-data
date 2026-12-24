@@ -1,0 +1,42 @@
+# A still for pipelines: sweet run on a year whose columns have drifted (a new column, and the
+# IDs as decimals), and on one without a column a step needs
+player: false
+files: [sales.csv]
+record:
+  rows: 20
+write:
+  sales.sweet.yaml: |
+    version: 2
+    name: sales
+    source:
+      path: sales.csv
+      format: csv
+    schema:
+      sale_id: Int64
+      region: String
+      month: String
+      rep: String
+      revenue: Int64
+    steps:
+      - do: sort -revenue
+      - do: mutate bonus = revenue / 10
+      - do: select sale_id, region, revenue, bonus
+  sales_2027.csv: |
+    sale_id,region,month,rep,revenue,note
+    1.0,North,2027-01,rep 1,410,
+    2.0,West,2027-01,rep 2,955,returned
+    3.0,East,2027-01,rep 3,620,
+    4.0,South,2027-01,rep 4,388,
+  sales_2028.csv: |
+    sale_id,month,rep,revenue
+    1,2028-01,rep 1,512
+    2,2028-01,rep 2,733
+stills:
+  - name: drift
+    at: "sweet run on new data says how it differs"
+steps:
+  - marker: "sweet run on new data says how it differs"
+  - run: sweet run sales.sweet.yaml -i sales_2027.csv --show 3
+  - sleep: 0.5
+  - run: sweet run sales.sweet.yaml -i sales_2028.csv
+  - sleep: 1

@@ -12,7 +12,7 @@ steps:
   - wait_for: "an empty sheet to type into"
     screen: true
   - sleep: 3.4
-  - marker: "Ctrl+O browses for a file: the arrows to it, then Enter"
+  - marker: "`Ctrl+O`{.key} browses for a file: the arrows to it, then `Enter`{.key}"
   - key: ctrl+o
   - wait_for: "Open a file"
     screen: true
@@ -27,7 +27,7 @@ steps:
   - wait_for: "400 rows"
     screen: true
   - sleep: 3
-  - marker: "Open another, and it's a second sheet: ] and [ go between them"
+  - marker: "Open another, and it's a second sheet: `]`{.key} and `[`{.key} go between them"
   - key: ctrl+o
   - wait_for: "Open a file"
     screen: true
@@ -46,7 +46,7 @@ steps:
   - sleep: 2
   - type: "]"
   - sleep: 2
-  - marker: "Ctrl+N starts an empty sheet, to type into"
+  - marker: "`Ctrl+N`{.key} starts an empty sheet, to type into"
   - key: ctrl+n
   - sleep: 1.6
   - enter

@@ -11,7 +11,7 @@ the file in to show it: it scans it lazily, reading the rows a chunk at a time a
 them, and a sort, a count, or a filter is a query that runs over all of them. So the keys are
 the same as for 400 rows, and each answer comes back in a second or two.
 
-{{< termshow file="assets/termshow/demo-big-data.termshow.json" autoplay="false" loop="true" poster="24" >}}
+{{< termshow file="assets/termshow/demo-big-data.termshow.json" autoplay="false" loop="true" poster="22" >}}
 
 ## What happens
 

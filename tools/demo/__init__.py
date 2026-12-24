@@ -44,7 +44,8 @@ Script keys:
         wait: seconds       real time to wait before the capture (background work)
         browser: true       a still of the HTML view's page (B opens it) beside the terminal's,
                             from headless Chrome; or {click: selector, size: [w, h], scheme,
-                            delay}, to click on the page first (the terminal is shot after)
+                            delay, window: true}, to click on the page first (the terminal is
+                            shot after), or to shoot only the window, not the whole page
         timed: true         time each key until the grid has moved (or re-sorted) and its
                             rows on screen are loaded; the still is labeled with the total
         caption: text       the chapter label and the still's caption
@@ -52,7 +53,8 @@ Script keys:
         hold: seconds       how long the step shows (default 2.5 with a caption, else 1)
         keep_toasts: true   the toasts on screen stay (each step clears them first): one the
                             viewer showed as it opened, say
-        still: false        no still for this step
+        still: false        no still for this step (or a name: the docs publish the stills
+                            that have one, as `docs/assets/stills/<scene>-<name>.svg`)
         compare: false      this step's still shows only "after" (once the base has diverged)
 
 Run: `uv run python -m tools.demo demos/r1-look.yml [--png] [--open]`.

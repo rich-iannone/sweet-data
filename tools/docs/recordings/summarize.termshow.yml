@@ -1,0 +1,44 @@
+# Bin, aggregate, and join: the revenue put into ranges, a row for each region, and a file of
+# targets joined to it
+title: Sweet Data puts revenue into ranges, makes a row for each region, and joins a file of targets to it
+files: [sales.csv]
+write:
+  targets.csv: |
+    region,target
+    North,32000
+    West,33000
+    East,34000
+    South,34000
+steps:
+  - hide
+  - type: sweet sales.csv
+  - enter
+  - wait_for: "240 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "`bin` puts numbers into ranges"
+  - sleep: 1
+  - type: ":"
+  - sleep: 0.5
+  - type: "bin revenue at 250, 750 labels 'low', 'mid', 'high' into band"
+    delay: 0.05
+  - sleep: 0.8
+  - enter
+  - sleep: 2.4
+  - marker: "`aggregate` makes a row for each group"
+  - type: ":"
+  - sleep: 0.5
+  - type: "aggregate by region: total = sum(revenue), deals = count(), best = max(revenue)"
+    delay: 0.05
+  - sleep: 0.8
+  - enter
+  - sleep: 2.6
+  - marker: "`join` adds another file's columns, matched on region"
+  - type: ":"
+  - sleep: 0.5
+  - type: "join targets.csv on region | mutate gap = total - target"
+    delay: 0.05
+  - sleep: 0.8
+  - enter
+  - sleep: 3.4

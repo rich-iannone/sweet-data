@@ -21,6 +21,14 @@ distribution: a histogram for numbers and dates, and the counts of the most comm
 everything else. A column whose statistics are still being worked out shows `…` until they're
 ready.
 
+![5,000 taxi fares: each column header has its name, its type, and a sparkline, and borough, a text column, says str · 4% null; its null cells show as the null sign](../assets/stills/inspector-headers.svg){.lightbox
+  caption="The headers of 5,000 taxi fares"
+  annotations='[
+    {"x": 35.0, "y": 16.6, "label": "1", "text": "borough is text, and 4% of it is null; its sparkline counts its most common values"},
+    {"x": 60.8, "y": 16.6, "label": "2", "text": "fare is numbers, so its sparkline is a histogram of them"},
+    {"x": 28.7, "y": 51.4, "label": "3", "text": "A null, in the grid"}
+  ]'}
+
 ## The inspector
 
 `i`{.key} opens the inspector beside the grid, on the column under the cursor, and it follows the
@@ -39,9 +47,19 @@ cursor from column to column. For each column it shows:
 Pick a value in **Top values** (click it, or move to the list and press `Enter`{.key}) and the sheet
 is filtered to the rows with that value, as `f`{.key} would. `i`{.key} again closes the inspector.
 
+![The inspector beside the grid, on borough: 5,000 rows, 218 nulls (4.4%), 6 distinct, and its top values, Manhattan with 2,708 highlighted, then Brooklyn, Queens, Bronx, null, and Staten Island, each with a bar](../assets/stills/inspector-pick.svg){.lightbox
+  caption="The inspector on borough, with its top values, and Manhattan picked"
+  annotations='[
+    {"x": 75.0, "y": 22.8, "label": "1", "text": "The statistics, of every row: for text, its rows, nulls, and distinct values"},
+    {"x": 94.5, "y": 41.9, "label": "2", "text": "Enter on a top value filters the sheet to its rows, as f would"}
+  ]'}
+
 In a narrow window, the inspector covers the grid as a drawer rather than squeezing it. With the
 steps panel open too, the two share the room beside the grid, and if there isn't room for both,
 the one you opened last stays.
+
+![In a window 64 columns wide, the inspector on borough covers the grid, all but its header and the line under it](../assets/stills/narrow-inspector.svg){.lightbox
+  caption="In a window 64 columns wide, the inspector is a drawer over the grid"}
 
 ## The overview
 

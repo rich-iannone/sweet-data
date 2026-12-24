@@ -12,7 +12,7 @@ have open. It reads the sheets you're looking at, points at rows and columns in 
 its changes come to you as proposals: nothing changes until you accept one. You see its work as
 it happens, and you can stop it with a key.
 
-{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="15.4" >}}
+{{< termshow file="assets/termshow/agent-review.termshow.json" autoplay="false" loop="true" poster="15.2" >}}
 
 ## Setting up
 
@@ -78,6 +78,16 @@ Once an agent is attached, a strip at the foot of the viewer names it and its mo
 ● agent:claude (propose)  ·  ctrl+x stop agents · M mode
 ```
 
+![5,000 taxi fares with an agent attached: the strip at the foot says agent:claude (propose) and, in italics, Looking for fares below zero; a refund of -8.67 in the fare column is highlighted, with the cursor on it, and the line under the grid has the agent's note, A refund, recorded as a fare](../assets/stills/agents-view-strip.svg){.lightbox
+  caption="An agent attached to the viewer: it says what it is doing, and points at a refund"
+  annotations='[
+    {"x": 12.2, "y": 79.5, "label": "1", "text": "The strip: the agent attached, and its mode"},
+    {"x": 42.2, "y": 79.5, "label": "2", "text": "What the agent says it is doing, in italics"},
+    {"x": 90.3, "y": 79.5, "label": "3", "text": "Ctrl+X stops every agent, and M changes their mode"},
+    {"x": 69.4, "y": 24.3, "label": "4", "text": "A cell the agent points at, in red: the cursor goes to it"},
+    {"x": 48.6, "y": 95.6, "label": "5", "text": "Its note, in the line under the grid, while the cursor is there"}
+  ]'}
+
 - **What it points at.** An agent highlights a row, a column, or a cell to show you something,
   often with a note. The cursor goes to it (unless the sheet is sorted), and the note shows in
   the status line while the cursor is there. `H`{.key} clears the highlights.
@@ -106,6 +116,12 @@ What an agent may do depends on its mode, which you set. `M`{.key} cycles throug
 | read-only | Look at the data, open more, point at it, and make new sheets, but change nothing |
 | propose | Propose steps, each of which you accept or reject (the viewer's mode, to begin with) |
 | auto | Make steps itself, and undo, redo, and change them, as you would |
+
+::: {.lightbox-gallery}
+![The fares with a toast that says agent:claude proposes filter fare >= 0, with the keys a accept, r reject, and t review, and the strip saying propose](../assets/stills/agents-view-propose.svg){caption="propose: the agent's step waits for you, in a toast"}
+![The fares with the steps panel open: step 1, filter fare >= 0, has agent:claude beside it, the sheet has 4,994 rows, the strip says auto, and a toast says Agent mode: auto](../assets/stills/agents-view-auto.svg){caption="auto, after M: the same step applies as it comes, with the agent's name beside it"}
+![The fares with the tip column highlighted in yellow, the strip saying read-only and Looking at the tips, and the agent's note under the grid, Only the trips paid by card are tipped](../assets/stills/agents-view-read-only.svg){caption="read-only, after M again: the agent can look and point, and change nothing"}
+:::
 
 In auto mode, each of the agent's steps still shows in the steps panel, with the agent's name
 beside it, and `u`{.key} undoes it. A step that would break one of the sheet's data quality rules (an

@@ -410,7 +410,8 @@ PAGE_CLICKED = """(() => {
 def browser_shot(url: str, spec: dict[str, Any]) -> bytes:
     """The HTML view's page at `url`, in headless Chrome (nokap), as a PNG at twice its size.
     `spec` may have `click` (a CSS selector on the page, clicked once it has its parts),
-    `size` ([width, height]), `scheme` ("light" or "dark"), and `delay` (seconds)."""
+    `size` ([width, height]), `scheme` ("light" or "dark"), `delay` (seconds), and `window`
+    (true: only what's in the window, not the whole page, which is longer)."""
     import nokap
 
     width, height = spec.get("size", BROWSER_SIZE)
@@ -426,6 +427,7 @@ def browser_shot(url: str, spec: dict[str, Any]) -> bytes:
             wait_js=PAGE_CLICKED % json.dumps(click) if click else PAGE_READY,
             delay=spec.get("delay", 0.8 if click else 0.3),
             color_scheme=spec.get("scheme", "light"),
+            cliprect=(0, 0, width, height) if spec.get("window") else None,
         )
         return file.read_bytes()
 

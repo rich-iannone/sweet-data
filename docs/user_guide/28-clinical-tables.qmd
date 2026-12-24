@@ -108,8 +108,15 @@ Safety population
 …
 ```
 
-The table panel shows it beside the grid, and [the HTML view](15-html-view.qmd) (`B`{.key}) shows it
-as Great Tables makes it, with the grid, and the cursor where the viewer's is.
+The table panel shows it beside the grid:
+
+{{< termshow file="assets/termshow/trialforge.termshow.json" autoplay="false" loop="true" poster="27.0" >}}
+
+[The HTML view](15-html-view.qmd) (`B`{.key}) shows it as Great Tables makes it, with the grid, and the
+cursor where the viewer's is:
+
+![The HTML view's page for the study's ADSL sheet: the grid of the statistics, with the cursor on Placebo's count of women, the steps and the table steps, and Table 14.1.1 as Great Tables makes it](../assets/stills/view-trialforge-html.png){.lightbox
+  caption="The grid, with the cursor on Placebo's count of women, and the table as it's published"}
 
 ## Saving it
 
@@ -121,6 +128,9 @@ as Great Tables makes it, with the grid, and the cursor where the viewer's is.
 sweet run demographics.sweet.yaml -o t14-1-1.docx
 sweet run demographics.sweet.yaml -o t14-1-1.rtf
 ```
+
+![Table 14.1.1 Demographics, Safety population, as a page of a Word document: a column for each arm and the total, the statistics under Age, Sex, Race, Ethnicity, Height, and Weight, and Mock data from trialforge (seed 1) under them](../assets/outputs/t14-1-1.png){.lightbox
+  caption="t14-1-1.docx, as a word processor draws it (here, LibreOffice)"}
 
 ## As code
 

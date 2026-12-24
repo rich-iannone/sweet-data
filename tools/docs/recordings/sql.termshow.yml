@@ -1,0 +1,47 @@
+# SQL over the sheets: `Q` opens the editor, `Tab` completes, the line under the query says what
+# running it makes, `Ctrl+S` runs it as a new sheet, and a query that fails says why
+title: "Sweet Data's SQL editor joins 400 support tickets to their teams, completing as it's typed, and makes a new sheet of the late tickets"
+files: [tickets.csv, teams.csv]
+record:
+  rows: 30
+stills:
+  - name: error
+    at: "Ctrl+S · a query that fails says why"
+steps:
+  - hide
+  - type: sweet tickets.csv teams.csv
+  - enter
+  - wait_for: "400 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "`Q`{.key} · the SQL editor, over all the open sheets"
+  - sleep: 1
+  - type: Q
+  - sleep: 4
+  - marker: "`Tab`{.key} · completes the sheets, their columns, and SQL's words"
+  - key: ctrl+u
+  - sleep: 0.6
+  - type: "select team, lead, count(*) as tickets, count(*) filter (where hours > target_hours) as late from tickets join te"
+    delay: 0.03
+  - sleep: 1.6
+  - key: tab
+  - sleep: 1.2
+  - type: " using (team) group by all order by late desc"
+    delay: 0.04
+  - sleep: 2.4
+  - marker: "`Ctrl+S`{.key} · runs it: it reads two sheets, so it makes a new one"
+  - key: ctrl+s
+  - wait_for: "SQL on tickets, teams"
+    screen: true
+  - sleep: 3.6
+  - marker: "`Ctrl+S`{.key} · a query that fails says why"
+  - type: Q
+  - sleep: 1
+  - key: ctrl+u
+  - sleep: 0.4
+  - type: "select * from ticket"
+    delay: 0.05
+  - sleep: 0.8
+  - key: ctrl+s
+  - sleep: 3

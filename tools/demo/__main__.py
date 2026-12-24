@@ -3,8 +3,10 @@
     uv run python -m tools.demo demos/r1-look.yml [--base main] [--png] [--open]
 
 Writes `demos/out/<script name>/index.html`, one `<scene>.termshow.json` bundle per scene,
-and with --png, `stills/<scene>-<n>.png` for each still. Scenes with `compare: true` are
-also recorded from the base ref (in a temporary git worktree) and shown before and after.
+and with --png, `stills/<scene>-<n>.png` for each still (with --captures, each scene's capture
+too, `<scene>.capture.json`, from which `python -m tools.docs scenes` draws the docs' stills).
+Scenes with `compare: true` are also recorded from the base ref (in a temporary git worktree)
+and shown before and after.
 """
 
 from __future__ import annotations
@@ -144,6 +146,10 @@ def build(args: argparse.Namespace) -> Path:
     for n, scene in enumerate(script["scenes"], 1):
         data = termshow.manifest(after[scene["id"]], scene["title"])
         (out / f"{scene['id']}.termshow.json").write_text(json.dumps(data, separators=(",", ":")))
+        if args.captures:
+            # (With each shot's frame in the bundle, which `manifest` adds)
+            kept = json.dumps(after[scene["id"]], separators=(",", ":"))
+            (out / f"{scene['id']}.capture.json").write_text(kept)
         then = None
         if scene["id"] in before:
             then = (termshow.manifest(before[scene["id"]], scene["title"]), before[scene["id"]])
@@ -199,6 +205,7 @@ def main() -> None:
     parser.add_argument("--base", help="git ref for the “before” captures (default: the script's)")
     parser.add_argument("--png", action="store_true", help="also write each still as a PNG")
     parser.add_argument("--open", action="store_true", help="open the page in a browser")
+    parser.add_argument("--captures", action="store_true", help="also write each scene's capture")
     # For the "before" captures, run in a subprocess on another checkout's `sweet`
     parser.add_argument("--capture-to", type=Path, help=argparse.SUPPRESS)
     parser.add_argument("--source", help=argparse.SUPPRESS)

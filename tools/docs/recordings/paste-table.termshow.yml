@@ -1,0 +1,29 @@
+# Stills for pasting a table: five cities, a web page's table of two more pasted after the last
+# row (its footnote markers and thousands separators gone), and Paste a table, between them.
+# The first and the last are a before and after, so neither has the keycast
+player: false
+files: [cities.parquet]
+clipboard: "City\tCountry\tPopulation[a]\nMendoza\tArgentina\t1,115,041\nConcepción[b]\tChile\t223,574\n"
+stills:
+  - name: before
+    at: cities
+    keycast: false
+  - name: dialog
+    at: "`Ctrl+V`{.key} · Paste a table"
+  - name: after
+    at: "`Ctrl+S`{.key} · pasted after the last row"
+    keycast: false
+steps:
+  - type: sweet cities.parquet
+  - enter
+  - wait_for: "5 rows"
+    screen: true
+  - sleep: 1
+  - marker: cities
+  - sleep: 1
+  - marker: "`Ctrl+V`{.key} · Paste a table"
+  - key: ctrl+v
+  - sleep: 1.5
+  - marker: "`Ctrl+S`{.key} · pasted after the last row"
+  - key: ctrl+s
+  - sleep: 1.5

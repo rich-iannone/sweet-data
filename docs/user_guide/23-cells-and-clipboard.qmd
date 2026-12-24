@@ -11,7 +11,7 @@ Sweet edits like a spreadsheet: type into a cell, select a block and set it, cop
 spreadsheet, and paste a table in from one (or from a web page). Every edit is a step, so `u`{.key}
 undoes it, and the file you opened is never changed.
 
-{{< termshow file="assets/termshow/cells.termshow.json" autoplay="false" loop="true" poster="8.0" >}}
+{{< termshow file="assets/termshow/cells.termshow.json" autoplay="false" loop="true" poster="6" >}}
 
 ## Setting cells
 
@@ -74,6 +74,9 @@ After the last row   2 rows, 4 of 4 columns by name
 As a new sheet       2 rows × 4 columns, each column with its own type
 ```
 
+![Paste a table, over five cities: 2 rows × 3 columns, from a web page, City, Country, and Population, with Mendoza and Concepción; First row is column names, checked; and Paste it, with After the last row picked, 2 rows, 3 of 3 columns by name](../assets/stills/paste-table-dialog.svg){.lightbox
+  caption="Two cities copied from a web page: their columns are named like the sheet's, so Sweet starts on after the last row"}
+
 - **At the cursor** fills the cells from the cursor across and down, over what's there (and on
   past the last row, if it's longer).
 - **After the last row** adds the rows to the end. If the table's first row names the sheet's
@@ -91,9 +94,14 @@ A table copied from a web page (one of Wikipedia's, say) comes with footnote mar
 split over two rows, and rows split in two. Sweet untangles these, so the rows come out as the
 page shows them, and numbers lose their thousands separators and read `−` as a minus.
 
+::: {.lightbox-compare}
+![Five cities of Argentina and Chile, with their country, population, and area](../assets/stills/paste-table-before.svg){caption="Before"}
+![The same sheet with Mendoza and Concepción added as rows 6 and 7, highlighted: their populations are whole numbers, without the footnote markers or thousands separators of the page, and their areas, which the page has not, are null](../assets/stills/paste-table-after.svg){caption="After the paste"}
+:::
+
 ## Columns
 
-{{< termshow file="assets/termshow/columns.termshow.json" autoplay="false" loop="true" poster="6.5" >}}
+{{< termshow file="assets/termshow/columns.termshow.json" autoplay="false" loop="true" poster="5.3" >}}
 
 | Key | Does |
 |-----|------|

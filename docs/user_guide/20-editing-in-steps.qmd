@@ -11,7 +11,7 @@ Every change you make in Sweet is a *step*: a filter, a fill, a change of type, 
 one cell. Steps are kept in order, so each can be undone, looked at as code, switched off, or
 saved as a pipeline to run again on tomorrow's data. The file you opened is never changed.
 
-{{< termshow file="assets/termshow/edit.termshow.json" autoplay="false" loop="true" poster="8.1" >}}
+{{< termshow file="assets/termshow/edit.termshow.json" autoplay="false" loop="true" poster="6.5" >}}
 
 ## Changes you make with a key
 
@@ -49,6 +49,15 @@ In the grid, the cells it changes are highlighted, the rows it adds are green, a
 removes are struck through in red. On a changed cell, the line below the grid says what it was.
 `N`{.key} goes to the next change, so you can check them one by one.
 
+![Sweet Data previewing fill team down on 32 sign-ups: the PREVIEW header says 1 col changed (27 cells), the team column's nulls are filled from above and highlighted, and the line below the grid says row 2's team was null](../assets/stills/editing-preview.svg){.lightbox
+  caption="A fill's preview: the cells it changes are highlighted, and N goes to each in turn"
+  annotations='[
+    {"x": 75.5, "y": 9.5, "label": "1", "text": "The header: the step, what it changes, and the keys to accept or reject it"},
+    {"x": 29.0, "y": 50.6, "label": "2", "text": "The cells it changes, highlighted: each null in team, filled from above"},
+    {"x": 30.5, "y": 28.5, "label": "3", "text": "N goes to the next change: here the first, the team on row 2"},
+    {"x": 56.0, "y": 91.8, "label": "4", "text": "The line below the grid: on a changed cell, what it was (here, null)"}
+  ]'}
+
 `a`{.key} accepts the preview, as a step. `r`{.key} (or `Esc`{.key}) rejects it, and nothing has changed. Until
 you've done one or the other, the sheet waits: other changes ask you to decide on the preview
 first.
@@ -68,6 +77,11 @@ null.
 **Fill nulls** (`F`{.key}) fills with a value you type, or from the next row with a value: **Down**
 gives each null the value above it, and **Up** the value below. If you've sorted the sheet,
 above and below are as it's sorted.
+
+::: {.lightbox-compare}
+![The 32 sign-ups: the team column has a team on each team's first row, and nulls under it](../assets/stills/editing-before.svg){caption="Before"}
+![The preview of fill team down: each null in team has the team above it, highlighted](../assets/stills/editing-preview.svg){caption="Fill nulls, Down"}
+:::
 
 **Remove duplicate rows** (`D`{.key}) treats rows as duplicates when they match on every column, or
 on just the selected ones (select the `email` column, say, for one row per email), and keeps the
@@ -113,6 +127,8 @@ df.group_by("region").agg(pl.col("revenue").sum()).sort("revenue", descending=Tr
 
 `Ctrl+S`{.key} previews the step, and `Esc`{.key} cancels.
 
+{{< termshow file="assets/termshow/new-step.termshow.json" autoplay="false" loop="true" poster="5.8" >}}
+
 ## Steps as lines
 
 `:`{.key} takes steps written as lines, the way you'd say them, and runs them at once:
@@ -130,6 +146,9 @@ each step. [Steps as lines](21-steps-as-lines.qmd) has every one.
 blank for null. If what you type doesn't fit the column's type (text in a column of numbers, say),
 Sweet offers to change the column's type first. The first value typed into an empty text column
 (a new one, say) sets its type. [Cells and the clipboard](23-cells-and-clipboard.qmd) has more.
+
+![Sweet Data asking, after TBD is typed into a sign-up's ID: TBD isn't a valid Int64, the type of signup_id. Change signup_id to String? With buttons to cancel or change the type](../assets/stills/editing-offer.svg){.lightbox
+  caption="Text in a column of numbers: Sweet offers to change the column's type first"}
 
 ## Sorting
 

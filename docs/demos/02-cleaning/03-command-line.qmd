@@ -11,7 +11,7 @@ quicker way: `filter hours is not null` says what it does, and a few of them in 
 was done to a table. The `:`{.key} key opens a command line under the grid for them. Here it's used on
 400 support tickets, where the hours are empty for the tickets still open.
 
-{{< termshow file="assets/termshow/demo-steps-as-lines.termshow.json" autoplay="false" loop="true" poster="32" >}}
+{{< termshow file="assets/termshow/demo-steps-as-lines.termshow.json" autoplay="false" loop="true" poster="30" >}}
 
 ## What happens
 

@@ -11,7 +11,7 @@ money (`$1,234.50`, and a refund as `($14.25)`), the discounts as percentages, a
 with their unit (`1,250 g`). All three columns are text, so none of them can be summed or sorted
 as numbers. A cast with `numbers in text` reads them as the numbers they show.
 
-{{< termshow file="assets/termshow/demo-text-to-numbers.termshow.json" autoplay="false" loop="true" poster="10.1" >}}
+{{< termshow file="assets/termshow/demo-text-to-numbers.termshow.json" autoplay="false" loop="true" poster="9.2" >}}
 
 ## What happens
 

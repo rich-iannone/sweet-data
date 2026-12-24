@@ -17,19 +17,19 @@ steps:
   - wait_for: "0/5"
     screen: true
   - sleep: 2.6
-  - marker: "Space shows each step's change, under what it did and why"
+  - marker: "`Space`{.key} shows each step's change, under what it did and why"
   - type: " "
   - sleep: 3.4
   - type: " "
   - sleep: 3.4
   - type: " "
   - sleep: 3.4
-  - marker: "Backspace takes a step back"
+  - marker: "`Backspace`{.key} takes a step back"
   - key: backspace
   - sleep: 2.6
   - type: " "
   - sleep: 2.6
-  - marker: "Esc leaves the lesson, and the sheet keeps the steps it played"
+  - marker: "`Esc`{.key} leaves the lesson, and the sheet keeps the steps it played"
   - key: escape
   - sleep: 2.6
   - type: t

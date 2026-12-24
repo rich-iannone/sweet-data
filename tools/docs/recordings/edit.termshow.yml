@@ -13,7 +13,7 @@ steps:
   - show
   - marker: A spreadsheet export, with the usual problems
   - sleep: 2.6
-  - marker: "F fills each team down into the empty cells, as a preview first"
+  - marker: "`F`{.key} fills each team down into the empty cells, as a preview first"
   - key: right
   - sleep: 0.5
   - type: F
@@ -22,10 +22,10 @@ steps:
   - sleep: 0.6
   - enter
   - sleep: 2.8
-  - marker: "a accepts it, as a step"
+  - marker: "`a`{.key} accepts it, as a step"
   - type: a
   - sleep: 1.6
-  - marker: "C makes the dates stored as text dates"
+  - marker: "`C`{.key} makes the dates stored as text dates"
   - key: right
     count: 2
     delay: 0.3
@@ -36,13 +36,13 @@ steps:
   - sleep: 2.6
   - type: a
   - sleep: 1.4
-  - marker: "D drops the rows pasted twice"
+  - marker: "`D`{.key} drops the rows pasted twice"
   - type: D
   - sleep: 1.6
   - enter
   - sleep: 2.6
   - type: a
   - sleep: 1.4
-  - marker: "t: every step, with its code"
+  - marker: "`t`{.key} · every step, with its code"
   - type: t
   - sleep: 4

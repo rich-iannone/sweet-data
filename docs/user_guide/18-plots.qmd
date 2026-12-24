@@ -37,6 +37,8 @@ The list for `s`{.key} has the sheet's other columns of numbers and dates. The l
 date columns first, then **the rows**, for a line over the rows in order, and then the number
 columns.
 
+{{< termshow file="assets/termshow/plots.termshow.json" autoplay="false" loop="true" poster="22.2" >}}
+
 With two columns selected (`Shift`{.key} and an arrow), `s`{.key} plots the second against the first, and
 `l`{.key} plots the second over the first. If just one of the two is a date, the line is over the
 date, whichever comes first. A plot is of one column or two, so with three selected, `P`{.key} only
@@ -48,11 +50,14 @@ None of them changes the data, though, so the plot isn't in the steps panel.
 ### What can be plotted
 
 A plot is of numbers, dates, or datetimes. On a column of anything else, `P`{.key} says why it can't
-plot it, and what might help, as for a column of text called `station`:
+plot it, and what might help, as for a column of text called `kind`:
 
 ```text
-A plot is of numbers or dates, and station is text (# counts its values, and C changes its type)
+A plot is of numbers or dates, and kind is text (# counts its values, and C changes its type)
 ```
+
+![Sweet Data's viewer over 400 support tickets, with the cursor on kind, and a message: A plot is of numbers or dates, and kind is text (# counts its values, and C changes its type)](../assets/stills/plot-text.svg){.lightbox
+  caption="P on a column of text says why it can't plot it, and what might help"}
 
 A column of dates read from a CSV file is often text: `C`{.key} makes it dates. Then `P`{.key} can plot
 it.
@@ -138,6 +143,9 @@ in Chrome, on white, as it's saved. That's the same terminal, and the same `SWEE
 for the table panel's image (see [Tables](27-tables.qmd#as-an-image)). `P`{.key} then `i`{.key} switches
 the panel between the image and braille (as does **Plot as image or text** in the palette).
 
+![Sweet Data's plot panel beside the airquality grid, with the line chart of Temp over Date drawn as an image, on white](../assets/stills/view-plot-image.svg){.lightbox
+  caption="In a terminal that shows images, the plot panel's plot is a PNG of it, as it's saved"}
+
 The image takes a moment to draw, so the panel shows the plot in braille until it's ready.
 Without Chrome or Chromium, the plot stays in braille, and the viewer says so once.
 
@@ -188,6 +196,9 @@ sweet run ozone.sweet.yaml -o ozone.png   # or .svg, .pdf, .html, or .txt (in br
   ✓ 0 steps on airquality.parquet: 153 rows × 5 columns in 0.01s
   → ozone.png (the plot)
 ```
+
+![A scatter plot of Ozone against Temp, with a note that 37 rows missing a value are left out](../assets/outputs/ozone.svg){.lightbox
+  caption="The pipeline's plot, as sweet run ozone.sweet.yaml -o ozone.svg saves it"}
 
 An SVG or HTML file is written in Python. A PNG (at twice the SVG's size, 1280 × 800) or a
 PDF is drawn in Chrome or Chromium, as a table's is (see

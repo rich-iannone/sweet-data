@@ -1,0 +1,49 @@
+# Frequency sheets: `#` counts a column's values, `f` and `!` filter the tickets back to the
+# rows behind one, the second filter in place of the first, and `#` counts two columns together
+title: "Sweet Data counts the kinds of 400 support tickets, filters the tickets to one kind and then to all but two, and counts two columns together"
+files: [tickets.csv]
+steps:
+  - hide
+  - type: sweet tickets.csv
+  - enter
+  - wait_for: "400 rows"
+    screen: true
+  - key: right
+    count: 3
+  - sleep: 0.5
+  - show
+  - marker: "`#`{.key} · counts the kinds, in a sheet of their own"
+  - sleep: 1.2
+  - type: "#"
+  - wait_for: "tickets_kind_count"
+    screen: true
+  - sleep: 3.4
+  - marker: "`f`{.key} · filters the tickets to the kind under the cursor"
+  - type: f
+  - wait_for: "148 rows"
+    screen: true
+  - sleep: 3
+  - marker: "`!`{.key} · with refund and bug selected, the tickets of all the other kinds, in place of the first filter"
+  - type: "]"
+  - sleep: 1.2
+  - key: down
+    count: 3
+    delay: 0.3
+  - sleep: 0.4
+  - key: shift+down
+  - sleep: 1
+  - type: "!"
+  - wait_for: "321 rows"
+    screen: true
+  - sleep: 3.4
+  - marker: "`#`{.key} · with kind and priority selected, each kind and priority together"
+  - key: right
+    count: 3
+    delay: 0.3
+  - sleep: 0.4
+  - key: shift+right
+  - sleep: 1
+  - type: "#"
+  - wait_for: "tickets_kind_priority_count"
+    screen: true
+  - sleep: 3.4

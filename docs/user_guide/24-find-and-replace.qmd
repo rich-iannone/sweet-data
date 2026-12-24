@@ -10,7 +10,7 @@ tags: [Editing, Find]
 `/`{.key} finds a value anywhere in the sheet, over every row, however big the data. Type a
 replacement as well, and Sweet shows what it would change, as a preview, before it's a step.
 
-{{< termshow file="assets/termshow/find.termshow.json" autoplay="false" loop="true" poster="14.1" >}}
+{{< termshow file="assets/termshow/find.termshow.json" autoplay="false" loop="true" poster="12.4" >}}
 
 ## Finding
 
@@ -42,6 +42,13 @@ finds the dates in March 2026, in a date column too. Three options change that:
 
 Whole cell and Regex are one or the other. If a regular expression isn't valid, the bar says
 what's wrong with it.
+
+![The find bar under the sign-ups, searching with Regex checked for a regular expression: the six emails that begin with ana or ivan are highlighted, and the count says 4 of 6, on ivan@delta.io in row 20](../assets/stills/find-options-regex.svg){.lightbox
+  caption="Regex, checked: the search is a regular expression, here for the emails that begin with ana or ivan"
+  annotations='[
+    {"x": 38.9, "y": 82.3, "label": "1", "text": "Which match the cursor is on, of all of them, counted over every row"},
+    {"x": 92.8, "y": 74.5, "label": "2", "text": "The options: Tab goes to them, and Space checks one"}
+  ]'}
 
 ## Replacing
 

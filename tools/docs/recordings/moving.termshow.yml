@@ -9,7 +9,7 @@ steps:
     screen: true
   - sleep: 1
   - show
-  - marker: Arrows and Page Down, as anywhere
+  - marker: "Arrows and `Page Down`{.key}, as anywhere"
   - sleep: 1
   - key: down
     count: 4
@@ -18,16 +18,16 @@ steps:
     count: 3
     delay: 0.6
   - sleep: 1
-  - marker: "G: the last of ten million rows"
+  - marker: "`G`{.key} · the last of ten million rows"
   - type: G
   - sleep: 2.5
-  - marker: "Ctrl+G, or : and a number, goes to a row"
+  - marker: "`Ctrl+G`{.key}, or `:`{.key} and a number, goes to a row"
   - key: ctrl+g
   - sleep: 0.8
   - type: "5000000"
   - sleep: 0.4
   - enter
   - sleep: 2.5
-  - marker: "g: back to the top"
+  - marker: "`g`{.key} · back to the top"
   - type: g
   - sleep: 2

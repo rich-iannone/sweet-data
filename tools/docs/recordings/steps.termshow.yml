@@ -1,6 +1,10 @@
-# The steps panel: time travel, toggling, and SQL
+# The steps panel: time travel, toggling, and SQL. Its still is for the steps panel's page: a
+# step turned off
 title: Sweet Data's steps panel goes back to an earlier step, turns one off, and shows SQL
 files: [sales.csv]
+stills:
+  - name: "off"  # (Quoted, or YAML reads it as false)
+    at: "`Space`{.key} turns a step off (and on again) + 5.1"
 record:
   cols: 104
 steps:
@@ -15,18 +19,18 @@ steps:
   - enter
   - sleep: 1
   - show
-  - marker: "t: the steps, each with its code"
+  - marker: "`t`{.key} · the steps, each with its code"
   - sleep: 0.8
   - type: t
   - sleep: 2.8
-  - marker: "Enter on a step shows the data as it was then"
+  - marker: "`Enter`{.key} on a step shows the data as it was then"
   - key: up
     count: 2
     delay: 0.5
   - sleep: 0.4
   - enter
   - sleep: 2.8
-  - marker: "Space turns a step off (and on again)"
+  - marker: "`Space`{.key} turns a step off (and on again)"
   - key: down
     count: 2
     delay: 0.4
@@ -40,6 +44,6 @@ steps:
   - sleep: 2.8
   - type: " "
   - sleep: 1.4
-  - marker: "L shows each step as SQL"
+  - marker: "`L`{.key} shows each step as SQL"
   - type: L
   - sleep: 3.5

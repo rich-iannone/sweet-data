@@ -17,7 +17,7 @@ URLs, databases, and stdin), and read big data lazily, as the viewer does.
 `sweet peek` prints a table's columns and its first rows. Each column's header has its type, the
 share of it that's null, and a sparkline of its values, over all the rows:
 
-{{< termshow file="assets/termshow/cli-peek.termshow.json" autoplay="false" loop="true" poster="7.0" >}}
+{{< termshow file="assets/termshow/cli-peek.termshow.json" autoplay="false" loop="true" poster="6.7" >}}
 
 ```text
 signups.parquet: 32 rows × 6 columns
@@ -51,7 +51,7 @@ sweet peek -` peeks at what's piped in.
 `sweet do` runs steps on a table, each written as a line, as on the viewer's command line (`:`{.key}).
 Each step is an argument of its own, or several share one, between `|`s:
 
-{{< termshow file="assets/termshow/cli-do.termshow.json" autoplay="false" loop="true" poster="9.8" >}}
+{{< termshow file="assets/termshow/cli-do.termshow.json" autoplay="false" loop="true" poster="9" >}}
 
 ```bash
 sweet do sales.csv "filter region = 'West'" "aggregate by month: revenue = sum(revenue)"
@@ -135,6 +135,9 @@ values), 'rep' (9 unique values).
 
 `sweet diff` compares two tables, and `sweet validate` checks one against rules: see
 [Checks and comparisons](33-checks.qmd).
+
+The [answers from the shell demo](../demos/05-checks-and-history/03-one-shots.qmd#chapter=sweet-describe-says-what-s-in-a-table-a-sentence-to-a-line)
+describes a table, queries it, finds the numbers kept in it as text, and exports it.
 
 ## In scripts
 

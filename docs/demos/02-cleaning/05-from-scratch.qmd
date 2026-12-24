@@ -11,7 +11,7 @@ about to type. `sweet new` makes an empty sheet from column names and types, and
 keys for editing: paste, delete, add a row or a column, rename. Here it's the year's targets for
 four regions, with the day each one was closed.
 
-{{< termshow file="assets/termshow/demo-from-scratch.termshow.json" autoplay="false" loop="true" poster="39.7" >}}
+{{< termshow file="assets/termshow/demo-from-scratch.termshow.json" autoplay="false" loop="true" poster="37.8" >}}
 
 ## What happens
 

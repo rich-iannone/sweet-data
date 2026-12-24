@@ -32,6 +32,8 @@ query lists the sheets, which are the tables it can read:
 `The sheets are tables: tickets, teams`. A sheet whose name isn't a plain word, or is a word of
 SQL's own, such as `order`, is quoted, as in `"my sheet"`.
 
+{{< termshow file="assets/termshow/sql.termshow.json" autoplay="false" loop="true" poster="16.2" >}}
+
 The line under the query says what running it makes, and it changes as you type:
 `Reads tickets: runs as a sql step of tickets`, or `Reads tickets and teams: makes a new sheet`.
 `Ctrl+S`{.key} (or **Run**) runs the query, and `Esc`{.key} closes the editor without running anything. A
@@ -40,6 +42,9 @@ query that fails says why under the query, and the editor stays open for you to 
 ```text
 There's no sheet ticket (the sheets are tickets, teams)
 ```
+
+![Sweet Data's SQL editor with select * from ticket in it, and under the query: There's no sheet ticket (the sheets are tickets, teams, query)](../assets/stills/sql-error.svg){.lightbox
+  caption="A query that fails says why, and the editor stays open to fix it"}
 
 ## Completion
 
@@ -115,6 +120,11 @@ from another, makes a new sheet too. So to make a new sheet from a query of `tic
 run the query from `teams` (`]`{.key} goes to the next sheet).
 
 The new sheet isn't a step, so `u`{.key} doesn't take it away, just as it doesn't for a file you open.
+
+The [counts, plots, and SQL demo](../demos/03-exploring/01-summaries.qmd#chapter=q-writes-sql-over-the-sheets-a-query-over-two-of-them-makes-a-new-one)
+joins these tickets to their teams, and the
+[two databases demo](../demos/04-other-sources/01-databases.qmd#chapter=q-sql-over-the-sheets-here-a-view-in-one-database-joined-to-a-table-in-the-other)
+joins a view in one database to a table in another.
 
 ## Several statements
 

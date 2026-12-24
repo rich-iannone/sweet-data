@@ -11,7 +11,7 @@ steps:
   - show
   - marker: "Money, percentages, and weights, stored as text"
   - sleep: 2
-  - marker: "C sees they're numbers in text, and previews them as numbers"
+  - marker: "`C`{.key} sees they're numbers in text, and previews them as numbers"
   - key: right
   - sleep: 0.5
   - type: C
@@ -23,7 +23,7 @@ steps:
   - marker: "Several columns at once: select them first"
   - key: right
   - sleep: 0.4
-  - type: "\e[1;2C"
+  - key: shift+right
   - sleep: 0.8
   - type: C
   - sleep: 2.6

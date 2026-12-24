@@ -1,0 +1,48 @@
+# Writing a step: `n` opens New step, for a filter written in SQL, and then a SQL step, a whole
+# query over `df`; `Ctrl+S` previews each
+title: "Sweet Data's New step: a filter written in SQL, and a SQL query that keeps each region's top three reps, each previewed and accepted"
+files: [sales.csv]
+record:
+  rows: 30
+steps:
+  - hide
+  - type: sweet sales.csv
+  - enter
+  - wait_for: "240 rows"
+    screen: true
+  - sleep: 0.5
+  - show
+  - marker: "`n`{.key} · New step: a filter, written in SQL"
+  - sleep: 1
+  - type: n
+  - sleep: 1.6
+  - type: "revenue > 500 AND region IN ('North', 'West')"
+    delay: 0.04
+  - sleep: 1.6
+  - marker: "`Ctrl+S`{.key} · previews it, and `a`{.key} accepts it"
+  - key: ctrl+s
+  - sleep: 3.4
+  - type: a
+  - sleep: 1.6
+  - marker: "`n`{.key} · a SQL step: a whole query, over `df`"
+  - type: n
+  - sleep: 1.2
+  - key: shift+tab
+    count: 2
+    delay: 0.3
+  - sleep: 0.4
+  - key: right
+    count: 2
+    delay: 0.4
+  - sleep: 0.3
+  - enter
+  - sleep: 0.8
+  - key: tab
+  - sleep: 0.6
+  - type: "SELECT region, rep, sum(revenue) AS total FROM df GROUP BY region, rep QUALIFY row_number() OVER (PARTITION BY region ORDER BY total DESC) <= 3"
+    delay: 0.03
+  - sleep: 1.6
+  - key: ctrl+s
+  - sleep: 3.4
+  - type: a
+  - sleep: 2.4

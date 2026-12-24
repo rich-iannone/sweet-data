@@ -12,13 +12,15 @@ month, a row per quarter, two columns from one. Each is a line on the command li
 the same line works in `sweet do` and in a pipeline. On the command line, a step is made at once,
 and `u`{.key} undoes it.
 
-{{< termshow file="assets/termshow/reshape.termshow.json" autoplay="false" loop="true" poster="14.5" >}}
+{{< termshow file="assets/termshow/reshape.termshow.json" autoplay="false" loop="true" poster="13" >}}
 
 ## Summarizing
 
 `aggregate` makes a row for each group, with the aggregates you name. Each is a SQL aggregate,
 as DuckDB writes them: `sum`, `count`, `avg`, `min`, `max`, `median`, `count(distinct …)`, and
 arithmetic on them.
+
+{{< termshow file="assets/termshow/summarize.termshow.json" autoplay="false" loop="true" poster="22" >}}
 
 ```text
 aggregate by region: total = sum(revenue), deals = count(), best = max(revenue)
@@ -187,10 +189,10 @@ aggregate by region: total = sum(revenue) | join targets.csv on region | mutate 
 
 ```text
 region   total   target   gap
-North    33120   32000    1120
-West     33960   33000    960
 East     33900   34000    -100
+North    33120   32000    1120
 South    33840   34000    -160
+West     33960   33000    960
 ```
 
 Every row is kept, with nulls where the lookup has no match, unless you say `inner`, which keeps

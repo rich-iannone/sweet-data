@@ -17,7 +17,7 @@ sweet postgres://user:password@host:5432/analytics # a Postgres server
 sweet mysql://user:password@host:3306/shop         # a MySQL server
 ```
 
-{{< termshow file="assets/termshow/databases.termshow.json" autoplay="false" loop="true" poster="10.7" >}}
+{{< termshow file="assets/termshow/databases.termshow.json" autoplay="false" loop="true" poster="10.6" >}}
 
 Go between the tables with `]`{.key} and `[`{.key}, as you would between files. The tables come first, then
 the views, each of which says so in its tab (`big_spenders (view)`) and over the grid (`a view in
@@ -48,6 +48,9 @@ else, and fetches its Postgres or MySQL extension the first time you connect to 
 **Open database…** in the palette (`Ctrl+P`{.key}) asks for a `postgres://` or `mysql://` connection
 string, or the path of a DuckDB or SQLite file, and opens each of its tables and views as a sheet
 alongside the ones you have.
+
+![A dialog over a sheet of 15 orders: Open a database, a postgres:// or mysql:// connection string, or a DuckDB or SQLite file, each of its tables and views opens as a sheet, with postgres://analyst@db.internal/analytics typed in its box](../assets/stills/db-open-form.svg){.lightbox
+  caption="Open database…, from the palette, over the sheet you have open: Enter connects, and opens each table beside it"}
 
 `--db` does the same from the command line, beside any files you open:
 

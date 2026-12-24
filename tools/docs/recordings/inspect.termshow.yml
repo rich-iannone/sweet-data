@@ -9,7 +9,7 @@ steps:
     screen: true
   - sleep: 0.5
   - show
-  - marker: "i: the inspector, on the column under the cursor"
+  - marker: "`i`{.key} · the inspector, on the column under the cursor"
   - sleep: 0.8
   - key: right
   - sleep: 0.4
@@ -20,7 +20,7 @@ steps:
     count: 3
     delay: 1.4
   - sleep: 2.4
-  - marker: "o: the overview, every column at once"
+  - marker: "`o`{.key} · the overview, every column at once"
   - type: i
   - sleep: 0.4
   - type: o

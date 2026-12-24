@@ -27,7 +27,9 @@ what can come next: first the verbs, then the sheet's columns and the words of t
 `Tab`{.key} finishes the word you're typing (or `→`{.key} takes the rest of it, shown dimmed), and `↑`{.key} and
 `↓`{.key} go through the lines you've run before. `Enter`{.key} runs the line, and `Esc`{.key} closes it.
 
-{{< termshow file="assets/termshow/command-line.termshow.json" autoplay="false" loop="true" poster="10.3" >}}
+{{< termshow file="assets/termshow/command-line.termshow.json" autoplay="false" loop="true" poster="9.3" >}}
+
+{{< termshow file="assets/termshow/line-history.termshow.json" autoplay="false" loop="true" poster="4" >}}
 
 Put several steps on a line between `|`s, and they run in turn:
 
@@ -163,7 +165,12 @@ After "rename rep": expected "->" and the new name, not "seller". Write it like:
 Column(s) not found: revnue (did you mean revenue?)
 ```
 
-In the shell, `sweet do` with a file and no steps lists every form.
+![The sales sheet, with rename rep seller still on the command line, and under it, in red: After "rename rep": expected "->" and the new name, not "seller". Write it like: rename amt -> …](../assets/stills/line-error-rename.svg){.lightbox
+  caption="A line that is wrong stays as you wrote it, with what was expected under it, for you to fix"}
+
+In the shell, `sweet do` with a file and no steps lists every form. The
+[command line demo](../demos/02-cleaning/03-command-line.qmd#chapter=a-mistyped-step-or-column-says-what-was-probably-meant)
+mistypes a step and a column, and puts them right.
 
 ## From one line to code
 

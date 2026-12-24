@@ -23,8 +23,12 @@ WORK = ROOT / ".docs-work"
 SITE = ROOT / "docs"
 BUNDLES = SITE / "assets" / "termshow"
 STILLS = SITE / "assets" / "stills"
+OUTPUTS = SITE / "assets" / "outputs"
 LOGO = SITE / "assets"
-AGENTS = ROOT / "demos" / "docs-agents.yml"
+DEMOS = ROOT / "demos"
+AGENTS = DEMOS / "docs-agents.yml"
+#: The player's fonts (vendored with `tools.demo`), for a scene's stills to carry
+FONTS = ROOT / "tools" / "demo" / "player"
 
 #: Sweet's own background and text (as in `tools.demo`), so the terminal is the viewer's color
 THEME = {"base": "default", "bg": "#1e1e1e", "fg": "#e0e0e0", "cursor": "#ff4f9a"}
@@ -176,6 +180,7 @@ def script_as_run(name: str, folder: Path | None, recording: Path | None) -> dic
     """A recording's script with the shell, its environment, and the terminal filled in, and
     `at:`s that name markers (with the recording made) turned into times."""
     script = yaml.safe_load((RECORDINGS / f"{name}.termshow.yml").read_text())
+    plugins = script.pop("plugins", [])
     for key in ("files", "write", "title", "clipboard", "stills", "player"):  # (Ours)
         script.pop(key, None)
     home = WORK / "home"
@@ -200,6 +205,10 @@ def script_as_run(name: str, folder: Path | None, recording: Path | None) -> dic
     }
     if folder:
         record["cwd"] = str(folder)
+        if plugins:  # (Installed as `pip install -e` would, as a scene's are)
+            from ..demo.capture import plugin_paths
+
+            record["env"]["PYTHONPATH"] = os.pathsep.join(plugin_paths(plugins, folder))
     script["record"] = record
     script["settings"] = {
         "theme": THEME,
@@ -340,20 +349,183 @@ def _names(given: list[str]) -> list[str]:
 
 
 # -----------------------------------------------------------------------------
-# The agent scenes
+# Scenes: the agent scenes, and the views a terminal recording can't show
 # -----------------------------------------------------------------------------
 
 
-def agents(snap: bool = False) -> None:
-    """Record the agent scenes with `tools.demo`, and copy their bundles here (with `snap`,
-    its stills are in `demos/out/docs-agents/stills/`)."""
-    command = [sys.executable, "-m", "tools.demo", str(AGENTS)] + (["--png"] if snap else [])
-    subprocess.run(command, cwd=ROOT, check=True)
-    out = ROOT / "demos" / "out" / AGENTS.stem
+def scene_files(given: list[str]) -> list[Path]:
+    """The scene files named (all of `demos/docs-*.yml`, by default)."""
+    known = sorted(DEMOS.glob("docs-*.yml"))
+    paths = [Path(name).resolve() for name in given]
+    for path in paths:
+        if path not in known:
+            sys.exit(f"{path} isn't a scene file (there are {', '.join(p.name for p in known)})")
+    return paths or known
+
+
+def _fonts() -> str:
+    """The player's font, as CSS for an SVG to carry: an SVG shown as an image can't use the
+    page's fonts, and in another monospace font a row's text drifts off its cells."""
+    import base64
+
+    faces = []
+    for name, weight in [("Regular", 400), ("Bold", 700)]:
+        data = base64.b64encode((FONTS / f"JetBrainsMono-{name}.subset.woff2").read_bytes())
+        faces.append(
+            '@font-face{font-family:"JetBrains Mono";font-weight:%d;'
+            "src:url(data:font/woff2;base64,%s)}" % (weight, data.decode())
+        )
+    return "".join(faces)
+
+
+def scene_still(data: dict[str, Any], capture: dict[str, Any], step: dict[str, Any]) -> str:
+    """A scene's step as a still, as `tools.demo` draws it (with its highlights, the PNGs on
+    screen, in 256 colors, and the keycast), with the player's font in it."""
+    import base64
+
+    from ..demo import termshow
+
+    shot = capture["shots"][step["shot"]]
+
+    def src(index: int) -> str:
+        return base64.b64encode(_png(base64.b64decode(capture["images"][index]))).decode()
+
+    images = [{**item, "src": src(item["image"])} for item in shot.get("images", [])]
+    svg = termshow.frame_svg(
+        data, shot["frame"], step["highlights"], tuple(shot["size"]), images, step["shown"]
+    )
+    return svg.replace("<style>", f"<style>{_fonts()}", 1) + "\n"
+
+
+def _png(data: bytes) -> bytes:
+    """A PNG in 256 colors: a shot of the HTML view's page, or a panel's plot, table, or report
+    (text and flat color lose nothing you'd see, at a third of the size or less)."""
+    import io
+
+    from PIL import Image
+
+    image = Image.open(io.BytesIO(data)).convert("RGB")
+    out = io.BytesIO()
+    image.quantize(256, method=Image.Quantize.MEDIANCUT).save(out, "PNG", optimize=True)
+    return min(out.getvalue(), data, key=len)
+
+
+def scenes(files: list[Path], snap: bool = False) -> None:
+    """Record scene files with `tools.demo` (an agent scene in a scratch Rex session), and
+    publish them: each scene's bundle as `<prefix><id>.termshow.json` (but a scene's with
+    `player: false`), and each step's still that has a name (`still: name`) as
+    `<prefix><id>-<name>.svg`, or for a `browser` step, the HTML view's page, as
+    `<prefix><id>-<name>.png`. With `snap`, `tools.demo` writes its PNGs of the stills too."""
+    import base64
+
     BUNDLES.mkdir(parents=True, exist_ok=True)
-    for bundle in sorted(out.glob("*.termshow.json")):
-        target = BUNDLES / f"agent-{bundle.name}"
-        shutil.copy2(bundle, target)
+    STILLS.mkdir(parents=True, exist_ok=True)
+    for file in files:
+        script = yaml.safe_load(file.read_text())
+        command = [sys.executable, "-m", "tools.demo", str(file), "--captures"]
+        subprocess.run(command + (["--png"] if snap else []), cwd=ROOT, check=True)
+        out = DEMOS / "out" / file.stem
+        for scene in script["scenes"]:
+            name = script.get("prefix", "") + scene["id"]
+            bundle = out / f"{scene['id']}.termshow.json"
+            if scene.get("player", True):
+                shutil.copy2(bundle, BUNDLES / f"{name}.termshow.json")
+                target = BUNDLES / f"{name}.termshow.json"
+                print(f"Wrote {target.relative_to(ROOT)} ({target.stat().st_size / 1024:.0f} KB)")
+            data = json.loads(bundle.read_text())
+            capture = json.loads((out / f"{scene['id']}.capture.json").read_text())
+            for step in capture["steps"]:
+                if not isinstance(step["still"], str):
+                    continue
+                if step.get("browser"):
+                    target = STILLS / f"{name}-{step['still']}.png"
+                    shot = capture["browsers"][step["browser"]["image"]]
+                    target.write_bytes(_png(base64.b64decode(shot)))
+                else:
+                    target = STILLS / f"{name}-{step['still']}.svg"
+                    target.write_text(scene_still(data, capture, step))
+                print(f"Wrote {target.relative_to(ROOT)} ({target.stat().st_size / 1024:.0f} KB)")
+
+
+# -----------------------------------------------------------------------------
+# Outputs: the files Sweet writes that the pages show
+# -----------------------------------------------------------------------------
+
+
+def _trimmed(path: Path, margin: int = 24) -> None:
+    """A PNG of a page, cut down to what's on it (and a margin of white)."""
+    from PIL import Image, ImageChops
+
+    image = Image.open(path).convert("RGB")
+    ink = ImageChops.difference(image, Image.new("RGB", image.size, "white")).getbbox()
+    if ink:
+        left, top, right, bottom = ink
+        box = (
+            max(0, left - margin),
+            max(0, top - margin),
+            min(image.width, right + margin),
+            min(image.height, bottom + margin),
+        )
+        image.crop(box).save(path, optimize=True)
+
+
+def _shot(folder: Path, shot: dict[str, Any], path: Path) -> None:
+    """A PNG of a page a command wrote (a notebook's, say): of the parts `select:` names, once
+    the page has drawn them and `ready:` (a script, which can tidy the page first) is true."""
+    import nokap
+
+    select = shot["select"] if isinstance(shot["select"], list) else [shot["select"]]
+    drawn = " && ".join(f"document.querySelector({json.dumps(part)})" for part in select)
+    nokap.webshot(
+        folder / shot["page"],
+        path,
+        vwidth=shot.get("width", 1000),
+        vheight=shot.get("height", 2600),
+        selector=select,
+        expand=16,
+        zoom=2,
+        delay=1,
+        wait_js=f"({drawn}) && ({shot.get('ready', 'true')})",
+        strict=True,
+    )
+
+
+def outputs(wanted: list[str]) -> None:
+    """Run the commands in `outputs.yml`, each output's in a fresh folder with this checkout's
+    `sweet` first on the PATH, and keep the file each one names, as `docs/assets/outputs/`."""
+    declared = yaml.safe_load((HERE / "outputs.yml").read_text())["outputs"]
+    known = [output["name"] for output in declared]
+    for name in wanted:
+        if name not in known:
+            sys.exit(f"There's no output {name} (there are {', '.join(known)})")
+    OUTPUTS.mkdir(parents=True, exist_ok=True)
+    _home(None)
+    home = WORK / "home"
+    env = {
+        **os.environ,
+        "PATH": f"{_sweet_bin()}:{os.environ['PATH']}",
+        "HOME": str(home),
+        "SWEET_SESSIONS_DIR": str(home / "sessions"),
+        # (For a command that runs in an environment uvx makes, with this checkout in it, and
+        # uv's own cache, which the HOME here would leave empty)
+        "SWEET_ROOT": str(ROOT),
+        "UV_CACHE_DIR": os.environ.get("UV_CACHE_DIR", str(Path.home() / ".cache" / "uv")),
+    }
+    for output in declared:
+        if wanted and output["name"] not in wanted:
+            continue
+        files, write = output.get("files", []), output.get("write", {})
+        folder = _folder(f"output-{output['name']}", files, write)
+        print(f"Making {output['name']}", file=sys.stderr)
+        for command in output["run"]:
+            subprocess.run(command, shell=True, cwd=folder, env=env, check=True)
+        made = folder / output.get("file", output["name"])
+        if output.get("shot"):
+            _shot(folder, output["shot"], made)
+        if output.get("trim"):
+            _trimmed(made)
+        target = OUTPUTS / output["name"]
+        shutil.copy2(made, target)
         print(f"Wrote {target.relative_to(ROOT)} ({target.stat().st_size / 1024:.0f} KB)")
 
 
@@ -370,14 +542,23 @@ def main() -> None:
         sub = commands.add_parser(command, help=about)
         sub.add_argument("names", nargs="*", help="recordings (default: all of them)")
         sub.add_argument("--snap", action="store_true", help="also a PNG at each marker")
+    sub = commands.add_parser("scenes", help="record the scenes in demos/docs-*.yml (tools.demo)")
+    sub.add_argument("files", nargs="*", help="scene files (default: all of them)")
+    sub.add_argument("--snap", action="store_true", help="also a PNG of each still")
     sub = commands.add_parser("agents", help="record the agent scenes (in a scratch Rex session)")
     sub.add_argument("--snap", action="store_true", help="also a PNG of each still")
+    sub = commands.add_parser("outputs", help="make the files in tools/docs/outputs.yml")
+    sub.add_argument("names", nargs="*", help="outputs (default: all of them)")
     args = parser.parse_args()
 
     if args.command == "logo":
         write_logo()
+    elif args.command == "scenes":
+        scenes(scene_files(args.files), args.snap)
     elif args.command == "agents":
-        agents(args.snap)
+        scenes([AGENTS], args.snap)
+    elif args.command == "outputs":
+        outputs(args.names)
     else:
         for name in _names(args.names):
             if args.command == "record":
