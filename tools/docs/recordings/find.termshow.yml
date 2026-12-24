@@ -11,14 +11,14 @@ steps:
     screen: true
   - sleep: 0.5
   - show
-  - marker: "/ finds text in every column"
+  - marker: "`/`{.key} finds text in every column"
   - sleep: 0.8
   - type: /
   - sleep: 1
   - type: "@atlas.io"
     delay: 0.12
   - sleep: 1.6
-  - marker: "↓ goes to the next match"
+  - marker: "`↓`{.key} goes to the next match"
   - key: down
     count: 3
     delay: 0.7
@@ -33,6 +33,6 @@ steps:
   - sleep: 0.8
   - enter
   - sleep: 3
-  - marker: "a accepts it, as a step"
+  - marker: "`a`{.key} accepts it, as a step"
   - type: a
   - sleep: 3
