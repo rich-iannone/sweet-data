@@ -12,7 +12,7 @@ A sheet's pipeline is where its data came from and every step since. `p`{.key} s
 that you can keep beside the data, put in git, review in a pull request, and run again on next
 month's file.
 
-{{< termshow file="assets/termshow/cli-pipelines.termshow.json" autoplay="false" loop="true" poster="12.3" >}}
+{{< termshow file="assets/termshow/cli-pipelines.termshow.json" autoplay="false" loop="true" poster="11" >}}
 
 ## Saving one
 
@@ -154,7 +154,7 @@ A pipeline from a database doesn't keep its password: the connection string is s
 its first step. `Space`{.key} makes each step in turn, showing what it changed, under its line and its
 note, and `Backspace`{.key} takes the last one back.
 
-{{< termshow file="assets/termshow/lesson.termshow.json" autoplay="false" loop="true" poster="15.4" >}}
+{{< termshow file="assets/termshow/lesson.termshow.json" autoplay="false" loop="true" poster="15.3" >}}
 
 `Esc`{.key} stops there, and the sheet keeps the steps made so far, to carry on from: undo them,
 change them in the steps panel, make more, and save the pipeline again with `p`{.key}. See
