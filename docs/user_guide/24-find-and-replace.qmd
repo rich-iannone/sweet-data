@@ -43,7 +43,7 @@ finds the dates in March 2026, in a date column too. Three options change that:
 Whole cell and Regex are one or the other. If a regular expression isn't valid, the bar says
 what's wrong with it.
 
-![The find bar under the sign-ups, searching for ^(ana|ivan)@ with Regex checked: the six emails that begin with ana or ivan are highlighted, and the count says 4 of 6, on ivan@delta.io in row 20](../assets/stills/find-options-regex.svg){.lightbox
+![The find bar under the sign-ups, searching with Regex checked for a regular expression: the six emails that begin with ana or ivan are highlighted, and the count says 4 of 6, on ivan@delta.io in row 20](../assets/stills/find-options-regex.svg){.lightbox
   caption="Regex, checked: the search is a regular expression, here for the emails that begin with ana or ivan"
   annotations='[
     {"x": 54.5, "y": 80.4, "label": "1", "text": "Which match the cursor is on, of all of them, counted over every row"},
