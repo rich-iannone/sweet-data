@@ -27,7 +27,7 @@ steps:
     delay: 0.03
   - sleep: 0.8
   - enter
-  - wait_for: "Placebo (N=150)"
+  - wait_for: 'Placebo \(N=150\)'
     screen: true
   - sleep: 3.4
   - marker: "`:`{.key} · table steps make it Table 14.1.1, which the table panel draws"
