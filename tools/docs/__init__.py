@@ -1,5 +1,5 @@
-"""What the docs site shows that a build can't make: its terminal recordings, their stills, and
-its logo.
+"""What the docs site shows that a build can't make: its terminal recordings, their stills, the
+files Sweet writes that it shows, and its logo.
 
 The site (`docs/`: `great-docs.yml`, `index.qmd`, and `user_guide/`) is built by Great Docs,
 with Quarto 2 (`q2`) rendering it. The build plays terminal recordings with Termshow, and
@@ -9,7 +9,10 @@ doesn't run Sweet, so they're made here and committed, as Termshow bundles and S
     uv run python -m tools.docs record [NAME...]  # docs/assets/termshow/NAME.termshow.json,
                                                   # and docs/assets/stills/NAME-*.svg
     uv run python -m tools.docs export [NAME...]  # the same, from the kept recordings
-    uv run python -m tools.docs agents            # docs/assets/termshow/agent-*.termshow.json
+    uv run python -m tools.docs scenes [FILE...]  # the scenes in demos/docs-*.yml, as bundles
+                                                  # and stills
+    uv run python -m tools.docs agents            # the agent scenes (demos/docs-agents.yml)
+    uv run python -m tools.docs outputs [NAME...] # docs/assets/outputs/NAME, from outputs.yml
 
 `record` runs each script in `recordings/` (a Termshow script, `NAME.termshow.yml`) in a new
 shell in a real terminal, with this checkout's `sweet` first on the PATH, in a fresh folder.
@@ -45,10 +48,21 @@ Recordings, their scripts as run, and snaps are kept in `.docs-work/` (gitignore
 makes the bundles and stills again from them, for a change to what's shown that needs no new
 recording.
 
-`agents` records the agent scenes in `demos/docs-agents.yml` with `tools.demo` (an agent
-beside the viewer, in a scratch Rex session) and copies their bundles here; with `--snap`,
-`tools.demo` writes its stills too.
+`scenes` records what a real terminal's recording can't show with `tools.demo` (see
+`tools/demo/__init__.py`): the agent scenes (`demos/docs-agents.yml`, an agent beside the viewer,
+in a scratch Rex session), and the views (`demos/docs-views.yml`): the panels' PNGs, the HTML
+view's page, and the plugins' panels. A scene file's `prefix:` starts its scenes' names, as
+`agent-` does the agent scenes'. Each scene's bundle is published as
+docs/assets/termshow/PREFIXSCENE.termshow.json (but a scene's with `player: false`), and each
+of its steps with a `still:` name as docs/assets/stills/PREFIXSCENE-name.svg, drawn as
+`tools.demo` draws its stills (with the PNGs on screen, and the highlights), or for a step with
+`browser:`, the HTML view's page, as PREFIXSCENE-name.png. `agents` is `scenes` of the agent
+scenes alone. With `--snap`, `tools.demo` writes its stills as PNGs too, in `demos/out/`.
+
+`outputs` runs the commands in `outputs.yml` and keeps the files they write, which a page shows
+as a picture: a plot that `sweet run -o` saves, a table that `sweet do -o` does, and a table
+saved for Word, drawn by LibreOffice (`soffice`, and `pdftoppm`).
 
 These need Great Docs (`great-docs` on the PATH, or `GREAT_DOCS` set to it), and snaps need
-`rsvg-convert`.
+`rsvg-convert`. A plugin's panel needs its library: `uv sync --group docs-assets` has them all.
 """
