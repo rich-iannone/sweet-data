@@ -1,7 +1,8 @@
 # The files Sweet writes that the pages show, made by `python -m tools.docs outputs`. Each one
 # runs its commands in a fresh folder, with the sample tables in `files:` and the files in
 # `write:`, and keeps the file it names (`file:`, or its name) as docs/assets/outputs/<name>;
-# `trim: true` cuts a PNG of a page down to what's on it.
+# `trim: true` cuts a PNG of a page down to what's on it, and `shot:` is a PNG of a page the
+# commands wrote: of the parts its `select:` names, once its `ready:` script is true.
 outputs:
   # Plots: the pipeline on the page, and its plot as `-o` saves it
   - name: ozone.svg
@@ -44,3 +45,73 @@ outputs:
       - sweet run demographics.sweet.yaml -o t14-1-1.docx
       - soffice -env:UserInstallation=file://$PWD/lo --headless --convert-to pdf t14-1-1.docx >/dev/null 2>&1
       - pdftoppm -png -r 110 -singlefile t14-1-1.pdf t14-1-1 2>/dev/null
+
+  # Pipelines as code: the marimo notebook `sweet compile` writes for the page's pipeline, as
+  # marimo exports it: the cells of its two steps, each showing its result
+  - name: marimo-west.png
+    files: [sales.csv]
+    write:
+      west.sweet.yaml: |
+        version: 2
+        name: sales
+        source:
+          path: sales.csv
+          format: csv
+        schema:
+          sale_id: Int64
+          region: String
+          month: String
+          rep: String
+          revenue: Int64
+        steps:
+          - do: filter region = 'West'
+          - do: "aggregate by month: revenue = sum(revenue)"
+    run:
+      - sweet compile west.sweet.yaml --to marimo -o west.py
+      - uvx --with polars marimo export html west.py -o west.html
+    shot:
+      page: west.html
+      # (marimo names a notebook's cells the same way each time: these are its third and fourth)
+      select: ["#cell-vblA", "#cell-bkHC"]
+      # (Once its tables are drawn; without what floats over the page, and the export's note
+      # above a table, that it shows only the first rows)
+      ready: &marimo >-
+        (() => {
+          const tables = [...document.querySelectorAll('marimo-table')];
+          if (tables.some(t => !t.shadowRoot?.querySelector('table'))) return false;
+          for (const e of document.querySelectorAll('body *'))
+            if (getComputedStyle(e).position === 'fixed') e.style.display = 'none';
+          for (const t of tables)
+            for (const e of t.shadowRoot.querySelectorAll('div'))
+              if (e.textContent.endsWith('in the static export.')) e.style.display = 'none';
+          return true;
+        })()
+
+  # From Python: SweetWidget in a marimo notebook (with this checkout's Sweet)
+  - name: marimo-widget.png
+    files: [fares.parquet]
+    write:
+      fares.py: |
+        import marimo
+
+        app = marimo.App()
+
+
+        @app.cell
+        def _():
+            import polars as pl
+            from sweet import SweetWidget
+            return SweetWidget, pl
+
+
+        @app.cell
+        def _(SweetWidget, pl):
+            df = pl.read_parquet("fares.parquet")
+            SweetWidget(df, title="Fares", max_rows=20)
+            return (df,)
+    run:
+      - uvx --with-editable "$SWEET_ROOT" marimo export html fares.py -o fares.html
+    shot:
+      page: fares.html
+      select: "#cell-MJUe"
+      ready: *marimo
