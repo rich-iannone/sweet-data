@@ -66,6 +66,9 @@ quotes: `cox time status age, "ph.ecog"`.
 censoring marks, and each group's median survival, or the hazard ratios as a forest plot. It
 marks the cursor's row.
 
+![Sweet Data on lung_km, the Kaplan-Meier results by sex, with the Survival panel beside it: each group's median survival, and the two curves with their confidence bands and censoring marks, with the cursor's time marked](../assets/stills/plugin-survival-km.svg){.lightbox
+  caption="Survival, on lung_km: a curve for each sex, from km time status by sex"}
+
 ## Smooths: sweet-whittaker
 
 [Whittaker](https://github.com/rich-iannone/whittaker) fits generalized additive models, with
@@ -85,6 +88,9 @@ the term's `edf` and `p_value`.
 
 **Smooths** draws each term's effect and its band (a heat map, for a 2-D smooth), with its
 effective degrees of freedom and p-value, and marks the cursor's row.
+
+![Sweet Data on co2_gam, the model's smooth terms, with the Smooths panel beside it: each term's edf and p-value, and a plot of each term's effect, a line rising over the years and a cycle over the months](../assets/stills/plugin-smooths-terms.svg){.lightbox
+  caption="Smooths, on co2_gam: each term's effect and its band"}
 
 ## Graphs: sweet-edgecase
 
@@ -114,6 +120,9 @@ two sheets are linked: a panel of one sees the other, as its steps leave it.
   (`degree`, `weight`) on a scale from light to dark, and a column of a few values (whole
   numbers too) a color for each
 
+![Sweet Data on the nodes of the characters of Les Misérables, with the cursor on Valjean and the Graph panel beside it: his 36 neighbors listed, and the graph with him and his edges picked out](../assets/stills/plugin-graph-node.svg){.lightbox
+  caption="Graph, on Valjean: him and his edges picked out, and his neighbors listed"}
+
 A directed graph without cycles (a pipeline, a family tree, a course's prerequisites) is drawn
 as a flow, in layers from left to right: each node a layer past the furthest of the nodes its
 edges come from, and each layer's nodes ordered so that fewer of the edges between layers cross.
@@ -127,6 +136,9 @@ digraph pipeline {
   "orders.csv" -> join; "customers.csv" -> join; join -> filter; filter -> summarize;
 }
 ```
+
+![Sweet Data on the nodes of a pipeline's DOT file, with the cursor on summarize and the Graph panel beside it: the pipeline drawn as a flow, from two CSV files on the left to its outputs on the right, with summarize and its edges picked out](../assets/stills/plugin-flow-dag.svg){.lightbox
+  caption="A pipeline, as a flow from left to right, on its summarize step"}
 
 Filter the nodes, and the graph is drawn with the nodes that are left (and the edges between
 them; on the sheet of edges, the panel says when the cursor's edge is one left out). A sheet of
@@ -165,6 +177,9 @@ sized by its weight, and the pooled effect, with its interval, the prediction in
 heterogeneity. It picks out the cursor's study. It pools the studies in the sheet again, so
 filter some out and it shows the rest pooled (and says the sheet's `Pooled` row is of the
 studies the step pooled).
+
+![Sweet Data on bcg_meta, the risk ratios of the BCG vaccine trials, pooled, with the Meta-analysis panel beside it: the pooled effect, its prediction interval and the heterogeneity, and glassdelta's forest plot, with the cursor's study, Aronson, in red](../assets/stills/plugin-meta-forest.svg){.lightbox
+  caption="Meta-analysis, on bcg_meta: glassdelta's forest plot of the 13 studies, pooled"}
 
 ## Experimental features: sweet-labs {#sweet-labs}
 
