@@ -1,0 +1,52 @@
+# Rules in the viewer: `--rules` opens the rules panel beside the grid, a preview says what its
+# change does to the rules, and accepting one that breaks an error rule asks first
+title: "Sweet Data checks a team's sign-ups against four rules as they're fixed: a preview that fixes one, and a cast that breaks one, which asks before it's accepted"
+files: [signups.parquet, checks.yaml]
+record:
+  cols: 112
+  rows: 30
+steps:
+  - marker: "`--rules` · the rules panel, beside the grid: 2 of 4 fail"
+  - sleep: 0.5
+  - type: sweet signups.parquet --rules checks.yaml
+    delay: 0.04
+  - sleep: 0.4
+  - enter
+  - wait_for: "2 of 4 fail"
+    screen: true
+  - sleep: 3.6
+  - marker: "`D`{.key} · a preview says what its change does to the rules"
+  - type: D
+  - sleep: 1.8
+  - enter
+  - sleep: 4.4
+  - type: a
+  - sleep: 1.6
+  - marker: "`C`{.key} · on seats, Strict stops a cast when a value doesn't fit"
+  - key: right
+    count: 4
+    delay: 0.3
+  - sleep: 0.6
+  - type: C
+  - sleep: 2
+  - enter
+  - sleep: 3.4
+  - marker: "`Space`{.key} · without Strict, those values become null, and the preview says what that breaks"
+  - key: tab
+    count: 2
+    delay: 0.5
+  - sleep: 0.6
+  - type: " "
+  - sleep: 1
+  - key: ctrl+s
+  - sleep: 4.4
+  - marker: "`a`{.key} · a change that breaks an error rule asks first"
+  - type: a
+  - wait_for: "Accept it anyway?"
+    screen: true
+  - sleep: 3.6
+  - marker: "`Esc`{.key} · back to the preview, and `r`{.key} rejects it"
+  - key: escape
+  - sleep: 1.6
+  - type: r
+  - sleep: 2.6
