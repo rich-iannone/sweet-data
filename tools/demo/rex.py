@@ -44,12 +44,12 @@ from rich.cells import get_character_cell_size
 from rich.style import Style
 from rich.text import Text
 
+from ..keys import written
 from .capture import (
     HOLD,
     KEY_GAP,
     _cell_style,
     _keys,
-    key_label,
     plugin_paths,
     resolve_highlights,
     row_line,
@@ -179,6 +179,7 @@ def run_rex_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
     sized: set[str] = set()
     shots: list[dict[str, Any]] = []
     steps: list[dict[str, Any]] = []
+    presses: list[dict[str, Any]] = []  # (The keycast's keys)
     began = time.perf_counter()
 
     def now() -> float:
@@ -237,7 +238,8 @@ def run_rex_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                     # The pane's program has exited (as a base's failing command does)
                     print(f"  couldn't send {key!r}: the pane has exited", file=sys.stderr)
                     break
-                keys.append(key_label(key))
+                keys.append(written(key))
+                presses.append({"time": now(), "label": keys[-1]})
                 cells = tick()
             end = time.perf_counter() + step.get("timeout", TIMEOUT)
             pattern = re.compile(step["until"]) if step.get("until") else None
@@ -261,7 +263,7 @@ def run_rex_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                     "shown": shots[-1]["time"],
                     "hold": step.get("hold", HOLD if caption else 1.0),
                     "shot": len(shots) - 1,
-                    "keys": " ".join(keys) or None,
+                    "keys": keys,
                     "calls": [],
                     "caption": caption,
                     "still": step.get("still", caption is not None),
@@ -285,4 +287,5 @@ def run_rex_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
         "duration": round(duration, 3),
         "shots": shots,
         "steps": steps,
+        "keys": presses,
     }
