@@ -242,6 +242,8 @@ can't (the file isn't there, isn't YAML, or has no rules), Sweet says why and do
 the viewer, `Ctrl+P`{.key} › **Load rules…** asks for a file, to check the sheet you're looking at
 against; clear the path to stop checking it. A branch is checked against its sheet's rules.
 
+{{< termshow file="assets/termshow/rules-viewer.termshow.json" autoplay="false" loop="true" poster="29.1" >}}
+
 ### The rules panel
 
 `V`{.key} shows the rules panel beside the grid (and hides it again). It opens by itself when you
@@ -274,6 +276,9 @@ drawn in Chrome as the table panel's table is (see [Tables](27-tables.qmd)): a r
 rule, with the rows it checked, how many passed and failed, and the threshold it reached. **Rules
 as report or text**, in the palette, switches between the report and the text. Without Chrome or
 Chromium, the rules are in text, and the viewer says why.
+
+![Sweet Data with the 32 sign-ups and, beside them, the rules panel as Pointblank's report: Rules from checks.yaml, a row for each of the four rules, with the rows it checked, how many passed and failed, and the threshold it reached](../assets/stills/view-rules-report.svg){.lightbox
+  caption="The rules panel in a terminal that shows images: Pointblank's report of them"}
 
 ### What a change does to them
 
