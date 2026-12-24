@@ -75,7 +75,7 @@ FORMS: dict[str, tuple[str, str]] = {
     "rename": ("rename col -> new, ...", "rename amt -> amount, cust -> customer"),
     "move": ("move cols to first|last | move cols before|after col", "move total after revenue"),
     "cast": (
-        "cast cols: Type, ... [numbers in text] [or null]",
+        "cast cols: Type [as 'format'], ... [numbers in text] [or null]",
         "cast order_date: Date, qty: Int64",
     ),
     "fill": (
@@ -199,7 +199,7 @@ TYPES = (
 KEYWORDS: dict[str, tuple[str, ...]] = {
     "sort": ("desc", "asc", "nulls", "last", "first"),
     "move": ("to", "first", "last", "before", "after"),
-    "cast": ("numbers", "in", "text", "or", "null", *TYPES),
+    "cast": ("as", "numbers", "in", "text", "or", "null", *TYPES),
     "fill": ("with", "down", "up", "in", "order", "of", "null", "true", "false"),
     "replace": ("cells", "regex", "with", "null", "in", "ignoring", "case"),
     "dedupe": ("on", "keep", "first", "last"),
@@ -737,14 +737,19 @@ def _read_move(r: _Reader) -> dict[str, Any]:
 
 def _read_cast(r: _Reader) -> dict[str, Any]:
     mapping: dict[str, str] = {}
+    formats: dict[str, str] = {}
     while True:
         columns = r.columns_list()
         r.expect_punct(":")
         dtype = r.dtype()
         mapping.update(dict.fromkeys(columns, dtype))
+        if r.keyword("as"):  # (A date's or a time's format, as '%m/%d/%Y')
+            formats.update(dict.fromkeys(columns, r.string("a format, like '%m/%d/%Y'")))
         if not r.punct(","):
             break
     params: dict[str, Any] = {"columns": mapping}
+    if formats:
+        params["formats"] = formats
     while True:
         if r.keyword("numbers"):
             r.expect("in")
@@ -1803,15 +1808,20 @@ def _write_cast(p: dict[str, Any]) -> str:
     columns = p["columns"]
     if not isinstance(columns, dict) or not columns:
         raise _NoLine
-    groups: list[tuple[list[str], str]] = []  # (Neighbors cast to one type go together)
+    formats = p.get("formats") or {}
+    # (Neighbors cast to one type, in one format, go together)
+    groups: list[tuple[list[str], str, str | None]] = []
     for column, dtype in columns.items():
         if not isinstance(dtype, str):
             raise _NoLine
-        if groups and groups[-1][1] == dtype:
+        if groups and groups[-1][1:] == (dtype, formats.get(column)):
             groups[-1][0].append(column)
         else:
-            groups.append(([column], dtype))
-    line = "cast " + ", ".join(f"{_names(names)}: {dtype}" for names, dtype in groups)
+            groups.append(([column], dtype, formats.get(column)))
+    line = "cast " + ", ".join(
+        f"{_names(names)}: {dtype}" + (f" as {_text(fmt)}" if fmt is not None else "")
+        for names, dtype, fmt in groups
+    )
     if p.get("numbers"):
         line += " numbers in text"
     return line + ("" if p.get("strict", True) else " or null")
