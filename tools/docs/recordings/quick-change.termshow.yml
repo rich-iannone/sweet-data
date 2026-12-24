@@ -11,16 +11,16 @@ steps:
     screen: true
   - sleep: 1
   - show
-  - marker: ": · steps as lines"
+  - marker: "`:`{.key} · steps as lines"
   - sleep: 1
   - type: ":"
   - sleep: 1.2
   - type: "filter fare > 50 and tip = 0 | sort -fa"
     delay: 0.07
   - sleep: 1.6
-  - marker: "Tab · finish the word"
+  - marker: "`Tab`{.key} · finish the word"
   - key: tab
   - sleep: 2
-  - marker: "Enter · run them"
+  - marker: "`Enter`{.key} · run them"
   - enter
   - sleep: 4
