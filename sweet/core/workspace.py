@@ -382,6 +382,27 @@ class Workspace:
         """The sheet's table steps (copies: change them through the workspace)."""
         return _copies(self._sheet(sheet_name).table_steps)
 
+    def set_table_steps(
+        self,
+        steps: list[TableStep],
+        *,
+        description: str = "Design the table",
+        author: str = "human",
+        sheet_name: str | None = None,
+    ) -> "Workspace":
+        """Give a sheet (default: active) these table steps in place of its own, as one
+        change (which one undo takes back): the table designer's.
+
+        Raises:
+            StepError: If a step doesn't fit the data, or the table fails with them (and
+                didn't before).
+        """
+        sheet = self._sheet(sheet_name)
+        schema = frame_schema(sheet.frame)
+        for step in steps:
+            step.validate(schema)
+        return self._edit_table(sheet.name, lambda _: _copies(steps), description, author)
+
     def stacked_table(
         self, sheet_name: str | None = None, *, until: str | None = None
     ) -> list[TableStep]:
