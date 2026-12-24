@@ -63,8 +63,10 @@ of its steps with a `still:` name as docs/assets/stills/PREFIXSCENE-name.svg, dr
 scenes alone. With `--snap`, `tools.demo` writes its stills as PNGs too, in `demos/out/`.
 
 `outputs` runs the commands in `outputs.yml` and keeps the files they write, which a page shows
-as a picture: a plot that `sweet run -o` saves, a table that `sweet do -o` does, and a table
-saved for Word, drawn by LibreOffice (`soffice`, and `pdftoppm`).
+as a picture: a plot that `sweet run -o` saves, a table that `sweet do -o` does, a table
+saved for Word, drawn by LibreOffice (`soffice`, and `pdftoppm`), and with `shot:`, a picture of
+a page the commands wrote, like a marimo notebook exported as HTML (by `uvx`, with this
+checkout, `$SWEET_ROOT`, for one that imports Sweet).
 
 These need Great Docs (`great-docs` on the PATH, or `GREAT_DOCS` set to it), and snaps need
 `rsvg-convert`. A plugin's panel needs its library: `uv sync --group docs-assets` has them all.
