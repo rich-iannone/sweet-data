@@ -28,7 +28,8 @@ data in its pipeline, so it saves and replays like any other.
 
 A column takes its type from the first value you type into it: `120` makes it a column of whole
 numbers, `2026-12-16` one of dates, and `true` one of true and false. `sweet` with no file opens
-on a screen that offers `Ctrl+N`{.key} too.
+on a screen that offers `Ctrl+N`{.key} too, as in the
+[first run demo](../demos/01-getting-in/01-first-run.qmd#chapter=ctrl-n-starts-an-empty-sheet-to-type-into).
 
 ## In the shell
 
