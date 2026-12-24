@@ -21,7 +21,8 @@ from typing import Any
 
 import polars as pl
 
-from .steps import sql_expr
+from .display import counted
+from .steps import sql_holds
 from .stream import LIVE_SEQ
 
 
@@ -126,7 +127,7 @@ class AlertMonitor:
         if batch.height == 0:
             return None
         # Like SQL CHECK constraints, a condition that's NULL (unknown) passes
-        bad = batch.filter(~sql_expr(rule.sql).fill_null(True))
+        bad = batch.filter(~sql_holds(batch, rule.sql).fill_null(True))
         if bad.height == 0:
             return None
         seqs = bad[LIVE_SEQ].to_list() if LIVE_SEQ in bad.columns else []
@@ -137,7 +138,8 @@ class AlertMonitor:
             rule.name,
             "row",
             self.sheet,
-            f"{bad.height:,} new row(s) violate {rule.sql}",
+            f"{counted(bad.height, 'new row')} {'violates' if bad.height == 1 else 'violate'} "
+            f"{rule.sql}",
             rule.severity,
             bad.height,
             samples,
