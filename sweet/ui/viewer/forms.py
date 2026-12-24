@@ -9,6 +9,7 @@ accepted or rejected. (The pivot builder's "preview" makes the sheet, and is its
 
 from __future__ import annotations
 
+import datetime as dt
 import re
 from collections.abc import Callable
 from typing import Any
@@ -33,7 +34,15 @@ from textual.widgets import (
 )
 from textual.widgets.option_list import Option
 
-from ...core.steps import Step, StepError, cast_expr, dtype_name, number_text, typed_value
+from ...core.steps import (
+    Step,
+    StepError,
+    cast_expr,
+    dtype_name,
+    number_text,
+    text_formats,
+    typed_value,
+)
 from ...core.text_form import parse_step, step_line
 from .data_view import short_type
 
@@ -50,8 +59,13 @@ CAST_TYPES = [
 ]
 
 
+#: The types a cast reads text as in a format (`01/13/2024` as `%m/%d/%Y`)
+TEMPORAL_TYPES = ("Date", "Datetime", "Time")
+
+
 def suggest_type(sample: pl.Series) -> str | None:
-    """The narrowest type all of a text sample reads as (None if it's just text)."""
+    """The narrowest type all of a text sample reads as (None if it's just text): dates and
+    times in a format a cast can be given, too (see `text_formats`)."""
     values = sample.drop_nulls()
     if values.dtype != pl.String or values.len() == 0:
         return None
@@ -60,9 +74,39 @@ def suggest_type(sample: pl.Series) -> str | None:
         try:
             frame.select(cast_expr(pl.col("v"), pl.String, getattr(pl, name)))
         except Exception:
+            if name in TEMPORAL_TYPES and text_formats([values], name):
+                return name
             continue
         return name
     return None
+
+
+def _reading(value: Any) -> str:
+    """A date or a time as a form shows it read: 2 Jan 2024, 2 Jan 2024 21:30, or 21:30."""
+    if isinstance(value, dt.datetime):
+        return f"{value.day} {value:%b %Y %H:%M}"
+    if isinstance(value, dt.date):
+        return f"{value.day} {value:%b %Y}"
+    return f"{value:%H:%M}"
+
+
+def read_as(samples: list[pl.Series], target: str) -> list[tuple[str, str]]:
+    """The formats text `samples` read as `target` (a date or a time) in, when it takes one
+    (see `text_formats`), each with how it reads a value, as `01/02/2024 is 2 Jan 2024`: the
+    first value the formats read differently, if there are two or more. Empty if the cast
+    reads them without a format, or none reads them."""
+    formats = [f for f in text_formats(samples, target) if f is not None]
+    text = next((s.drop_nulls() for s in samples if s.dtype == pl.String), None)
+    if not formats or text is None:
+        return []
+    dtype = getattr(pl, target)
+    read = [
+        text.to_frame("v").select(cast_expr(pl.col("v"), pl.String, dtype, format=f))["v"]
+        for f in formats
+    ]
+    # (The first value the formats disagree on, else the first)
+    at = next((i for i in range(text.len()) if len({r[i] for r in read}) > 1), 0)
+    return [(f, f"{text[at]} is {_reading(r[at])}") for f, r in zip(formats, read)]
 
 
 def suggest_numbers(sample: pl.Series) -> str | None:
@@ -246,15 +290,23 @@ class CastForm(StepForm):
         *,
         suggestion: str | None = None,
         numbers: bool = False,
+        samples: list[pl.Series] | None = None,
     ) -> None:
         """`suggestion` is the type the values look like, and `numbers` says they're
-        numbers in text (so the form starts with "Numbers in text" ticked)."""
+        numbers in text (so the form starts with "Numbers in text" ticked). `samples`, the
+        columns' first values, say the format a date or a time in text is in (`%m/%d/%Y`):
+        a type they read as two ways in (`01/02/2024`) is offered once for each."""
         super().__init__(f"Change type: {_subject(columns)}", preview)
         self._columns = columns
         self._current = {dtype_name(d) for d in dtypes}
         self._dtypes = dtypes
         self._suggestion = suggestion
         self._numbers = numbers
+        self._samples = samples or []
+        text = [s for s, d in zip(self._samples, dtypes) if d == pl.String]
+        self._read_as = {name: read_as(text, name) for name in TEMPORAL_TYPES} if text else {}
+        #: Each option's type and format (an option for each format a type reads them in)
+        self._options: dict[str, tuple[str, str | None]] = {}
 
     def fields(self) -> ComposeResult:
         if len(self._columns) == 1:
@@ -262,18 +314,29 @@ class CastForm(StepForm):
         else:
             now = ", ".join(f"{c} ({short_type(d)})" for c, d in zip(self._columns, self._dtypes))
         whose = "its" if len(self._columns) == 1 else "their"
+        ways = len(self._read_as.get(self._suggestion or "", []))
         if self._suggestion and self._numbers:
             now += f" · {whose} values look like numbers in text ({self._suggestion})"
+        elif self._suggestion and ways > 1:
+            said = {2: "two", 3: "three"}.get(ways, str(ways))
+            now += f" · {whose} values look like {self._suggestion}, read {said} ways: pick one"
         elif self._suggestion:
             now += f" · {whose} values look like {self._suggestion}"
         yield Label(now, classes="hint")
         options = []
         for name, about in CAST_TYPES:
             current = self._current == {name}
-            label = Text.assemble((f"{name:<12}", "bold"), (about, "dim"))
-            if current:
-                label.append("  (now)", "dim italic")
-            options.append(Option(label, id=name, disabled=current))
+            ways = self._read_as.get(name) or [(None, about)]
+            for fmt, reads in ways:
+                # (`Date`, or `Date %d/%m/%Y` for a second format)
+                key = name if fmt == ways[0][0] else f"{name} {fmt}"
+                self._options[key] = (name, fmt)
+                label = Text.assemble((f"{name:<12}", "bold"), (reads, "dim"))
+                if fmt is not None:
+                    label.append(f"  as {fmt}", "dim italic")
+                if current:
+                    label.append("  (now)", "dim italic")
+                options.append(Option(label, id=key, disabled=current))
         yield OptionList(*options, id="cast-types", classes="section")
         yield Checkbox(
             "Numbers in text: read $1,234.50 as 1234.5, 12% as 12",
@@ -294,26 +357,30 @@ class CastForm(StepForm):
         start = self._suggestion if self._suggestion in names else None
         if start is None:
             start = next(n for n in ("String", "Float64", "Int64") if self._current != {n})
-        types.highlighted = names.index(start)
+        types.highlighted = list(self._options).index(start)
         self._show_numbers(start)
 
     def on_option_list_option_highlighted(self, event: OptionList.OptionHighlighted) -> None:
-        self._show_numbers(event.option.id)
+        self._show_numbers(self._options[event.option.id][0])
 
     def _show_numbers(self, target: str | None) -> None:
         """Offer "Numbers in text" for text columns changing to a number."""
         text = any(d == pl.String for d in self._dtypes)
         self.query_one("#cast-numbers").display = text and target in ("Int64", "Float64")
 
-    def _target(self) -> str:
+    def _target(self) -> tuple[str, str | None]:
+        """The type picked, and the format its text is read in (None for a cast's own)."""
         types = self.query_one("#cast-types", OptionList)
         if types.highlighted is None:
             raise StepError("Pick a type")
-        return types.get_option_at_index(types.highlighted).id
+        return self._options[types.get_option_at_index(types.highlighted).id]
 
     def build(self) -> Step:
-        target = self._target()
+        target, fmt = self._target()
         params: dict[str, Any] = {"columns": {c: target for c in self._columns}}
+        if fmt is not None:
+            text = [c for c, d in zip(self._columns, self._dtypes) if d == pl.String]
+            params["formats"] = dict.fromkeys(text, fmt)
         numbers = self.query_one("#cast-numbers", Checkbox)
         if numbers.display and numbers.value:
             params["numbers"] = True
@@ -329,13 +396,50 @@ class CastForm(StepForm):
         misfit = re.search(r"'([^']*)' in .* doesn't fit", first)
         if misfit is None:
             return
+        hints = []
         if numbers.display and not numbers.value and re.search(r"\d", misfit[1]):
-            hint = "Tick “Numbers in text” to read the number in each value"
-        elif self.query_one("#cast-strict", Checkbox).value:
-            hint = "Untick “Strict” to make the values that don't fit null"
+            hints.append("Tick “Numbers in text” to read the number in each value")
         else:
-            return
-        self.query_one("#form-error", Static).update(Text(f"{first}\n{hint}"))
+            fits = self._fits()
+            if fits is not None:
+                hints.append(f"They fit {fits}")
+            # (Not where it'd make every value null, as `$59.00` as a whole number)
+            if self.query_one("#cast-strict", Checkbox).value and not self._empties():
+                hints.append("Untick “Strict” to make the values that don't fit null")
+        if hints:
+            self.query_one("#form-error", Static).update(Text("\n".join([first, *hints])))
+
+    def _fits(self) -> str | None:
+        """Another type the text columns' first values all read as (see `suggest_cast`),
+        with "Numbers in text" if it takes that and it isn't ticked: for a cast that failed."""
+        if not self._samples or any(d != pl.String for d in self._dtypes):
+            return None
+        target, _ = self._target()
+        name, numbers = suggest_cast(self._samples)
+        if name is None or name == target or name in self._current:
+            return None
+        ticked = self.query_one("#cast-numbers", Checkbox).value
+        return f"{name}, with “Numbers in text”" if numbers and not ticked else name
+
+    def _empties(self) -> bool:
+        """Whether the cast, not strict, makes each of the columns' first values null (that
+        isn't null already), so that unticking “Strict” leaves nothing."""
+        if not self._samples:
+            return False
+        step = self.build()
+        target = step.params["columns"][self._columns[0]]
+        formats = step.params.get("formats") or {}
+        for column, sample, dtype in zip(self._columns, self._samples, self._dtypes):
+            options = {"numbers": step.params.get("numbers", False), "format": formats.get(column)}
+            try:
+                cast = sample.to_frame("v").select(
+                    cast_expr(pl.col("v"), dtype, getattr(pl, target), strict=False, **options)
+                )["v"]
+            except pl.exceptions.PolarsError:
+                return False
+            if (cast.is_not_null() & sample.is_not_null()).any():
+                return False
+        return True
 
 
 class FillForm(StepForm):
