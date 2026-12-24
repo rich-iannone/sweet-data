@@ -231,6 +231,9 @@ from sweet import SweetWidget
 SweetWidget(df, title="Fares", max_rows=20)
 ```
 
+![A marimo cell that reads the taxi fares and shows them with SweetWidget: the title Fares, a badge that says 5,000 rows × 6 columns, the columns counted by type, the nulls in borough, and the first rows, with how many more there are](../assets/outputs/marimo-widget.png){.lightbox
+  caption="SweetWidget in a marimo notebook: the shape of the data, its types, its nulls, and its first rows"}
+
 ```python
 %load_ext sweet
 %sweet df --rows 20
