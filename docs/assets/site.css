@@ -32,18 +32,6 @@ body .gd-lightbox-wrapper {
     0 0 0 1px rgba(255, 140, 192, 0.08);
 }
 
-/* Keys to press (`Ctrl+P`{.key}, which assets/keys.lua draws as Great Docs' keycaps): the
-   <code> around them has none of code's own look. `body` and `:not(.sourceCode)` outrank the
-   rules for code in a paragraph, and in dark mode */
-body code.sw-key:not(.sourceCode) {
-  padding: 0;
-  font: inherit;
-  color: inherit;
-  background: none;
-  border: 0;
-  white-space: nowrap;
-}
-
 /* Tables of keys and of step forms, in the guides */
 .sw-keys table td:first-child,
 .sw-forms table td:first-child {

@@ -183,12 +183,14 @@
   const escape = (s) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
   // A chapter's label, with the key it starts with (an agent scene's "a  ·  ...") as a key,
-  // and said once when the caption starts with it too ("a  ·  a accepts it")
+  // and said once when the caption starts with it too ("a  ·  a accepts it"). (The key has a
+  // class, so Great Docs' look for a bare <kbd> in a page isn't put over this list's own)
   const label = (text) => {
     const [key, rest] = text.split("  ·  ");
     if (rest === undefined) return escape(text);
     const said = rest.toLowerCase().startsWith(key.toLowerCase() + " ");
-    return `<kbd>${escape(key)}</kbd> ${escape(said ? rest.slice(key.length + 1) : rest)}`;
+    const caption = escape(said ? rest.slice(key.length + 1) : rest);
+    return `<kbd class="sw-ch-key">${escape(key)}</kbd> ${caption}`;
   };
 
   function screen(box) {
