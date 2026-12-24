@@ -27,7 +27,7 @@ agent:claude proposes 2 steps
 a accepts 1 · r rejects it · t review
 ```
 
-![Eight fares, written as text like $12.50, with a toast that says agent:claude proposes 2 steps, lists the cast and the filter, and has the keys a accepts 1, r rejects it, and t review](../assets/stills/agents-proposals-toast.svg){.lightbox
+![Eight fares, written as text with a dollar sign, with a toast that says agent:claude proposes 2 steps, lists the cast and the filter, and has the keys a accepts 1, r rejects it, and t review](../assets/stills/agents-proposals-toast.svg){.lightbox
   caption="Two proposals for eight fares written as text: the toast lists both, with the keys that decide them"}
 
 | Key | Does |
