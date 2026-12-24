@@ -11,7 +11,7 @@ Sweet edits like a spreadsheet: type into a cell, select a block and set it, cop
 spreadsheet, and paste a table in from one (or from a web page). Every edit is a step, so `u`{.key}
 undoes it, and the file you opened is never changed.
 
-{{< termshow file="assets/termshow/cells.termshow.json" autoplay="false" loop="true" poster="8.0" >}}
+{{< termshow file="assets/termshow/cells.termshow.json" autoplay="false" loop="true" poster="6" >}}
 
 ## Setting cells
 
@@ -93,7 +93,7 @@ page shows them, and numbers lose their thousands separators and read `−` as a
 
 ## Columns
 
-{{< termshow file="assets/termshow/columns.termshow.json" autoplay="false" loop="true" poster="6.5" >}}
+{{< termshow file="assets/termshow/columns.termshow.json" autoplay="false" loop="true" poster="5.3" >}}
 
 | Key | Does |
 |-----|------|
