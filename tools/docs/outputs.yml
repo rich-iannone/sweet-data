@@ -1,0 +1,46 @@
+# The files Sweet writes that the pages show, made by `python -m tools.docs outputs`. Each one
+# runs its commands in a fresh folder, with the sample tables in `files:` and the files in
+# `write:`, and keeps the file it names (`file:`, or its name) as docs/assets/outputs/<name>;
+# `trim: true` cuts a PNG of a page down to what's on it.
+outputs:
+  # Plots: the pipeline on the page, and its plot as `-o` saves it
+  - name: ozone.svg
+    files: [airquality.parquet]
+    write:
+      ozone.sweet.yaml: |
+        version: 4
+        name: airquality
+        source:
+          path: airquality.parquet
+          format: parquet
+        steps: []
+        plot:
+          kind: scatter
+          x: Temp
+          y: Ozone
+    run:
+      - sweet run ozone.sweet.yaml -o ozone.svg
+
+  # Tables: the table `sweet do` makes, as a PNG
+  - name: table-revenue.png
+    file: table.png
+    files: [sales.csv]
+    run:
+      - >-
+        sweet do sales.csv "aggregate by region: revenue = sum(revenue), sales = count()"
+        "sort -revenue" "title 'Revenue by region' subtitle 'January to June 2026'"
+        "label revenue 'Revenue', sales 'Sales'" "format revenue currency USD decimals 0"
+        "source 'From the sales team'" -o table.png
+
+  # Clinical tables: Table 14.1.1, saved for Word, and its page as Word draws it (by LibreOffice)
+  - name: t14-1-1.png
+    trim: true
+    run:
+      - >-
+        sweet do 'trialforge://parallel_continuous?seed=1' --table ADSL
+        "filter SAFFL = 'Y' | tabulate AGE 'Age (years)', SEX 'Sex', RACE 'Race', ETHNIC 'Ethnicity', HEIGHTBL 'Height (cm)', WEIGHTBL 'Weight (kg)' by TRT01P total"
+        "title 'Table 14.1.1 Demographics' subtitle 'Safety population' | stub statistic | group by variable | align center | source 'Mock data from trialforge (seed 1)'"
+        --save demographics.sweet.yaml
+      - sweet run demographics.sweet.yaml -o t14-1-1.docx
+      - soffice -env:UserInstallation=file://$PWD/lo --headless --convert-to pdf t14-1-1.docx >/dev/null 2>&1
+      - pdftoppm -png -r 110 -singlefile t14-1-1.pdf t14-1-1 2>/dev/null
