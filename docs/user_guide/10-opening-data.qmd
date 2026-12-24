@@ -39,6 +39,8 @@ Sweet reads these, and knows which is which by the file's extension:
 An Excel workbook opens a sheet for each of its worksheets, as a database does for each of its
 tables, named for the worksheet (or, if there's only one, for the file). A command that reads
 one table, like `sweet describe`, reads the first worksheet, and `--table` names another.
+The [workbooks and folders demo](../demos/04-other-sources/02-files-and-folders.qmd#chapter=a-workbook-opens-a-sheet-per-worksheet)
+opens one.
 
 Plugins read more: a graph's GraphML file, say, as a sheet of its nodes and one of its edges
 (see [First-party plugins](54-first-party-plugins.qmd)).
@@ -88,7 +90,8 @@ all of them:
 sweet 'logs/2026-*.csv' --union-by-name
 ```
 
-Without it, the viewer says how the files differ and asks whether to open them so.
+Without it, the viewer says how the files differ and asks whether to open them so, as in the
+[workbooks and folders demo](../demos/04-other-sources/02-files-and-folders.qmd#chapter=a-folder-opens-as-one-table-when-its-files-columns-agree-these-don-t).
 
 A pipeline saved from it reads its files by name again, in `sweet run` and as code. `sweet peek`,
 `sweet do`, `sweet load`, and `sweet diff` take `--union-by-name` too, and `load` in Python takes
