@@ -108,14 +108,14 @@ Safety population
 …
 ```
 
-The table panel shows it beside the grid, and [the HTML view](15-html-view.qmd) (`B`) shows it
+The table panel shows it beside the grid, and [the HTML view](15-html-view.qmd) (`B`{.key}) shows it
 as Great Tables makes it, with the grid, and the cursor where the viewer's is.
 
 ## Saving it
 
-`w` saves the table, all of it, as a Word document or RTF (or any of
+`w`{.key} saves the table, all of it, as a Word document or RTF (or any of
 [the table's forms](27-tables.qmd#in-the-shell)): name the file `t14-1-1.docx` or
-`t14-1-1.rtf`. `p` saves the pipeline, which makes the same table from the same study each time:
+`t14-1-1.rtf`. `p`{.key} saves the pipeline, which makes the same table from the same study each time:
 
 ```bash
 sweet run demographics.sweet.yaml -o t14-1-1.docx
