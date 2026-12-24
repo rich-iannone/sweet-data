@@ -11,7 +11,7 @@ each with the day it was opened, its kind, its priority, the team that took it, 
 took to close (empty while it's still open). Sweet's keys for getting around it are the ones
 you'd guess, and a few more say what's in a column without your scrolling through it.
 
-{{< termshow file="assets/termshow/demo-looking-around.termshow.json" autoplay="false" loop="true" poster="29.6" >}}
+{{< termshow file="assets/termshow/demo-looking-around.termshow.json" autoplay="false" loop="true" poster="29.53" >}}
 
 ## What happens
 
