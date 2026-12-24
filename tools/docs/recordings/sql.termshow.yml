@@ -11,9 +11,6 @@ steps:
   - hide
   - type: sweet tickets.csv teams.csv
   - enter
-  - wait_for: "3 rows"
-    screen: true
-  - type: "["
   - wait_for: "400 rows"
     screen: true
   - sleep: 0.5
