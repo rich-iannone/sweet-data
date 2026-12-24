@@ -10,7 +10,7 @@ tags: [Viewer]
 The grid moves the way you'd expect it to, and it's as quick at the ten-millionth row as at the
 first: Sweet reads the rows you're looking at when you get to them.
 
-{{< termshow file="assets/termshow/moving.termshow.json" autoplay="false" loop="true" poster="6.6" >}}
+{{< termshow file="assets/termshow/moving.termshow.json" autoplay="false" loop="true" poster="5.2" >}}
 
 ## Rows and columns
 
@@ -41,7 +41,7 @@ and runs it with `Enter`{.key}. It's the place to look for anything you don't ha
 the only place for a few commands with no key at all, like **Find and replace…**, **Open
 database…**, and **Mask detected PII from agents**.
 
-{{< termshow file="assets/termshow/palette.termshow.json" autoplay="false" loop="true" poster="7.0" >}}
+{{< termshow file="assets/termshow/palette.termshow.json" autoplay="false" loop="true" poster="5.1" >}}
 
 ## Selecting
 
