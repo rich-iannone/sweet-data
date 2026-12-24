@@ -7,7 +7,7 @@ tags: [Editing, Steps]
 
 # The steps panel
 
-`t` opens the steps panel beside the grid: the sheet's source, then every step you've made, in
+`t`{.key} opens the steps panel beside the grid: the sheet's source, then every step you've made, in
 order, each with its line and the first line of its code. It's where you go back to see the data
 as it was, turn a step off to see what it does, fix one you got wrong, or try something else
 from partway through.
@@ -30,16 +30,16 @@ Steps (3) · polars
 A long line is cut to the panel's width, and code of more than one line ends in `…`.
 
 A step an agent made has the agent's name after it. A step an agent has proposed, and you haven't
-decided on yet, comes after the steps, marked `◐`: `Enter` on it previews it, and `a` and `r`
+decided on yet, comes after the steps, marked `◐`: `Enter`{.key} on it previews it, and `a`{.key} and `r`{.key}
 accept and reject it. See [Proposals](41-proposals.qmd).
 
 Table steps, which make the data a presentation table, come after the steps, under **Table**,
-numbered `T1`, `T2`, and so on, and `Enter` on one shows the table as of it, in the table panel
+numbered `T1`, `T2`, and so on, and `Enter`{.key} on one shows the table as of it, in the table panel
 beside the grid. See [Tables](27-tables.qmd).
 
 ## Going back
 
-Move to a step and press `Enter`, and the grid shows the data as it was after that step (or, on
+Move to a step and press `Enter`{.key}, and the grid shows the data as it was after that step (or, on
 the source, before any of them). The header says so:
 
 ```text
@@ -47,19 +47,19 @@ the source, before any of them). The header says so:
 ```
 
 The data is read-only while you're there, and the inspector and the overview describe it as it
-was then. `Esc` (or `Enter` on the last step) comes back to the data as it is now.
+was then. `Esc`{.key} (or `Enter`{.key} on the last step) comes back to the data as it is now.
 
 ## Changing the steps
 
 | Key | Does |
 |-----|------|
-| `Enter` | Show the data as it was after this step |
-| `Space` | Turn the step off, or on again |
-| `x`, `Delete`, or `Backspace` | Remove the step |
-| `K` / `J` (or `Shift+↑` / `Shift+↓`) | Move the step earlier / later |
-| `e` | Edit the step, as a preview |
-| `b` | Branch: a new sheet from the data as it was after this step |
-| `L` | Show the code as SQL, or as Polars again |
+| `Enter`{.key} | Show the data as it was after this step |
+| `Space`{.key} | Turn the step off, or on again |
+| `x`{.key}, `Delete`{.key}, or `Backspace`{.key} | Remove the step |
+| `K`{.key} / `J`{.key} (or `Shift+↑`{.key} / `Shift+↓`{.key}) | Move the step earlier / later |
+| `e`{.key} | Edit the step, as a preview |
+| `b`{.key} | Branch: a new sheet from the data as it was after this step |
+| `L`{.key} | Show the code as SQL, or as Polars again |
 
 A step that's off is marked `○` and struck through, and the data is as if it weren't there. It
 stays in the list, and in a pipeline you save, so it can be turned on again later:
@@ -80,12 +80,12 @@ the steps as they were:
 Step 'filter bonus > 50' failed: Column(s) not found: bonus
 ```
 
-Each of these is undone with `u`, like any other change.
+Each of these is undone with `u`{.key}, like any other change.
 
 ## Editing a step
 
-`e` opens the step to change it. A filter or a column written as an expression, and a SQL or
-Polars step, opens in the step composer (as `n` does, with the code in place). Any other step
+`e`{.key} opens the step to change it. A filter or a column written as an expression, and a SQL or
+Polars step, opens in the step composer (as `n`{.key} does, with the code in place). Any other step
 opens as its parameters, in YAML. For `fill team down`:
 
 ```yaml
@@ -94,19 +94,19 @@ columns:
 strategy: down
 ```
 
-`Ctrl+S` shows the edit as a preview, of the data with the step changed and every step after it
-replayed. `a` accepts it, and `r` leaves the step as it was.
+`Ctrl+S`{.key} shows the edit as a preview, of the data with the step changed and every step after it
+replayed. `a`{.key} accepts it, and `r`{.key} leaves the step as it was.
 
 ## Branches
 
-`b` makes a new sheet from the data as it was after a step, with the steps up to there: a way to
+`b`{.key} makes a new sheet from the data as it was after a step, with the steps up to there: a way to
 try a different route without losing the one you're on. On the source, it's a sheet of the data
 as it was opened. Sweet asks for the new sheet's name (`sales_branch`, to begin with) and opens
-it as a sheet of its own, beside the first; `]` and `[` go between them.
+it as a sheet of its own, beside the first; `]`{.key} and `[`{.key} go between them.
 
 ## Polars or SQL
 
-The panel shows each step's code as Polars to begin with. `L` shows it as SQL, as DuckDB writes
+The panel shows each step's code as Polars to begin with. `L`{.key} shows it as SQL, as DuckDB writes
 it, and the title says which:
 
 ```text
