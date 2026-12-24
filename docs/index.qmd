@@ -27,7 +27,7 @@ replay on next month's file, and your agent works in the same view you're lookin
 :::
 
 ::: {.sw-screen}
-{{< termshow file="assets/termshow/open.termshow.json" autoplay="true" loop="true" controls="false" poster="4.7" >}}
+{{< termshow file="assets/termshow/open.termshow.json" autoplay="true" loop="true" controls="false" poster="4.7" keycast="false" >}}
 :::
 
 ```{=html}
