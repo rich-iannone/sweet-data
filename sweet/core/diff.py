@@ -469,7 +469,8 @@ def diff_frames(
 
     missing = [k for k in keys if k not in b_schema or k not in a_schema]
     if missing:
-        raise ValueError(f"Key column(s) not in both tables: {', '.join(missing)}")
+        said = "Key column" if len(missing) == 1 else "Key columns"
+        raise ValueError(f"{said} not in both tables: {', '.join(missing)}")
     # A key whose type changed is matched as the second table's type, if it reads as it
     for k in keys:
         if k in result.type_changes:
