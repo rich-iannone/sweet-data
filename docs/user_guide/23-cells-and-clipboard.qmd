@@ -157,9 +157,22 @@ select them first. If a value doesn't fit, the form says which, and what would h
 Tick “Numbers in text” to read the number in each value
 ```
 
+Dates can be written in more than one way. `01/02/2024` is the 2nd of January read month first,
+and the 1st of February read day first. When a column's dates read both ways, `C`{.key} has
+`Date` (and `Datetime`) once for each, saying how it reads one of them, and asks which:
+
+```text
+Date        01/02/2024 is 2 Jan 2024  as %m/%d/%Y
+Date        01/02/2024 is 1 Feb 2024  as %d/%m/%Y
+```
+
+Dates that read only one way, as `01/13/2024` does, have that one. The step says the format, as
+in `cast opened: Date as '%m/%d/%Y'` (see [Steps as lines](21-steps-as-lines.qmd)).
+
 **Strict** (ticked to begin with) stops the change if any value doesn't fit, and the form says
-to untick it if that's what would help. Untick it, and those values become null instead. Either
-way, the change is shown as a preview first: `a`{.key} makes it, and `r`{.key} doesn't.
+what would help: to untick it, or the type the values fit (`They fit Float64`) where unticking
+would make every value null. Untick it, and those values become null instead. Either way, the
+change is shown as a preview first: `a`{.key} makes it, and `r`{.key} doesn't.
 
 ## Edits in a pipeline
 
