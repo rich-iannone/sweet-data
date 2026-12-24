@@ -1,8 +1,18 @@
-# Following a live feed, freezing it, and an alert
+# Following a live feed, freezing it, and an alert; with a still of each, the live header,
+# frozen, and the alert's toast
 title: Sweet Data follows a live feed of sensor readings, freezes it, and alerts on a condition
 files: [examples/sensor_feed.py]
 record:
   timeout: 60
+stills:
+  - name: header
+    at: "--follow shows rows as they arrive"
+    keycast: false  # (Only the Enter that ran it)
+  - name: frozen
+    at: "`Space`{.key} freezes the view"
+  - name: alert
+    at: "`A`{.key} adds an alert: a condition every new row should meet"
+    keycast: false
 steps:
   - hide
   - run: "perl -e 'alarm 45; exec @ARGV' python sensor_feed.py feed.ndjson --drift-after 5 --interval 0.8 &"
@@ -15,9 +25,10 @@ steps:
   - sleep: 0.3
   - enter
   - sleep: 4.5
-  - marker: "`Space`{.key} freezes the view, and again follows on"
+  - marker: "`Space`{.key} freezes the view"
   - type: " "
   - sleep: 3
+  - marker: "`Space`{.key} again follows the newest row"
   - type: " "
   - sleep: 2
   - marker: "`A`{.key} adds an alert: a condition every new row should meet"
