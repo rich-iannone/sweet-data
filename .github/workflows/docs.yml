@@ -59,7 +59,11 @@ jobs:
           q2/q2 --version
 
       # No page runs code: the terminal recordings are made ahead of time, by `python -m
-      # tools.docs`, and kept in `docs/assets/termshow/`
+      # tools.docs`, and kept in `docs/assets/termshow/`, so they're checked as the player
+      # will read them (a chapter past the end, a highlight off the screen)
+      - name: Check the recordings
+        run: great-docs termshow validate assets/termshow/*.termshow.json --strict
+
       - name: Build docs
         timeout-minutes: 20
         env:
