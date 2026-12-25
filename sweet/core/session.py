@@ -676,7 +676,8 @@ class Session:
         if columns:
             missing = [c for c in columns if c not in lf.collect_schema()]
             if missing:
-                raise SessionError(f"Unknown column(s): {', '.join(missing)}")
+                said = "Unknown column" if len(missing) == 1 else "Unknown columns"
+                raise SessionError(f"{said}: {', '.join(missing)}")
             lf = lf.select([ROW_ID, *columns])
         limit = max(0, min(limit, 500))
         try:

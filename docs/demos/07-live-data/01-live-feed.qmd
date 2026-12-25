@@ -23,12 +23,12 @@ begun to go wrong.
    sensor should read 30 °C.
 3. `:filter sensor = 's3'` is a step, and it runs on the rows as they arrive, so the sheet is
    only `s3`'s readings, and stays that way. Its temperature is null for 37% of them, and more
-   each second, and the readings it does send are climbing. When one reads 30.03, the alert
-   says so: `feed: 1 new row(s) violate temp_c < 30`.
+   each second, and the readings it does send are climbing. When one reads 30.17, the alert
+   says so: `feed: 1 new row violates temp_c < 30`.
 4. `p`{.key} saves the filter as `s3.sweet.yaml`, and `q`{.key} quits.
 5. `sweet run s3.sweet.yaml --follow -i feed.ndjson -o s3.ndjson` runs the filter on the feed
    without the viewer, adding each `s3` row to `s3.ndjson` as it comes, and counting them: 315
-   rows in, and 63 out. `Ctrl+C`{.key} stops it, and the last of them in the file are 47 °C and 49 °C,
+   rows in, and 63 out. `Ctrl+C`{.key} stops it, and the last of them in the file are 48 °C and 49 °C,
    or null.
 
 `Space`{.key} in the viewer freezes the grid, to look at a row before it scrolls away, while the

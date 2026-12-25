@@ -130,7 +130,7 @@ The sheet keeps the steps you've played when you leave, so you can carry on from
 Left the lesson after step 2 of 5: the sheet keeps the 2 steps · u undoes one, and p saves them as a pipeline
 ```
 
-On other data, a step can fail: then the caption says why (`fails here: Column(s) not found:
+On other data, a step can fail: then the caption says why (`fails here: Column not found:
 referrer`), and the lesson stops there, for `Backspace` to go back. An agent can play a lesson
 for you, too, in the viewer you have open.
 

@@ -411,6 +411,53 @@ def stores(path: Path) -> None:
     ).write_csv(path)
 
 
+def stores_report(path: Path) -> None:
+    """A report on `stores` (beside it): a title, and gt's options for its column labels and
+    its stripes, as a `gt` step sets them."""
+    path.write_text(
+        "version: 3\n"
+        "source:\n"
+        "  path: stores.csv\n"
+        "  format: csv\n"
+        "table:\n"
+        "  - do: title 'Revenue by store'\n"
+        "  - do: >-\n"
+        "      gt gt.tab_options(column_labels_font_weight='bold',\n"
+        "      row_striping_include_stub=True)\n"
+    )
+
+
+def repairs(path: Path) -> None:
+    """Repair jobs from an American system, dated month first: each job's opening date
+    reads two ways (`01/02/2026`), and its closing date one way (`01/13/2026`)."""
+    opened = ["01/02/2026", "01/05/2026", "02/03/2026", "03/04/2026", "04/06/2026", "05/07/2026"]
+    closed = ["01/13/2026", "01/20/2026", "02/17/2026", "03/25/2026", "04/16/2026", "05/29/2026"]
+    pl.DataFrame(
+        {
+            "job": ["R-101", "R-102", "R-103", "R-104", "R-105", "R-106"],
+            "opened": opened,
+            "closed": closed,
+            "hours": [3.5, 12.0, 6.25, 1.5, 8.0, 4.75],
+        }
+    ).write_csv(path)
+
+
+def orders_rules(path: Path) -> None:
+    """Checks on `orders` that compare its dates (`ordered`) with dates in quotes."""
+    path.write_text(
+        "rules:\n"
+        "  - name: ordered in the first quarter\n"
+        "    column: ordered\n"
+        "    check: \"between('2026-01-01', '2026-03-31')\"\n"
+        "  - name: shipped if ordered before March\n"
+        "    check: \"shipped OR ordered >= '2026-03-01'\"\n"
+        "    severity: warning\n"
+        "  - name: region given\n"
+        "    column: region\n"
+        "    check: not_null\n"
+    )
+
+
 def workbook(path: Path) -> None:
     """A workbook of two worksheets, Orders and Customers (the evals' orders and customers);
     Sweet opens a sheet for each."""
@@ -562,6 +609,9 @@ FILES = {
     "devices.parquet": devices,
     "logs": logs,
     "stores.csv": stores,
+    "stores.sweet.yaml": stores_report,
+    "repairs.csv": repairs,
+    "orders-rules.yaml": orders_rules,
     "tickets.csv": tickets,
     "teams.csv": teams,
     "contacts.csv": evals_dataset("contacts_pii.csv"),

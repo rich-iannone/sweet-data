@@ -80,7 +80,7 @@ steps after it work on the data as it now is. If a later step can't, Sweet says 
 the steps as they were:
 
 ```text
-Step 'filter bonus > 50' failed: Column(s) not found: bonus
+Step 'filter bonus > 50' failed: Column not found: bonus
 ```
 
 Each of these is undone with `u`{.key}, like any other change.

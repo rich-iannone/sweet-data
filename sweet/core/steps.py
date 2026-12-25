@@ -278,7 +278,8 @@ class StepType:
         """
         missing = [k for k in self.required if k not in params]
         if missing:
-            raise StepError(f"'{self.kind}' step is missing parameter(s): {', '.join(missing)}")
+            said = "a parameter" if len(missing) == 1 else "parameters"
+            raise StepError(f"'{self.kind}' step is missing {said}: {', '.join(missing)}")
 
     def is_stateful(self, params: dict[str, Any]) -> bool:
         """Whether a step with these params needs all rows at once (default: `stateful`)."""
@@ -431,6 +432,16 @@ def filter_sql(frame: pl.DataFrame | pl.LazyFrame, sql: str) -> pl.DataFrame | p
     return frame.sql(f"SELECT * FROM self WHERE {float_literals(sql)}")
 
 
+def sql_holds(frame: pl.DataFrame, sql: str) -> pl.Series:
+    """Whether `sql`, a SQL condition, is true for each of `frame`'s rows (null where it's
+    unknown), as `filter_sql` reads it: `d >= '1973-07-01'` compares the date column `d` to
+    the date. (A rule's check, and a live alert's.)"""
+    condition = sql_expr(sql)  # (One expression, as in `filter_sql`)
+    if not _as_query(sql):
+        return frame.select(condition.alias("holds"))["holds"]
+    return frame.sql(f"SELECT ({float_literals(sql)}) AS holds FROM self")["holds"]
+
+
 def _expr_param(params: dict[str, Any], kind: str) -> pl.Expr:
     if "sql" in params:
         return sql_expr(params["sql"])
@@ -540,7 +551,7 @@ def columns_not_found(missing: list[str], names: list[str]) -> str:
     for name in missing:
         close = difflib.get_close_matches(str(name).lower(), list(lower), n=1, cutoff=0.7)
         shown.append(f"{name} (did you mean {lower[close[0]]}?)" if close else str(name))
-    return f"Column(s) not found: {', '.join(shown)}"
+    return f"{'Column' if len(shown) == 1 else 'Columns'} not found: {', '.join(shown)}"
 
 
 def _missing_column(df: Frame, error: Exception) -> str | None:
@@ -627,19 +638,22 @@ BOOLEAN_TEXT = {
 _PARSED_TYPES = ("Date", "Datetime", "Time", "Boolean")
 
 
-def _parse_text(expr: pl.Expr, dtype: pl.DataType, strict: bool) -> pl.Expr:
-    """Text `expr` read as `dtype` (one of `_PARSED_TYPES`)."""
+def _parse_text(
+    expr: pl.Expr, dtype: pl.DataType, strict: bool, format: str | None = None
+) -> pl.Expr:
+    """Text `expr` read as `dtype` (one of `_PARSED_TYPES`): a date or a time in `format`
+    (as `%m/%d/%Y`), or as Polars guesses it without one."""
     name = dtype_name(dtype)
     if name == "Date":
-        return expr.str.to_date(strict=strict)
+        return expr.str.to_date(format, strict=strict)
     if name == "Time":
-        return expr.str.to_time(strict=strict)
+        return expr.str.to_time(format, strict=strict)
     if name == "Datetime":
         if isinstance(dtype, pl.Datetime):
             return expr.str.to_datetime(
-                time_unit=dtype.time_unit, time_zone=dtype.time_zone, strict=strict
+                format, time_unit=dtype.time_unit, time_zone=dtype.time_zone, strict=strict
             )
-        return expr.str.to_datetime(strict=strict)
+        return expr.str.to_datetime(format, strict=strict)
     default = {} if strict else {"default": None}
     return (
         expr.str.strip_chars()
@@ -648,18 +662,19 @@ def _parse_text(expr: pl.Expr, dtype: pl.DataType, strict: bool) -> pl.Expr:
     )
 
 
-def _parse_text_code(expr: str, dtype: str, strict: bool) -> str:
+def _parse_text_code(expr: str, dtype: str, strict: bool, format: str | None = None) -> str:
     """Polars code for `_parse_text` (`dtype` as written in a step's params)."""
     parsed = parse_dtype(dtype)
     name = dtype_name(parsed)
     flag = "" if strict else "strict=False"
     if name in ("Date", "Time"):
-        return f"{expr}.str.to_{name.lower()}({flag})"
+        args = [json.dumps(format)] if format else []
+        return f"{expr}.str.to_{name.lower()}({', '.join([*args, flag] if flag else args)})"
     if name == "Datetime":
-        args = [flag] if flag else []
+        args = [json.dumps(format)] if format else []
         if isinstance(parsed, pl.Datetime):
-            args = [f"time_unit={parsed.time_unit!r}", f"time_zone={parsed.time_zone!r}", *args]
-        return f"{expr}.str.to_datetime({', '.join(args)})"
+            args += [f"time_unit={parsed.time_unit!r}", f"time_zone={parsed.time_zone!r}"]
+        return f"{expr}.str.to_datetime({', '.join([*args, flag] if flag else args)})"
     default = "" if strict else ", default=None"
     return (
         f"{expr}.str.strip_chars().str.to_lowercase()"
@@ -674,18 +689,91 @@ def cast_expr(
     *,
     strict: bool = True,
     numbers: bool = False,
+    format: str | None = None,
 ) -> pl.Expr:
     """`expr` (of type `source`) as `target`. Text is parsed as dates, times, and booleans
-    (which Polars won't cast it to), as SQL's CAST does. With `numbers`, text cast to a
-    number is read for the number in it (see `number_text`)."""
+    (which Polars won't cast it to), as SQL's CAST does: dates and times in `format`, if
+    it's given (see `text_formats`). With `numbers`, text cast to a number is read for the
+    number in it (see `number_text`)."""
     if source == pl.String and numbers and target.is_numeric():
         text = number_text(expr)
         if strict:  # Text with no number in it fails, as it does without `numbers`
             text = pl.coalesce(text, expr)
         return text.cast(target, strict=strict)
     if source == pl.String and dtype_name(target) in _PARSED_TYPES:
-        return _parse_text(expr, target, strict)
+        return _parse_text(expr, target, strict, format)
     return expr.cast(target, strict=strict)
+
+
+#: The formats `text_formats` tries for text read as dates, each with the shape of the text
+#: it reads (a month's name in full for `%B`, as DuckDB reads it). None is a cast's own
+#: reading, of dates written as ISO's are (2024-01-02), which needs no format.
+_MONTHS = "January|February|March|April|May|June|July|August|September|October|November|December"
+_DATE_FORMATS: tuple[tuple[str | None, str], ...] = (
+    (None, r"\d{4}-\d{1,2}-\d{1,2}"),
+    ("%m/%d/%Y", r"\d{1,2}/\d{1,2}/\d{4}"),
+    ("%d/%m/%Y", r"\d{1,2}/\d{1,2}/\d{4}"),
+    ("%m/%d/%y", r"\d{1,2}/\d{1,2}/\d{2}"),
+    ("%d/%m/%y", r"\d{1,2}/\d{1,2}/\d{2}"),
+    ("%Y/%m/%d", r"\d{4}/\d{1,2}/\d{1,2}"),
+    ("%d.%m.%Y", r"\d{1,2}\.\d{1,2}\.\d{4}"),
+    ("%m-%d-%Y", r"\d{1,2}-\d{1,2}-\d{4}"),
+    ("%d-%m-%Y", r"\d{1,2}-\d{1,2}-\d{4}"),
+    ("%d-%b-%Y", r"\d{1,2}-[A-Za-z]{3}-\d{4}"),
+    ("%d %b %Y", r"\d{1,2} [A-Za-z]{3} \d{4}"),
+    ("%b %d, %Y", r"[A-Za-z]{3} \d{1,2}, \d{4}"),
+    ("%d %B %Y", rf"\d{{1,2}} (?i:{_MONTHS}) \d{{4}}"),
+    ("%B %d, %Y", rf"(?i:{_MONTHS}) \d{{1,2}}, \d{{4}}"),
+    ("%Y%m%d", r"\d{8}"),
+)
+#: The same, for times of day (and the times in dates and times)
+_TIME_FORMATS: tuple[tuple[str | None, str], ...] = (
+    (None, r"\d{1,2}:\d{2}(?::\d{2}(?:\.\d+)?)?"),
+    ("%I:%M %p", r"\d{1,2}:\d{2} [AaPp][Mm]"),
+    ("%I:%M:%S %p", r"\d{1,2}:\d{2}:\d{2} [AaPp][Mm]"),
+)
+
+
+def _formats(target: str) -> list[tuple[str | None, str]]:
+    """The formats `text_formats` tries for `target` (Date, Datetime, or Time)."""
+    if target == "Date":
+        return list(_DATE_FORMATS)
+    if target == "Time":
+        return list(_TIME_FORMATS)
+    # A date alone, or a date and a time (a cast reads ISO's, with a space or a T, itself)
+    iso_date, iso_time = _DATE_FORMATS[0][1], _TIME_FORMATS[0][1]
+    out: list[tuple[str | None, str]] = [(None, rf"{iso_date}(?:[ T]{iso_time})?")]
+    for date, date_shape in _DATE_FORMATS[1:]:
+        out.append((date, date_shape))
+        times = [("%H:%M:%S", r"\d{1,2}:\d{2}:\d{2}"), ("%H:%M", r"\d{1,2}:\d{2}")]
+        for time, time_shape in [*times, *_TIME_FORMATS[1:]]:
+            out.append((f"{date} {time}", rf"{date_shape} {time_shape}"))
+    return out
+
+
+def text_formats(columns: list[pl.Series], target: str) -> list[str | None]:
+    """The formats that read every value of each text column in `columns` as `target`
+    (Date, Datetime, or Time), one for each way of reading them, in the order of
+    `_DATE_FORMATS`: `01/02/2024` reads as `%m/%d/%Y` (the 2nd of January) and as
+    `%d/%m/%Y` (the 1st of February), and `01/13/2024` only as the first. None is a cast's
+    own reading, with no format (of ISO's dates, as `2024-01-02`). Empty if no format reads
+    them all."""
+    values = [c.drop_nulls() for c in columns if c.dtype == pl.String]
+    values = [v for v in values if v.len()]
+    if not values or target not in ("Date", "Datetime", "Time"):
+        return []
+    found: list[tuple[str | None, list[pl.Series]]] = []
+    for fmt, shape in _formats(target):
+        if not all(v.str.contains(f"^(?:{shape})$").all() for v in values):
+            continue
+        parse = _parse_text(pl.col("v"), getattr(pl, target), True, fmt)
+        try:
+            read = [v.to_frame("v").select(parse)["v"] for v in values]
+        except pl.exceptions.PolarsError:
+            continue
+        if not any(all(a.equals(b) for a, b in zip(read, other)) for _, other in found):
+            found.append((fmt, read))  # (A format that reads them as another did isn't one)
+    return [fmt for fmt, _ in found]
 
 
 # Reading numbers in text: "(7)" as accounts write -7, then without currency signs, spaces,
@@ -1123,8 +1211,10 @@ def _at_code(params: dict[str, Any]) -> str:
 @step_type("cast")
 class CastStep(StepType):
     """Change column types. Params: `columns` ({name: dtype}), optional `strict` (default
-    True), and optional `numbers` (default False): text cast to a number is read for the
-    number in it, so "$1,234.50" is 1234.5 (see `number_text`)."""
+    True), optional `numbers` (default False): text cast to a number is read for the
+    number in it, so "$1,234.50" is 1234.5 (see `number_text`); and optional `formats`
+    ({name: format}), for text cast to a date or a time, as `%m/%d/%Y` (without one, it's
+    read as Polars guesses, right for ISO's dates: see `text_formats`)."""
 
     required = ("columns",)
 
@@ -1134,14 +1224,25 @@ class CastStep(StepType):
             raise StepError("'cast' step needs 'columns' as a mapping of column -> type")
         for dtype in params["columns"].values():
             parse_dtype(dtype)
+        formats = params.get("formats") or {}
+        if not isinstance(formats, dict) or not all(isinstance(f, str) for f in formats.values()):
+            raise StepError("'cast' step's 'formats' is a mapping of column -> format")
+        for column in formats:
+            dtype = params["columns"].get(column)
+            if dtype is None or dtype_name(parse_dtype(dtype)) not in ("Date", "Datetime", "Time"):
+                raise StepError(f"A format is for a column cast to a date or a time, not {column}")
 
     def apply(self, df, params):
         mapping = params["columns"]
         _require_columns(df, list(mapping))
         options = {"strict": params.get("strict", True), "numbers": params.get("numbers", False)}
+        formats = params.get("formats") or {}
         schema = frame_schema(df)
         return df.with_columns(
-            [cast_expr(pl.col(c), schema[c], parse_dtype(t), **options) for c, t in mapping.items()]
+            [
+                cast_expr(pl.col(c), schema[c], parse_dtype(t), format=formats.get(c), **options)
+                for c, t in mapping.items()
+            ]
         )
 
     def to_polars(self, params):
@@ -1159,7 +1260,7 @@ class CastStep(StepType):
                 parse = f"{parse}.cast(pl.{normalize_dtype_name(t)}{suffix})"
             elif dtype_name(parse_dtype(t)) in _PARSED_TYPES:
                 # Polars parses text to these types rather than casting it
-                parse = _parse_text_code(col, t, strict)
+                parse = _parse_text_code(col, t, strict, (params.get("formats") or {}).get(c))
             if parse is not None:
                 cast = f"({parse} if df.collect_schema()[{json.dumps(c)}] == pl.String else {cast})"
             casts.append(cast)
@@ -1179,11 +1280,18 @@ class CastStep(StepType):
                 value = _number_text_sql(q(c))
                 if strict:
                     value = f"COALESCE({value}, CAST({q(c)} AS VARCHAR))"
+            elif (fmt := (params.get("formats") or {}).get(c)) is not None:
+                parse = "strptime" if strict else "try_strptime"
+                value = f"{parse}({q(c)}, {sql_literal(fmt)})"
             parts.append(f"{fn}({value} AS {sql_type}) AS {q(c)}")
         return f"SELECT * REPLACE ({', '.join(parts)}) FROM {input_ref}"
 
     def describe(self, params):
-        casts = ", ".join(f"{c} → {normalize_dtype_name(t)}" for c, t in params["columns"].items())
+        formats = params.get("formats") or {}
+        casts = ", ".join(
+            f"{c} → {normalize_dtype_name(t)}" + (f" (as {formats[c]})" if c in formats else "")
+            for c, t in params["columns"].items()
+        )
         return f"Cast: {casts}" + (" (numbers in text)" if params.get("numbers") else "")
 
     def explain(self, df, params):
@@ -1191,13 +1299,13 @@ class CastStep(StepType):
         if not params.get("strict", True):
             return None
         numbers = params.get("numbers", False)
+        formats = params.get("formats") or {}
         schema = frame_schema(df)
         for c, t in params["columns"].items():
             col = pl.col(c)
-            misfit = (
-                col.is_not_null()
-                & cast_expr(col, schema[c], parse_dtype(t), strict=False, numbers=numbers).is_null()
-            )
+            options = {"strict": False, "numbers": numbers, "format": formats.get(c)}
+            cast = cast_expr(col, schema[c], parse_dtype(t), **options)
+            misfit = col.is_not_null() & cast.is_null()
             value, n = (
                 df.lazy()
                 .select(col.filter(misfit).first().alias("value"), misfit.sum().alias("n"))
@@ -1206,8 +1314,22 @@ class CastStep(StepType):
             )
             if n:
                 more = {1: "", 2: " (nor does 1 other)"}.get(n, f" (nor do {n - 1:,} others)")
-                return f"{value!r} in {c} doesn't fit {normalize_dtype_name(t)}{more}"
+                why = f"{value!r} in {c} doesn't fit {normalize_dtype_name(t)}{more}"
+                return why + _format_hint(df, c, schema[c], t, formats.get(c))
         return None
+
+
+def _format_hint(df: Frame, column: str, source: pl.DataType, dtype: str, fmt: str | None) -> str:
+    """For text a cast to a date or a time doesn't read: the formats that read it (of its
+    first 1,000 values), as `: as '%m/%d/%Y' reads them`."""
+    target = dtype_name(parse_dtype(dtype))
+    if source != pl.String or target not in ("Date", "Datetime", "Time"):
+        return ""
+    values = df.lazy().select(pl.col(column).drop_nulls().head(1000)).collect()[column]
+    found = [f for f in text_formats([values], target) if f is not None and f != fmt]
+    if not found:
+        return ""
+    return f": as {' or as '.join(repr(f) for f in found[:2])} reads them"
 
 
 @step_type("fill")
@@ -2331,7 +2453,8 @@ def _check_new_columns(names: list[str], new: list[str], replacing: list[str] = 
     """Raise if a new column's name is taken (by a column other than those it replaces)."""
     taken = [n for n in new if n in names and n not in replacing]
     if taken:
-        raise StepError(f"Column(s) already exist: {', '.join(taken)}")
+        said = "Column already exists" if len(taken) == 1 else "Columns already exist"
+        raise StepError(f"{said}: {', '.join(taken)}")
 
 
 def _is_whole(value: Any) -> bool:
@@ -2378,7 +2501,12 @@ class AggregateStep(StepType):
             )
         clash = [name for name in aggs if name in _list_param(params, "by")]
         if clash:
-            raise StepError(f"Aggregate name(s) are also group columns: {', '.join(clash)}")
+            said = (
+                "Aggregate name is also a group column"
+                if len(clash) == 1
+                else "Aggregate names are also group columns"
+            )
+            raise StepError(f"{said}: {', '.join(clash)}")
 
     def apply(self, df, params):
         by = _list_param(params, "by")
@@ -2888,7 +3016,8 @@ class TabulateStep(StepType):
             raise StepError("'labels' must map columns to their labels, e.g. {'AGE': 'Age'}")
         extra = [c for c in labels if c not in columns]
         if extra:
-            raise StepError(f"'labels' names column(s) not tabulated: {', '.join(extra)}")
+            said = "a column" if len(extra) == 1 else "columns"
+            raise StepError(f"'labels' names {said} not tabulated: {', '.join(extra)}")
         decimals = params.get("decimals", 1)
         if not _is_whole(decimals) or not 0 <= decimals <= 9:
             raise StepError("'decimals' must be a whole number from 0 to 9")

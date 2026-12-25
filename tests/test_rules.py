@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import datetime as dt
 import json
 import tempfile
 from pathlib import Path
@@ -573,6 +574,41 @@ class TestChecksReadMoreForms:
         df = pl.DataFrame({"x": [0, 1, 0]})
         _, v = _one(df, "<> 0", column="x")
         assert v is not None and v.failing_rows == 2
+
+
+class TestChecksCompareDates:
+    """A date in quotes is a date, as in a filter, and text compares as text."""
+
+    df = pl.DataFrame(
+        {
+            "d": [dt.date(2025, 12, 31), dt.date(2026, 1, 1), dt.date(2026, 6, 1)],
+            "t": [dt.datetime(2025, 12, 31, 9), dt.datetime(2026, 1, 1, 13), None],
+            "s": ["2025-12-31", "2026-01-01", "2026-06-01"],
+        }
+    )
+
+    def test_an_expression_compares_dates(self):
+        _, v = _one(self.df, "d >= '2026-01-01'")
+        assert v.failing_rows == 1 and v.message == "1 row failing check: d >= '2026-01-01'"
+
+    @pytest.mark.parametrize("check", [">= '2026-01-01'", ">= 2026-01-01"])
+    def test_a_comparison_compares_dates(self, check):
+        _, v = _one(self.df, check, column="d")
+        assert v.failing_rows == 1 and v.sample_values == [dt.date(2025, 12, 31)]
+        assert v.message == f"Column 'd' has 1 value failing check: {check}"
+
+    def test_a_comparison_compares_datetimes(self):
+        _, v = _one(self.df, "> '2026-01-01 12:00'", column="t")
+        assert v.failing_rows == 1
+
+    def test_between_compares_dates(self):
+        _, v = _one(self.df, "between('2026-01-01', '2026-03-31')", column="d")
+        assert v.failing_rows == 2
+        assert v.message == "Column 'd' has 2 values outside [2026-01-01, 2026-03-31]"
+
+    def test_text_compares_as_text(self):
+        _, v = _one(self.df, ">= '2026-01-01'", column="s")
+        assert v.failing_rows == 1 and v.sample_values == ["2025-12-31"]
 
 
 class TestSeverityCounts:

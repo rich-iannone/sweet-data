@@ -81,7 +81,7 @@ sweet do sales.csv "filter revenue > 900
 <tr><td><code>drop</code></td><td><code>drop cols</code></td><td><code>drop notes, internal_id</code></td></tr>
 <tr><td><code>rename</code></td><td><code>rename col -&gt; new, ...</code></td><td><code>rename amt -&gt; amount, cust -&gt; customer</code></td></tr>
 <tr><td><code>move</code></td><td><code>move cols to first|last</code> or <code>move cols before|after col</code></td><td><code>move total after revenue</code></td></tr>
-<tr><td><code>cast</code></td><td><code>cast cols: Type, ... [numbers in text] [or null]</code></td><td><code>cast order_date: Date, qty: Int64</code></td></tr>
+<tr><td><code>cast</code></td><td><code>cast cols: Type [as 'format'], ... [numbers in text] [or null]</code></td><td><code>cast order_date: Date, qty: Int64</code></td></tr>
 <tr><td><code>fill</code></td><td><code>fill cols with &lt;value&gt;</code> or <code>fill cols down|up [in order of [-]col, ...]</code></td><td><code>fill region with 'Unknown'</code></td></tr>
 <tr><td><code>replace</code></td><td><code>replace [cells|regex] 'find' with 'new'|null in cols [ignoring case]</code></td><td><code>replace 'N/A' with null in region</code></td></tr>
 <tr><td><code>mutate</code></td><td><code>mutate name = &lt;expression&gt;</code></td><td><code>mutate margin = revenue - cost</code></td></tr>
@@ -130,6 +130,17 @@ the step:
 cast amount: Float64, discount: Float64, weight: Int64 numbers in text
 ```
 
+**Casting dates written another way.** A cast reads ISO's dates, like `2026-12-16`, and guesses
+at others: it reads `01/02/2024` as the 1st of February, and can't read `01/13/2024` at all.
+`as` says how they're written, in the codes Polars and DuckDB share: `%m` is the month, `%d` the
+day, `%Y` the year (`%y` without its century), `%b` a month's name (`Jan`), and `%H:%M` the time
+(`%I:%M %p` for `9:05 PM`). A cast that fails says the format that would read the values, if one
+does:
+
+```text
+cast opened: Date as '%m/%d/%Y', closed_at: Time as '%I:%M %p'
+```
+
 **Filling down.** `fill team down` gives each null the value above it. To fill in an order other
 than the data's, say which: `fill team down in order of joined`.
 
@@ -162,7 +173,7 @@ Sweet says what it expected, with an example:
 ```text
 Unknown step 'fliter'. Did you mean filter? Steps are: filter, sort, select, drop, ...
 After "rename rep": expected "->" and the new name, not "seller". Write it like: rename amt -> amount, cust -> customer
-Column(s) not found: revnue (did you mean revenue?)
+Column not found: revnue (did you mean revenue?)
 ```
 
 ![The sales sheet, with rename rep seller still on the command line, and under it, in red: After "rename rep": expected "->" and the new name, not "seller". Write it like: rename amt -> …](../assets/stills/line-error-rename.svg){.lightbox

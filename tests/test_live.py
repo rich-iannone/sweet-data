@@ -330,6 +330,16 @@ class TestAlerts:
         assert len(alerts) == 1 and alerts[0].count == 1 and alerts[0].seqs == [1]
         assert fired == alerts
         assert alerts[0].samples == [{"temp": 70.0}]
+        assert alerts[0].message == "1 new row violates temp < 60"
+        monitor.check(pl.DataFrame({"temp": [70.0, 80.0], LIVE_SEQ: [3, 4]}))
+        assert fired[-1].message == "2 new rows violate temp < 60"
+
+    def test_a_row_rule_compares_a_date_in_quotes_as_one(self):
+        monitor = AlertMonitor("s", lambda a: None)
+        monitor.add(RowRule("late", "at < '2026-01-01 12:00'"))
+        at = [dt.datetime(2026, 1, 1, 9), dt.datetime(2026, 1, 1, 13)]
+        (alert,) = monitor.check(pl.DataFrame({"at": at, LIVE_SEQ: [0, 1]}))
+        assert alert.kind == "row" and alert.seqs == [1]
 
     def test_drift_fires_once_and_rearms(self):
         monitor = AlertMonitor("s", lambda a: None)
@@ -399,7 +409,7 @@ class TestWatching:
         with feed.open("a") as f:
             f.write(lines([{"id": 7, "temp": 80.0, "site": "secret-site"}]))
         result = json.loads((await waiting)[0].text)
-        assert "violate temp < 60" in result["alert"]["message"]
+        assert "1 new row violates temp < 60" in result["alert"]["message"]
         assert result["alert"]["samples"][0]["site"] == "•••"
         quiet = json.loads((await mcp.call_tool("watch", {"timeout": 0.1}))[0].text)
         assert quiet["alert"] is None and quiet["live"]["sensors"]["rows_ingested"] == 7
@@ -570,7 +580,7 @@ class TestViewerLive:
                 f.write(lines([{"id": 7, "temp": 31.0, "site": "a"}]))
             await settle(pilot, 1.0)
             assert app.view.known_row_count == 7
-            assert "1 new rows" in str(app.query_one("#topbar").render())
+            assert "FROZEN  1 new row ·" in str(app.query_one("#topbar").render())
             await pilot.press("space")  # Catch up and follow again
             await settle(pilot, 0.8)
             assert app.view.known_row_count == 8 and app.grid.cursor_row == 7
@@ -584,15 +594,34 @@ class TestViewerLive:
                 f.write(lines([{"id": 8, "temp": 90.0, "site": "b"}]))
             await settle(pilot, 1.0)
             assert app._flash, "violating rows should flash"
-            assert any("violate temp < 60" in a.message for a in app.session.recent_alerts)
+            alerts = app.session.recent_alerts
+            assert any("1 new row violates temp < 60" in a.message for a in alerts)
 
             # Broken again while its toast is up: the one toast counts both
             with feed.open("a") as f:
                 f.write(lines([{"id": 9, "temp": 95.0, "site": "b"}]))
             await settle(pilot, 1.0)
-            toasts = [n for n in app._notifications if "violate temp < 60" in n.message]
+            toasts = [n for n in app._notifications if "1 new row violates temp < 60" in n.message]
             assert len(toasts) == 1
             assert "2 rows so far, in 2 batches" in toasts[0].message
+
+    async def test_freezing_counts_rows_not_shown_yet(self, feed):
+        """Rows that came after the last refresh weren't shown on freezing, so they're new
+        rows (they weren't counted: the count fell short of what catching up added)."""
+        from sweet.ui.viewer import ViewerApp
+
+        app = ViewerApp([str(feed)], follow=True)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await settle(pilot, 0.8)
+            table = app.workspace.live_table(app.view.sheet)
+            table.append([{"id": 6, "temp": 30.0, "site": "a"}])  # (Shown at the next tick)
+            app.action_toggle_freeze()
+            await settle(pilot, 1.0)
+            assert app.view.known_row_count == 6 and table.total == 7
+            assert "FROZEN  1 new row ·" in str(app.query_one("#topbar").render())
+            await pilot.press("space")
+            await settle(pilot, 0.8)
+            assert app.view.known_row_count == 7
 
     async def test_scrolling_up_stops_following(self, feed):
         from sweet.ui.viewer import ViewerApp

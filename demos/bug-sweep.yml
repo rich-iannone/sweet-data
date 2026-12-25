@@ -1,0 +1,125 @@
+title: "After 1.0: a bug sweep"
+summary: >
+  The bugs left open at 1.0 (N7, N8, and N44 to N46 in BUGS.md), and the R a `gt` step writes.
+  A cast reads dates in a format (`cast opened: Date as '%m/%d/%Y'`), and **Change type**
+  offers the formats a column's dates fit: where they read two ways, as `01/02/2026`, it offers
+  each and asks which. A cast that fails says the type the values fit, and says to untick
+  **Strict** only where that would leave a value. A rule compares a date column with a date in
+  quotes, as a filter does. Counts are said in words, with no "(s)". And a `gt` step's
+  `tab_options()` names its arguments as gt does. "Before" is `main`; the command line scene
+  was recorded live, in a scratch Rex session, with a scripted agent's shell.
+base: main
+data: data.py
+
+scenes:
+  - id: dates
+    title: Dates written month first, read month first
+    note: >
+      Repair jobs from an American system: `opened` and `closed` are text, month first.
+      Every `opened` date reads two ways (`01/02/2026` is the 2nd of January, or the 1st of
+      February), and `closed` one way (`01/13/2026`). `C` on each opens the cast form.
+    size: [110, 26]
+    open: [repairs.csv]
+    compare: true
+    steps:
+      - press: right C
+        caption: >
+          The dates read two ways, so the form offers `Date` for each (and `Datetime`), with
+          how each reads the first date, and says to pick one. Before, it offered one `Date`,
+          which read them as Polars guessed
+        highlight:
+          - match: "its values look like Date(, read two)?"
+          - match: "Date +01/02/2026 is 2 Jan 2026 +as %m/%d/%Y|Date +dates \\(text like 2026-12-16\\)"
+          - match: "Date +01/02/2026 is 1 Feb 2026 +as %d/%m/%Y"
+      - press: enter
+        caption: >
+          Month first, `01/02/2026` is the 2nd of January, and the step says how it reads them
+          (`as '%m/%d/%Y'`). Before, it was the 1st of February, and `01/05/2026` the 1st of
+          May: Polars guessed that the day came first
+        highlight:
+          - column: opened
+          - match: "cast opened: Date as '%m/%d/%Y'|cast opened: Date"
+      - press: a right C
+        caption: >
+          `closed` reads one way (there's no 13th month), so the form suggests `Date`, read as
+          `%m/%d/%Y`. Before, Polars couldn't read them as dates, so the form took them for
+          numbers in text (`Int64`)
+        highlight:
+          - match: "its values look like (Date|numbers in text)"
+          - match: "Date +01/13/2026 is 13 Jan 2026 +as %m/%d/%Y|Date +dates \\(text like 2026-12-16\\)"
+      - press: enter
+        caption: >
+          And they're dates. Before, the cast it suggested read `01/13/2026` as the number 1
+        highlight:
+          - column: closed
+          - match: "cast closed: Date as '%m/%d/%Y'|cast closed: Int64 numbers in text"
+
+  - id: cast-fits
+    title: A failed cast says the type the values fit
+    note: >
+      Invoice lines as a spreadsheet exports them: `amount` is money in text (`$1,234.50`,
+      `$59.00`). `C` on it opens the cast form on `Float64`, with **Numbers in text** ticked,
+      and the person picks `Int64` instead.
+    size: [110, 26]
+    open: [invoice.csv]
+    compare: true
+    steps:
+      - press: right C
+        still: false
+      - press: up enter
+        caption: >
+          No amount is a whole number, so the form says they fit `Float64`, and doesn't say to
+          untick **Strict**, which would make every one of them null. Before, it said to
+          untick it
+        highlight:
+          - match: "'\\$1,234\\.50' in amount doesn't fit Int64 \\(nor do 7 others\\)"
+          - match: "They fit Float64|Untick “Strict” to make the values that don't fit null"
+
+  - id: checks
+    title: Rules compare dates, counts are said in words, and gt's options are gt's
+    note: >
+      The orders' `ordered` column is dates. Two rules compare it with dates in quotes, and a
+      third checks that each order has a region. Then the agent writes the stores' report as
+      R, whose `gt` step sets the column labels' weight and the stripes.
+    rex: true
+    compare: true
+    files: [orders.parquet, orders-rules.yaml, stores.csv, stores.sweet.yaml]
+    panes: [[120, 22]]
+    chat:
+      - say: Check the orders against orders-rules.yaml, then show me the R for the stores' report.
+      - bash: sweet validate orders.parquet -r orders-rules.yaml
+        lines: 4
+        pause: 2
+      - bash: sweet compile stores.sweet.yaml --to r -o report.R
+        lines: 2
+        pause: 1
+      - bash: tail -4 report.R
+        lines: 4
+        pause: 2
+      - reply: >-
+          47 orders from before March haven't shipped, and 50 have no region. The R sets the
+          column labels in bold, and stripes the stub too.
+        pause: 3
+    steps:
+      - turn: 2
+        settle: 1
+        caption: >
+          The dates in quotes are dates, so both rules are checked: one passes, and 47 rows
+          fail the other. Each count is said in words ("1 error", "1 warning", "50 null
+          values"). Before, Sweet couldn't check either, and said "3 error(s)"
+        highlight:
+          - match: "Checked 3 rules: [^│]*[^│ ]"
+          - match: "47 rows failing check[^│]*[^│ ]|is Date, and can't be compared[^│]*[^│ ]"
+          - match: "has 50 null value[^│ ]*"
+      - turn: 4
+        settle: 1
+        caption: >
+          `tab_options()` has gt's names: `column_labels.font.weight` and
+          `row.striping.include_stub`. Before, each `_` was a `.`, as
+          `column.labels.font.weight`, which gt doesn't know
+        highlight:
+          - match: "tab_options\\(column[._]labels\\.font\\.weight[^│]*[^│ ]"
+      - turn: 5
+        settle: 2
+        hold: 3
+        still: false

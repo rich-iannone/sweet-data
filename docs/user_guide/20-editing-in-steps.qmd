@@ -69,7 +69,8 @@ first.
 
 **Change type** (`C`{.key}) lists the types a column can be: `String`, `Int64`, `Float64`, `Boolean`,
 `Date`, `Datetime`, `Time`, and `Categorical`. It starts on the type the values look like, so
-dates stored as text start on `Date`. For text with numbers in it, like `$1,234.50`, `15%`, or
+dates stored as text start on `Date`. Dates that could be read two ways, like `01/02/2024`, have
+a `Date` for each way, and the form asks which. For text with numbers in it, like `$1,234.50`, `15%`, or
 `1,250 g`, tick **Numbers in text** and each value is read as the number in it. **Strict** (on
 unless you turn it off) stops the cast if any value doesn't fit; without it, those values become
 null.

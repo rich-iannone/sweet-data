@@ -20,6 +20,8 @@ from typing import Any
 
 import polars as pl
 
+from .display import counted
+
 
 class SuggestionKind(str, Enum):
     """Categories of transform suggestions."""
@@ -217,7 +219,9 @@ def _detect_whitespace(df: pl.DataFrame) -> list[Suggestion]:
             Suggestion(
                 kind=SuggestionKind.TRIM_WHITESPACE,
                 description=(
-                    f"{len(cols_with_ws)} column(s) have leading/trailing whitespace → trim"
+                    f"{counted(len(cols_with_ws), 'column')} "
+                    f"{'has' if len(cols_with_ws) == 1 else 'have'} leading/trailing whitespace "
+                    "→ trim"
                 ),
                 columns=cols_with_ws,
                 expression=f"df.with_columns({cols_expr})",
@@ -290,7 +294,7 @@ def _detect_column_name_issues(df: pl.DataFrame) -> list[Suggestion]:
             Suggestion(
                 kind=SuggestionKind.NORMALIZE_NAMES,
                 description=(
-                    f"{len(non_snake)} column(s) not in snake_case → normalize names"
+                    f"{counted(len(non_snake), 'column')} not in snake_case → normalize names"
                 ),
                 columns=non_snake,
                 expression=f"df.rename({{{rename_pairs}}})",

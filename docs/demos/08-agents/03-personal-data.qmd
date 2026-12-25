@@ -36,7 +36,7 @@ itself. Then it's asked for the last four digits of each SSN.
 {{< termshow file="assets/termshow/agent-privacy.termshow.json" autoplay="false" loop="true" poster="16.1" >}}
 
 1. The agent opens `contacts.csv` beside the chat, and calls `set_policy` with `mask_pii: true`.
-   The seven columns are masked, with a lock on each, and the strip says `1 mask rule(s)`.
+   The seven columns are masked, with a lock on each, and the strip says `1 mask rule`.
 2. It calls `view`, and reads `•••` where the names and SSNs are, and the notes as they are.
 3. Asked for the SSNs' last four digits, it calls `set_policy` for a `partial` mask on `ssn`,
    which would show it more, and Sweet refuses: `Agents can't weaken the mask on 'ssn'`.

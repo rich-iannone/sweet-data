@@ -124,9 +124,10 @@ def _step(validate: Any, df: pl.DataFrame, rule: Rule, violation: Violation | No
         common["brief"] = _brief(rule, violation)
         validate.specially(_always(violation is None), **common)
     elif kind == "expression":
-        from .steps import sql_expr
+        from .steps import sql_holds
 
-        validate.col_vals_expr(sql_expr(rule.check.strip()).fill_null(True), **common)
+        holds = sql_holds(df, rule.check.strip())  # (A date in quotes is one, as in `check`)
+        validate.col_vals_expr(pl.lit(holds).fill_null(True), **common)
     elif kind == "not_null":
         validate.col_vals_not_null(column, **common)
     elif kind == "max_null_pct":
@@ -153,13 +154,15 @@ def _step(validate: Any, df: pl.DataFrame, rule: Rule, violation: Violation | No
             method = getattr(validate, f"col_vals_{COMPARISONS[op][1]}")
             method(column, value, na_pass=True, **common)
         else:
-            validate.col_vals_expr((~comparison_fails(rule)).fill_null(True), **common)
+            fails = comparison_fails(rule, df[column].dtype)
+            validate.col_vals_expr((~fails).fill_null(True), **common)
     else:  # between
         low, high = _bounds(rule)
         if _plain(df[column], low, high) and low <= high:
             validate.col_vals_between(column, low, high, na_pass=True, **common)
         else:
-            validate.col_vals_expr((~between_fails(rule)).fill_null(True), **common)
+            fails = between_fails(rule, df[column].dtype)
+            validate.col_vals_expr((~fails).fill_null(True), **common)
 
 
 def _always(holds: bool) -> Any:

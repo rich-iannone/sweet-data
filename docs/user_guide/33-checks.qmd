@@ -179,10 +179,10 @@ sweet validate signups.parquet -r checks.yaml
 ```
 
 ```text
-  Checked 3 rules: 1 passed, 1 error(s), 1 warning(s), 0 info
-  ✗ [error] signup ids are unique: Column 'signup_id' has 2 duplicate value(s)
+  Checked 3 rules: 1 passed, 1 error, 1 warning, 0 info
+  ✗ [error] signup ids are unique: Column 'signup_id' has 2 duplicate values
     Samples: 112, 120
-  ⚠ [warning] seats are whole numbers: Column 'seats' has 1 value(s) not matching pattern
+  ⚠ [warning] seats are whole numbers: Column 'seats' has 1 value not matching pattern
     Samples: 'n/a'
 ```
 
@@ -208,6 +208,10 @@ in the table. The file can also be just the list of rules, without `rules:`. A r
 Every check but `not_null` and `max_null_pct` leaves nulls out, so a column with nulls can still
 be `unique`, or pass `> 0`. A condition that comes out null for a row (unknown, as in SQL) passes
 that row. A rule about a column the table doesn't have fails, saying so.
+
+On a column of dates, a date in quotes is a date, as in a filter: `>= '2026-01-01'` and
+`between('2026-01-01', '2026-12-31')` compare dates, as does a condition like `signed_up >=
+'2026-01-01'`.
 
 A rule Sweet can't check fails as an error, whatever its severity, and says why: a check it
 doesn't know (a typo such as `uniqe`), a check that needs a column and has none, or one that

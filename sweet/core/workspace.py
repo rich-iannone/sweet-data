@@ -19,7 +19,7 @@ from typing import Any
 
 import polars as pl
 
-from .display import shape_text
+from .display import counted, shape_text
 from .journal import Journal
 from .pipeline import Pipeline
 from .plots import Figure, Plot, check_plot, figure
@@ -1575,9 +1575,9 @@ class Workspace:
         name = self._unique_sheet_name(name or source.name)
         table = LiveTable(name, capacity=capacity, spill_dir=spill_dir)
         sheet = Sheet(name=name, df=None, lf=None)
-        sheet.frame = table.snapshot().lazy()
+        rows, sheet.live_version, sheet.live_total = table.read()
+        sheet.frame = rows.lazy()
         sheet.base = sheet.frame
-        sheet.live_version = table.version
         self._workbook.sheets[name] = sheet
         self._workbook.set_current_sheet(name)
         self._live[name] = table
@@ -1608,7 +1608,8 @@ class Workspace:
         sheet = self._workbook.sheets[name]
         if getattr(sheet, "live_version", None) == table.version:
             return False
-        base = table.snapshot().lazy()
+        rows, version, total = table.read()
+        base = rows.lazy()
         sheet.base = base
         try:
             frame, records = self._replay(sheet, self.steps(name))
@@ -1617,7 +1618,8 @@ class Workspace:
             frame, records = base, sheet.transform_steps
         sheet.frame = frame
         sheet.transform_steps = records
-        sheet.live_version = table.version
+        sheet.live_version = version
+        sheet.live_total = total  # (The rows ingested as of what the sheet shows)
         schema = base.collect_schema()
         if self._sources.get(name, {}).get("schema") is None and len(schema) > 2:
             self._sources[name]["schema"] = {
@@ -2959,7 +2961,7 @@ class Workspace:
             null_cols = [col for col in df.columns if df[col].null_count() > 0]
             parts.append(
                 f"Missing values: {total_nulls:,} ({pct_missing:.1f}% of all cells) "
-                f"across {len(null_cols)} column(s): {', '.join(null_cols[:5])}"
+                f"across {counted(len(null_cols), 'column')}: {', '.join(null_cols[:5])}"
                 f"{'...' if len(null_cols) > 5 else ''}."
             )
 
@@ -2991,7 +2993,7 @@ class Workspace:
         # Duplicate info
         n_dupes = n_rows - df.unique().height
         if n_dupes > 0:
-            parts.append(f"Contains {n_dupes:,} duplicate row(s).")
+            parts.append(f"Contains {counted(n_dupes, 'duplicate row')}.")
 
         if width is not None:
             import textwrap

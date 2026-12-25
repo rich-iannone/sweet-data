@@ -11,6 +11,7 @@ from sweet.ui.viewer.forms import (
     CastForm,
     DedupeForm,
     FillForm,
+    read_as,
     suggest_cast,
     suggest_numbers,
     suggest_type,
@@ -427,3 +428,93 @@ async def test_cast_reads_numbers_in_text(tmp_path):
         await pilot.press("a")
         await settle(pilot)
         assert app.workspace.df["note"].to_list() == [10.0, 20.0, None, 3.0]
+
+
+def test_read_as_says_how_each_format_reads_a_value():
+    """The first value the formats read apart, as each reads it."""
+    dates = [pl.Series(["01/13/2024", "01/02/2024", None])]
+    assert read_as(dates, "Date") == [("%m/%d/%Y", "01/13/2024 is 13 Jan 2024")]
+    dates = [pl.Series(["12/12/2024", "01/02/2024"])]
+    assert read_as(dates, "Date") == [
+        ("%m/%d/%Y", "01/02/2024 is 2 Jan 2024"), ("%d/%m/%Y", "01/02/2024 is 1 Feb 2024")
+    ]  # fmt: skip
+    assert read_as([pl.Series(["9:05 PM"])], "Time") == [("%I:%M %p", "9:05 PM is 21:05")]
+    assert read_as([pl.Series(["2024-01-02"])], "Date") == []  # (As a cast reads it)
+
+
+async def test_change_type_asks_which_way_dates_read(tmp_path):
+    """Dates that read month first and day first are a Date for each way, and the hint asks
+    which; dates that read one way only are a Date in that format."""
+    path = tmp_path / "opened.csv"
+    pl.DataFrame(
+        {
+            "opened": ["01/02/2024", "03/04/2024", "12/05/2024"],
+            "us": ["01/02/2024", "01/13/2024", None],
+        }
+    ).write_csv(path)
+    app = ViewerApp([str(path)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.grid.move_cursor(column="opened")
+        await pilot.press("C")
+        await settle(pilot)
+        form = app.screen
+        hint = str(form.query_one(".hint").render())
+        assert "its values look like Date, read two ways: pick one" in hint
+        types = form.query_one("#cast-types")
+        ids = [o.id for o in types.options]
+        assert ids[ids.index("Date") :][:2] == ["Date", "Date %d/%m/%Y"]
+        assert "01/02/2024 is 2 Jan 2024" in str(types.get_option("Date").prompt)
+        assert "01/02/2024 is 1 Feb 2024" in str(types.get_option("Date %d/%m/%Y").prompt)
+        assert types.highlighted_option.id == "Date"
+        types.highlighted = ids.index("Date %d/%m/%Y")
+        await pilot.press("enter")
+        await settle(pilot)
+        await pilot.press("a")
+        await settle(pilot)
+        assert app.workspace.df["opened"].to_list() == [
+            dt.date(2024, 2, 1), dt.date(2024, 4, 3), dt.date(2024, 5, 12)
+        ]  # fmt: skip
+        assert steps(app) == ["cast opened: Date as '%d/%m/%Y'"]
+
+        app.grid.move_cursor(column="us")
+        await pilot.press("C")
+        await settle(pilot)
+        form = app.screen
+        assert "read two ways" not in str(form.query_one(".hint").render())
+        types = form.query_one("#cast-types")
+        assert "Date %d/%m/%Y" not in [o.id for o in types.options]
+        assert types.highlighted_option.id == "Date"
+        await pilot.press("enter")
+        await settle(pilot)
+        await pilot.press("a")
+        await settle(pilot)
+        assert app.workspace.df["us"].to_list() == [dt.date(2024, 1, 2), dt.date(2024, 1, 13), None]
+        assert steps(app)[-1] == "cast us: Date as '%m/%d/%Y'"
+
+
+async def test_a_failed_cast_says_what_fits_and_not_to_untick_strict_for_nothing(tmp_path):
+    """Money as whole numbers: no value fits, so unticking Strict would make each null, but
+    they fit Float64."""
+    path = tmp_path / "amounts.csv"
+    pl.DataFrame(
+        {"amount": ["$1,234.50", "$59.00", "$12.25"], "mixed": ["10", "abc", "40"]}
+    ).write_csv(path)
+    app = ViewerApp([str(path)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        for column, hint, strict in [("amount", "They fit Float64", False), ("mixed", None, True)]:
+            app.grid.move_cursor(column=column)
+            await pilot.press("C")
+            await settle(pilot)
+            form = app.screen
+            types = form.query_one("#cast-types")
+            types.highlighted = [o.id for o in types.options].index("Int64")
+            await pilot.press("ctrl+s")
+            await settle(pilot)
+            error = str(form.query_one("#form-error").render())
+            assert f"in {column} doesn't fit Int64" in error
+            assert hint is None or hint in error
+            assert ("Untick “Strict”" in error) == strict
+            await pilot.press("escape")
+            await settle(pilot)

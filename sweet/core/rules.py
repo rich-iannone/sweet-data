@@ -13,6 +13,8 @@ from pathlib import Path
 
 import polars as pl
 
+from .display import counted
+
 # ---------------------------------------------------------------------------
 # Rule types
 # ---------------------------------------------------------------------------
@@ -382,7 +384,7 @@ def _check_not_null(df: pl.DataFrame, rule: Rule) -> Violation | None:
     return Violation(
         rule_name=rule.name,
         severity=rule.severity,
-        message=rule.message or f"Column '{column}' has {null_count} null value(s)",
+        message=rule.message or f"Column '{column}' has {counted(null_count, 'null value')}",
         column=column,
         failing_rows=null_count,
     )
@@ -403,7 +405,7 @@ def _check_unique(df: pl.DataFrame, rule: Rule) -> Violation | None:
     return Violation(
         rule_name=rule.name,
         severity=rule.severity,
-        message=rule.message or f"Column '{column}' has {duplicates} duplicate value(s)",
+        message=rule.message or f"Column '{column}' has {counted(duplicates, 'duplicate value')}",
         column=column,
         failing_rows=duplicates,
         sample_values=dupes,
@@ -430,7 +432,8 @@ def _check_regex(df: pl.DataFrame, rule: Rule) -> Violation | None:
     return Violation(
         rule_name=rule.name,
         severity=rule.severity,
-        message=rule.message or f"Column '{column}' has {len(non_matching)} value(s) not matching pattern",
+        message=rule.message
+        or f"Column '{column}' has {counted(len(non_matching), 'value')} not matching pattern",
         column=column,
         failing_rows=len(non_matching),
         sample_values=samples,
@@ -474,7 +477,8 @@ def _check_in_set(df: pl.DataFrame, rule: Rule) -> Violation | None:
     return Violation(
         rule_name=rule.name,
         severity=rule.severity,
-        message=rule.message or f"Column '{column}' has {len(invalid)} value(s) not in allowed set",
+        message=rule.message
+        or f"Column '{column}' has {counted(len(invalid), 'value')} not in allowed set",
         column=column,
         failing_rows=len(invalid),
         sample_values=samples,
@@ -603,7 +607,8 @@ def _check_length(df: pl.DataFrame, rule: Rule) -> Violation | None:
     return Violation(
         rule_name=rule.name,
         severity=rule.severity,
-        message=rule.message or f"Column '{column}' has {len(failing)} value(s) {than} chars",
+        message=rule.message
+        or f"Column '{column}' has {counted(len(failing), 'value')} {than} chars",
         column=column,
         failing_rows=len(failing),
         sample_values=_samples(failing),
@@ -641,10 +646,30 @@ def _comparison(rule: Rule) -> tuple[str, str, int | float | str]:
     return op, raw_val, _parse_check_value(raw_val)
 
 
-def comparison_fails(rule: Rule) -> pl.Expr:
-    """A comparison check's rows that fail it, as a Polars expression (null for a null)."""
+def comparison_fails(rule: Rule, dtype: pl.DataType | None = None) -> pl.Expr:
+    """A comparison check's rows that fail it, as a Polars expression (null for a null), on
+    a column of `dtype`."""
     op, _, val = _comparison(rule)
-    return COMPARISONS[op][0](pl.col(_column(rule, "a comparison")), val)
+    return COMPARISONS[op][0](pl.col(_column(rule, "a comparison")), _typed(val, dtype))
+
+
+# A date or a time written as text (`2026-01-01`, `2026-01-01 12:00`, `12:30`)
+_TEMPORAL_TEXT = re.compile(r"\d{4}-\d{2}-\d{2}([ T]\d{1,2}:\d{2}.*)?|\d{1,2}:\d{2}(:\d{2}.*)?")
+
+
+def _typed(value: int | float | str, dtype: pl.DataType | None) -> pl.Expr | int | float | str:
+    """A check's value as a column of `dtype` compares with it: a date or a time written as
+    text (`'2026-01-01'`) is one, for a date, datetime, or time column, as a filter has it."""
+    if not isinstance(value, str) or not _TEMPORAL_TEXT.fullmatch(value):
+        return value
+    text = pl.lit(value)
+    if dtype == pl.Date:
+        return text.str.to_date()
+    if isinstance(dtype, pl.Datetime):
+        return text.str.to_datetime(time_unit=dtype.time_unit, time_zone=dtype.time_zone)
+    if dtype == pl.Time:
+        return text.str.to_time()
+    return value
 
 
 def _check_comparison(df: pl.DataFrame, rule: Rule) -> Violation | None:
@@ -657,7 +682,7 @@ def _check_comparison(df: pl.DataFrame, rule: Rule) -> Violation | None:
         return None
 
     try:
-        failing = df.filter(comparison_fails(rule))
+        failing = df.filter(comparison_fails(rule, df[column].dtype))
     except pl.exceptions.PolarsError as e:
         raise _Unreadable(
             f"'{column}' is {df[column].dtype}, and can't be compared with {raw_val}"
@@ -673,7 +698,8 @@ def _check_comparison(df: pl.DataFrame, rule: Rule) -> Violation | None:
     return Violation(
         rule_name=rule.name,
         severity=rule.severity,
-        message=rule.message or f"Column '{column}' has {len(failing)} value(s) failing check: {rule.check}",
+        message=rule.message
+        or f"Column '{column}' has {counted(len(failing), 'value')} failing check: {rule.check}",
         column=column,
         failing_rows=len(failing),
         sample_values=samples,
@@ -687,11 +713,12 @@ def _bounds(rule: Rule) -> tuple[int | float | str, int | float | str]:
     return _parse_check_value(m.group(1).strip()), _parse_check_value(m.group(2).strip())
 
 
-def between_fails(rule: Rule) -> pl.Expr:
-    """A between check's rows that fail it, as a Polars expression (null for a null)."""
+def between_fails(rule: Rule, dtype: pl.DataType | None = None) -> pl.Expr:
+    """A between check's rows that fail it, as a Polars expression (null for a null), on a
+    column of `dtype`."""
     low, high = _bounds(rule)
     column = pl.col(_column(rule, "between"))
-    return (column < low) | (column > high)
+    return (column < _typed(low, dtype)) | (column > _typed(high, dtype))
 
 
 def _check_between(df: pl.DataFrame, rule: Rule) -> Violation | None:
@@ -704,7 +731,8 @@ def _check_between(df: pl.DataFrame, rule: Rule) -> Violation | None:
         return None
 
     try:
-        failing = df.filter(between_fails(rule)).filter(pl.col(column).is_not_null())
+        failing = df.filter(between_fails(rule, df[column].dtype))
+        failing = failing.filter(pl.col(column).is_not_null())
     except pl.exceptions.PolarsError as e:
         raise _Unreadable(
             f"'{column}' is {df[column].dtype}, and can't be compared with {low} and {high}"
@@ -717,7 +745,8 @@ def _check_between(df: pl.DataFrame, rule: Rule) -> Violation | None:
     return Violation(
         rule_name=rule.name,
         severity=rule.severity,
-        message=rule.message or f"Column '{column}' has {len(failing)} value(s) outside [{low}, {high}]",
+        message=rule.message
+        or f"Column '{column}' has {counted(len(failing), 'value')} outside [{low}, {high}]",
         column=column,
         failing_rows=len(failing),
         sample_values=samples,
@@ -738,10 +767,10 @@ def _check_expression(df: pl.DataFrame, rule: Rule) -> Violation | None:
             column=rule.column,
             checked=False,
         )
-    from .steps import sql_expr
+    from .steps import sql_holds
 
     try:
-        holds = df.select(sql_expr(check).alias("holds"))["holds"]
+        holds = sql_holds(df, check)
     except pl.exceptions.ColumnNotFoundError as e:
         raise _Unreadable(
             f"{check!r} isn't a check Sweet knows, or a condition on the columns "
@@ -759,7 +788,7 @@ def _check_expression(df: pl.DataFrame, rule: Rule) -> Violation | None:
     return Violation(
         rule_name=rule.name,
         severity=rule.severity,
-        message=rule.message or f"{failing.height} row(s) failing check: {check}",
+        message=rule.message or f"{counted(failing.height, 'row')} failing check: {check}",
         column=rule.column,
         failing_rows=failing.height,
         sample_values=samples,

@@ -19,7 +19,7 @@ import polars as pl
 if TYPE_CHECKING:
     from .recipes import Recipe
 
-from ..core.display import shape_text
+from ..core.display import counted, shape_text
 from ..core.workspace import Workspace
 
 
@@ -151,12 +151,15 @@ def _step_detect_and_cast_types(ws: Workspace) -> str:
         return "No high-confidence casts."
     before = ws.df.select(cols)
     ws.apply_casts()
-    message = f"Cast {len(cols)} column(s): {', '.join(cols)}"
+    message = f"Cast {counted(len(cols), 'column')}: {', '.join(cols)}"
     for col in cols:  # (Values that didn't parse are now null: say which)
         lost = before[col].filter(before[col].is_not_null() & ws.df[col].is_null())
         if lost.len():
             shown = ", ".join(repr(v) for v in lost.unique(maintain_order=True).head(3))
-            message += f". {lost.len():,} value(s) in {col} didn't parse, and are now null: {shown}"
+            message += (
+                f". {counted(lost.len(), 'value')} in {col} didn't parse, and "
+                f"{'is' if lost.len() == 1 else 'are'} now null: {shown}"
+            )
     return message
 
 
@@ -168,7 +171,7 @@ def _step_remove_duplicates(ws: Workspace) -> str:
     ws.transform("df.unique(maintain_order=True)", description="Remove duplicate rows")
     after = ws.df.height
     removed = before - after
-    return f"Removed {removed} duplicate row(s)." if removed else "No duplicates found."
+    return f"Removed {counted(removed, 'duplicate row')}." if removed else "No duplicates found."
 
 
 def _step_standardize_nulls(ws: Workspace) -> str:
@@ -196,7 +199,7 @@ def _step_standardize_nulls(ws: Workspace) -> str:
             description="Standardize null-like values to None",
         )
 
-    return f"Standardized null values across {len(str_cols)} string column(s)."
+    return f"Standardized null values across {counted(len(str_cols), 'string column')}."
 
 
 def _step_trim_whitespace(ws: Workspace) -> str:
@@ -214,7 +217,7 @@ def _step_trim_whitespace(ws: Workspace) -> str:
         description="Trim whitespace from string columns",
     )
 
-    return f"Trimmed whitespace in {len(str_cols)} column(s)."
+    return f"Trimmed whitespace in {counted(len(str_cols), 'column')}."
 
 
 def _step_drop_all_null_columns(ws: Workspace) -> str:
@@ -233,7 +236,7 @@ def _step_drop_all_null_columns(ws: Workspace) -> str:
         description=f"Drop all-null columns: {', '.join(all_null_cols)}",
     )
 
-    return f"Dropped {len(all_null_cols)} all-null column(s): {', '.join(all_null_cols)}"
+    return f"Dropped {counted(len(all_null_cols), 'all-null column')}: {', '.join(all_null_cols)}"
 
 
 def _step_drop_all_null_rows(ws: Workspace) -> str:
@@ -252,7 +255,7 @@ def _step_drop_all_null_rows(ws: Workspace) -> str:
     after = ws.df.height
     removed = before - after
 
-    return f"Dropped {removed} all-null row(s)." if removed else "No all-null rows found."
+    return f"Dropped {counted(removed, 'all-null row')}." if removed else "No all-null rows found."
 
 
 def _step_detect_outliers(ws: Workspace) -> str:

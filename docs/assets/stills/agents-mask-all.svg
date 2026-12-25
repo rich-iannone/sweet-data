@@ -271,7 +271,7 @@
 <text x="134.4" y="472.5" class="gd-tp-text" fill="#91b5da">(propose)</text>
 <text x="226.8" y="472.5" class="gd-tp-text" fill="#dde8f3">·</text>
 <text x="252.0" y="472.5" class="gd-tp-text" fill="#dde8f3">🔒</text>
-<text x="277.2" y="472.5" class="gd-tp-text" fill="#dde8f3">2 mask rule(s)</text>
+<text x="277.2" y="472.5" class="gd-tp-text" fill="#dde8f3">2 mask rules  ·</text>
 <text x="411.6" y="472.5" class="gd-tp-text" fill="#4ebf71">▌</text>
 <text x="428.4" y="472.5" class="gd-tp-text" fill="#e0e0e0">Detected PII is masked from agents</text>
 <g shape-rendering="crispEdges">

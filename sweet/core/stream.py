@@ -443,6 +443,12 @@ class LiveTable:
                     self._chunks = [self._snapshot]
             return self._snapshot
 
+    def read(self) -> tuple[pl.DataFrame, int, int]:
+        """The buffered rows, with the `version` and the `total` they're as of (read
+        together, so that rows appended meanwhile aren't counted as shown)."""
+        with self._lock:
+            return self.snapshot(), self.version, self.total
+
     def history(self) -> pl.LazyFrame:
         """Spilled rows plus the buffer: everything ingested (if spilling is on)."""
         current = self.snapshot().lazy()

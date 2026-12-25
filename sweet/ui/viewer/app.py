@@ -823,8 +823,8 @@ class ViewerApp(App):
         table = self.workspace.live_table(view.sheet)
         if table is not None:
             if view.sheet in self._frozen:
-                behind = table.total - self._frozen[view.sheet]
-                live = f"[b reverse] FROZEN [/] {behind:,} new rows · [b]space[/b] to catch up"
+                behind = _plural(table.total - self._frozen[view.sheet], "new row")
+                live = f"[b reverse] FROZEN [/] {behind} · [b]space[/b] to catch up"
             else:
                 state = "[b $success]● LIVE[/]" if table.running else "[b]■ ENDED[/]"
                 live = f"{state} {table.rate:,.0f} rows/s"
@@ -1959,10 +1959,16 @@ class ViewerApp(App):
         if sample is not None and all(schema[c] == pl.String for c in columns):
             suggestion, numbers = suggest_cast([sample[c] for c in columns])
         dtypes = [schema[c] for c in columns]
-        self.push_screen(
-            CastForm(columns, dtypes, self._form_preview, suggestion=suggestion, numbers=numbers),
-            self._preview_from_form,
+        samples = [sample[c] for c in columns] if sample is not None else None
+        form = CastForm(
+            columns,
+            dtypes,
+            self._form_preview,
+            suggestion=suggestion,
+            numbers=numbers,
+            samples=samples,
         )
+        self.push_screen(form, self._preview_from_form)
 
     def action_fill_column(self) -> None:
         columns = self._selected_columns()
@@ -3766,7 +3772,9 @@ class ViewerApp(App):
             self._following[view.sheet] = True
             self._live_tick()
         else:
-            self._frozen[view.sheet] = table.total
+            # (New rows are the ones since what it shows: those since its last refresh too)
+            sheet = self.workspace._workbook.sheets[view.sheet]
+            self._frozen[view.sheet] = getattr(sheet, "live_total", table.total)
         self._update_topbar()
 
     def action_add_alert(self) -> None:
@@ -4036,9 +4044,8 @@ class ViewerApp(App):
         if session.narration:
             parts.append(f"[i]“{session.narration}”[/i]")
         if session.policy.active:
-            parts.append(
-                f"🔒 {len(session.policy.masks) + (1 if session.policy.mask_pii else 0)} mask rule(s)"
-            )
+            rules = len(session.policy.masks) + (1 if session.policy.mask_pii else 0)
+            parts.append(f"🔒 {rules} mask rule{'s' * (rules != 1)}")
         parts.append("[dim]ctrl+x stop agents · M mode[/dim]")
         strip.update("  ·  ".join(parts))
 

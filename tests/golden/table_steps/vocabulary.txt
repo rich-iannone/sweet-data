@@ -157,3 +157,6 @@
   opt_all_caps()
   opt_table_outline(color = "#333", width = px(2))
   opt_footnote_marks(marks = "letters")
+# gt gt.tab_options(column_labels_font_weight='bold', row_striping_include_stub=True)
+  .tab_options(column_labels_font_weight='bold', row_striping_include_stub=True)
+  tab_options(column_labels.font.weight = "bold", row.striping.include_stub = TRUE)
