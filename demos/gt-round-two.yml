@@ -1,0 +1,174 @@
+title: "After 1.0: more of Great Tables, and formats suggested"
+summary: >
+  A second round of Great Tables. Groups of numbers (`group by zone`) make a table, as text,
+  and a `where` compares a date column with a date in quotes (`where opened >=
+  '2024-01-01'`), as a filter does. Five new table steps follow Great Tables 1.3: `highlight`
+  styles the body's cells by their values (`tab_style_body`), `spanners` makes spanners from
+  the columns' names (`tab_spanner_delim`), `rotate` turns labels on their sides
+  (`cols_label_rotate`), `theme` sets the table's colors, a dark mode, or a brand.yml's
+  (`opt_theme`), and `interactive` makes its HTML sortable, searchable, and paged
+  (`opt_interactive`). The designer shows the table as an image where the terminal shows
+  images (`Ctrl+T` for text), and `Ctrl+G` there suggests a format for each column, from its
+  type, its name, and its values. "Before" is `main`.
+base: main
+data: data.py
+
+scenes:
+  - id: groups
+    title: Groups of numbers
+    note: >
+      Six stores, each in a delivery zone (1, 2, or 3: a number), with the day each opened.
+      The rows are grouped by zone. There's no "before": on `main`, the viewer crashed as it
+      drew the table.
+    size: [140, 30]
+    open: [branches.parquet]
+    steps:
+      - press: colon
+        still: false
+      - paste: "group by zone"
+        still: false
+      - press: enter
+        wait: 1.5
+        caption: >
+          `group by zone` groups the stores under their zones, 1, 2, and 3. A group's label
+          is text, so the table casts the zone to text (and the code does too). Before, the
+          viewer crashed drawing it in text: Great Tables gave gridwell the groups' ids as
+          numbers ("invalid type: integer `1`, expected a string")
+        highlight:
+          - selector: "TablePanel"
+
+  - id: dates
+    title: Dates in a where
+    note: >
+      The same stores. The ones opened since 2024 are in bold, by a `where` that compares
+      the day each opened with a date in quotes.
+    size: [140, 30]
+    open: [branches.parquet]
+    compare: true
+    steps:
+      - press: colon
+        still: false
+      - paste: "style bold where opened >= '2024-01-01'"
+        still: false
+      - press: enter
+        wait: 1.5
+        caption: >
+          A `where` compares the date column with a date in quotes, as a filter does: Foz and
+          Gualtar, opened since 2024, are in bold. Before, the step failed ("cannot compare
+          'date/datetime/time' to a string value")
+        highlight:
+          - selector: "TablePanel"
+
+  - id: steps
+    title: "Highlights, spanners from names, rotated labels, and a theme"
+    note: >
+      The same stores, in a terminal that shows images: the table panel shows the table as a
+      PNG of it. Four of the new table steps, one at a time.
+    size: [140, 34]
+    open: [branches.parquet]
+    images: halfcell
+    steps:
+      - press: colon
+        still: false
+      - paste: "spanners revenue_2025..revenue_2026 by '_'"
+        still: false
+      - press: enter
+        wait: 2
+        caption: >
+          `spanners` splits the columns' names at `_`: a revenue spanner over 2025 and 2026
+          (Great Tables' `tab_spanner_delim`). Without columns, it splits every name that has
+          a `_`
+        highlight:
+          - selector: "#table-image"
+      - press: colon
+        still: false
+      - paste: "highlight growth_pct fill 'mistyrose', color 'firebrick' when < 0"
+        still: false
+      - press: enter
+        wait: 2
+        caption: >
+          `highlight` styles the cells by their values (`tab_style_body`): the two stores
+          whose revenue fell. It takes `<`, `between`, `missing`, `matches 'regex'`, and so
+          on, and `row` styles the whole row
+        highlight:
+          - selector: "#table-image"
+      - press: colon
+        still: false
+      - paste: "rotate growth_pct, share"
+        still: false
+      - press: enter
+        wait: 2
+        caption: >
+          `rotate` turns the labels of narrow columns on their sides, to read up (or `down`,
+          or `upright`): Great Tables' `cols_label_rotate`
+        highlight:
+          - selector: "#table-image"
+      - press: colon
+        still: false
+      - paste: "theme background 'ivory', stripe 'whitesmoke', accent 'teal', font 'Georgia'"
+        still: false
+      - press: enter
+        wait: 2
+        caption: >
+          `theme` sets the table's colors (its background, its text's, its borders', its
+          stripes', an accent), a font and a size, a dark mode's colors, or a brand.yml's
+          (`theme brand`): Great Tables' `opt_theme`
+        highlight:
+          - selector: "#table-image"
+      - press: T d
+        wait: 2.5
+        caption: >
+          The designer shows the table as an image too, where the terminal shows images
+          (`Ctrl+T` for text). The new steps are in its forms: Highlight in each column's
+          Body, Rotate in its label, From names in Spanners, and Theme, Preset style, and
+          Interactive in Options
+        highlight:
+          - selector: "#designer-image"
+          - match: "Highlight"
+      - press: escape
+        still: false
+
+  - id: suggest
+    title: Formats suggested for each column
+    note: >
+      The same stores, with no formats yet. In the designer, `Ctrl+G` suggests a format for
+      each column, from its type, its name, and its values.
+    size: [140, 34]
+    open: [branches.parquet]
+    steps:
+      - press: right right right right
+        still: false
+      - press: T d
+        wait: 2
+        caption: >
+          The designer, on revenue_2025's cells: no format yet. The keys at the bottom have
+          `Ctrl+G` for formats
+        highlight:
+          - match: "Ctrl\\+G formats"
+      - press: ctrl+g
+        wait: 2
+        caption: >
+          A format for each column: money for the revenue (by its name), a percentage out of
+          100 for `growth_pct`, a percentage for `share` (by its name, and its fractions), and
+          a date style for the dates. The zone's small whole numbers are best as they are.
+          Each is in its column's Format field, said to be suggested, and the table shows
+          them
+        highlight:
+          - match: "\\(Suggested: money, by its name\\)"
+          - selector: "#designer-preview"
+          - match: "Suggested formats: .*"
+      - press: down down down down down down down
+        wait: 1
+        caption: >
+          Code: the suggested formats' calls, in Python and in R. They're suggestions until
+          they're applied: a column's Format field changes its own, or clears it
+        highlight:
+          - match: "\\.fmt_currency\\(columns=\\[\"revenue_2025\"\\]\\)"
+          - match: "\\.fmt_percent\\(columns=\\[\"growth_pct\"\\].*\\)"
+          - match: "\\.fmt_date\\(.*\\)"
+      - press: ctrl+s
+        wait: 1.5
+        caption: >
+          Applied, with the other table steps: one change, which `u` undoes
+        highlight:
+          - selector: "TablePanel"
