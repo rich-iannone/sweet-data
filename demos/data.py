@@ -427,6 +427,32 @@ def stores_report(path: Path) -> None:
     )
 
 
+def branches(path: Path) -> None:
+    """Six stores' revenue in 2025 and in 2026 (`revenue_2025`, `revenue_2026`), its growth
+    (as a percentage, out of 100) and each store's share of 2026's, the delivery zone (a
+    number) each is in, and when each opened."""
+    revenue_2025 = [182_400.5, 96_250.75, 214_800.0, 88_120.25, 121_300.0, 64_900.5]
+    revenue_2026 = [198_300.25, 91_480.0, 231_650.5, 97_310.0, 118_760.75, 79_420.0]
+    total = sum(revenue_2026)
+    pl.DataFrame(
+        {
+            "store": ["Baixa", "Belém", "Ribeira", "Foz", "Centro", "Gualtar"],
+            "city": ["Lisbon", "Lisbon", "Porto", "Porto", "Braga", "Braga"],
+            "zone": [1, 1, 2, 2, 3, 3],
+            "opened": [
+                date(2018, 3, 1), date(2021, 6, 15), date(2016, 9, 5), date(2024, 4, 22),
+                date(2019, 11, 2), date(2025, 2, 10),
+            ],  # fmt: skip
+            "revenue_2025": revenue_2025,
+            "revenue_2026": revenue_2026,
+            "growth_pct": [
+                round((b - a) / a * 100, 1) for a, b in zip(revenue_2025, revenue_2026)
+            ],
+            "share": [round(b / total, 3) for b in revenue_2026],
+        }
+    ).write_parquet(path)
+
+
 def repairs(path: Path) -> None:
     """Repair jobs from an American system, dated month first: each job's opening date
     reads two ways (`01/02/2026`), and its closing date one way (`01/13/2026`)."""
@@ -611,6 +637,7 @@ FILES = {
     "stores.csv": stores,
     "stores.sweet.yaml": stores_report,
     "repairs.csv": repairs,
+    "branches.parquet": branches,
     "orders-rules.yaml": orders_rules,
     "tickets.csv": tickets,
     "teams.csv": teams,

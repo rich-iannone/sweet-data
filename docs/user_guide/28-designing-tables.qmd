@@ -54,13 +54,13 @@ Each part, and the table steps that make it:
 |------|-------------|
 | Header | `title`, and `style ... on title`, `on subtitle`, or `on header` |
 | Stubhead | `stubhead`, `style ... on stubhead` |
-| Column labels | `label`, `width`, `place`, `hide`, `style ... on labels` |
-| Spanners | `spanner`, `style ... on spanners 'label'` |
+| Column labels | `label`, `width`, `place`, `hide`, `rotate`, `style ... on labels` |
+| Spanners | `spanner`, `spanners`, `style ... on spanners 'label'` |
 | Stub and row groups | `stub`, `group`, `indent`, `style ... on stub`, `style ... on groups` |
-| Body | `format`, `align`, `color`, `missing`, `substitute`, `merge`, `style` |
+| Body | `format`, `align`, `color`, `missing`, `substitute`, `merge`, `style`, `highlight` |
 | Summary rows | `summary`, `style ... on summary`, `style ... on total` |
 | Footer | `source`, `footnote`, `style ... on source`, `on footnotes`, or `on footer` |
-| The whole table | `options`, `stripe`, `stylize`, `locale`, `gt` |
+| The whole table | `options`, `stripe`, `theme`, `stylize`, `interactive`, `locale`, `gt` |
 
 ## The table designer
 
@@ -69,6 +69,10 @@ the palette). The parts of the table are on the left, the form for the part you'
 middle, and the table is on the right, drawn as the form changes it, of the data's first 20 rows.
 
 {{< termshow file="assets/termshow/designer.termshow.json" autoplay="false" loop="true" poster="40.5" >}}
+
+In a terminal that shows images, the table is a PNG of it, as it's published, as the table panel
+shows it (see [Tables](27-tables.qmd#as-an-image)): with its fills, its theme, and its rotated
+labels, which the text can't show. `Ctrl+T`{.key} switches between the image and the text.
 
 `↑`{.key} and `↓`{.key} move among the parts, and the form follows. The number beside a part is
 how many table steps make it. Column labels and Body have a part for each column, and the
@@ -91,6 +95,22 @@ and leaves the step as it was for the others. Some fields are for steps there ca
 one of (source notes, footnotes, spanners, summary rows, styles, and so on): once one is written,
 `Enter`{.key} on it adds a field for another.
 
+### Suggested formats
+
+`Ctrl+G`{.key} suggests a format for each column without one, from its type, its name, and its
+values: money for `revenue` or `price_eur` (in euros, by the name), a percentage for a `share`
+of fractions or a `growth_pct` out of 100, a date style for dates, check marks for true or false,
+links for URLs, and thousands' separators for big numbers. A column whose numbers are names
+(`store_id`, `year`, `zip`) is left as it is, as are the stub, the groups, and hidden columns.
+
+Each suggestion goes in its column's Format field, and the table shows it at once. Under the
+field, it says why: "Suggested: money, by its name". They're suggestions until you keep them:
+change one in its field, or clear it, and `Ctrl+S`{.key} applies the rest with the other table
+steps (or `Esc`{.key} leaves without any of them).
+
+![The table designer on the orders' amount after Ctrl+G: the Format field has currency, with Suggested: money, by its name over its fmt_currency call; the parts count a step each for amount, shipped, and ordered; the table has the amounts in dollars; and a message lists the suggested formats, amount as currency, shipped as boolean, and ordered as a date](../assets/stills/designer-formats-suggested.svg){.lightbox
+  caption="Ctrl+G: a format for each column, suggested from its type, its name, and its values"}
+
 ![The table designer on Summary rows: sum of q1..q4 per group as currency EUR decimals 0 in the form, with its summary_rows call, and the table with a Total row under each city](../assets/stills/designer-summary.svg){.lightbox
   caption="Summary rows: each city's total, in euros"}
 
@@ -110,13 +130,13 @@ The forms, part by part:
 |------|--------|
 | Header | Title (and subtitle), and the title's, subtitle's, and header's styles |
 | Stubhead | Label, Style |
-| Column labels | Every label's style, Place; for a column: Label, Width, Hidden, Style |
-| Spanners | Spanner, Style |
+| Column labels | Every label's style, Place, Rotate; for a column: Label, Width, Hidden, Rotate, Style |
+| Spanners | Spanner, From names (`spanners`), Style |
 | Stub and groups | Row names, Groups, Indent, the stub's and the groups' styles |
-| Body | Missing values, Align, Substitute, Merge, Style; for a column: Format, Align, Color, Missing values, Substitute, Style |
+| Body | Missing values, Align, Substitute, Merge, Style, Highlight; for a column: Format, Align, Color, Missing values, Substitute, Style, Highlight |
 | Summary rows | Summary rows, their style, the grand summary's style |
 | Footer | Source note, Footnote, and the source notes', footnotes', and footer's styles |
-| Options | Options, Stripes, Theme (`stylize`), Locale, Great Tables (`gt`) |
+| Options | Options, Stripes, Theme (`theme`), Preset style (`stylize`), Interactive (`interactive`), Locale, Great Tables (`gt`) |
 | Code | The table's code, in Python and in R |
 
 ## The header
@@ -149,8 +169,31 @@ style bold, border bottom 'gray' 2px on labels
 style italic on spanners 'Quarter'
 ```
 
+`spanners` makes the spanners from the columns' names, split at a delimiter (a dot, unless
+`by` says otherwise): a name's last piece is its column's label, and the pieces before it are
+spanners over the columns that share them. `2024_q1` and `2024_q2`, split at `_`, are Q1 and Q2
+under 2024. `limit` splits a name that many times at most, from its end (or its start, with
+`first`), and `reverse` makes its first piece the label:
+
+```text
+spanners by '_'
+spanners revenue_2025..revenue_2026 by '_' limit 1 reverse
+```
+
+`rotate` turns columns' labels (or every label) on their sides, to read up, or `down`, or stands
+their letters one above another (`upright`), and `align` aligns them. It's done in the HTML's
+styles, so it shows in the HTML, a PNG, and a PDF, not in the table's text or its other files:
+
+```text
+rotate units, growth
+rotate down align center
+```
+
 `options caps` puts the column labels, the stub, and the row groups' labels in capitals, a
 little smaller.
+
+In the designer, Rotate (and the Spanners' From names) is a checkbox, for the verb alone, and
+beside it the rest of its line, if it says more.
 
 ## The stub and row groups
 
@@ -173,6 +216,11 @@ from 0 to 5 (or one more than they are):
 indent 'Foz', 'Baixa'
 indent 2 where city = 'Porto'
 ```
+
+A group's label is text, even when its column is numbers or dates: grouped `by year`, the
+groups are `'2025'` and `'2026'`. So `order` names them in quotes, and a `where` that compares
+the group column compares it to text (`style bold where year = '2026'`); compared to a number,
+it says so.
 
 `stub`, `group`, and `locale` are for the whole table, wherever they are among the table steps,
 and if there are two of one, the later one counts.
@@ -283,6 +331,25 @@ style revenue bold, color 'darkred' where revenue < 0
 style fill 'lightyellow' where area = 'Foz'
 ```
 
+### Highlights
+
+`highlight` styles cells by their own values, rather than a condition on the row: the cells (in
+the columns named, or all) that are less than a value (`when < 0`, `<=`, `>`, `>=`), one of a
+few values (`when = 'n/a', 'none'`, or `!=` one), `between` two values, `missing`, or that
+match a regular expression (`matches '^E'`). With `row` or `column`, it styles each cell's row
+or column (of the cells it looks at), `stub` styles the rows' names too, and `where` looks only
+at the rows a condition holds for:
+
+```text
+highlight growth fill 'mistyrose' when < 0
+highlight q1..q4 bold when between 9000 and 12000
+highlight fill 'lightyellow' when < 0 row stub
+highlight notes color 'gray' when missing
+highlight store italic when matches '^Porto' where q4 > 0
+```
+
+A style is written as `style`'s is (see [Styling any part](#styling-any-part)).
+
 ## Summary rows
 
 `summary` adds rows of aggregates: `sum`, `mean`, `median`, `min`, `max`, `count`, or `sd`, of
@@ -324,8 +391,8 @@ Footnotes are marked with numbers, unless `options marks` says `letters`, `stand
 of fonts, like `humanist`), its text's size, its width, its background, its header's alignment,
 the padding of its rows (`padding`, from 0 to 3, and `hpadding` across), small capitals for its
 labels (`caps`), an outline, and its footnotes' marks. `stripe` shades every other row,
-`stylize` gives the table one of Great Tables' six themes, in a color, and `locale` formats
-its numbers and dates as a place does:
+`stylize` gives the table one of Great Tables' six preset styles, in a color, and `locale`
+formats its numbers and dates as a place does:
 
 ```text
 options font google 'Inter', size 14px, caps
@@ -335,6 +402,39 @@ stripe 'aliceblue'
 stylize 3 gray
 locale pt
 ```
+
+`theme` gives the table its colors as a whole: its `background`, its text's (`foreground`), its
+borders' (`border`, and `border strong` for the heavy ones), its stripes', and an `accent`, with
+a `font` and a `size`. `dark` gives other colors for a dark page, and `mode` says when they show:
+`auto` on a dark page, `dark` always, and `light` never. The table's own `options` win over its
+theme:
+
+```text
+theme border '#9aa5b1', font 'Georgia', dark background '#101418', mode auto
+theme background 'ivory', stripe 'whitesmoke', accent 'teal', size 14px
+theme brand
+theme brand 'brand/_brand.yml' dark 'brand/_brand-dark.yml'
+```
+
+`theme brand` takes the colors and fonts of a [brand.yml](https://posit-dev.github.io/brand-yml/)
+file: the `_brand.yml` in the working folder (or a folder above it), or the file named, and with
+`dark`, another brand's file for a dark page. It needs the `brand_yml` package (`pip install
+brand_yml`, or `uv tool install sweet-data --with brand_yml`), and says so without it. The HTML,
+a PNG, and a PDF show a theme; the table's text and its other files show the light colors they
+can.
+
+`interactive` makes the table's HTML a table you can sort, by a click on a column's label, and
+page through, 10 rows at a time (or `page n`, or `page all` on one). `search` adds a search box,
+`filters` a filter for each column, `resize` lets you drag the columns' edges, `highlight`
+shades the row under the pointer, and `compact` makes the rows smaller:
+
+```text
+interactive
+interactive search, filters, page 25
+```
+
+Only the HTML is interactive: a PNG or a PDF shows the table as it opens, on its first page, and
+the table's text and its other files have all its rows.
 
 `gt` takes Great Tables methods, chained on `gt`, for what no other table step says (see
 [Tables](27-tables.qmd#a-few-in-more-detail)).
@@ -386,7 +486,9 @@ panel, the designer's Code, and `sweet compile` show:
 | `missing` | `sub_missing` | `sub_missing()` |
 | `color` | `data_color` | `data_color()` |
 | `style` | `tab_style`, with `loc.body()`, `loc.title()`, and so on | `tab_style()`, with `cells_body()`, `cells_title()`, and so on |
+| `highlight` | `tab_style_body` | `tab_style_body()`, but for a `row` or `column` |
 | `spanner` | `tab_spanner` | `tab_spanner()` |
+| `spanners` | `tab_spanner_delim` | `tab_spanner_delim()` |
 | `merge` | `cols_merge`, `cols_merge_range`, `cols_merge_uncert`, `cols_merge_n_pct` | the same |
 | `stub` | `GT(rowname_col=...)` | `gt(rowname_col = ...)` |
 | `stubhead` | `tab_stubhead` | `tab_stubhead()` |
@@ -397,9 +499,12 @@ panel, the designer's Code, and `sweet compile` show:
 | `hide` | `cols_hide` | `cols_hide()` |
 | `align` | `cols_align` | `cols_align()` |
 | `width` | `cols_width` | `cols_width()` |
+| `rotate` | `cols_label_rotate` | |
 | `footnote` | `tab_footnote` | `tab_footnote()` |
 | `source` | `tab_source_note` | `tab_source_note()` |
+| `theme` | `opt_theme` (with `Theme`, or `Theme.from_brand`) | |
 | `stylize` | `opt_stylize` | `opt_stylize()` |
+| `interactive` | `opt_interactive` | `opt_interactive()` |
 | `stripe` | `opt_row_striping` | `opt_row_striping()` |
 | `options` | `opt_table_font`, `tab_options`, `opt_align_table_header`, `opt_vertical_padding`, `opt_horizontal_padding`, `opt_all_caps`, `opt_table_outline`, `opt_footnote_marks` | the same |
 | `locale` | `GT(locale=...)` | `gt(locale = ...)` |
@@ -407,5 +512,6 @@ panel, the designer's Code, and `sweet compile` show:
 
 A table step Sweet can't write in R is a comment in the R script that says so: a nanoplot, a
 `units` format with a pattern, a `style` whose condition isn't comparisons, `and`, `or`, `not`,
-`is null`, and `in`, or a `gt` step whose calls aren't of plain values. See
+`is null`, and `in`, a `highlight` of rows or columns, a `rotate` or a `theme` (which gt hasn't),
+or a `gt` step whose calls aren't of plain values. See
 [Tables](27-tables.qmd#as-code).

@@ -76,7 +76,7 @@ or Ghostty). Elsewhere, the table is in text, as above.
   caption="The table panel in a terminal that shows images: the table as it's published, drawn in Chrome"}
 
 `T`{.key} then `i`{.key} switches the panel between the image and the table in text (as does "Table as
-image or text" in the palette). Drawing the table takes a moment, so it's drawn in the
+image or text" in the palette), and the table designer shows it the same way (`Ctrl+T`{.key} there). Drawing the table takes a moment, so it's drawn in the
 background: after a change, the panel shows the table as it was until the new image is ready.
 Without Chrome or Chromium, the table is in text, and the viewer says so once (see
 [PNGs, PDFs, and Chrome](#pngs-pdfs-and-chrome)).
@@ -181,7 +181,9 @@ the viewer says when it's saved. `p`{.key} saves the pipeline, table steps and a
 <tr><td><code>missing</code></td><td><code>missing [cols] [as 'text']</code></td><td><code>missing as '—'</code></td></tr>
 <tr><td><code>color</code></td><td><code>color cols [palette 'name'|'color', ...] [domain low, high] [midpoint n] [reverse] [na 'color']</code></td><td><code>color growth palette 'red', 'white', 'green' domain -1, 1</code></td></tr>
 <tr><td><code>style</code></td><td><code>style [cols] bold|italic|color 'color'|fill 'color'|border ...|..., ... [on part] [where &lt;condition&gt;]</code></td><td><code>style revenue bold, fill 'lightyellow' where revenue &gt; 1000</code></td></tr>
+<tr><td><code>highlight</code></td><td><code>highlight [cols] &lt;style&gt; when &lt; n|&lt;= n|&gt; n|&gt;= n|!= value|= value, ...|between a and b|missing|matches 'regex' [row|column] [stub] [where &lt;condition&gt;]</code></td><td><code>highlight growth fill 'mistyrose' when &lt; 0</code></td></tr>
 <tr><td><code>spanner</code></td><td><code>spanner 'label' over cols</code></td><td><code>spanner 'Money' over revenue, cost</code></td></tr>
+<tr><td><code>spanners</code></td><td><code>spanners [cols] [by 'delim'] [limit n] [first] [reverse]</code></td><td><code>spanners by '_'</code></td></tr>
 <tr><td><code>merge</code></td><td><code>merge cols [as range|uncertainty|n_pct|'pattern']</code></td><td><code>merge first, last as '{1}, {0}'</code></td></tr>
 <tr><td><code>stub</code></td><td><code>stub col</code></td><td><code>stub region</code></td></tr>
 <tr><td><code>stubhead</code></td><td><code>stubhead 'label'</code></td><td><code>stubhead 'Region'</code></td></tr>
@@ -192,11 +194,14 @@ the viewer says when it's saved. `p`{.key} saves the pipeline, table steps and a
 <tr><td><code>hide</code></td><td><code>hide cols</code></td><td><code>hide internal_id</code></td></tr>
 <tr><td><code>align</code></td><td><code>align [cols] left|center|right|decimal</code></td><td><code>align region left</code></td></tr>
 <tr><td><code>width</code></td><td><code>width col npx|n%, ...</code></td><td><code>width region 120px, notes 30%</code></td></tr>
+<tr><td><code>rotate</code></td><td><code>rotate [cols] [up|down|upright] [align left|center|right]</code></td><td><code>rotate units, growth</code></td></tr>
 <tr><td><code>footnote</code></td><td><code>footnote 'text' [on title|subtitle|cols [where &lt;condition&gt;]]</code></td><td><code>footnote 'Before tax' on revenue</code></td></tr>
 <tr><td><code>source</code></td><td><code>source 'text'</code></td><td><code>source 'Source: the sales team'</code></td></tr>
+<tr><td><code>theme</code></td><td><code>theme background|foreground|border [strong]|stripe|accent 'color', font 'name', size npx, dark background|foreground|border [strong]|stripe 'color', ..., mode auto|light|dark</code> or <code>theme brand ['file'] [dark 'file'] [, mode auto|light|dark]</code></td><td><code>theme border '#9aa5b1', dark background '#101418'</code></td></tr>
 <tr><td><code>stylize</code></td><td><code>stylize 1-6 [blue|cyan|pink|green|red|gray]</code></td><td><code>stylize 3 gray</code></td></tr>
 <tr><td><code>stripe</code></td><td><code>stripe ['color']</code></td><td><code>stripe</code></td></tr>
 <tr><td><code>options</code></td><td><code>options font [google] 'name', stack name, size npx, width npx|n%, background 'color', header left|center|right, padding n, hpadding n, caps, outline ['color'] [npx], marks numbers|letters|standard|extended</code></td><td><code>options font google 'Inter', size 14px, caps</code></td></tr>
+<tr><td><code>interactive</code></td><td><code>interactive [search] [filters] [resize] [highlight] [compact] [page n|all]</code></td><td><code>interactive search, page 25</code></td></tr>
 <tr><td><code>locale</code></td><td><code>locale code</code></td><td><code>locale de-CH</code></td></tr>
 <tr><td><code>gt</code></td><td><code>gt &lt;GT methods on gt&gt;</code></td><td><code>gt gt.tab_options(table_font_size='12px')</code></td></tr>
 </tbody>
@@ -233,10 +238,19 @@ SQL condition holds for:
 style revenue bold, color 'darkred' where revenue < 0
 ```
 
+`highlight` styles cells by their own values instead (`highlight growth fill 'mistyrose' when <
+0`), or each one's row or column: see [Highlights](28-designing-tables.qmd#highlights).
+
 **The stub and groups.** `stub region` puts the region at the left, as each row's name, and
 `group by quarter` puts the rows under a heading for each quarter. These and `locale` are for
 the whole table, wherever they are among the table steps, and if there are two of one, the later
-one is the one that counts.
+one is the one that counts. A group's label is text, even of a number column: grouped by `year`,
+a `where` compares it to text, in quotes (`where year = '2026'`).
+
+**Themes and interactive tables.** `theme` gives the table its colors and font as a whole, with
+others for a dark page, or a brand's (`theme brand`, from a `_brand.yml`, which needs the
+`brand_yml` package). `interactive` makes the HTML a table to sort, search, and page through; a
+PNG or PDF of it shows its first page. See [The whole table](28-designing-tables.qmd#the-whole-table).
 
 **Anything else.** `gt` takes Great Tables methods, chained on `gt`, for what no other table
 step says. It can use `loc`, `style`, `px`, `pct`, `md`, `html`, and `google_font`, but it
@@ -389,8 +403,8 @@ gtsave(table, "table.docx")
 
 A table step Sweet can't write in R is a comment in the script that says so, and `sweet
 compile` names it: a `style` whose condition isn't comparisons, `and`, `or`, `not`, `is null`,
-and `in` (one with `like`, say, or a function), or a `gt` step whose calls aren't of plain
-values. gt saves a table as `.html`, `.png`, `.pdf`, `.docx`, `.rtf`, or `.tex` (a PNG or PDF
+and `in` (one with `like`, say, or a function), a `highlight` of rows or columns, a `rotate` or
+a `theme` (which gt hasn't), or a `gt` step whose calls aren't of plain values. gt saves a table as `.html`, `.png`, `.pdf`, `.docx`, `.rtf`, or `.tex` (a PNG or PDF
 with the webshot2 package); for the others, the script says to use the Python script.
 `--to polars` is the data only, as before.
 

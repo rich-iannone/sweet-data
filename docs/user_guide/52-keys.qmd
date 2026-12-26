@@ -220,6 +220,8 @@ See [The steps panel](22-steps-panel.qmd).
 | `Enter`{.key} | On the parts: go into the part's form. In a form: the next field (or, on a source note, a footnote, or another field there can be more of, a field for another) |
 | `Tab`{.key}, `Shift+Tab`{.key} | In a form: the next field, or the one before |
 | `Esc`{.key} | In a form: back to the parts. On the parts: leave the designer, and the table as it was (asking first, if it's changed) |
+| `Ctrl+G`{.key} | Suggest formats for the columns without one, from their types, names, and values |
+| `Ctrl+T`{.key} | The table as an image or in text (where the terminal shows images) |
 | `Ctrl+S`{.key} | Apply the table steps, as one change that `u`{.key} undoes |
 :::
 

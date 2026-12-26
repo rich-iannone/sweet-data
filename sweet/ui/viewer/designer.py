@@ -3,13 +3,16 @@
 On the left, the table's parts (its header, stubhead, column labels and spanners, stub and
 row groups, body, summary rows, footer, and options, and the code that makes it); in the
 middle, a form for the part chosen; on the right, the table as the form makes it, on the
-sheet's first rows, in text.
+sheet's first rows: in text, or, in a terminal that shows images, as a PNG of it, as it's
+published (Ctrl+T says which, starting as the table panel shows it).
 
 Each field of a form is one table step: changing it changes that step where it is (or
 adds one, at the end), and under it is the Great Tables call the step makes. A field for
 a column changes only that column: a step it shares with other columns is left to them,
-and the column gets a step of its own. Apply (Ctrl+S) gives the sheet the steps as one
-change, which one undo takes back; Esc leaves the table as it was.
+and the column gets a step of its own. Ctrl+G suggests formats, for the columns without
+one, from their types, names, and values (see `sweet.core.format_suggestions`): each in its
+column's Format field, to keep, change, or clear. Apply (Ctrl+S) gives the sheet the steps
+as one change, which one undo takes back; Esc leaves the table as it was.
 """
 
 from __future__ import annotations
@@ -29,6 +32,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Checkbox, Input, Label, Select, Static, Tree
 from textual.widgets.tree import TreeNode
 
+from ...core.format_suggestions import suggest_formats
 from ...core.steps import StepError
 from ...core.table_steps import (
     DATE_STYLES,
@@ -89,7 +93,7 @@ PARTS = (
     ("body", "Body", "The cells: their formats, colors, and styles"),
     ("summary", "Summary rows", "Rows of sums, means, and so on, of a group or the table"),
     ("footer", "Footer", "Source notes and footnotes, under the table"),
-    ("options", "Options", "The table as a whole: its font, size, stripes, and theme"),
+    ("options", "Options", "The table as a whole: its font, stripes, theme, and so on"),
     ("code", "Code", "The Great Tables code that makes the table"),
 )
 
@@ -159,6 +163,8 @@ class Field(Vertical):
         self.step = step
         self._at: int | None = None  # Where its step was, when the field went blank
         self.problem: str | None = None
+        #: Why its step was suggested (Ctrl+G), till the field changes it
+        self.suggested: str | None = None
 
     def compose(self) -> ComposeResult:
         yield Label(self.field_name, classes="field-name", markup=False)
@@ -230,6 +236,8 @@ class Field(Vertical):
             also = f"(With {', '.join(shared)}: a change is {self.column}'s alone) " if (
                 self.shared_id is not None and shared
             ) else ""
+            if self.suggested is not None:
+                also = f"(Suggested: {self.suggested}) " + also
             note.update(Text(also + _calls(step)))
         else:
             note.update("")
@@ -336,6 +344,31 @@ class FormatField(LineField):
     @on(Select.Changed)
     def _kind_changed(self) -> None:
         self.query_one(Input).placeholder = self._options(self.kind_chosen() or "")
+
+
+class SwitchField(LineField):
+    """A step that's whole as its verb alone (rotate's, say): a checkbox for whether
+    there's one, and the rest of its line, if it says more."""
+
+    def __init__(
+        self,
+        name: str,
+        kind: str,
+        switch: str,
+        step: TableStep | None = None,
+        *,
+        column: str | None = None,
+        placeholder: str = "",
+    ) -> None:
+        super().__init__(name, kind, step, column=column, placeholder=placeholder)
+        self.switch = switch
+
+    def inputs(self) -> ComposeResult:
+        yield Checkbox(self.switch, self.step is not None, compact=True)
+        yield Input(self.rest(self.step), placeholder=self.placeholder, compact=True)
+
+    def is_blank(self) -> bool:
+        return not self.query_one(Checkbox).value
 
 
 class ChoiceField(LineField):
@@ -619,10 +652,14 @@ def specs(part: Any, schema: pl.Schema, steps: list[TableStep] | None = None) ->
         return [
             _part_style("Every label's style", "labels", "bold, transform uppercase"),
             (lambda s: LineField("Place", "place", s, more=s is None), _any("place"), True),
+            (lambda s: SwitchField("Rotate", "rotate", "Rotate the labels", s,
+                                   placeholder="down align center"), _kind("rotate"), False),
         ]
     if part == "spanners":
         return [
             (lambda s: LineField("Spanner", "spanner", s, more=s is None), _any("spanner"), True),
+            (lambda s: SwitchField("From names", "spanners", "Split the names", s,
+                                   placeholder="by '_' limit 1"), _any("spanners"), False),
             (
                 lambda s: LineField(
                     "Style", "style", s, more=s is None, default={"on": "spanners"},
@@ -655,6 +692,9 @@ def specs(part: Any, schema: pl.Schema, steps: list[TableStep] | None = None) ->
             (lambda s: LineField("Style", "style", s, more=s is None,
                                  placeholder="fill 'lightyellow' where revenue > 1000"),
              _style("body"), True),
+            (lambda s: LineField("Highlight", "highlight", s, more=s is None,
+                                 placeholder="fill 'mistyrose' when < 0"),
+             _kind("highlight"), True),
         ]
     if part == "summary":
         return [
@@ -680,8 +720,13 @@ def specs(part: Any, schema: pl.Schema, steps: list[TableStep] | None = None) ->
                                  placeholder="font google 'Inter', size 14px, caps"),
              _any("options"), False),
             (StripeField, _any("stripe"), False),
-            (lambda s: LineField("Theme", "stylize", s, placeholder="3 gray"),
+            (lambda s: LineField("Theme", "theme", s,
+                                 placeholder="border '#9aa5b1', dark background '#101418'"),
+             _any("theme"), False),
+            (lambda s: LineField("Preset style", "stylize", s, placeholder="3 gray"),
              _any("stylize"), False),
+            (lambda s: SwitchField("Interactive", "interactive", "Interactive HTML", s,
+                                   placeholder="search, page 25"), _any("interactive"), False),
             (lambda s: LineField("Locale", "locale", s, placeholder="de-CH"),
              _any("locale"), False),
             (lambda s: LineField("Great Tables", "gt", s, more=s is None,
@@ -697,6 +742,8 @@ def specs(part: Any, schema: pl.Schema, steps: list[TableStep] | None = None) ->
                                   placeholder="120px or 30%"),
              lambda s: s.kind == "width" and c in s.params["widths"], False),
             (lambda _: HideField(c, steps), _kind("hide", c), False),
+            (lambda s: SwitchField("Rotate", "rotate", "Rotate the label", s, column=c,
+                                   placeholder="down align center"), _kind("rotate", c), False),
             (lambda s: LineField("Style", "style", s, column=c, more=s is None,
                                  fixed={"on": "labels"}, placeholder="bold, color 'navy'"),
              _style("labels", c), True),
@@ -717,6 +764,9 @@ def specs(part: Any, schema: pl.Schema, steps: list[TableStep] | None = None) ->
             (lambda s: LineField("Style", "style", s, column=c, more=s is None,
                                  placeholder=f"bold where {_column(c)} > 0"),
              _style("body", c), True),
+            (lambda s: LineField("Highlight", "highlight", s, column=c, more=s is None,
+                                 placeholder="fill 'mistyrose' when < 0"),
+             _kind("highlight", c), True),
         ]
     return []
 
@@ -744,12 +794,22 @@ class Form(VerticalScroll, can_focus=False):
     """A part's form (Tab goes from the parts to its first field, not to it)."""
 
 
+class Preview(VerticalScroll):
+    """The designer's table, whose image is fitted to it again when its width changes."""
+
+    def on_resize(self) -> None:
+        if isinstance(self.screen, TableDesigner):
+            self.screen._show_image()
+
+
 class TableDesigner(ModalScreen[list[TableStep] | None]):
     """The table designer (see the module): the parts, a part's form, and the table."""
 
     BINDINGS = [
         Binding("escape", "leave", "Cancel"),
         Binding("ctrl+s", "apply", "Apply", priority=True),
+        Binding("ctrl+t", "image", "Image or text", priority=True),
+        Binding("ctrl+g", "suggest", "Suggest formats", priority=True),
     ]
 
     DEFAULT_CSS = """
@@ -780,8 +840,10 @@ class TableDesigner(ModalScreen[list[TableStep] | None]):
     #: Rows of the data the designer's table is drawn from
     ROWS = 20
     #: The keys, on the parts and in a form
-    PARTS_KEYS = ["↑↓ the parts", "⏎ its form", "Ctrl+S apply", "Esc leave"]
-    FORM_KEYS = ["Tab or ⏎ the next field", "Esc the parts", "Ctrl+S apply"]
+    PARTS_KEYS = ["↑↓ the parts", "⏎ its form", "Ctrl+G formats", "Ctrl+S apply", "Esc leave"]
+    FORM_KEYS = ["Tab or ⏎ the next field", "Esc the parts", "Ctrl+G formats", "Ctrl+S apply"]
+    #: The key for the table as an image or in text, where the terminal shows images
+    IMAGE_KEY = "Ctrl+T image or text"
 
     def __init__(
         self,
@@ -803,6 +865,13 @@ class TableDesigner(ModalScreen[list[TableStep] | None]):
         self.part: Any = None
         self._generation = 0
         self._plain = ""  # (The table as drawn, in plain text, to find a column in it)
+        #: Whether the table's drawn as an image (else in text), the image, and why it
+        #: couldn't be drawn (if it couldn't: in text, then, till Ctrl+T tries again)
+        self.image = False
+        self._png: bytes | None = None
+        self._image_problem: str | None = None
+        #: The formats suggested (Ctrl+G), by their steps' ids, and why each was
+        self._suggested: dict[str, str] = {}
 
     @staticmethod
     def _lines(steps: list[TableStep]) -> list[tuple[str, str, bool]]:
@@ -822,11 +891,16 @@ class TableDesigner(ModalScreen[list[TableStep] | None]):
                     yield Static("", id="designer-what")
                 with Vertical(id="designer-right"):
                     yield Static("The table", id="designer-preview-title")
-                    with VerticalScroll(id="designer-preview"):
+                    with Preview(id="designer-preview"):
                         yield Static("", id="designer-table")
-            yield KeyHints(self.PARTS_KEYS, id="designer-keys")
+            yield KeyHints(self._keys(self.PARTS_KEYS), id="designer-keys")
+
+    def _keys(self, keys: list[str]) -> list[str]:
+        return [*keys, self.IMAGE_KEY] if getattr(self.app, "images", None) else keys
 
     async def on_mount(self) -> None:
+        shown_as_image = getattr(self.app, "_table_image", None)  # (As the table panel does)
+        self.image = bool(shown_as_image and shown_as_image())
         tree = self.query_one(Tree)
         tree.show_root, tree.auto_expand = False, False
         tree.root.expand()
@@ -890,7 +964,7 @@ class TableDesigner(ModalScreen[list[TableStep] | None]):
     def on_descendant_focus(self) -> None:
         tree = self.query_one(Tree)
         keys = self.PARTS_KEYS if self.focused is tree else self.FORM_KEYS
-        self.query_one("#designer-keys", KeyHints).set_hints(keys)
+        self.query_one("#designer-keys", KeyHints).set_hints(self._keys(keys))
 
     async def on_tree_node_highlighted(self, event: Tree.NodeHighlighted) -> None:
         event.stop()
@@ -914,13 +988,15 @@ class TableDesigner(ModalScreen[list[TableStep] | None]):
         else:
             what.update(next(w for k, _, w in PARTS if k == part))
         made = fields(part, self.steps, self.schema)
+        for field in made:
+            field.suggested = self._suggested.get(field.step_id or "")
         await form.mount_all(made)
         if focus is not None and focus < len(made):
             made[focus].focus_first()
         self.call_after_refresh(self._follow)
 
     def _code(self) -> Text:
-        imports, lines = python_table(self.steps)
+        imports, lines = python_table(self.steps, schema=self.schema)
         r = r_table(self.steps)
         return Text("\n".join([*imports, "", *lines, "", "# In R", *r]))
 
@@ -935,12 +1011,15 @@ class TableDesigner(ModalScreen[list[TableStep] | None]):
             field = event.control.query_ancestor(Field)
         except Exception:
             return
-        before = self._lines(self.steps)
+        before, step_id = self._lines(self.steps), field.step_id
         try:
             self.steps = field.write(self.steps, self.schema)
         except (StepError, ValueError) as e:
             field.show(None, _first_line(e))
             return
+        if self._lines(self.steps) != before:  # (Changed: it's the person's, not suggested)
+            self._suggested.pop(step_id or "", None)
+            field.suggested = None
         field.show(field.current(self.steps))
         if self._lines(self.steps) != before:
             self._label_parts()
@@ -959,23 +1038,73 @@ class TableDesigner(ModalScreen[list[TableStep] | None]):
         else:
             self.focus_next()
 
+    async def action_suggest(self) -> None:
+        """Ctrl+G: formats for the columns without one, suggested from their types, names,
+        and values (on the sheet's first rows), each in its column's Format field."""
+        found = suggest_formats(self.frame, self.steps)
+        if not found:
+            self.notify("No formats to suggest: each column has one, or is best as it is")
+            return
+        for suggested in found:
+            self.steps.append(suggested.step)
+            self._suggested[suggested.step.id] = suggested.why
+        shown = list(self.query(Field))
+        at = next((n for n, f in enumerate(shown) if f.has_focus_within), None)
+        await self.show_part(self.part, focus=at)  # (Its fields, with the formats)
+        self._label_parts()
+        self._rebuild()
+        said = [f"{f.column} ({f.step.params['as']})" for f in found]
+        if len(said) > 6:
+            said = [*said[:5], f"and {len(said) - 5} more"]
+        self.notify(
+            f"Suggested formats: {', '.join(said)}. Ctrl+S applies them (a column's Format "
+            "field changes or clears its own)",
+            timeout=10,
+        )
+
     # -- the table --------------------------------------------------------------------
 
     def _rebuild(self) -> None:
         self._generation += 1
-        self._draw(self._generation, list(self.steps))
+        self._draw(self._generation, list(self.steps), self.image)
 
     @work(thread=True, exclusive=True, group="designer", exit_on_error=False)
-    def _draw(self, generation: int, steps: list[TableStep]) -> None:
-        from ...core.renderers import table_text
+    def _draw(self, generation: int, steps: list[TableStep], image: bool = False) -> None:
+        """Make the table, and draw it in text, and as a PNG, with `image` (in Chrome,
+        here, so the designer doesn't wait: the table's last image, or its text, shows
+        till it's drawn)."""
+        from textual.worker import get_current_worker
 
+        from ...core.renderers import render, table_text
+
+        table = None
         try:
-            text, error = table_text(build_table(self.frame, steps), color=True), None
+            table = build_table(self.frame, steps)
+            text, error = table_text(table, color=True), None
         except Exception as e:  # (A step's error, or the data's)
             text, error = None, _first_line(e)
-        self.app.call_from_thread(self._drawn, generation, text, error)
+        if table is None or not image or self._png is None:
+            self.app.call_from_thread(self._drawn, generation, text, error)
+        if table is None or not image or get_current_worker().is_cancelled:
+            return  # (Drawn for a table that's changed since: the next draws it)
+        png, problem = None, None
+        try:
+            png = render(table, "png")
+        except Exception as e:  # (There's no Chrome, say, or it didn't start)
+            problem = str(e) or type(e).__name__
+        self.app.call_from_thread(self._drawn, generation, text, error, png, problem)
 
-    def _drawn(self, generation: int, text: str | None, error: str | None) -> None:
+    def _drawn(
+        self,
+        generation: int,
+        text: str | None,
+        error: str | None,
+        png: bytes | None = None,
+        problem: str | None = None,
+    ) -> None:
+        if problem is not None and self._image_problem is None:
+            self._image_problem, self.image = problem, False
+            self.notify(f"The table is in text: {problem}", severity="warning", timeout=10)
         if generation != self._generation:
             return
         shown = self.query_one("#designer-table", Static)
@@ -983,6 +1112,8 @@ class TableDesigner(ModalScreen[list[TableStep] | None]):
         table = Text(error) if error is not None else Text.from_ansi(text or "")
         shown.update(table)
         self._plain = "" if error is not None else table.plain
+        self._png = png if error is None else None
+        self._show_image()
         rows = self.frame.height
         title = f"The table · its first {rows} rows" if rows == self.ROWS else "The table"
         self.query_one("#designer-preview-title", Static).update(title)
@@ -990,10 +1121,36 @@ class TableDesigner(ModalScreen[list[TableStep] | None]):
             self.query_one("#designer-code", Static).update(self._code())
         self.call_after_refresh(self._follow)
 
+    def _show_image(self) -> None:
+        """Show the table's image, to fit the preview's width, in place of its text (or
+        its text, with no image)."""
+        from .images import show_png
+
+        preview = self.query_one("#designer-preview", Preview)
+        room = preview.scrollable_content_region.width if self._png is not None else 0
+        self.query_one("#designer-table", Static).display = not room
+        show_png(preview, self._png, room, "designer-image")
+
+    def action_image(self) -> None:
+        """Ctrl+T: the table as an image (a PNG of it, as it's published) or in text."""
+        if not getattr(self.app, "images", None):
+            self.notify(
+                "This terminal doesn't show images, so the table is in text "
+                "(SWEET_IMAGES=sixel or tgp says it does)",
+                severity="warning",
+            )
+            return
+        self.image = not (self.image and self._image_problem is None)
+        self._image_problem = None
+        if not self.image:
+            self._png = None
+        self.notify(f"The designer shows the table {'as an image' if self.image else 'in text'}")
+        self._rebuild()
+
     def _follow(self) -> None:
         """Scroll the table sideways to the column whose part it is (or to its left edge,
         for the other parts), so a change to it is in view."""
-        if self.part == "code":
+        if self.part == "code" or self._png is not None:
             return
         preview = self.query_one("#designer-preview", VerticalScroll)
         if not isinstance(self.part, tuple):

@@ -211,9 +211,9 @@ def _widget_region(app: Any, selector: str) -> dict[str, int] | None:
     return None
 
 
-#: The widgets that show a PNG: the table panel's table, the rules panel's report, and the
-#: plot panel's plot
-IMAGES = "#table-image, #rules-image, #plot-image, #panel-image"
+#: The widgets that show a PNG: the table panel's table, the rules panel's report, the plot
+#: panel's plot, a plugin panel's image, and the table designer's table
+IMAGES = "#table-image, #rules-image, #plot-image, #panel-image, #designer-image"
 
 
 def _images(app: Any, pngs: dict[str, int]) -> list[dict[str, Any]]:
@@ -531,7 +531,7 @@ async def _record(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                         "lines": [row_line(row, bg) for row in cells],
                     }
                 )
-                if pngs or app.screen_stack[0].query(IMAGES):
+                if pngs or any(screen.query(IMAGES) for screen in app.screen_stack):
                     shots[-1]["images"] = _images(app, pngs)
                 return cells
 

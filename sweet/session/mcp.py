@@ -91,14 +91,19 @@ TABLE_INTRO = (
     "Table steps say how the data is shown as a table (with Great Tables), leaving the data "
     "as it is: each previews as the table, in text. Their forms:"
 )
-TABLE_EXAMPLES = ("format", "color", "style")
+TABLE_EXAMPLES = ("format", "color", "style", "highlight")
 TABLE_NOTES = (
-    "Table steps apply in order, after the data steps. stub, stubhead, group, options, and "
-    "locale apply to the whole table. format's unscaled is for percentages already out of "
-    "100; a palette is a list of colors (or one named palette, like 'viridis'), over the "
-    "domain (default: the data's range). merge's pattern names its columns by place ({0} is "
-    "the first); summary rows take their format from as, not the column's. gt is Great "
-    "Tables methods on gt, for what no line says (gt.tab_options(...), say).",
+    "Table steps apply in order, after the data steps. stub, stubhead, group, options, "
+    "theme, interactive, and locale apply to the whole table. A group's labels are text: a "
+    "where compares its column to text, in quotes. format's unscaled is for percentages "
+    "already out of 100; a palette is a list of colors (or one named palette, like "
+    "'viridis'), over the domain (default: the data's range). merge's pattern names its "
+    "columns by place ({0} is the first); summary rows take their format from as, not the "
+    "column's. highlight styles the cells whose values pass its when (with row or column, "
+    "the rows or columns they're in). spanners splits the columns' names by delim (default "
+    "'.') into spanners. theme's dark colors are for dark mode; theme brand reads _brand.yml "
+    "(it needs brand_yml). interactive is the HTML's alone: a PNG shows its first page. gt "
+    "is Great Tables methods on gt, for what no line says (gt.tab_options(...), say).",
 )
 #: Table steps, as propose_step's help names them: the table tool gives their forms
 TABLE_POINTER = (

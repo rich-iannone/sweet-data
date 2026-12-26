@@ -132,6 +132,36 @@
 # style color 'gray' on footer
   .tab_style(style=style.text(color="gray"), locations=loc.footer())
   tab_style(style = cell_text(color = "gray"), locations = list(cells_footnotes(), cells_source_notes()))
+# highlight share fill 'mistyrose' when < 0
+  .tab_style_body(style=style.fill(color="mistyrose"), columns=["share"], fn=lambda x: x is not None and x < 0)
+  tab_style_body(style = cell_fill(color = "mistyrose"), columns = share, fn = function(x) x < 0)
+# highlight units bold when = 10, 30
+  .tab_style_body(style=style.text(weight="bold"), columns=["units"], values=[10, 30])
+  tab_style_body(style = cell_text(weight = "bold"), columns = units, values = c(10, 30))
+# highlight ok color 'gray' when missing
+  .tab_style_body(style=style.text(color="gray"), columns=["ok"], values=[None])
+  tab_style_body(style = cell_text(color = "gray"), columns = ok, fn = function(x) is.na(x))
+# highlight fill 'lightyellow' when matches '^W' row stub
+  .tab_style_body(style=style.fill(color="lightyellow"), pattern="^W", targets="row", extents=["body", "stub"])
+  (Not in R)
+# highlight day fill 'lightblue' when between '2024-01-02' and '2024-01-03'
+  .tab_style_body(style=style.fill(color="lightblue"), columns=["day"], fn=lambda x: x is not None and "2024-01-02" <= str(x) <= "2024-01-03")
+  (Not in R)
+# highlight revenue border bottom 'red' 2px when >= 1000 column where units > 15
+  .tab_style_body(style=style.borders(sides="bottom", color="red", weight="2px"), columns=["revenue"], rows=pl.sql_expr("units > 15"), fn=lambda x: x is not None and x >= 1000, targets="column")
+  (Not in R)
+# spanners rev_q1, rev_q2 by '_'
+  .tab_spanner_delim(delim="_", columns=["rev_q1", "rev_q2"])
+  tab_spanner_delim(delim = "_", columns = c(rev_q1, rev_q2))
+# spanners by '_' limit 1 first reverse
+  .tab_spanner_delim(delim="_", split="first", limit=1, reverse=True)
+  tab_spanner_delim(delim = "_", split = "first", limit = 1, reverse = TRUE)
+# rotate units, share down align center
+  .cols_label_rotate(columns=["units", "share"], dir="sideways-rl", align="center")
+  (Not in R)
+# rotate
+  .cols_label_rotate()
+  (Not in R)
 # footnote 'Big' on units where units > 25
   .tab_footnote(footnote="Big", locations=loc.body(columns=["units"], rows=pl.sql_expr("units > 25")))
   tab_footnote(footnote = "Big", locations = cells_body(columns = units, rows = units > 25))
@@ -140,6 +170,12 @@
   .tab_options(row_striping_background_color="#fafafa")
   opt_row_striping()
   tab_options(row.striping.background_color = "#fafafa")
+# theme border '#9aa5b1', font 'Georgia', size 14px, dark background '#101418', mode auto
+  .opt_theme(theme=Theme(border="#9aa5b1", font="Georgia", font_size="14px", dark=Theme(background="#101418")), mode="auto")
+  (Not in R)
+# theme mode dark
+  .opt_theme(mode="dark")
+  (Not in R)
 # options font google 'Inter', stack humanist, size 14px, width 100%, background 'white', header left, padding 0.5, hpadding 2, caps, outline '#333' 2px, marks letters
   .opt_table_font(font=google_font("Inter"), stack="humanist")
   .tab_options(table_font_size="14px", table_width="100%", table_background_color="white")
@@ -157,6 +193,12 @@
   opt_all_caps()
   opt_table_outline(color = "#333", width = px(2))
   opt_footnote_marks(marks = "letters")
+# interactive search, filters, resize, highlight, compact, page 2
+  .opt_interactive(use_search=True, use_filters=True, use_resizers=True, use_highlight=True, use_compact_mode=True, page_size_default=2)
+  opt_interactive(use_search = TRUE, use_filters = TRUE, use_resizers = TRUE, use_highlight = TRUE, use_compact_mode = TRUE, page_size_default = 2)
+# interactive page all
+  .opt_interactive(use_pagination=False)
+  opt_interactive(use_pagination = FALSE)
 # gt gt.tab_options(column_labels_font_weight='bold', row_striping_include_stub=True)
   .tab_options(column_labels_font_weight='bold', row_striping_include_stub=True)
   tab_options(column_labels.font.weight = "bold", row.striping.include_stub = TRUE)
