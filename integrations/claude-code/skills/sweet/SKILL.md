@@ -79,11 +79,13 @@ highlight, and every change you propose, as a diff they accept or reject.
   apply after the steps. `propose_step`'s description names them; `table` with
   `forms: true` gives their forms and examples (call it once, before the first one).
 - They make every part of the table: the header (`title`), the column labels (`label`,
-  `spanner`, `width`, `hide`, `place`), the stub and row groups (`stub`, `stubhead`,
-  `group`, `indent`), the body (`format`, `color`, `missing`, `substitute`, `merge`,
-  `align`), summary rows (`"summary sum, mean of revenue per group as currency USD"`),
-  the footer (`source`, `footnote`), and the table as a whole (`options`, `stripe`,
-  `stylize`, `locale`). `style` styles any of them, with `on` (`"style bold on title"`).
+  `spanner`, `spanners`, `width`, `hide`, `place`, `rotate`), the stub and row groups
+  (`stub`, `stubhead`, `group`, `indent`), the body (`format`, `color`, `missing`,
+  `substitute`, `merge`, `align`), summary rows
+  (`"summary sum, mean of revenue per group as currency USD"`), the footer (`source`,
+  `footnote`), and the table as a whole (`options`, `stripe`, `theme`, `stylize`,
+  `interactive`, `locale`). `style` styles any of them, with `on` (`"style bold on title"`),
+  and `highlight` styles cells by their values (`"highlight growth fill 'mistyrose' when < 0"`).
 - The person can design the table themselves, part by part, in the viewer (T, then d:
   the table designer). Its changes are one change, which one undo takes back.
 - A table step's preview is the table, drawn in text. `table` draws the table as its table
