@@ -188,7 +188,7 @@ class Pipeline:
         saves_table = table and bool(output) and is_table_path(output, bool(table_steps))
         imports, code = self._data_code()
         table_imports, table_lines = (
-            python_table(table_steps, output if saves_table else None)
+            python_table(table_steps, output if saves_table else None, self.result_schema())
             if table_steps or saves_table
             else ([], [])
         )
@@ -275,9 +275,18 @@ class Pipeline:
         values). A step that's switched off sees the input of the step after it."""
         return [columns for columns, _ in self._inputs()]
 
+    def result_schema(self) -> pl.Schema | None:
+        """The types of the steps' result, where they're known (as `input_columns` knows
+        the steps' columns)."""
+        return self._stages()[1]
+
     def _inputs(self) -> list[tuple[list[str] | None, pl.Schema | None]]:
         """Each step's input columns (see `input_columns`) and, where they're known, its
         input's types."""
+        return self._stages()[0]
+
+    def _stages(self) -> tuple[list[tuple[list[str] | None, pl.Schema | None]], pl.Schema | None]:
+        """Each step's input (as `_inputs`), and the types of the steps' result."""
         columns = list(self.schema) if self.schema else None
         sample = self._empty_input()
         inputs = []
@@ -293,7 +302,7 @@ class Pipeline:
                 columns = sample.columns if sample is not None else None
             except StepError:
                 sample, columns = None, None
-        return inputs
+        return inputs, sample.schema if sample is not None else None
 
     def _code_steps(self) -> list[Step]:
         """The active steps, for their code: a tabulate with its input's types, where the
