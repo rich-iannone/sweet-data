@@ -128,6 +128,42 @@ async def test_a_terminal_without_images_shows_text(sales, drawn):
         assert "doesn't show images" in str(list(app._notifications)[-1].message)
 
 
+async def test_the_designer_shows_the_table_as_an_image(sales, drawn):
+    """The designer's table is a PNG of it too, as the table panel's is (fills, a theme,
+    and all, which the text can't show): drawn again as a field changes it, and in text
+    and an image again with Ctrl+T."""
+    from sweet.ui.viewer.designer import Field, TableDesigner
+
+    app = ViewerApp([str(sales)], images="halfcell")
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.workspace.do("title 'Sales'")
+        app.run_command("table.design")
+        await pilot.pause(0.6)
+        await settle(pilot)
+        designer = app.screen
+        assert isinstance(designer, TableDesigner)
+        image = designer.query_one("#designer-image")
+        assert designer.image and image.display and image.png == png()
+        assert not designer.query_one("#designer-table").display
+        room = designer.query_one("#designer-preview").scrollable_content_region.width
+        assert image.styles.width.value == fit(600, 200, room)[0]
+        await designer.show_part("options")
+        await settle(pilot)
+        drawn.clear()
+        theme = next(f for f in designer.query(Field) if f.kind == "theme")
+        theme.query_one("Input").value = "background 'ivory'"
+        await settle(pilot)
+        assert len(drawn) == 1 and repr(drawn[0]._theme) == "Theme(background='ivory')"
+        await pilot.press("ctrl+t")
+        await settle(pilot)
+        assert not designer.image and not image.display
+        assert "Sales" in str(designer.query_one("#designer-table").render())
+        await pilot.press("ctrl+t")
+        await settle(pilot)
+        assert designer.image and image.display
+
+
 async def test_without_chrome_the_table_is_in_text(sales, monkeypatch):
     def render(table, form, **options):
         raise renderers.RenderError(renderers.NO_CHROME)
