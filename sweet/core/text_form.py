@@ -60,9 +60,13 @@ from .table_steps import (
     TF_STYLES,
     TIME_STYLES,
     WIDTH,
+    HighlightStep,
+    InteractiveStep,
     OptionsStep,
+    RotateStep,
     StyleStep,
     TableStep,
+    ThemeStep,
 )
 
 #: Each verb's form ([optional] parts, a|b for one or the other, ... for more), and an
@@ -124,6 +128,7 @@ FORMS: dict[str, tuple[str, str]] = {
 TABLE_FORMS: dict[str, tuple[str, str]] = {
     "title": ("title 'text' [subtitle 'text']", "title 'Sales by region' subtitle 'First quarter'"),
     "label": ("label col 'text', ...", "label revenue 'Revenue (USD)', units 'Units'"),
+    "rotate": ("rotate [cols] [up|down|upright] [align left|center|right]", "rotate units, growth"),
     "format": (
         "format cols number|integer|currency [CODE]|percent|scientific|engineering"
         "|si ['unit']|bytes|roman|fraction [low|med|high] [decimals n] [compact] [sign] "
@@ -150,7 +155,13 @@ TABLE_FORMS: dict[str, tuple[str, str]] = {
         "|summary|total|footer|source|footnotes] [where <condition>]",
         "style revenue bold, fill 'lightyellow' where revenue > 1000",
     ),
+    "highlight": (
+        "highlight [cols] <style> when < n|<= n|> n|>= n|!= value|= value, ...|between a and b"
+        "|missing|matches 'regex' [row|column] [stub] [where <condition>]",
+        "highlight growth fill 'mistyrose' when < 0",
+    ),
     "spanner": ("spanner 'label' over cols", "spanner 'Money' over revenue, cost"),
+    "spanners": ("spanners [cols] [by 'delim'] [limit n] [first] [reverse]", "spanners by '_'"),
     "merge": (
         "merge cols [as range|uncertainty|n_pct|'pattern']",
         "merge first, last as '{1}, {0}'",
@@ -177,12 +188,22 @@ TABLE_FORMS: dict[str, tuple[str, str]] = {
     ),
     "source": ("source 'text'", "source 'Source: the sales team'"),
     "stylize": ("stylize 1-6 [blue|cyan|pink|green|red|gray]", "stylize 3 gray"),
+    "theme": (
+        "theme background|foreground|border [strong]|stripe|accent 'color', font 'name', "
+        "size npx, dark background|foreground|border [strong]|stripe 'color', ..., "
+        "mode auto|light|dark | theme brand ['file'] [dark 'file'] [, mode auto|light|dark]",
+        "theme border '#9aa5b1', font 'Georgia', dark background '#101418', mode auto",
+    ),
     "stripe": ("stripe ['color']", "stripe"),
     "options": (
         "options font [google] 'name', stack name, size npx, width npx|n%, "
         "background 'color', header left|center|right, padding n, hpadding n, caps, "
         "outline ['color'] [npx], marks numbers|letters|standard|extended",
         "options font google 'Inter', size 14px, caps",
+    ),
+    "interactive": (
+        "interactive [search] [filters] [resize] [highlight] [compact] [page n|all]",
+        "interactive search, page 25",
     ),
     "locale": ("locale code", "locale de-CH"),
     "gt": ("gt <GT methods on gt>", "gt gt.tab_options(table_font_size='12px')"),
@@ -229,7 +250,14 @@ KEYWORDS: dict[str, tuple[str, ...]] = {
         "bold", "italic", "underline", "strike", "color", "fill", "size", "font", "transform",
         "align", "border", "on", "where",
     ),
+    "highlight": (
+        "bold", "italic", "underline", "strike", "color", "fill", "size", "font", "transform",
+        "align", "border", "when", "between", "and", "missing", "matches", "null", "true",
+        "false", "row", "column", "stub", "where",
+    ),
     "spanner": ("over",),
+    "spanners": ("by", "limit", "first", "reverse"),
+    "rotate": ("up", "down", "upright", "align", "left", "center", "right"),
     "merge": ("as", "range", "uncertainty", "n_pct"),
     "indent": ("where",),
     "group": ("by", "order", "as", "column"),
@@ -238,10 +266,15 @@ KEYWORDS: dict[str, tuple[str, ...]] = {
     "align": ("left", "center", "right", "decimal"),
     "footnote": ("on", "title", "subtitle", "where"),
     "stylize": STYLIZE_COLORS,
+    "theme": (
+        "background", "foreground", "border", "strong", "stripe", "accent", "font", "size",
+        "dark", "mode", "auto", "light", "brand",
+    ),
     "options": (
         "font", "google", "stack", "size", "width", "background", "header", "padding",
         "hpadding", "caps", "outline", "marks",
     ),
+    "interactive": ("search", "filters", "resize", "highlight", "compact", "page", "all"),
 }
 
 #: Params a step's line doesn't say: the types the forms record for exact code (a fill's,
@@ -278,6 +311,17 @@ _DEFAULTS: dict[str, dict[str, Any]] = {
     "window_agg": {"by": None},
     "format": dict(FORMAT_FLAGS),
     "style": {"bold": False, "italic": False, "underline": False, "strike": False, "on": "body"},
+    "highlight": {
+        "bold": False, "italic": False, "underline": False, "strike": False, "target": "cell",
+        "stub": False,
+    },  # fmt: skip
+    "spanners": {"split": "last", "reverse": False},
+    "rotate": {"direction": "up"},
+    "theme": {"brand": False},
+    "interactive": {
+        "search": False, "filters": False, "resize": False, "highlight": False,
+        "compact": False, "paginate": True,
+    },  # fmt: skip
     "summary": {**FORMAT_FLAGS, "per_group": False, "side": "bottom"},
     "group": {"as_column": False},
     "color": {"reverse": False},
@@ -297,6 +341,7 @@ _LISTS: dict[str, tuple[str, ...]] = {
     "align": ("columns",), "format": ("columns",), "missing": ("columns",),
     "color": ("columns",), "style": ("columns",), "footnote": ("columns",),
     "substitute": ("columns",), "merge": ("columns",), "summary": ("columns",),
+    "highlight": ("columns",), "spanners": ("columns",), "rotate": ("columns",),
 }  # fmt: skip
 
 _PLAIN = re.compile(r"[A-Za-z_][A-Za-z0-9_]*")
@@ -1012,6 +1057,8 @@ _STYLE_WORDS = (
     "bold", "italic", "underline", "strike", "color", "fill", "size", "font", "transform",
     "align", "border",
 )  # fmt: skip
+#: The words of a theme's colors (`border strong` is its border_strong)
+_THEME_COLORS = ("background", "foreground", "border", "stripe", "accent")
 #: The words of a format's options (after its kind and its style), in the order a line
 #: writes them, and the option each one is
 _FORMAT_WORDS = {
@@ -1156,6 +1203,21 @@ def _read_spanner(r: _Reader) -> dict[str, Any]:
     return {"label": label, "columns": r.columns_list()}
 
 
+def _read_spanners(r: _Reader) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    if not r.at_end() and r.peek_word() not in KEYWORDS["spanners"]:
+        params["columns"] = r.columns_list()
+    if r.keyword("by"):
+        params["delim"] = r.string("a delimiter, in single quotes, like '_'")
+    if r.keyword("limit"):
+        params["limit"] = r.whole("a number of splits, like 1", least=1)
+    if r.keyword("first"):
+        params["split"] = "first"
+    if r.keyword("reverse"):
+        params["reverse"] = True
+    return params
+
+
 def _read_label(r: _Reader) -> dict[str, Any]:
     labels: dict[str, str] = {}
     while True:
@@ -1202,6 +1264,18 @@ def _read_width(r: _Reader) -> dict[str, Any]:
         widths[column] = number + unit
         if not r.punct(","):
             return {"widths": widths}
+
+
+def _read_rotate(r: _Reader) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    if not r.at_end() and r.peek_word() not in (*RotateStep.DIRECTIONS, "align"):
+        params["columns"] = r.columns_list()
+    direction = r.keyword(*RotateStep.DIRECTIONS)
+    if direction is not None:
+        params["direction"] = direction
+    if r.keyword("align"):
+        params["align"] = r.expect(*RotateStep.ALIGNS)
+    return params
 
 
 def _read_format(r: _Reader) -> dict[str, Any]:
@@ -1265,10 +1339,9 @@ def _read_color(r: _Reader) -> dict[str, Any]:
     return params
 
 
-def _read_style(r: _Reader) -> dict[str, Any]:
-    params: dict[str, Any] = {}
-    if r.peek_word() not in _STYLE_WORDS:
-        params["columns"] = r.columns_list()
+def _read_style_parts(r: _Reader, params: dict[str, Any], stops: tuple[str, ...]) -> None:
+    """A style's parts (bold, fill 'color', ...), separated by commas, into `params`, up to
+    the end of the line or one of the words in `stops`."""
     while True:
         word = r.expect(*_STYLE_WORDS)
         if word in ("bold", "italic", "underline", "strike"):
@@ -1293,14 +1366,63 @@ def _read_style(r: _Reader) -> dict[str, Any]:
             if _pixels_next(r):
                 params["border_weight"] = _read_pixels(r, "the border's weight, like 2px")
         r.punct(",")
-        if r.at_end() or r.peek_word() in ("on", "where"):
-            break
+        if r.at_end() or r.peek_word() in stops:
+            return
+
+
+def _read_style(r: _Reader) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    if r.peek_word() not in _STYLE_WORDS:
+        params["columns"] = r.columns_list()
+    _read_style_parts(r, params, ("on", "where"))
     if r.keyword("on"):
         on = params["on"] = r.expect(*STYLE_PARTS)
         if on == "spanners":
             params["spanners"] = r.strings("the spanners' labels, in single quotes")
     if r.keyword("where"):
         params["where"] = r.rest("a condition, like revenue > 1000")
+    return params
+
+
+def _read_compared(r: _Reader) -> str | int | float:
+    """A value to compare a cell's with: text, or a number."""
+    what = "a value: text in single quotes, or a number"
+    return r.string(what) if r.peek("'") else r.number(what)
+
+
+def _read_highlight(r: _Reader) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    if r.peek_word() not in _STYLE_WORDS:
+        params["columns"] = r.columns_list()
+    _read_style_parts(r, params, ("when", "where"))
+    r.expect("when")
+    if r.keyword("missing"):
+        params["values"] = [None]
+    elif r.keyword("matches"):
+        params["pattern"] = r.string("a regular expression, in single quotes, like '^East'")
+    elif r.keyword("between"):
+        low = _read_compared(r)
+        r.expect("and")
+        params["between"] = [low, _read_compared(r)]
+    else:
+        test = next((t for t in ("<=", ">=", "!=", "==", "<", ">", "=") if r.punct(t)), None)
+        if test is None:
+            raise r.error("<, <=, >, >=, !=, =, between, missing, or matches")
+        if test in ("=", "=="):
+            what = "a value: text in single quotes, a number, true, false, or null"
+            values = [r.value(what)]
+            while r.punct(","):
+                values.append(r.value(what))
+            params["values"] = values
+        else:
+            params["test"], params["value"] = test, _read_compared(r)
+    target = r.keyword("row", "column")
+    if target is not None:
+        params["target"] = target
+    if r.keyword("stub"):
+        params["stub"] = True
+    if r.keyword("where"):
+        params["where"] = r.rest("a condition, like region = 'East'")
     return params
 
 
@@ -1334,6 +1456,46 @@ def _read_stylize(r: _Reader) -> dict[str, Any]:
     if color is not None:
         params["color"] = color
     return params
+
+
+def _read_theme(r: _Reader) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    dark: dict[str, str] = {}
+    while True:
+        start = r.pos
+        word = r.expect("brand", *_THEME_COLORS, "font", "size", "dark", "mode")
+        on_dark = word == "dark"
+        if on_dark:
+            word = r.expect(*(color for color in _THEME_COLORS if color != "accent"))
+        if word == "border" and r.keyword("strong"):
+            word = "border_strong"
+        if word in (dark if on_dark else params):
+            r.pos = start
+            what = ("dark " if on_dark else "") + word.replace("_", " ")
+            raise StepError(f"'{what}' is given twice. {r.example()}")
+        if on_dark:
+            dark[word] = r.string("a color, like '#101418'")
+        elif word == "brand":
+            params["brand"] = r.string("a brand's file") if r.peek("'") else True
+            at = r.pos
+            if r.keyword("dark"):
+                if r.peek("'"):
+                    params["brand_dark"] = r.string("a brand's file for a dark page")
+                else:
+                    r.pos = at  # (The dark colors, which a brand's theme doesn't take)
+        elif word == "font":
+            params["font"] = r.string("a font's name, in single quotes")
+        elif word == "size":
+            params["size"] = _read_pixels(r, "a size in pixels, like 14px")
+        elif word == "mode":
+            params["mode"] = r.expect(*ThemeStep.MODES)
+        else:
+            params[word] = r.string("a color, like '#9aa5b1'")
+        r.punct(",")
+        if r.at_end():
+            if dark:
+                params["dark"] = dark
+            return params
 
 
 def _read_stripe(r: _Reader) -> dict[str, Any]:
@@ -1448,6 +1610,24 @@ def _read_options(r: _Reader) -> dict[str, Any]:
             return params
 
 
+def _read_interactive(r: _Reader) -> dict[str, Any]:
+    params: dict[str, Any] = {}
+    while not r.at_end():
+        start = r.pos
+        word = r.expect(*InteractiveStep.FLAGS, "page")
+        if word in params or (word == "page" and "paginate" in params):
+            r.pos = start
+            raise StepError(f"'{word}' is given twice. {r.example()}")
+        if word != "page":
+            params[word] = True
+        elif r.keyword("all"):
+            params["paginate"] = False
+        else:
+            params["page"] = r.whole("a number of rows on a page, like 25, or all", least=1)
+        r.punct(",")
+    return params
+
+
 def _read_gt(r: _Reader) -> dict[str, Any]:
     return {"code": r.rest("GT methods on gt, like gt.tab_options(table_font_size='12px')")}
 
@@ -1460,7 +1640,9 @@ _TABLE_READERS: dict[str, Callable[[_Reader], dict[str, Any]]] = {
     "footnote": _read_footnote, "source": _read_source, "stylize": _read_stylize,
     "stripe": _read_stripe, "substitute": _read_substitute, "merge": _read_merge,
     "stubhead": _read_stubhead, "indent": _read_indent, "summary": _read_summary,
-    "options": _read_options, "gt": _read_gt,
+    "options": _read_options, "gt": _read_gt, "highlight": _read_highlight,
+    "spanners": _read_spanners, "rotate": _read_rotate, "theme": _read_theme,
+    "interactive": _read_interactive,
 }  # fmt: skip
 
 
@@ -2083,6 +2265,19 @@ def _write_spanner(p: dict[str, Any]) -> str:
     return f"spanner {_text(p['label'])} over {_names(p['columns'])}"
 
 
+def _write_spanners(p: dict[str, Any]) -> str:
+    line = "spanners"
+    if p.get("columns") is not None:
+        line += f" {_names(p['columns'], KEYWORDS['spanners'])}"
+    if p.get("delim") is not None:
+        line += f" by {_text(p['delim'])}"
+    if p.get("limit") is not None:
+        line += f" limit {_whole(p['limit'])}"
+    if p.get("split") is not None:
+        line += f" {_word(p['split'], ('first',))}"
+    return line + (" reverse" if _flag(p, "reverse") else "")
+
+
 def _write_label(p: dict[str, Any]) -> str:
     labels = p["labels"]
     if not isinstance(labels, dict) or not labels:
@@ -2115,6 +2310,17 @@ def _write_width(p: dict[str, Any]) -> str:
         if not isinstance(width, str) or not WIDTH.fullmatch(width):
             raise _NoLine
     return "width " + ", ".join(f"{_name(c)} {w}" for c, w in widths.items())
+
+
+def _write_rotate(p: dict[str, Any]) -> str:
+    line = "rotate"
+    if p.get("columns") is not None:
+        line += f" {_names(p['columns'], KEYWORDS['rotate'])}"
+    if p.get("direction") is not None:
+        line += f" {_word(p['direction'], tuple(RotateStep.DIRECTIONS))}"
+    if p.get("align") is not None:
+        line += f" align {_word(p['align'], RotateStep.ALIGNS)}"
+    return line
 
 
 def _write_format(p: dict[str, Any]) -> str:
@@ -2172,7 +2378,8 @@ def _write_color(p: dict[str, Any]) -> str:
     return line
 
 
-def _write_style(p: dict[str, Any]) -> str:
+def _style_parts(p: dict[str, Any]) -> list[str]:
+    """A style's parts as a line says them (see `_read_style_parts`)."""
     parts = [word for word in ("bold", "italic") if _flag(p, word)]
     parts += [f"{word} {_text(p[word])}" for word in ("color", "fill") if p.get(word)]
     parts += [word for word in ("underline", "strike") if _flag(p, word)]
@@ -2199,10 +2406,14 @@ def _write_style(p: dict[str, Any]) -> str:
         raise _NoLine
     if not parts:
         raise _NoLine
+    return parts
+
+
+def _write_style(p: dict[str, Any]) -> str:
     line = "style"
     if p.get("columns") is not None:
         line += f" {_names(p['columns'], KEYWORDS['style'])}"
-    line += " " + ", ".join(parts)
+    line += " " + ", ".join(_style_parts(p))
     if p.get("on") is not None:
         line += f" on {_word(p['on'], STYLE_PARTS)}"
         if p["on"] == "spanners":
@@ -2211,6 +2422,41 @@ def _write_style(p: dict[str, Any]) -> str:
             line += " " + ", ".join(_text(s) for s in p["spanners"])
     if p.get("spanners") is not None and p.get("on") != "spanners":
         raise _NoLine
+    if p.get("where") is not None:
+        line += f" where {_code(p['where'])}"
+    return line
+
+
+def _compared(value: Any) -> str:
+    return _text(value) if isinstance(value, str) else _number(value)
+
+
+def _write_highlight(p: dict[str, Any]) -> str:
+    if p.get("on") is not None or p.get("spanners") is not None:
+        raise _NoLine
+    line = "highlight"
+    if p.get("columns") is not None:
+        line += f" {_names(p['columns'], KEYWORDS['highlight'])}"
+    line += " " + ", ".join(_style_parts(p)) + " when "
+    values, between = p.get("values"), p.get("between")
+    if values == [None]:
+        line += "missing"
+    elif values is not None:
+        if not isinstance(values, list) or not values:
+            raise _NoLine
+        line += "= " + ", ".join(_value(v) for v in values)
+    elif p.get("pattern") is not None:
+        line += f"matches {_text(p['pattern'])}"
+    elif p.get("test") is not None:
+        line += f"{_word(p['test'], HighlightStep.TESTS)} {_compared(p['value'])}"
+    elif isinstance(between, list) and len(between) == 2:
+        line += f"between {_compared(between[0])} and {_compared(between[1])}"
+    else:
+        raise _NoLine
+    if p.get("target") is not None:
+        line += f" {_word(p['target'], ('row', 'column'))}"
+    if _flag(p, "stub"):
+        line += " stub"
     if p.get("where") is not None:
         line += f" where {_code(p['where'])}"
     return line
@@ -2236,6 +2482,38 @@ def _write_source(p: dict[str, Any]) -> str:
 def _write_stylize(p: dict[str, Any]) -> str:
     line = f"stylize {_whole(p['style'])}"
     return line + (f" {_word(p['color'], STYLIZE_COLORS)}" if p.get("color") is not None else "")
+
+
+def _write_theme(p: dict[str, Any]) -> str:
+    keys = (*ThemeStep.COLORS, "font", "size", "dark", "brand", "brand_dark", "mode")
+    if any(key not in keys for key in p):
+        raise _NoLine
+    parts = []
+    brand = p.get("brand")
+    if brand is not None:
+        part = "brand" if brand is True else f"brand {_text(brand)}"
+        if p.get("brand_dark") is not None:
+            part += f" dark {_text(p['brand_dark'])}"
+        parts.append(part)
+    elif p.get("brand_dark") is not None:
+        raise _NoLine
+    colors = [key for key in ThemeStep.COLORS if p.get(key) is not None]
+    parts += [f"{key.replace('_', ' ')} {_text(p[key])}" for key in colors]
+    if p.get("font") is not None:
+        parts.append(f"font {_text(p['font'])}")
+    if p.get("size") is not None:
+        parts.append(f"size {_pixels(p['size'])}")
+    dark = p.get("dark")
+    if dark is not None:
+        if not isinstance(dark, dict) or not dark:
+            raise _NoLine
+        for key, color in dark.items():
+            parts.append(f"dark {_word(key, ThemeStep.DARK).replace('_', ' ')} {_text(color)}")
+    if p.get("mode") is not None:
+        parts.append(f"mode {_word(p['mode'], ThemeStep.MODES)}")
+    if not parts:
+        raise _NoLine
+    return "theme " + ", ".join(parts)
 
 
 def _write_stripe(p: dict[str, Any]) -> str:
@@ -2341,6 +2619,19 @@ def _write_options(p: dict[str, Any]) -> str:
     return "options " + ", ".join(parts)
 
 
+def _write_interactive(p: dict[str, Any]) -> str:
+    if any(key not in (*InteractiveStep.FLAGS, "page", "paginate") for key in p):
+        raise _NoLine
+    parts = [word for word in InteractiveStep.FLAGS if _flag(p, word)]
+    if p.get("paginate") is not None:
+        if p["paginate"] is not False or p.get("page") is not None:
+            raise _NoLine
+        parts.append("page all")
+    if p.get("page") is not None:
+        parts.append(f"page {_whole(p['page'])}")
+    return " ".join(["interactive", ", ".join(parts)]).rstrip()
+
+
 def _write_gt(p: dict[str, Any]) -> str:
     return f"gt {_code(p['code'])}"
 
@@ -2364,7 +2655,8 @@ _WRITERS: dict[str, Callable[[dict[str, Any]], str]] = {
     "source": _write_source, "stylize": _write_stylize, "stripe": _write_stripe,
     "substitute": _write_substitute, "merge": _write_merge, "stubhead": _write_stubhead,
     "indent": _write_indent, "summary": _write_summary, "options": _write_options,
-    "gt": _write_gt,
+    "gt": _write_gt, "highlight": _write_highlight, "spanners": _write_spanners,
+    "rotate": _write_rotate, "theme": _write_theme, "interactive": _write_interactive,
 }  # fmt: skip
 
 
