@@ -7,9 +7,11 @@ tests/test_table_steps.py` writes them again (look at the diff before keeping it
 
 import datetime as dt
 import hashlib
+import importlib.util
 import inspect
 import json
 import os
+import re
 import subprocess
 import sys
 import typing
@@ -194,6 +196,8 @@ KINDS = pl.DataFrame(
         "mail": ["a@b.org"] * 4,
         "trend": ["1 2 3", "3 2 1", "1 3 2", "2 2 2"],
         "note": ["**a**", "b", "c", "d"],
+        "rev_q1": [1.0, 2.0, 3.0, 4.0],
+        "rev_q2": [4.0, 3.0, 2.0, 1.0],
     }
 )
 #: A line of each format, and of each other step and option the vocabulary has: the golden
@@ -243,10 +247,24 @@ VOCABULARY = [
     "style strike, font 'Georgia' on summary",
     "style revenue color 'red' on total",
     "style color 'gray' on footer",
+    "highlight share fill 'mistyrose' when < 0",
+    "highlight units bold when = 10, 30",
+    "highlight ok color 'gray' when missing",
+    "highlight fill 'lightyellow' when matches '^W' row stub",
+    "highlight day fill 'lightblue' when between '2024-01-02' and '2024-01-03'",
+    "highlight revenue border bottom 'red' 2px when >= 1000 column where units > 15",
+    "spanners rev_q1, rev_q2 by '_'",
+    "spanners by '_' limit 1 first reverse",
+    "rotate units, share down align center",
+    "rotate",
     "footnote 'Big' on units where units > 25",
     "stripe '#fafafa'",
+    "theme border '#9aa5b1', font 'Georgia', size 14px, dark background '#101418', mode auto",
+    "theme mode dark",
     "options font google 'Inter', stack humanist, size 14px, width 100%, background 'white', "
     "header left, padding 0.5, hpadding 2, caps, outline '#333' 2px, marks letters",
+    "interactive search, filters, resize, highlight, compact, page 2",
+    "interactive page all",
     "gt gt.tab_options(column_labels_font_weight='bold', row_striping_include_stub=True)",
 ]
 
@@ -337,6 +355,17 @@ def test_the_vocabulary_in_python_and_r():
         (["style bold on spanners 'Nope'"], "Cannot find these entries: {'Nope'}"),
         (["merge low, high as '{0} {2}'"], r"pattern has \{0\} to \{1\} for its columns"),
         (["merge low, high, units as range"], "A merge as range is of two columns, not 3"),
+        (
+            ["highlight day fill 'pink' when = '2024-01-01'"],
+            r"day is Date, so = '2024-01-01' \(text\) matches none of its values: compare them "
+            r"as text, like when >= '2024-01-01', or by a pattern",
+        ),
+        (["highlight units fill 'pink' when < 'a'"], "units is Int64: compare it with a number"),
+        (["highlight ok fill 'pink' when = 1"], "ok is Boolean: compare it with true or false"),
+        (["highlight fill 'pink' when matches '('"], "pattern isn't a regular expression"),
+        (["highlight units fill 'pink' when between 5 and 1"], "between is a low and a high"),
+        (["spanners by '_' first"], "A split from the first delimiter is for a limit"),
+        (["theme brand, font 'Georgia'"], "A theme is a brand's or its own colors and font, not"),
     ],
 )
 def test_what_the_vocabulary_cant_do_says_why(lines, error):
@@ -360,11 +389,67 @@ def test_what_the_vocabulary_cant_do_says_why(lines, error):
         ("style size -1px", "expected a size in pixels, like 14px"),
         ("indent 6 'West'", "expected a level, 0 to 5"),
         ("footnote 'x' where units > 1", 'didn\'t expect "where units > 1"'),
+        ("highlight units fill 'pink' where units > 1", 'expected "when", not "where units'),
+        ("highlight units fill 'pink' when ~ 1", "expected <, <=, >, >=, !=, =, between, missing"),
+        ("highlight units fill 'pink' when < null", "expected a value: text in single quotes, or"),
+        ("theme dark accent 'teal'", 'expected "background", "foreground", "border", or "stripe"'),
+        ("theme dark border strong 'a', dark border strong 'b'", "'dark border strong' is given"),
+        ("interactive page 10, page all", "'page' is given twice"),
+        ("spanners by _", "expected a delimiter, in single quotes, like '_'"),
     ],
 )
 def test_a_line_of_the_vocabulary_that_cant_be_read_says_why(line, error):
     with pytest.raises(StepError, match=error):
         parse_step(line, KINDS.schema)
+
+
+@pytest.mark.parametrize(
+    ("line", "cells"),
+    [
+        ("highlight revenue fill 'pink' when < 1", 2),
+        ("highlight revenue fill 'pink' when between 0 and 1300", 3),
+        ("highlight units fill 'pink' when != 20", 3),
+        ("highlight ok fill 'pink' when missing", 1),
+        ("highlight ok fill 'pink' when = false, null", 2),
+        (r"highlight note fill 'pink' when matches '^\*'", 1),
+        ("highlight day fill 'pink' when >= '2024-01-03'", 2),
+        ("highlight units fill 'pink' when > 15 where share > 0", 2),
+        ("highlight units fill 'pink' when = 10 row", 1),  # (The row of the cells it looks at)
+        ("highlight fill 'pink' when = 10 row", KINDS.width),
+        ("highlight units, share fill 'pink' when > 0.3 column", 2 * KINDS.height),
+    ],
+)
+def test_a_highlight_styles_the_cells_whose_values_pass(line, cells):
+    """Missing cells pass none of the comparisons, and a date compares as its ISO text."""
+    html = build_table(KINDS, [parse_step(line, KINDS.schema)]).as_raw_html()
+    assert html.count("background-color: pink") == cells
+
+
+def test_a_highlight_with_the_stub_styles_the_rows_labels():
+    lines = ["stub region", "highlight fill 'pink' when = 10 row stub"]
+    html = build_table(KINDS, [parse_step(line, KINDS.schema) for line in lines]).as_raw_html()
+    assert html.count("background-color: pink") == KINDS.width
+    assert re.search(r'<th style="[^"]*background-color: pink;"[^>]*gt_stub">East<', html)
+
+
+def test_a_brands_theme_says_what_it_needs():
+    if importlib.util.find_spec("brand_yml") is not None:
+        pytest.skip("brand_yml is installed")
+    with pytest.raises(StepError, match=r"requires the `brand_yml` package"):
+        build_table(KINDS, [parse_step("theme brand", KINDS.schema)])
+
+
+def test_a_brands_theme_is_the_brand_found_from_the_working_folder_up(tmp_path, monkeypatch):
+    pytest.importorskip("brand_yml")
+    (tmp_path / "_brand.yml").write_text(
+        "color:\n  background: '#fffdf8'\n  foreground: '#1b2a41'\n", encoding="utf-8"
+    )
+    (tmp_path / "sub").mkdir()
+    monkeypatch.chdir(tmp_path / "sub")
+    steps = [parse_step("theme brand", KINDS.schema)]
+    html = build_table(KINDS, steps).as_raw_html()
+    assert "#fffdf8" in html.lower() and "#1b2a41" in html.lower()
+    assert 'Theme.from_brand(".")' in "\n".join(python_table(steps)[1])
 
 
 # -----------------------------------------------------------------------------
@@ -441,6 +526,84 @@ def test_disabled_steps_are_skipped():
     for step in steps:
         step.enabled = step.kind != "title"
     assert "Sales by region" not in table_text(build_table(SALES, steps))
+
+
+#: Visits by city, a year's rows grouped (by a number column)
+VISITS = pl.DataFrame(
+    {
+        "city": ["Oslo", "Bergen", "Oslo", "Bergen"],
+        "yr": [2024, 2024, 2025, 2025],
+        "day": [dt.date(2024, 3, 1), dt.date(2024, 6, 1), dt.date(2025, 3, 1), dt.date(2025, 6, 1)],
+        "visits": [10, 20, 30, 40],
+    }
+)
+
+
+def visits_table(*lines: str) -> typing.Any:
+    return build_table(VISITS, [parse_step(line, VISITS.schema) for line in lines])
+
+
+@pytest.mark.parametrize("suffix", [".rtf", ".typ", ".tex", ".docx", ".xlsx"])
+def test_a_group_by_a_number_column_has_labels_of_text(tmp_path, suffix):
+    """The groups' labels are text (gridwell's text and files take no other), so an order
+    names them as text, and a `where` on the column compares it to text."""
+    table = visits_table("stub city", "group by yr order '2025', '2024'")
+    text = table_text(table)
+    assert text.index("2025") < text.index("2024") < text.index("Oslo       │ 2024-03-01")
+    assert save_table(table, tmp_path / f"t{suffix}").stat().st_size > 0
+    bold = 'style="font-weight: bold;"'
+    assert visits_table("group by yr", "style visits bold where yr = '2025'").as_raw_html().count(
+        bold
+    ) == 2
+    with pytest.raises(StepError, match=r"\(yr groups the rows, so in the table its values are "
+                                        r"text: compare it to text, in quotes\)"):
+        visits_table("group by yr", "style visits bold where yr = 2025")
+    with pytest.raises(StepError, match="cannot compare") as e:
+        visits_table("style visits bold where city = 2025")  # (No group: no hint)
+    assert "groups the rows" not in str(e.value)
+
+
+def test_the_python_script_groups_by_text_as_the_table_does():
+    steps = [parse_step("group by yr", VISITS.schema)]
+    _, lines = python_table(steps, schema=VISITS.schema)
+    assert lines[1] == (
+        '    GT(df.with_columns(pl.col("yr").cast(pl.String)), groupname_col="yr", '
+        'id="sweet-table")'
+    )
+    steps = [parse_step("group by city", VISITS.schema)]
+    assert python_table(steps, schema=VISITS.schema)[1][1].startswith("    GT(df, ")
+    # (Its types unknown, the script casts it anyway: text stays text)
+    assert 'pl.col("city").cast(pl.String)' in python_table(steps)[1][1]
+    p = Pipeline(
+        steps=[parse_step("select city, visits", VISITS.schema)],
+        schema={"city": "String", "yr": "Int64", "visits": "Int64"},
+        table=steps,
+    )
+    assert p.result_schema() == pl.Schema({"city": pl.String, "visits": pl.Int64})
+    assert "GT(df, groupname_col" in p.to_python_script()
+    p.table = [parse_step("group by visits", VISITS.schema)]
+    assert 'GT(df.with_columns(pl.col("visits").cast' in p.to_python_script()
+
+
+@pytest.mark.parametrize(
+    ("line", "found", "count"),
+    [
+        ("style visits bold where day = '2025-03-01'", 'style="font-weight: bold;"', 1),
+        ("style bold on stub where day < '2025-01-01'", 'style="font-weight: bold;"', 2),
+        ("footnote 'After' on visits where day > '2025-01-01'", "gt_footnote_marks", 1 + 2 + 1),
+        ("indent 2 where day >= '2025-01-01'", "gt_indent_2", 1 + 2),
+    ],
+)
+def test_a_where_compares_a_date_column_to_a_date_in_quotes(line, found, count):
+    """(As a data step's `where` does: Polars' SQL compares them in a query, not in an
+    expression.) The Python script's table is the same."""
+    steps = [parse_step(line, VISITS.schema) for line in ("stub city", line)]
+    html = build_table(VISITS, steps).as_raw_html()
+    assert html.count(found) == count
+    imports, lines = python_table(steps, schema=VISITS.schema)
+    made: dict[str, object] = {"df": VISITS, "pl": pl}
+    exec("\n".join([*imports, *lines]), made)
+    assert made["table"].as_raw_html() == html
 
 
 # -----------------------------------------------------------------------------
@@ -867,6 +1030,13 @@ def test_a_long_table_warns(cwd):
     result = sweet("do", "long.csv", "title 'Long'", "-o", "t.html")
     assert result.exit_code == 0, result.output
     assert "The table has 1,200 rows: a presentation table is usually far fewer" in result.stderr
+
+
+def test_do_prints_a_table_grouped_by_a_number_column(cwd):
+    VISITS.write_csv(cwd / "visits.csv")
+    result = sweet("do", "visits.csv", "stub city", "group by yr")
+    assert result.exit_code == 0, result.output
+    assert "│ 2024 " in result.output and "│ Bergen " in result.output
 
 
 def test_do_says_which_table_step_fails(cwd):
