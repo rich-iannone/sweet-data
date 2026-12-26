@@ -1,6 +1,7 @@
 """Pilot tests for the new viewer (sweet.ui.viewer)."""
 
 import asyncio
+import datetime as dt
 
 import polars as pl
 import pytest
@@ -1003,7 +1004,7 @@ async def test_the_table_designer_designs_the_table_part_by_part(trips):
         assert isinstance(designer, TableDesigner) and designer.part == ("body", "fare")
         form, *_ = fields = list(designer.query(Field))
         assert [f.field_name for f in fields] == [
-            "Format", "Align", "Color", "Missing values", "Substitute", "Style"
+            "Format", "Align", "Color", "Missing values", "Substitute", "Style", "Highlight"
         ]
         assert designer_note(form).startswith("(With trip_id: a change is fare's alone)")
         form.query_one(Select).value = "currency"
@@ -1030,7 +1031,7 @@ async def test_the_table_designer_designs_the_table_part_by_part(trips):
         assert "Trips" in str(designer.query_one("#designer-table").render())
         # A column's label and whether it's hidden; and the code
         assert [s.kind for s in app.workspace.table_steps()] == ["format"]
-        label, width, hidden, _ = await designer_part(pilot, ("labels", "fare"))
+        label, width, hidden, *_ = await designer_part(pilot, ("labels", "fare"))
         label.query_one(Input).value = "Fare"
         hidden.query_one(Checkbox).value = True
         await settle(pilot, 0.4)
@@ -1154,6 +1155,127 @@ async def test_the_table_designer_shows_the_column_it_is_on(tmp_path):
         assert form.region.width > 80
         await designer_part(pilot, "footer")
         assert designer.query_one("#designer-right").display and form.region.width == 46
+
+
+async def test_the_table_designer_rotates_highlights_and_themes(trips):
+    """The fields of Great Tables 1.3's steps: a switch for a step that's whole as its
+    verb (a label's rotation, spanners from the names, an interactive table), with the
+    rest of its line after it; a highlight of a column's cells by their values; and a
+    theme, under Options."""
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.workspace.do("rotate vendor, fare down")
+        app.run_command("table.design")
+        await settle(pilot, 0.6)
+        designer = app.screen
+        fields = await designer_part(pilot, ("labels", "fare"))
+        rotate = next(f for f in fields if f.field_name == "Rotate")
+        assert rotate.query_one(Checkbox).value and rotate.query_one(Input).value == "down"
+        assert designer_note(rotate).startswith("(With vendor: a change is fare's alone)")
+        rotate.query_one(Input).value = "up align center"
+        await settle(pilot)
+        assert [s.label for s in designer.steps] == [
+            "rotate vendor down", "rotate fare align center"
+        ]
+        rotate.query_one(Checkbox).value = False
+        await settle(pilot)
+        assert [s.label for s in designer.steps] == ["rotate vendor down"]
+        every = next(f for f in await designer_part(pilot, "labels") if f.kind == "rotate")
+        assert not every.query_one(Checkbox).value
+        every.query_one(Checkbox).value = True  # (The verb alone: every label, up)
+        await settle(pilot)
+        assert designer.steps[-1].label == "rotate"
+        assert "cols_label_rotate" in designer_note(every)
+        fields = await designer_part(pilot, ("body", "fare"))
+        highlight = next(f for f in fields if f.kind == "highlight")
+        highlight.query_one(Input).value = "fill 'mistyrose' when <"
+        await settle(pilot)
+        assert highlight.problem and designer.steps[-1].kind == "rotate"
+        highlight.query_one(Input).value = "fill 'mistyrose' when < 10"
+        await settle(pilot, 0.4)
+        assert designer.steps[-1].label == "highlight fare fill 'mistyrose' when < 10"
+        assert "tab_style_body" in designer_note(highlight)
+        assert [f.kind for f in await designer_part(pilot, ("body", "fare"))].count(
+            "highlight"
+        ) == 2  # (And a blank one, for another)
+        spanners = next(f for f in await designer_part(pilot, "spanners")
+                        if f.kind == "spanners")
+        spanners.query_one(Checkbox).value = True
+        spanners.query_one(Input).value = "by '_'"
+        await settle(pilot)
+        assert designer.steps[-1].label == "spanners by '_'"
+        options = await designer_part(pilot, "options")
+        assert [f.field_name for f in options] == [
+            "Options", "Stripes", "Theme", "Preset style", "Interactive", "Locale",
+            "Great Tables",
+        ]
+        theme, interactive = options[2], options[4]
+        theme.query_one(Input).value = "border '#9aa5b1', mode dark"
+        interactive.query_one(Checkbox).value = True
+        await settle(pilot, 0.4)
+        assert [s.label for s in designer.steps[-2:]] == [
+            "theme border '#9aa5b1', mode dark", "interactive"
+        ]
+        assert "opt_theme" in designer_note(theme)
+        assert "opt_interactive" in designer_note(interactive)
+        assert "-error" not in designer.query_one("#designer-table").classes
+        await pilot.press("ctrl+s")
+        await settle(pilot)
+        assert [s.kind for s in app.workspace.table_steps()] == [
+            "rotate", "rotate", "highlight", "spanners", "theme", "interactive"
+        ]
+
+
+async def test_the_table_designer_suggests_formats(tmp_path):
+    """Ctrl+G suggests formats for the columns without one (money for revenue, a
+    percentage for a share of fractions, a date style for dates), each in its column's
+    Format field, said to be suggested till it's changed. Ctrl+S applies them."""
+    path = tmp_path / "stores.parquet"
+    pl.DataFrame({
+        "store_id": [101, 102, 103],
+        "region": ["East", "West", "North"],
+        "revenue": [1200.5, 980.0, 15000.25],
+        "share": [0.2, 0.35, 0.45],
+        "opened": [dt.date(2021, 3, 1), dt.date(2022, 6, 15), dt.date(2024, 1, 9)],
+    }).write_parquet(path)
+    app = ViewerApp([str(path)], lazy=True)
+    async with app.run_test(size=SIZE, notifications=True) as pilot:
+        await settle(pilot)
+        app.workspace.do("format share number")
+        app.goto_column("revenue")
+        app.run_command("table.design")
+        await settle(pilot, 0.6)
+        designer = app.screen
+        assert "Ctrl+G formats" in str(designer.query_one("#designer-keys").render())
+        await pilot.press("ctrl+g")
+        await settle(pilot, 0.4)
+        assert [s.label for s in designer.steps] == [
+            "format share number", "format revenue currency", "format opened date yMMMd"
+        ]
+        assert toasts(app, "Suggested formats: revenue (currency), opened (date)")
+        form = next(f for f in designer.query(Field) if f.kind == "format")
+        assert designer_note(form) == (
+            '(Suggested: money, by its name) .fmt_currency(columns=["revenue"])'
+        )
+        assert "$15,000.25" in str(designer.query_one("#designer-table").render())
+        parts = [str(n.label) for n in designer.query_one(Tree).root.children]
+        assert parts[5] == "Body 3"
+        form.query_one(Input).value = "EUR"  # (The person's, now)
+        await settle(pilot, 0.4)
+        assert designer.steps[1].label == "format revenue currency EUR"
+        assert designer_note(form) == '.fmt_currency(columns=["revenue"], currency="EUR")'
+        opened = next(f for f in await designer_part(pilot, ("body", "opened"))
+                      if f.kind == "format")
+        assert designer_note(opened).startswith("(Suggested: dates) .fmt_date(")
+        await pilot.press("ctrl+g")  # (Each column has one, or is best as it is)
+        await settle(pilot)
+        assert toasts(app, "No formats to suggest") and len(designer.steps) == 3
+        await pilot.press("ctrl+s")
+        await settle(pilot)
+        assert [s.label for s in app.workspace.table_steps()] == [
+            "format share number", "format revenue currency EUR", "format opened date yMMMd"
+        ]
 
 
 async def test_the_table_panel_follows_the_table_steps(trips):
