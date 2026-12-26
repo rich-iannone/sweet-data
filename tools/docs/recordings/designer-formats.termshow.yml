@@ -1,0 +1,36 @@
+# The table designer's suggested formats: `T` then `d` on the orders' amount, and `Ctrl+G`,
+# which puts a format in each column's Format field (money, check marks, a date style), said
+# to be suggested, for its still on the Designing tables page
+title: "Sweet Data's table designer suggests a format for each column of the orders: the amount as money, shipped as check marks, and the order dates in a date style"
+player: false
+files: [orders.parquet]
+record:
+  cols: 140
+  rows: 34
+stills:
+  - name: suggested
+    at: "Ctrl+G · a format for each column, suggested from its type, its name, and its values"
+steps:
+  - hide
+  - type: sweet orders.parquet
+  - enter
+  - wait_for: "200 rows"
+    screen: true
+  - sleep: 1
+  - key: right
+    count: 3
+  - sleep: 0.5
+  - show
+  - marker: "`T`{.key} then `d`{.key} · the table designer, on amount"
+  - sleep: 1
+  - type: T
+  - sleep: 1
+  - type: d
+  - wait_for: "Design the table"
+    screen: true
+  - sleep: 2
+  - marker: "`Ctrl+G`{.key} · a format for each column, suggested from its type, its name, and its values"
+  - key: ctrl+g
+  - wait_for: "Suggested formats"
+    screen: true
+  - sleep: 3
