@@ -25,6 +25,7 @@ import ast
 import json
 import keyword
 import math
+import operator
 import re
 import uuid
 from dataclasses import dataclass, field
@@ -41,6 +42,7 @@ from .steps import (
     Frame,
     Step,
     StepError,
+    _as_query,
     _check_expression_source,
     columns_not_found,
     float_literals,
@@ -295,8 +297,65 @@ class _Fn:
     kwargs: tuple[tuple[str, Any], ...] = ()
 
 
+@dataclass(frozen=True)
+class _Rows:
+    """The rows where a SQL condition holds, as a function of the table's data: for a
+    condition with a date or a time in quotes, which Polars' SQL compares to a date column in
+    a query, not an expression (see `sweet.core.steps._as_query`)."""
+
+    sql: str
+
+    @property
+    def query(self) -> str:
+        return f"SELECT ({float_literals(self.sql)}) AS holds FROM self"
+
+
+#: A `highlight`'s comparisons of a cell's value with another
+_TESTS = {
+    "<": operator.lt, "<=": operator.le, ">": operator.gt, ">=": operator.ge, "!=": operator.ne,
+}  # fmt: skip
+
+
+@dataclass(frozen=True)
+class _Test:
+    """A test of a cell's value, for `tab_style_body`'s `fn`: a comparison (`op`, one of
+    `_TESTS`) with `value`, or (`op` "between") whether it's from `value`'s low to its high,
+    both in. A value is compared with text as text (a date in its ISO form, 2025-01-31), and
+    a missing one (None) passes no test."""
+
+    op: str
+    value: Any
+
+    def _text(self) -> bool:
+        return isinstance(self.value[0] if self.op == "between" else self.value, str)
+
+    def __call__(self, x: Any) -> bool:
+        if x is None:
+            return False
+        x = str(x) if self._text() else x
+        if self.op == "between":
+            return self.value[0] <= x <= self.value[1]
+        return _TESTS[self.op](x, self.value)
+
+    @property
+    def python(self) -> str:
+        """The test as a Python lambda."""
+        x = "str(x)" if self._text() else "x"
+        if self.op == "between":
+            test = f"{_python(self.value[0])} <= {x} <= {_python(self.value[1])}"
+        else:
+            test = f"{x} {self.op} {_python(self.value)}"
+        return f"lambda x: x is not None and {test}"
+
+
 def _call(name: str, *args: Any, **kwargs: Any) -> _Call:
     return _Call(name, args, tuple(kwargs.items()))
+
+
+def _where(sql: str) -> _Call | _Rows:
+    """A `where`'s rows, for GT's `rows=`: a Polars expression of the condition, or (with a
+    date or a time in quotes) a function of the table's data."""
+    return _Rows(sql) if _as_query(sql) else _call("pl.sql_expr", float_literals(sql))
 
 
 def _method(on: _Call, name: str, *args: Any, **kwargs: Any) -> _Call:
@@ -307,7 +366,7 @@ def _namespace() -> dict[str, Any]:
     gt = _great_tables()
     return {
         "loc": gt.loc, "style": gt.style, "pl": pl, "px": gt.px, "pct": gt.pct, "md": gt.md,
-        "html": gt.html, "google_font": gt.google_font, "vals": gt.vals,
+        "html": gt.html, "google_font": gt.google_font, "vals": gt.vals, "Theme": gt.Theme,
     }  # fmt: skip
 
 
@@ -334,6 +393,9 @@ def _made(value: Any, names: dict[str, Any]) -> Any:
             return function
         kwargs = {k: _made(v, names) for k, v in value.kwargs}
         return lambda x: function(x, **kwargs)
+    if isinstance(value, _Rows):
+        query = value.query
+        return lambda df: df.sql(query)["holds"]
     if isinstance(value, list):
         return [_made(v, names) for v in value]
     if isinstance(value, dict):
@@ -353,6 +415,10 @@ def _python(value: Any) -> str:
             return value.name
         kwargs = ", ".join(f"{k}={_python(v)}" for k, v in value.kwargs)
         return f"lambda x: {value.name}(x, {kwargs})"
+    if isinstance(value, _Rows):
+        return f'lambda df: df.sql({_python(value.query)})["holds"]'
+    if isinstance(value, _Test):
+        return value.python
     if isinstance(value, str):
         return json.dumps(value, ensure_ascii=False)
     if isinstance(value, float) and not math.isfinite(value):
@@ -808,6 +874,65 @@ class SpannerStep(TableStepType):
         return f"'{params['label']}' over {', '.join(self.columns(params))}"
 
 
+@table_step_type("spanners")
+class SpannersStep(TableStepType):
+    """Spanners from the columns' names (or some columns'), split at a delimiter (`delim`, a
+    dot by default; GT's `tab_spanner_delim`): a name's last piece is its column's label,
+    and the pieces before it are spanners over the columns that share them, so `2024_q1` and
+    `2024_q2`, split at `_`, are q1 and q2 under 2024. With `limit`, a name is split that many
+    times at most, from its end (or its start, with `split` "first"); with `reverse`, its
+    first piece is the label."""
+
+    def check(self, params: dict[str, Any]) -> None:
+        _cols(params, self.kind, required=False)
+        delim = _text(params, self.kind, "delim", required=False)
+        if delim == "":
+            raise StepError("A delimiter is some text, like '_'")
+        limit = params.get("limit")
+        if limit is not None and (
+            not isinstance(limit, int) or isinstance(limit, bool) or limit < 1
+        ):
+            raise StepError(f"A limit is a number of splits, 1 or more, not {limit!r}")
+        split = params.get("split", "last")
+        if split not in ("last", "first"):
+            raise StepError(f"A split is from the last delimiter or the first, not {split!r}")
+        if split == "first" and limit is None:
+            raise StepError(
+                "A split from the first delimiter is for a limit on the splits: limit 1 first"
+            )
+        if not isinstance(params.get("reverse", False), bool):
+            raise StepError(f"'reverse' is true or false, not {params['reverse']!r}")
+
+    def columns(self, params: dict[str, Any]) -> list[str]:
+        return _cols(params, self.kind, required=False)
+
+    def _kwargs(self, params: dict[str, Any]) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {}
+        if params.get("delim") is not None:
+            kwargs["delim"] = params["delim"]
+        if self.columns(params):
+            kwargs["columns"] = self.columns(params)
+        if params.get("split", "last") == "first":
+            kwargs["split"] = "first"
+        if params.get("limit") is not None:
+            kwargs["limit"] = params["limit"]
+        if params.get("reverse"):
+            kwargs["reverse"] = True
+        return kwargs
+
+    def calls(self, params: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        return [("tab_spanner_delim", self._kwargs(params))]
+
+    def to_r(self, params: dict[str, Any]) -> list[str] | None:
+        kwargs = {"delim": ".", **self._kwargs(params)}  # (gt's has no delimiter by default)
+        written = {k: r_columns(v) if k == "columns" else r_value(v) for k, v in kwargs.items()}
+        return [_r_call("tab_spanner_delim", **written)]
+
+    def describe(self, params: dict[str, Any]) -> str:
+        columns = self.columns(params)
+        return f"Spanners from the names of {', '.join(columns) if columns else 'the columns'}"
+
+
 @table_step_type("label")
 class LabelStep(TableStepType):
     """Label columns: the text shown at their heads in place of their names."""
@@ -967,6 +1092,45 @@ class WidthStep(TableStepType):
 
     def describe(self, params: dict[str, Any]) -> str:
         return "Width of " + ", ".join(params["widths"])
+
+
+@table_step_type("rotate")
+class RotateStep(TableStepType):
+    """Turn columns' labels (or all of them) on their sides, to read up (the default) or
+    down, or stand their letters one above another (`upright`), aligned left, center, or
+    right (`align`). GT's `cols_label_rotate` does it in the HTML's CSS, so it shows in the
+    HTML (and a PNG or PDF), not in the table's text or its other files."""
+
+    #: Each direction, and GT's for it (CSS's `writing-mode`)
+    DIRECTIONS: ClassVar[dict[str, str]] = {
+        "up": "sideways-lr", "down": "sideways-rl", "upright": "vertical-lr",
+    }  # fmt: skip
+    ALIGNS = ("left", "center", "right")
+
+    def check(self, params: dict[str, Any]) -> None:
+        _cols(params, self.kind, required=False)
+        if params.get("direction", "up") not in self.DIRECTIONS:
+            raise StepError(
+                f"A label's direction is up, down, or upright, not {params['direction']!r}"
+            )
+        if params.get("align") not in (None, *self.ALIGNS):
+            raise StepError(f"A label's align is left, center, or right, not {params['align']!r}")
+
+    def columns(self, params: dict[str, Any]) -> list[str]:
+        return _cols(params, self.kind, required=False)
+
+    def calls(self, params: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        kwargs: dict[str, Any] = {}
+        if self.columns(params):
+            kwargs["columns"] = self.columns(params)
+        if params.get("direction", "up") != "up":
+            kwargs["dir"] = self.DIRECTIONS[params["direction"]]
+        if params.get("align") is not None:
+            kwargs["align"] = params["align"]
+        return [("cols_label_rotate", kwargs)]
+
+    def describe(self, params: dict[str, Any]) -> str:
+        return f"Rotate the labels of {', '.join(self.columns(params)) or 'the columns'}"
 
 
 @dataclass(frozen=True)
@@ -1355,10 +1519,33 @@ class StyleStep(TableStepType):
 
     def check(self, params: dict[str, Any]) -> None:
         _cols(params, self.kind, required=False)
+        self._check_style(params)
+        on = params.get("on", "body")
+        if on not in STYLE_PARTS:
+            raise StepError(f"A style is on {', '.join(STYLE_PARTS)}, not {on!r}")
+        if params.get("columns") and on not in _STYLE_COLUMNS:
+            raise StepError(
+                f"A style on {on} doesn't take columns: only on body, labels, summary, or total"
+            )
+        if params.get("where") and on not in ("body", "stub"):
+            raise StepError(f"A style on {on} doesn't take where: only on the body or the stub")
+        spanners = params.get("spanners")
+        if on == "spanners":
+            if not (
+                isinstance(spanners, list)
+                and spanners
+                and all(isinstance(s, str) for s in spanners)
+            ):
+                raise StepError("A style on spanners names them (their labels)")
+        elif spanners is not None:
+            raise StepError("A style's spanners are for a style on spanners")
+
+    def _check_style(self, params: dict[str, Any]) -> None:
+        """Check the params that say the style, and `where` (raising StepError)."""
         if not any(params.get(k) for k in (*self.TEXT, "fill", "border")):
             raise StepError(
-                "'style' table step needs bold, italic, color, fill, size, font, transform, "
-                "align, underline, strike, or border"
+                f"'{self.kind}' table step needs bold, italic, color, fill, size, font, "
+                "transform, align, underline, strike, or border"
             )
         for key in ("bold", "italic", "underline", "strike"):
             if not isinstance(params.get(key, False), bool):
@@ -1390,25 +1577,6 @@ class StyleStep(TableStepType):
             )
         if (params.get("border_color") or params.get("border_weight")) and not border:
             raise StepError("A border's color and weight need its sides (border: [all])")
-        on = params.get("on", "body")
-        if on not in STYLE_PARTS:
-            raise StepError(f"A style is on {', '.join(STYLE_PARTS)}, not {on!r}")
-        if params.get("columns") and on not in _STYLE_COLUMNS:
-            raise StepError(
-                f"A style on {on} doesn't take columns: only on body, labels, summary, or total"
-            )
-        if params.get("where") and on not in ("body", "stub"):
-            raise StepError(f"A style on {on} doesn't take where: only on the body or the stub")
-        spanners = params.get("spanners")
-        if on == "spanners":
-            if not (
-                isinstance(spanners, list)
-                and spanners
-                and all(isinstance(s, str) for s in spanners)
-            ):
-                raise StepError("A style on spanners names them (their labels)")
-        elif spanners is not None:
-            raise StepError("A style's spanners are for a style on spanners")
 
     def columns(self, params: dict[str, Any]) -> list[str]:
         return _cols(params, self.kind, required=False)
@@ -1446,18 +1614,23 @@ class StyleStep(TableStepType):
         if self.columns(params):
             kwargs["columns"] = self.columns(params)
         if params.get("where"):
-            kwargs["rows"] = _call("pl.sql_expr", float_literals(params["where"]))
+            kwargs["rows"] = _where(params["where"])
         return _call(_STYLE_COLUMNS[on][0] if on in _STYLE_COLUMNS else "loc.stub", **kwargs)
 
-    def calls(self, params: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+    def _styles(self, params: dict[str, Any]) -> Any:
+        """The style, for GT's `style=`: `style.text`, `style.fill`, `style.borders`, or a
+        list of them."""
         text, borders = self._text(params), self._borders(params)
         styles = [_call("style.text", **text)] if text else []
         if params.get("fill"):
             styles.append(_call("style.fill", color=params["fill"]))
         if borders:
             styles.append(_call("style.borders", **borders))
-        style = styles[0] if len(styles) == 1 else styles
-        return [("tab_style", {"style": style, "locations": self._location(params)})]
+        return styles[0] if len(styles) == 1 else styles
+
+    def calls(self, params: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        style, locations = self._styles(params), self._location(params)
+        return [("tab_style", {"style": style, "locations": locations})]
 
     def _r_location(self, params: dict[str, Any]) -> str | None:
         on = params.get("on", "body")
@@ -1475,7 +1648,9 @@ class StyleStep(TableStepType):
             kwargs["rows"] = rows
         return _r_call(_STYLE_COLUMNS[on][1] if on in _STYLE_COLUMNS else "cells_stub", **kwargs)
 
-    def to_r(self, params: dict[str, Any]) -> list[str] | None:
+    def _r_styles(self, params: dict[str, Any]) -> str:
+        """The style in R's gt: `cell_text`, `cell_fill`, `cell_borders`, or a list of them."""
+
         def written(args: dict[str, Any], pixels: str) -> dict[str, str]:
             return {k: r_px(v) if k == pixels else r_value(v) for k, v in args.items()}
 
@@ -1485,17 +1660,166 @@ class StyleStep(TableStepType):
             styles.append(_r_call("cell_fill", color=r_string(params["fill"])))
         if borders:
             styles.append(_r_call("cell_borders", **written(borders, "weight")))
+        return styles[0] if len(styles) == 1 else _r_call("list", *styles)
+
+    def to_r(self, params: dict[str, Any]) -> list[str] | None:
         location = self._r_location(params)
         if location is None:
             return None
-        style = styles[0] if len(styles) == 1 else _r_call("list", *styles)
-        return [_r_call("tab_style", style=style, locations=location)]
+        return [_r_call("tab_style", style=self._r_styles(params), locations=location)]
 
     def describe(self, params: dict[str, Any]) -> str:
         on = params.get("on", "body")
         if on == "body":
             return f"Style {', '.join(self.columns(params)) or 'cells'}"
         return f"Style {on}"
+
+
+@table_step_type("highlight")
+class HighlightStep(StyleStep):
+    """Style the body's cells by their values, as `style` does (GT's `tab_style_body`): the
+    cells (in columns, or all, and rows where a SQL condition holds, or all) whose value is
+    one of `values` (None for a missing one), has a match for a regular expression
+    (`pattern`), passes a comparison (`test`, like `<`, with `value`), or is `between` a low
+    and a high value. With `target`, it styles each one's row or column (of the cells it
+    looks at), and with `stub`, the rows' labels too."""
+
+    TARGETS = ("cell", "row", "column")
+    #: The comparisons of a `test`
+    TESTS = tuple(_TESTS)
+
+    def check(self, params: dict[str, Any]) -> None:
+        _cols(params, self.kind, required=False)
+        self._check_style(params)
+        for key in ("on", "spanners"):
+            if params.get(key) is not None:
+                raise StepError(f"A highlight is on the body's cells: it doesn't take '{key}'")
+        ways = [k for k in ("values", "pattern", "test", "between") if params.get(k) is not None]
+        if len(ways) != 1:
+            raise StepError(
+                "'highlight' table step needs one test of the cells' values: values, pattern, "
+                "test (and value), or between"
+            )
+        values = params.get("values")
+        if values is not None and not (
+            isinstance(values, list)
+            and values
+            and all(v is None or isinstance(v, (str, int, float)) for v in values)
+        ):
+            raise StepError(f"A highlight's values are text, numbers, or null, not {values!r}")
+        pattern = params.get("pattern")
+        if pattern is not None:
+            _text(params, self.kind, "pattern")
+            try:
+                re.compile(pattern)
+            except re.error as e:
+                raise StepError(f"A highlight's pattern isn't a regular expression: {e}") from e
+        test, value = params.get("test"), params.get("value")
+        if test is not None and test not in _TESTS:
+            raise StepError(f"A highlight's test is {', '.join(_TESTS)}, not {test!r}")
+        if (test is None) != (value is None):
+            raise StepError("A highlight's test and value go together, like test: <, value: 0")
+        if value is not None and not (isinstance(value, str) or _is_number(value)):
+            raise StepError(f"A highlight's value is text or a number, not {value!r}")
+        between = params.get("between")
+        if between is not None and not (
+            isinstance(between, list)
+            and len(between) == 2
+            and (
+                all(_is_number(b) for b in between) or all(isinstance(b, str) for b in between)
+            )
+            and between[0] <= between[1]
+        ):
+            raise StepError(
+                f"A highlight's between is a low and a high value (numbers, or text), not "
+                f"{between!r}"
+            )
+        target = params.get("target", "cell")
+        if target not in self.TARGETS:
+            raise StepError(f"A highlight's target is cell, row, or column, not {target!r}")
+        if not isinstance(params.get("stub", False), bool):
+            raise StepError(f"'stub' is true or false, not {params['stub']!r}")
+
+    def _compared(self, params: dict[str, Any]) -> list[Any]:
+        """The values the cells are compared with (not null)."""
+        if params.get("test") is not None:
+            return [params["value"]]
+        return [v for v in params.get("values") or params.get("between") or [] if v is not None]
+
+    def check_types(self, params: dict[str, Any], schema: pl.Schema) -> None:
+        compared = self._compared(params)
+        for column in self.columns(params):
+            dtype = schema[column]
+            if dtype == pl.Null or not compared:
+                continue
+            if dtype == pl.Boolean:
+                wanted, fits = "true or false", all(isinstance(v, bool) for v in compared)
+            elif dtype.is_numeric():
+                wanted, fits = "a number", all(_is_number(v) for v in compared)
+            else:
+                wanted, fits = "text, in quotes", all(isinstance(v, str) for v in compared)
+            if not fits:
+                raise StepError(f"{column} is {dtype}: compare it with {wanted}")
+            if dtype.is_temporal() and params.get("values") is not None:
+                one = compared[0]
+                raise StepError(
+                    f"{column} is {dtype}, so = '{one}' (text) matches none of its values: "
+                    f"compare them as text, like when >= '{one}', or by a pattern, like when "
+                    f"matches '^{one}'"
+                )
+
+    def calls(self, params: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        kwargs: dict[str, Any] = {"style": self._styles(params)}
+        if self.columns(params):
+            kwargs["columns"] = self.columns(params)
+        if params.get("where"):
+            kwargs["rows"] = _where(params["where"])
+        if params.get("values") is not None:
+            kwargs["values"] = list(params["values"])
+        elif params.get("pattern") is not None:
+            kwargs["pattern"] = params["pattern"]
+        elif params.get("test") is not None:
+            kwargs["fn"] = _Test(params["test"], params["value"])
+        else:
+            kwargs["fn"] = _Test("between", tuple(params["between"]))
+        if params.get("target", "cell") != "cell":
+            kwargs["targets"] = params["target"]
+        if params.get("stub"):
+            kwargs["extents"] = ["body", "stub"]
+        return [("tab_style_body", kwargs)]
+
+    def to_r(self, params: dict[str, Any]) -> list[str] | None:
+        columns = self.columns(params)
+        if not columns or params.get("target", "cell") != "cell":
+            return None  # (gt's looks at the stub too, and styles whole rows and columns)
+        kwargs = {"style": self._r_styles(params), "columns": r_columns(columns)}
+        if params.get("where"):
+            rows = sql_condition_r(params["where"])
+            if rows is None:
+                return None
+            kwargs["rows"] = rows
+        values, compared = params.get("values"), self._compared(params)
+        if values == [None]:
+            kwargs["fn"] = "function(x) is.na(x)"
+        elif values is not None:
+            if None in values:
+                return None
+            kwargs["values"] = r_value(list(values))
+        elif params.get("pattern") is not None:  # (gt's pattern is for text only)
+            kwargs["fn"] = f"function(x) grepl({r_string(params['pattern'])}, x, perl = TRUE)"
+        elif not all(_is_number(v) for v in compared):
+            return None  # (R compares text in its locale's order)
+        elif params.get("test") is not None:
+            kwargs["fn"] = f"function(x) x {params['test']} {r_value(params['value'])}"
+        else:
+            low, high = (r_value(v) for v in params["between"])
+            kwargs["fn"] = f"function(x) x >= {low} & x <= {high}"
+        if params.get("stub"):
+            kwargs["extents"] = r_value(["body", "stub"])
+        return [_r_call("tab_style_body", **kwargs)]
+
+    def describe(self, params: dict[str, Any]) -> str:
+        return f"Highlight {', '.join(self.columns(params)) or 'cells'}"
 
 
 @table_step_type("footnote")
@@ -1527,7 +1851,7 @@ class FootnoteStep(TableStepType):
         if params.get("on"):
             kwargs["locations"] = _call(f"loc.{params['on']}")
         elif params.get("where"):
-            rows = _call("pl.sql_expr", float_literals(params["where"]))
+            rows = _where(params["where"])
             kwargs["locations"] = _call("loc.body", columns=self.columns(params), rows=rows)
         elif self.columns(params):
             kwargs["locations"] = _call("loc.column_labels", columns=self.columns(params))
@@ -1600,6 +1924,82 @@ class StylizeStep(TableStepType):
 
     def describe(self, params: dict[str, Any]) -> str:
         return f"Look {params['style']}"
+
+
+@table_step_type("theme")
+class ThemeStep(TableStepType):
+    """A theme (GT's `opt_theme`): the table's colors (its background, its text's, its
+    borders', its strong borders', its stripes', and an accent), font, and text size, with
+    other colors on a dark page (`dark`); or a brand's (`brand`: true for the `_brand.yml`
+    found from the working folder up, or its path, and `brand_dark`, the path of another
+    brand's for a dark page). `mode` says when the dark colors show: on a dark page (auto,
+    as every table's do), always (dark), or never (light). The table's own options win over
+    its theme's. The HTML (and a PNG or PDF) shows a theme: the table's text and its other
+    files show its light colors that they can."""
+
+    COLORS = ("background", "foreground", "border", "border_strong", "stripe", "accent")
+    #: The colors a theme has on a dark page
+    DARK = ("background", "foreground", "border", "border_strong", "stripe")
+    MODES = ("auto", "light", "dark")
+
+    def check(self, params: dict[str, Any]) -> None:
+        for key in (*self.COLORS, "font", "brand_dark"):
+            _text(params, self.kind, key, required=False)
+        size = params.get("size")
+        if size is not None and not (isinstance(size, str) and PIXELS.fullmatch(size)):
+            raise StepError(f"A theme's size is in pixels, like 14px, not {size!r}")
+        dark = params.get("dark")
+        if dark is not None and not (
+            isinstance(dark, dict)
+            and dark
+            and all(k in self.DARK and isinstance(v, str) for k, v in dark.items())
+        ):
+            raise StepError(
+                f"A theme's dark colors are its {', '.join(self.DARK)}, as text, not {dark!r}"
+            )
+        brand = params.get("brand")
+        if brand is not None and not isinstance(brand, (bool, str)):
+            raise StepError(
+                "A theme's brand is true (for the _brand.yml found from the working folder "
+                f"up) or its file's path, not {brand!r}"
+            )
+        if params.get("brand_dark") is not None and not brand:
+            raise StepError("A brand's file for a dark page is for a brand's theme (brand)")
+        own = [k for k in (*self.COLORS, "font", "size", "dark") if params.get(k) is not None]
+        if brand and own:
+            raise StepError(
+                f"A theme is a brand's or its own colors and font, not both (it has {own[0]})"
+            )
+        if params.get("mode") not in (None, *self.MODES):
+            raise StepError(f"A theme's mode is auto, light, or dark, not {params['mode']!r}")
+        if not (brand or own or params.get("mode")):
+            raise StepError(
+                "'theme' table step needs colors (background, foreground, border, "
+                "border_strong, stripe, accent), a font, a size, dark colors, a brand, or a mode"
+            )
+
+    def calls(self, params: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        kwargs: dict[str, Any] = {}
+        brand = params.get("brand")
+        if brand:
+            path = "." if brand is True else brand  # (brand_yml looks from a folder up)
+            dark = {"dark": params["brand_dark"]} if params.get("brand_dark") else {}
+            kwargs["theme"] = _call("Theme.from_brand", path, **dark)
+        else:
+            tokens = {k: params[k] for k in (*self.COLORS, "font") if params.get(k) is not None}
+            if params.get("size") is not None:
+                tokens["font_size"] = params["size"]
+            if params.get("dark"):
+                colors = {k: params["dark"][k] for k in self.DARK if k in params["dark"]}
+                tokens["dark"] = _call("Theme", **colors)
+            if tokens:
+                kwargs["theme"] = _call("Theme", **tokens)
+        if params.get("mode") is not None:
+            kwargs["mode"] = params["mode"]
+        return [("opt_theme", kwargs)]
+
+    def describe(self, params: dict[str, Any]) -> str:
+        return "Brand theme" if params.get("brand") else "Theme"
 
 
 @table_step_type("stripe")
@@ -1814,7 +2214,7 @@ class IndentStep(TableStepType):
     def _rows(self, params: dict[str, Any]) -> Any:
         if params.get("rows") is not None:
             return list(params["rows"])
-        return _call("pl.sql_expr", float_literals(params["where"]))
+        return _where(params["where"])
 
     def calls(self, params: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
         kwargs: dict[str, Any] = {"rows": self._rows(params)}
@@ -2060,6 +2460,51 @@ class OptionsStep(TableStepType):
                                                                     "outline_weight"))
 
 
+@table_step_type("interactive")
+class InteractiveStep(TableStepType):
+    """Make the table's HTML interactive (GT's `opt_interactive`): its rows sorted by a click
+    on a column's label, and in pages (of `page` rows, 10 by default, or all on one, with
+    `paginate` false); with a search box (`search`), a filter for each column (`filters`),
+    columns resized by dragging their edges (`resize`), the row under the pointer
+    highlighted (`highlight`), and compact rows (`compact`). Only the HTML is interactive: a
+    PNG or a PDF shows it as it opens (its first page), and the table's text and its other
+    files show all its rows, as they are."""
+
+    #: The options that are flags, and GT's argument for each
+    FLAGS: ClassVar[dict[str, str]] = {
+        "search": "use_search", "filters": "use_filters", "resize": "use_resizers",
+        "highlight": "use_highlight", "compact": "use_compact_mode",
+    }  # fmt: skip
+
+    def check(self, params: dict[str, Any]) -> None:
+        for key in (*self.FLAGS, "paginate"):
+            if not isinstance(params.get(key, False), bool):
+                raise StepError(f"'{key}' is true or false, not {params[key]!r}")
+        page = params.get("page")
+        if page is not None and (not isinstance(page, int) or isinstance(page, bool) or page < 1):
+            raise StepError(f"A page is a number of rows, 1 or more, not {page!r}")
+        if page is not None and params.get("paginate") is False:
+            raise StepError("A page's rows are for a table in pages, not all its rows on one")
+
+    def _kwargs(self, params: dict[str, Any]) -> dict[str, Any]:
+        kwargs: dict[str, Any] = {arg: True for key, arg in self.FLAGS.items() if params.get(key)}
+        if params.get("page") is not None:
+            kwargs["page_size_default"] = params["page"]
+        if params.get("paginate") is False:
+            kwargs["use_pagination"] = False
+        return kwargs
+
+    def calls(self, params: dict[str, Any]) -> list[tuple[str, dict[str, Any]]]:
+        return [("opt_interactive", self._kwargs(params))]
+
+    def to_r(self, params: dict[str, Any]) -> list[str] | None:
+        written = {k: r_value(v) for k, v in self._kwargs(params).items()}
+        return [_r_call("opt_interactive", **written)]
+
+    def describe(self, params: dict[str, Any]) -> str:
+        return "Interactive"
+
+
 #: GT methods a `gt` step can't call: they save, show, or run other code
 _DENIED = frozenset(
     {"gtsave", "save", "show", "pipe", "write_raw_html", "open", "exec", "eval", "compile"}
@@ -2189,6 +2634,17 @@ def gt_args(steps: list[TableStep]) -> dict[str, Any]:
     return {k: args[k] for k in _GT_ARGS if k in args}
 
 
+def text_group(steps: list[TableStep], schema: pl.Schema | None = None) -> str | None:
+    """The group column the table casts to text, if the (enabled) steps group the rows by
+    a column that isn't (or whose type `schema` doesn't say). A group's label is text: the
+    outputs Great Tables makes through gridwell need it to be, and `order` names the groups
+    as text."""
+    group = gt_args(steps).get("groupname_col")
+    if group is None or (schema is not None and group in schema and _fits("text", schema[group])):
+        return None
+    return group
+
+
 def build_table(frame: Frame, steps: list[TableStep], *, id: str = TABLE_ID) -> Any:
     """The GT table the (enabled) steps make of `frame`'s data."""
     GT = _great_tables().GT
@@ -2199,12 +2655,25 @@ def build_table(frame: Frame, steps: list[TableStep], *, id: str = TABLE_ID) -> 
             step.validate(df.schema)
         except StepError as e:
             raise StepError(f"Table step '{step.label}' failed: {_why(e)}") from e
+    cast = text_group(active, df.schema)
     try:
+        if cast is not None:
+            df = df.with_columns(pl.col(cast).cast(pl.String))
         table = GT(df, **gt_args(active), id=id)
     except Exception as e:
         raise StepError(f"The table couldn't be made: {_why(e)}") from e
     for step in active:
-        table = step.apply(table)
+        try:
+            table = step.apply(table)
+        except StepError as e:
+            where = step.params.get("where")
+            named = isinstance(where, str) and re.search(rf"\b{re.escape(cast or '')}\b", where)
+            if cast is None or not named:
+                raise
+            raise StepError(
+                f"{e} ({cast} groups the rows, so in the table its values are text: compare "
+                "it to text, in quotes)"
+            ) from e
     return table
 
 
@@ -2270,16 +2739,23 @@ def is_table_path(path: str | Path, has_steps: bool) -> bool:
 # -----------------------------------------------------------------------------
 
 
-def python_table(steps: list[TableStep], output: str | None = None) -> tuple[list[str], list[str]]:
+def python_table(
+    steps: list[TableStep], output: str | None = None, schema: pl.Schema | None = None
+) -> tuple[list[str], list[str]]:
     """The imports and lines of a Python script's table: `table = (GT(df) ...)`, made
-    from `df`, then saved at `output` if given."""
+    from `df` (whose types `schema` says, if they're known), then saved at `output` if
+    given."""
     active = [s for s in steps if s.enabled]
     names: set[str] = set()
     for step in active:
         names |= step.imports()
     imports = ["from great_tables import " + ", ".join(["GT", *sorted(names)])]
     args = "".join(f", {k}={_python(v)}" for k, v in gt_args(active).items())
-    lines = ["table = (", f"    GT(df{args}, id={_python(TABLE_ID)})"]
+    data = "df"
+    cast = text_group(active, schema)
+    if cast is not None:  # (As `build_table` makes it)
+        data = f"df.with_columns(pl.col({_python(cast)}).cast(pl.String))"
+    lines = ["table = (", f"    GT({data}{args}, id={_python(TABLE_ID)})"]
     for step in active:
         calls = step.to_python()
         if not calls:
