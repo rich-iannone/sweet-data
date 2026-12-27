@@ -615,6 +615,35 @@ def bcg(path: Path) -> None:
     gd.dat_bcg(backend="polars").write_parquet(path)
 
 
+def governed(folder: Path) -> None:
+    """A project's `.sweet/`: a policy that grants agents only `sales` (and not its reps'
+    names), and exports of pipelines and CSVs into out/; and the audit log of an earlier
+    session, one of whose lines was edited since (the agent's step, made out to be the
+    person's). (`sales.csv` is written first, beside it.)"""
+    from sweet.core.policy import Policy
+    from sweet.core.session import Session
+
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "policy.yaml").write_text(
+        "mode: propose\n"
+        "grants:\n"
+        "  sheets: [sales]\n"
+        "  columns: [sale_id, region, month, revenue]\n"
+        "  exports: [pipeline, csv]\n"
+        "  export_to: [out]\n"
+    )
+    policy = Policy.load(folder / "policy.yaml")
+    policy.set_mode("auto")
+    session = Session(policy=policy)
+    session.open(str(folder.parent / "sales.csv"))
+    session.propose_step("filter revenue > 900", author="agent:claude")
+    session.undo()
+    log = folder / "audit.jsonl"
+    lines = log.read_text().splitlines()
+    lines[2] = lines[2].replace("agent:claude", "human")  # (Its lines: load, open, step, undo)
+    log.write_text("\n".join(lines) + "\n")
+
+
 FILES = {
     "orders.parquet": orders,
     "readings.parquet": readings,
@@ -660,4 +689,5 @@ FILES = {
     "sweet-edgecase": first_party_plugin("sweet-edgecase"),
     "sweet-glassdelta": first_party_plugin("sweet-glassdelta"),
     "sweet-labs": first_party_plugin("sweet-labs"),
+    ".sweet": governed,
 }
