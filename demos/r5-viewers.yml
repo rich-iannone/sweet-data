@@ -1,0 +1,122 @@
+title: "Several viewers of one session"
+summary: >
+  A session can have more than one viewer now. `sweet attach` joins a running session from
+  another terminal, with its own cursor, sort, sheet, and panels, and one viewer at a time has
+  control, to change the data: `^` asks for it, and `^` at the viewer that has it hands it
+  over. Agents work in the viewer in control. (`sweet attach --ssh HOST` joins a session on
+  another machine, `sweet sessions forward HOST` brings one here, and `sweet web` serves a
+  session to a browser, where each tab is another viewer.) "Before" is `main`, where there
+  was no `sweet attach`. Recorded live, in a scratch Rex session: a scripted agent on the
+  left, Ana's viewer in the middle (the session's own), and Sam's on the right.
+base: main
+data: data.py
+
+scenes:
+  - id: attach
+    title: "Sam joins Ana's session, asks for control, and gets it"
+    note: >
+      Ana opens the first half of 2026's sales lines. Sam joins the session from another
+      terminal with
+      `sweet attach --as sam`, looks around, and asks for control to filter. The agent, on
+      the left, works in whichever viewer has control.
+    rex: true
+    compare: true
+    files: [sales.csv]
+    panes: [[40, 26], [74, 26], [74, 26]]
+    chat:
+      - person: [sales.csv]
+        env: {USER: ana}
+        pause: 2.5
+      - person: [attach, --as, sam]
+        beside: 1
+        pause: 2.5
+      - pause: 11
+      - say: Sam has control now. Show Sam the inspector.
+      - call: command
+        args: {id: panel.inspector}
+        lines: 5
+        pause: 1
+      - reply: >-
+          It's open in Sam's viewer, the one in control.
+        pause: 3
+    steps:
+      - turn: 2
+        until: "viewing: sam|No such command"
+        timeout: 10
+        settle: 1.5
+        caption: >
+          Sam joins Ana's session from another terminal, with `sweet attach`, and each
+          viewer's strip says who has control and who else is viewing. Before, there was no
+          `sweet attach`
+        highlight:
+          - match: "control: you · viewing: sam"
+          - match: "control: ana · viewing: you"
+          - match: "No such command 'attach'\\."
+      - send: right s
+        settle: 1
+        caption: >
+          Sam's viewer has a cursor and a sort of its own: Ana's doesn't move
+        highlight:
+          - match: "region     ▲"
+        compare: false
+      - send: f
+        settle: 1
+        caption: >
+          A filter is a step, and a step needs control, which Ana has. Sam's viewer says so,
+          and how to ask for it
+        highlight:
+          - match: "ana has control · \\^ asks for it"
+        compare: false
+      - send: "^"
+        settle: 1
+        caption: >
+          `^` asks for control, and Ana's viewer says Sam is asking
+        highlight:
+          - match: "sam asks for control · \\^ hands it"
+        compare: false
+      - send: "^"
+        pane: 1
+        settle: 1
+        caption: >
+          `^` at Ana's hands control over: now Sam's strip says `control: you`
+        highlight:
+          - match: "control: you · viewing: ana"
+          - match: "control: sam · viewing: you"
+        compare: false
+      - send: f
+        settle: 1.5
+        caption: >
+          Sam's filter is a step of the session's, so Ana's viewer has it too: 60 rows, at
+          both
+        highlight:
+          - region: [49, 0, 36, 1]
+          - region: [124, 0, 36, 1]
+        compare: false
+      - send: t
+        pane: 1
+        settle: 1.5
+        caption: >
+          Ana's steps panel says whose it is: Sam's
+        highlight:
+          - match: "filter region = …  sam"
+        compare: false
+      - turn: 5
+        settle: 1.5
+        caption: >
+          An agent works in the viewer in control: its `command` opens the inspector in
+          Sam's viewer, not Ana's
+        highlight:
+          - match: "command\\(id: \"panel.inspector\"\\)"
+        compare: false
+      - send: q enter
+        pane: 1
+        settle: 1.5
+        caption: >
+          `q` at Ana's viewer, the session's own, ends the session (once the steps not saved
+          are let go), and Sam's viewer closes, saying so
+        highlight:
+          - match: "The host ended the session\\."
+        compare: false
+      - turn: 6
+        hold: 3
+        still: false
