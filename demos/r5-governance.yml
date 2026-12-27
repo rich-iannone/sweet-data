@@ -1,0 +1,136 @@
+title: "Grants, guards on exports, and checking the audit log"
+summary: >
+  A project's `.sweet/policy.yaml` can grant agents some of its sheets, columns, operations,
+  kinds of steps, and exports, and folders to export into: here, only the sales, without the
+  reps' names, and pipelines and CSVs, into out/. Whatever it grants, an agent never writes
+  into `.sweet/`, or over a file a sheet was read from. What an agent is refused goes in the
+  project's audit log, with what it did; `sweet audit export` writes the log's entries out,
+  and `sweet audit verify` checks its chains of hashes, one for each session. "Before" is
+  `main`, where a policy had no grants (it was read, but they weren't), and there was no
+  `sweet audit`. Recorded live, in a scratch Rex session, with a scripted agent on the left
+  and the person's viewer on the right.
+base: main
+data: data.py
+
+scenes:
+  - id: grants
+    title: "An agent works within its grant, and checks the audit log"
+    note: >
+      The person opens the sales and a sheet of contacts (made-up people, with phone numbers
+      and the like) in a project whose policy grants agents the sales only, and not the
+      reps' names. The agent looks around, saves what it may, and reads the log, where a
+      line of an earlier session's was edited since: its step, made out to be the person's.
+    rex: true
+    compare: true
+    files: [sales.csv, contacts.csv, .sweet]
+    panes: [[72, 34], [80, 34]]
+    chat:
+      - person: [sales.csv, contacts.csv]
+        pause: 3
+      - say: Which of my sheets can you see?
+      - call: sheets
+        lines: 6
+      - call: view
+        args: {sheet: contacts, limit: 3}
+        lines: 3
+      - call: view
+        args: {sheet: sales, limit: 3}
+        lines: 6
+      - reply: >-
+          Only the sales, and not its reps: the project's grant keeps the contacts and the
+          rep column from me.
+        pause: 2
+      - say: Save the sales for me.
+      - call: export
+        args: {path: sales.parquet, what: data}
+        lines: 2
+      - call: export
+        args: {path: out/sales.csv, what: data}
+        lines: 2
+      - call: export
+        args: {path: out/sales.sweet.yaml, what: pipeline}
+        lines: 2
+      - reply: >-
+          I may export pipelines and CSVs, into out/, and not the data while the rep column
+          is hidden from me: so I saved the pipeline, as out/sales.sweet.yaml.
+        pause: 2
+      - say: What does the audit log say you did?
+      - bash: sweet audit export --author agent -o agent-log.csv
+        lines: 1
+      - bash: sweet peek agent-log.csv -c chain,action,sheet,intact
+        lines: 14
+      - reply: >-
+          What I did, and what I was refused: the contacts, and the sales' data, twice. (The
+          first chain is the session I began in, before your viewer opened.)
+        pause: 2
+      - say: Has anyone changed it?
+      - bash: sweet audit verify
+        lines: 6
+      - reply: >-
+          Yes: an earlier session's chain is broken at entry 2. That entry was changed after
+          it was written, or one was taken out or moved there.
+        pause: 3
+    steps:
+      - turn: 3
+        settle: 1
+        caption: >
+          The agent lists only the sales: the grant keeps the contacts from it. Before, it
+          listed both
+        highlight:
+          - match: '\[\{"sheet":"sales"'
+          - match: "sales  contacts"
+      - turn: 4
+        settle: 1
+        caption: >
+          And it can't view the contacts. Before, it read them, names and phone numbers too
+        highlight:
+          - match: "The sheet 'contacts' isn't granted to agent:claude"
+      - turn: 5
+        settle: 1
+        caption: >
+          The rep column isn't granted, so it's masked from the agent, and has a 🔒 in the
+          viewer, whose strip counts the grant. Before, the agent read the reps
+        highlight:
+          - match: "masked: rep"
+          - match: "🔒"
+          - match: "🔒 1 grant"
+      - turn: 8
+        settle: 1
+        caption: >
+          Its grant exports pipelines and CSVs, not Parquet files. Before, it saved one
+        highlight:
+          - match: "Exporting data \\(as \\.parquet\\) isn't granted to agent:claude"
+      - turn: 9
+        settle: 1
+        caption: >
+          A CSV of the sales, in out/, would hold the reps it can't read
+        highlight:
+          - match: "Data export is blocked while masks are active"
+        compare: false
+      - turn: 10
+        settle: 1
+        caption: >
+          The pipeline it may export, into out/, which Sweet makes
+        highlight:
+          - match: '\{"path":"out/sales\.sweet\.yaml","steps":0\}'
+        compare: false
+      - turn: 14
+        settle: 1
+        caption: >
+          `sweet audit export` writes the log's entries out (here, the agent's): what it
+          did, and what it was refused, and on which sheet. Before, there was no `sweet audit`
+        highlight:
+          - match: "Wrote 7 entries to agent-log\\.csv"
+          - match: "refused +│ contacts"
+      - turn: 17
+        settle: 1
+        caption: >
+          `sweet audit verify` checks each session's chain of hashes: an earlier session's
+          is broken at entry 2, and the command exits 1
+        highlight:
+          - match: "Exit code 1"
+          - match: "BROKEN at entry 2"
+        compare: false
+      - turn: 18
+        hold: 3
+        still: false
