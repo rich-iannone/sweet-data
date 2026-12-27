@@ -32,6 +32,7 @@ import polars as pl
 
 from ...core.diff import STATUS, TableDiff, changed_column, is_internal, old_column
 from ...core.display import float_decimals, format_cell, share, short_type
+from ...core.policy import author_label
 from ...core.stats import ColumnStats, column_kind
 from ...core.view import ROW_ID
 
@@ -432,7 +433,8 @@ def _diff_table(diff: TableDiff, sample: pl.DataFrame) -> str:
 def _step_item(number: str, step: Any, *, later: bool = False) -> str:
     classes = [*(["off"] if not step.enabled else []), *(["later"] if later else [])]
     attrs = f' class="{" ".join(classes)}"' if classes else ""
-    by = f'<span class="by">{escape(step.author)}</span>' if step.author != "human" else ""
+    by = author_label(step.author)
+    by = f'<span class="by">{escape(by)}</span>' if by else ""
     off = ' <span class="count">(off)</span>' if not step.enabled else ""
     note = " ".join(str(getattr(step, "note", "") or "").split())
     note = f'<div class="hint">{escape(note)}</div>' if note else ""

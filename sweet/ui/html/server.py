@@ -40,7 +40,7 @@ import polars as pl
 from ...core import rule_report
 from ...core.panels import PANELS
 from ...core.plots import svg
-from ...core.policy import PolicyError
+from ...core.policy import EVERY_AGENT, PolicyError
 from ...core.session import Session, SessionError
 from ...core.table_steps import TableStep, build_table
 from . import page as pages
@@ -510,7 +510,7 @@ class HtmlView:
             selection = (chosen["rows"][0], chosen["rows"][1] - 1, list(chosen["columns"]))
         badges: dict[str, str] = {}
         if not view.read_only:
-            pii, masked = self.session.pii(sheet), self.session.masked_columns(sheet)
+            pii, masked = self.session.pii(sheet), self.session.masked_columns(sheet, EVERY_AGENT)
             badges = {c: "PII?" for c in columns if c in pii}
             badges |= {c: "🔒" for c in columns if c in masked}
         diff = view.diff if view.diff_rows else None
