@@ -183,6 +183,16 @@ See [Cells and the clipboard](23-cells-and-clipboard.qmd).
 [Agents in your view](40-agents-in-your-view.qmd), and
 [Privacy and masks](42-privacy-and-masks.qmd).
 
+## With others viewing the session
+
+::: {.sw-keys}
+| Key | Does |
+|-----|------|
+| `^`{.key} | Ask for control (at the session's own viewer, take it back), or, with control, hand it to the one asking |
+:::
+
+See [Several viewers](55-several-viewers.qmd).
+
 ## Live data
 
 ::: {.sw-keys}
