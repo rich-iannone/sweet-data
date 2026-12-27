@@ -531,15 +531,28 @@ def mcp_cmd(attach: str | None, headless: bool, launch: tuple[str, ...], labs: b
     )
 
 
-@main.command(name="sessions")
+@main.group(name="sessions", invoke_without_command=True)
 @json_option()
-def sessions_cmd(as_json: bool):
-    """List running viewer sessions that agents can attach to."""
+# (For `sessions forward`, over SSH from another machine: the socket, and its token)
+@click.option("--with-token", is_flag=True, hidden=True)
+@click.pass_context
+def sessions_cmd(ctx, as_json: bool, with_token: bool):
+    """List running viewer sessions that agents and other viewers can attach to (and reach
+    one on another machine, with `sessions forward`).
+
+    \b
+    Examples:
+        sweet sessions
+        sweet sessions forward gpu-box
+    """
+    if ctx.invoked_subcommand is not None:
+        return
     from .session import list_sessions
 
     found = list_sessions()
     if as_json:
         keys = ("name", "pid", "cwd", "title", "started")  # (Not the socket or its token)
+        keys += ("socket", "token") if with_token else ()
         print_json([{key: getattr(info, key) for key in keys} for info in found])
         return
     if not found:
@@ -547,6 +560,286 @@ def sessions_cmd(as_json: bool):
         return
     for info in found:
         click.echo(f"  {info.name:<20} pid {info.pid:<7} {info.cwd}  {info.title}")
+
+
+@sessions_cmd.command(name="forward")
+@click.argument("host")
+@click.argument("name", required=False)
+@click.option(
+    "--remote-sweet",
+    default="sweet",
+    show_default=True,
+    help="The command that runs Sweet on HOST, like 'uvx --from sweet-data sweet'",
+)
+def sessions_forward(host: str, name: str | None, remote_sweet: str):
+    """Reach a session running on another machine (HOST, as ssh knows it: an HPC login
+    node, a cloud VM), from this one, until Ctrl+C.
+
+    SSH forwards a socket here to the session's (NAME, or the most recent one there), and
+    it's listed here as NAME@HOST: an agent attaches to it with `sweet mcp --attach
+    NAME@HOST`, and you with `sweet attach NAME@HOST`. Only the data the agent asks for,
+    or the screen, travels.
+
+    \b
+    Examples:
+        sweet sessions forward gpu-box
+        sweet sessions forward me@login.hpc.example.edu demo
+        sweet sessions forward vm --remote-sweet 'uvx --from sweet-data sweet'
+    """
+    import signal
+
+    from .session.forward import Forward
+
+    forward = Forward(host, name, sweet=remote_sweet)
+    try:
+        info = forward.start()
+    except ConnectionError as e:
+        raise Failed(str(e)) from None
+    click.echo(f"  Forwarding {info.title} as {info.name}")
+    click.echo(f"    An agent attaches with:  sweet mcp --attach {info.name}")
+    click.echo(f"    You attach with:         sweet attach {info.name}")
+    click.echo("  Ctrl+C stops forwarding.")
+    previous = signal.signal(signal.SIGTERM, lambda *_: forward.stop())
+    try:
+        while forward.running:
+            forward.process.wait()
+    except KeyboardInterrupt:
+        pass
+    finally:
+        forward.stop()
+        signal.signal(signal.SIGTERM, previous)
+    click.echo(f"  Stopped forwarding {info.name}")
+
+
+@main.command(name="attach")
+@click.argument("name", required=False)
+@click.option("--as", "as_name", help="Your name, as the others see it (default: your user name)")
+@click.option("--ssh", "ssh_host", metavar="HOST", help="Attach to a session on HOST, over SSH")
+@click.option(
+    "--remote-sweet",
+    default="sweet",
+    show_default=True,
+    help="With --ssh: the command that runs Sweet on HOST, like 'uvx --from sweet-data sweet'",
+)
+def attach_cmd(name: str | None, as_name: str | None, ssh_host: str | None, remote_sweet: str):
+    """Join a running session (NAME, or the most recent) from this terminal, as another
+    viewer.
+
+    Each viewer has its own cursor, sheet, and panels; one at a time has control, to
+    change the data (at first, the viewer the session started in). ^ asks for control,
+    and gives it to the one asking (or takes it back, at the session's own viewer).
+
+    With --ssh, the session runs on HOST (an HPC login node, a cloud VM): this runs
+    `sweet attach` there, so only the screen travels.
+
+    \b
+    Examples:
+        sweet attach
+        sweet attach demo --as sam
+        sweet attach demo --ssh gpu-box
+    """
+    if ssh_host:
+        from .session.attach import over_ssh
+
+        command = over_ssh(ssh_host, name, as_name, remote_sweet)
+        try:
+            os.execvp(command[0], command)
+        except OSError as e:
+            raise Failed(f"Couldn't run ssh: {e}") from None
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        raise Failed("sweet attach needs a terminal (its keys and its screen)")
+    from .session.attach import attach
+    from .session.client import RemoteError
+
+    try:
+        visited = attach(name, as_name=as_name)
+    except (ConnectionError, OSError, RemoteError) as e:
+        raise Failed(_message(e)) from None
+    errors = [s for s in visited.said if s.get("type") == "error"]
+    for said in visited.said:
+        text = str(said.get("text") or "").rstrip()
+        if text:
+            click.echo(text, err=said.get("type") == "error")
+    if errors:
+        raise click.exceptions.Exit(2)
+
+
+@main.command(name="web")
+@click.argument("targets", nargs=-1)
+@click.option("--attach", "session_name", help="Serve the running session with this name")
+@click.option("--host", default="localhost", show_default=True, help="The address to listen on")
+@click.option("--port", default=8000, show_default=True, type=int, help="The port to listen on")
+@click.option(
+    "--as",
+    "as_name",
+    default="web",
+    show_default=True,
+    help="The name each browser's viewer is known by (web, web-2, ...)",
+)
+def web_cmd(
+    targets: tuple[str, ...], session_name: str | None, host: str, port: int, as_name: str
+):
+    """Open the viewer in a browser: TARGETS, in a new session, or a running session.
+
+    Without TARGETS, it's the session named with --attach, or the most recent. Each browser
+    tab is another viewer of the session, as `sweet attach` is. The link
+    printed has a token: anyone with it can work in the session (and open files as you),
+    so keep it to yourself. On a remote machine, keep the default host and forward the
+    port (ssh -L 8000:localhost:8000 HOST) rather than listening on a network.
+
+    \b
+    Examples:
+        sweet web sales.parquet
+        sweet web --attach demo
+        sweet web data.csv --port 8080
+    """
+    from .session.web import LOCAL, NoWeb, run
+
+    if targets and session_name:
+        raise click.UsageError("Give TARGETS to open, or --attach a running session: not both")
+    if host not in LOCAL:
+        click.echo(
+            f"  Listening on {host}: the page and its token travel unencrypted. On a remote "
+            f"machine, ssh -L {port}:localhost:{port} reaches it more safely.",
+            err=True,
+        )
+    try:
+        run(
+            targets=list(targets) or None,
+            session=session_name,
+            host=host,
+            port=port,
+            name=as_name,
+        )
+    except NoWeb as e:
+        raise Failed(str(e)) from None
+    except (ConnectionError, OSError) as e:
+        raise Failed(_message(e)) from None
+
+
+@main.group(name="audit")
+def audit_cmd():
+    """Check and export a project's audit log: every session's record of what people and
+    agents did (kept in .sweet/audit.jsonl once the project has a .sweet/policy.yaml)."""
+
+
+def _audit_log(path: str | None):
+    from .core.audit import NoLog, find_log
+
+    if path is not None:
+        return Path(path)
+    try:
+        return find_log()
+    except NoLog as e:
+        raise Failed(str(e)) from None
+
+
+@audit_cmd.command(name="verify")
+@click.argument("path", required=False, type=click.Path(exists=True, dir_okay=False))
+@json_option()
+def audit_verify(path: str | None, as_json: bool):
+    """Check that no entry in the audit log (PATH, or the project's) was changed, removed,
+    or moved. Exits 1 if one was.
+
+    Each session's entries form a chain, each holding the hash of the one before: a change
+    breaks its chain from there on. Entries removed from a chain's end look as if its
+    session stopped sooner, so keep a chain's head hash (--json has it) elsewhere to check
+    those too.
+
+    \b
+    Examples:
+        sweet audit verify
+        sweet audit verify .sweet/audit.jsonl --json
+    """
+    from .core.audit import verify
+
+    log = _audit_log(path)
+    try:
+        chains = verify(log)
+    except ValueError as e:
+        raise Failed(str(e)) from None
+    broken = [c for c in chains if not c["intact"]]
+    if as_json:
+        print_json({"path": str(log), "intact": not broken, "chains": chains})
+    else:
+        entries = sum(c["entries"] for c in chains)
+        try:  # (The project's own log, from in it, as .sweet/audit.jsonl)
+            shown = log.resolve().relative_to(Path.cwd().resolve())
+        except ValueError:
+            shown = log
+        click.echo(
+            f"  {shown}: {counted(len(chains), 'chain')}, {counted(entries, 'entry', 'entries')}"
+        )
+        for chain in chains:
+            when = (chain["began"] or "")[:16].replace("T", " ")
+            state = "intact" if chain["intact"] else f"BROKEN at entry {chain['broken_at']}"
+            entries = counted(chain["entries"], "entry", "entries")
+            click.echo(f"  {chain['chain']:<12}  {when:<16}  {entries:<9}  {state}")
+        click.echo("  Intact." if not broken else f"  {counted(len(broken), 'chain')} broken.")
+    if broken:
+        raise click.exceptions.Exit(1)
+
+
+@audit_cmd.command(name="export")
+@click.argument("path", required=False, type=click.Path(exists=True, dir_okay=False))
+@click.option(
+    "--output",
+    "-o",
+    "output_path",
+    help="Write the entries to this file (.jsonl, .json, .csv, .parquet, .xlsx, ...), not stdout",
+)
+@click.option("--chain", help="Only this session's chain (or chains starting so)")
+@click.option(
+    "--author", help="Only this author's entries: human, agent (any of either), or agent:NAME"
+)
+@click.option("--since", help="Only entries from this time on (ISO 8601: 2026-12-01, or a time)")
+@json_option()
+def audit_export(
+    path: str | None,
+    output_path: str | None,
+    chain: str | None,
+    author: str | None,
+    since: str | None,
+    as_json: bool,
+):
+    """Export the audit log's entries (PATH's, or the project's), as JSON Lines to stdout or
+    to a file, with whether each one's chain holds up to it (`intact`).
+
+    \b
+    Examples:
+        sweet audit export --author agent
+        sweet audit export --since 2026-12-01 -o audit.csv
+    """
+    from datetime import datetime
+
+    from .core.audit import records, write
+
+    log = _audit_log(path)
+    when = None
+    if since is not None:
+        try:
+            when = datetime.fromisoformat(since)
+        except ValueError:
+            raise click.BadParameter(f"'{since}' isn't an ISO 8601 time", param_hint="'--since'")
+    try:
+        rows = records(log, chain=chain, author=author, since=when)
+    except ValueError as e:
+        raise Failed(str(e)) from None
+    if output_path is None:
+        if as_json:
+            print_json(rows)
+        else:
+            for row in rows:
+                click.echo(json.dumps(row, ensure_ascii=False))
+        return
+    try:
+        write(rows, output_path)
+    except (OSError, ValueError) as e:
+        raise Failed(_message(e)) from None
+    if as_json:
+        print_json({"path": output_path, "entries": len(rows)})
+    else:
+        click.echo(f"  Wrote {counted(len(rows), 'entry', 'entries')} to {output_path}")
 
 
 @main.command(name="new")
