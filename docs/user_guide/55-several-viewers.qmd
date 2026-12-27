@@ -1,0 +1,146 @@
+---
+title: "Several viewers"
+guide-section: "More"
+bread-crumbs: false
+tags: [Viewer, Browser]
+---
+
+# Several viewers
+
+A session can have more than one viewer: a colleague's terminal beside yours, your laptop's
+terminal while the session runs on a server, or a browser tab. Each viewer has its own cursor,
+sheet, and panels, and they all show the same data, so a step made at one shows at all of them.
+One viewer at a time has control, to change the data.
+
+## Joining a session
+
+Start a viewer as usual, and join its session from another terminal with `sweet attach`:
+
+```bash
+sweet sales.parquet       # the session, and its own viewer
+sweet attach              # another viewer of the most recent session
+sweet attach sales --as sam
+```
+
+`sweet sessions` lists the sessions running, by name. `--as` is the name you go by there (your
+user name, without it). The others are told that you're viewing the session too, and the agent
+strip says who has control, and who else is viewing:
+
+```text
+control: you · viewing: sam
+```
+
+At sam's viewer, it says:
+
+```text
+control: ana · viewing: you ^ asks for control
+```
+
+The session's process runs every viewer: `sweet attach` only passes your keys to it, and its
+screen back. So the other viewer reads the same data without a copy, and opens files on the
+session's machine.
+
+`q`{.key} at another viewer leaves the session. At the session's own viewer, it ends the
+session, and the other viewers close, saying so.
+
+## Control
+
+One viewer has control at a time: at first, the session's own. Without control, you can look
+around as you like: move, sort, find, switch sheets, open the inspector and the panels, and
+copy cells. What changes the data (a step, an edit, an undo, a proposal's answer, opening or
+saving a file) says who has control instead:
+
+```text
+ana has control · ^ asks for it
+```
+
+`^`{.key} asks for control. The viewer that has it is told who's asking, and `^`{.key} there
+hands it over. At the session's own viewer, `^`{.key} takes control back at once. When a viewer
+that has control leaves, control goes back to the session's own viewer.
+
+The viewer in control is the one agents see: an agent's `screen` is that viewer's screen, and
+the viewer commands an agent runs (`command`) run there.
+
+What a person does at another viewer is theirs, by name: the steps panel says `sam` beside
+their steps, and the audit log records them as `human:sam`, with when they came and went, and
+each change of control (see [Grants and the audit log](45-grants-and-the-audit-log.qmd)).
+The HTML view (`B`{.key}) is the session's own viewer's.
+
+## On another machine
+
+When the session runs on another machine (an HPC login node, a cloud VM), reach it over SSH.
+`--ssh` runs `sweet attach` there, so only the screen travels:
+
+```bash
+sweet attach sales --ssh gpu-box
+sweet attach --ssh me@login.hpc.example.edu --remote-sweet 'uvx --from sweet-data sweet'
+```
+
+The host is as `ssh` knows it, with your `~/.ssh/config`. `--remote-sweet` is the command that
+runs Sweet there, if it isn't `sweet`.
+
+`sweet sessions forward` brings a session on another machine here instead, for agents and
+viewers alike. SSH forwards a socket here to the session's socket there, and the session is
+listed here as `NAME@HOST`, until `Ctrl+C`{.key}:
+
+```bash
+sweet sessions forward gpu-box
+```
+
+```text
+  Forwarding sales.parquet (on gpu-box) as sales@gpu-box
+    An agent attaches with:  sweet mcp --attach sales@gpu-box
+    You attach with:         sweet attach sales@gpu-box
+  Ctrl+C stops forwarding.
+```
+
+So an agent on your laptop works in a session beside the data, and reads only what it asks
+for. The session's token comes over the same SSH connection. Sweet on the other machine must
+be as new as this one's, and its SSH server must allow forwarding sockets (OpenSSH does, unless
+`AllowStreamLocalForwarding` says no).
+
+## In a browser
+
+`sweet web` serves the viewer to a browser, as a terminal in the page:
+
+```bash
+pip install 'sweet-data[web]'   # textual-serve's page, once
+sweet web sales.parquet
+```
+
+It prints a link to open, with a token in it:
+
+```text
+http://localhost:8000/?token=…
+```
+
+Each tab that opens it is another viewer of the session (`web`, then `web-2`, and so on).
+With files, as here, the session is a new one, with no viewer of its own: the first tab has
+control, and when it leaves, another does (the first asking for it, if one is).
+`sweet web --attach sales` serves a running session instead, whose own viewer has control at
+first. Agents attach to either, as to any session.
+
+The page keeps the token as a cookie, and out of the address bar. Without the token, the page
+and its socket are refused, as is a socket from another site's page. But anyone with the link
+can work in the session, and open files there as you, so keep it to yourself.
+
+On a remote machine, keep `sweet web` on `localhost`, and forward its port over SSH, rather
+than listening on a network (where the page and its token would travel unencrypted, as
+`sweet web` warns if you do):
+
+```bash
+ssh -L 8000:localhost:8000 gpu-box   # then open the link here
+```
+
+The page asks Google Fonts for its font (Roboto Mono). Without the internet, the browser uses
+a monospace font of its own.
+
+| Option | Does |
+|--------|------|
+| `--attach` | Serve this running session (without files to open) |
+| `--host`, `--port` | Where to listen (`localhost` and `8000`, to begin with) |
+| `--as` | The name each tab's viewer goes by (`web`) |
+
+See the [`sweet attach`](../reference/cli/attach.qmd),
+[`sweet sessions`](../reference/cli/sessions.qmd), and [`sweet web`](../reference/cli/web.qmd)
+references for every option.
