@@ -88,6 +88,8 @@ requires-python = ">=3.12"
 mcp = ["mcp>=2.0.0"]
 # Live WebSocket feeds (`sweet wss://...`); file tail and stdin need nothing extra
 stream = ["websockets>=13.0"]
+# The viewer in a browser (`sweet web`): textual-serve's page and terminal, with aiohttp
+web = ["textual-serve>=1.1"]
 evals = ["python-dotenv>=1.0.0", "httpx>=0.24.0", "chatlas>=0.23.0", "anthropic>=0.62.0", "mcp>=2.0.0"]
 # Mock clinical studies (`sweet trialforge://parallel_continuous`): SDTM and ADaM as sheets
 trialforge = ["trialforge>=0.1.0"]
