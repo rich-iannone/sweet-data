@@ -117,6 +117,7 @@ COMMANDS: tuple[Command, ...] = (
     Command("view.html", "Open in the browser", "html_view", "B", "The HTML view: the sheet, its steps, and its table in a browser that follows the viewer (a click there moves the cursor)"),
     Command("live.freeze", "Freeze / follow", "toggle_freeze", "space", "Live sheets: freeze the view, or catch up and follow"),
     Command("alert.add", "Add an alert…", "add_alert", "A", "Alert when a new row breaks a SQL condition"),
+    Command("control.ask", "Ask for control", "control", "circumflex_accent", "With others viewing the session (sweet attach): ask for control, or hand it to the one asking", True, "^"),
     Command("app.quit", "Quit", "quit", "q", "Exit Sweet", True),
 )  # fmt: skip
 
@@ -144,6 +145,7 @@ class SweetCommands(Provider):
             # (Escaped: the palette reads help as markup, and "[/]" would close a tag)
             (c.title, escape(f"{c.help}  [{c.key_display or c.key or 'no key'}]"), c.action)
             for c in COMMANDS
+            if c.action != "control" or self._app.session.viewers  # (^: with others viewing)
         ]
         from ...core.panels import PANELS
 

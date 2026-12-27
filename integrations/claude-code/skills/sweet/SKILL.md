@@ -12,7 +12,8 @@ highlight, and every change you propose, as a diff they accept or reject.
 ## Start
 
 1. Call `status`. It tells you the agent mode, who has control, the open sheets, and any
-   masks.
+   masks. A `grant` in it is what the person lets you reach (some sheets, the columns you
+   may read, what you may do, and what you may export, and where).
    - `read-only`: look and explain; don't propose changes.
    - `propose` (a viewer's default): your changes become proposals the person reviews.
    - `auto` (a headless session's default, with nobody to review): your steps apply
@@ -146,6 +147,12 @@ in the chat as well. Sweet's command line prints tables as text, sized for a cha
   a `concat` brings in later, too.
 - If a call fails because the person took control, stop and wait. They resume you when
   they're ready.
+- A call refused as not granted is the person's decision, in `.sweet/policy.yaml`: work
+  within the grant, or tell them what you'd need and why. Don't try another way to the
+  same sheet, column, or file (a query instead of a view, say), and don't edit the policy.
+- When people watch from more than one viewer (`status` lists `viewers`), `screen` and
+  `command` are the viewer in control's (`in_control`). Say which viewer you're pointing
+  at when it matters.
 
 ## Finish
 

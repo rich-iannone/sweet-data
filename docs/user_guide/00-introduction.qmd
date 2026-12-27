@@ -65,8 +65,10 @@ The guide follows the order you'd meet things in:
   [checks and comparisons](33-checks.qmd).
 - **Agents**: an [agent in your view](40-agents-in-your-view.qmd), its
   [proposals](41-proposals.qmd), [privacy and masks](42-privacy-and-masks.qmd),
-  [demonstrations](43-demonstrations.qmd), and [headless sessions](44-headless-sessions.qmd).
-- **More**: [live data](50-live-data.qmd), Sweet [from Python](51-from-python.qmd), and
+  [demonstrations](43-demonstrations.qmd), [headless sessions](44-headless-sessions.qmd), and
+  [grants and the audit log](45-grants-and-the-audit-log.qmd).
+- **More**: [live data](50-live-data.qmd), Sweet [from Python](51-from-python.qmd),
+  [several viewers](55-several-viewers.qmd), in terminals and browsers, and
   [every key](52-keys.qmd) on one page.
 
 The reference has a page for [each `sweet` command](../reference/cli/index.qmd), each

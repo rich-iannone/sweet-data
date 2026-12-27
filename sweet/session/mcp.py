@@ -163,7 +163,7 @@ STEP = {"type": ["string", "object"], "description": "The step's line, or {kind,
 TOOLS: list[Tool] = [
     Tool(
         name="status",
-        description="Session status: agent mode (read-only/propose/auto), who has control, demo state, open sheets, and masks. Check this first.",
+        description="Session status: agent mode (read-only/propose/auto), who has control, demo state, open sheets, and masks. grant (if there is one) says what you may reach: the sheets, the columns you may read, operations, kinds of steps, and exports. viewers and in_control (with more than one viewer) say who's viewing and whose viewer screen and command use. Check this first.",
         inputSchema=_obj({}),
     ),
     Tool(
@@ -263,17 +263,17 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="export",
-        description="Write the pipeline (what: pipeline, polars, python, r, sql, dbt, marimo; python and r make the table too), the data (what: data), or the table (what: table, as .html, .png, .pdf, .docx, .typ, .rtf, .tex, .svg, .pptx, .xlsx, or .txt). data and table are blocked while masks are active.",
+        description="Write the pipeline (what: pipeline, polars, python, r, sql, dbt, marimo; python and r make the table too), the data (what: data), or the table (what: table, as .html, .png, .pdf, .docx, .typ, .rtf, .tex, .svg, .pptx, .xlsx, or .txt). data and table are blocked while masks are active. Your grant may limit what and where (export_to); never into .sweet/, nor over a file a sheet was read from.",
         inputSchema=_obj({"path": S, "what": S, "sheet": SHEET}, ["path"]),
     ),
     Tool(
         name="screen",
-        description="What's on the person's screen: sheet, visible rows, cursor, sort, open panels, preview, steps.",
+        description="What's on the person's screen: sheet, visible rows, cursor, sort, open panels, preview, steps. With several viewers, it's the screen of the one in control (viewer says whose).",
         inputSchema=_obj({}),
     ),
     Tool(
         name="command",
-        description="Run a viewer command by id (e.g. view.sort_ascending, panel.inspector, panel.steps, panel.overview, filter.equal). screen shows the cursor it acts on.",
+        description="Run a viewer command by id (e.g. view.sort_ascending, panel.inspector, panel.steps, panel.overview, filter.equal). screen shows the cursor it acts on (with several viewers, the one in control's).",
         inputSchema=_obj({"id": S}, ["id"]),
     ),
     Tool(
@@ -515,9 +515,13 @@ class LocalBackend:
             "play",
         ):
             await self.session.gate(self.author)
-        result = getattr(self.session, method)(**params, author=self.author)
-        if inspect.isawaitable(result):
-            result = await result
+        try:
+            result = getattr(self.session, method)(**params, author=self.author)
+            if inspect.isawaitable(result):
+                result = await result
+        except PolicyError as e:
+            self.session.refused(self.author, method, str(e), params.get("sheet"))
+            raise
         return result
 
 
@@ -713,6 +717,8 @@ class SweetMCP:
         self.find_viewer = False
         if isinstance(previous, RemoteBackend):
             await previous.client.close()
+        else:  # (Its audit log, if it keeps one, says the agent left it)
+            previous.session.disconnect(self.author)
         return client.status
 
     async def _find_viewer(self) -> str | None:

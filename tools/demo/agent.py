@@ -15,6 +15,8 @@
                                 (default 10)
     {"reply": text}             the agent's answer
     {"person": [args]}          the person runs `sweet args` in a pane beside the agent's
+                                (or, with `beside: n`, beside the nth pane they opened),
+                                with `env` added to its environment ({"USER": "ana"}, say)
     {"pause": seconds}          a wait (every turn is followed by one, of 1.5 s by default)
 
 and optionally `server_env`, changes to the server's environment (a null removes a
@@ -133,15 +135,23 @@ def reply(text: str) -> None:
     print()
 
 
-def person_opens(args: list[str]) -> None:
-    """The person starts Sweet in a pane to the right, as they would by hand (kept open, so
+#: How many panes the person has opened (each is labeled `person-N`, to open another beside)
+OPENED = 0
+
+
+def person_opens(args: list[str], more: dict[str, str] | None = None, beside: int = 0) -> None:
+    """The person starts Sweet in a pane to the right (of the agent's, or of the `beside`th
+    one they opened), as they would by hand, with `more` in its environment (kept open, so
     a command that fails, as a base's might, leaves its error on screen)."""
+    global OPENED
     block = os.environ["REX_BLOCK"]
     env = [f"{name}={os.environ[name]}" for name in ("PYTHONPATH", "SWEET_SESSIONS_DIR")]
+    env += [f"{name}={value}" for name, value in (more or {}).items()]
+    OPENED += 1
     subprocess.run(
-        ["rex", "split", "-s", block, "-b", block, "--cwd", os.getcwd(), "--focus=false",
-         "--keep-open", "--shell=none", "--", "env", *env, sys.executable, "-m", "sweet",
-         *args],
+        ["rex", "split", "-s", block, "-b", f"person-{beside}" if beside else block,
+         "--label", f"person-{OPENED}", "--cwd", os.getcwd(), "--focus=false", "--keep-open",
+         "--shell=none", "--", "env", *env, sys.executable, "-m", "sweet", *args],
         check=True, capture_output=True,
     )  # fmt: skip
 
@@ -191,7 +201,7 @@ async def main(path: Path) -> None:
                     elif "reply" in turn:
                         reply(turn["reply"])
                     elif "person" in turn:
-                        person_opens(turn["person"])
+                        person_opens(turn["person"], turn.get("env"), turn.get("beside", 0))
                     sys.stdout.flush()
                     if progress:
                         Path(progress).write_text(str(n))

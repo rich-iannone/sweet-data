@@ -1,7 +1,7 @@
 import copy
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 from .transforms import (
     TransformStep,
@@ -252,12 +252,36 @@ class Workbook:
     Attributes:
         sheets: Dictionary of sheets by name
         connections: Dictionary of database connections (placeholder for now)
-        current_sheet_name: Name of the currently active sheet
+        seat: Says which viewer is asking, for a workbook several viewers share (None for
+            the first, or an agent): each has its own current sheet (see
+            `current_sheet_name`)
     """
 
     sheets: dict[str, Sheet] = field(default_factory=dict)
     connections: dict[str, Any] = field(default_factory=dict)  # Placeholder for DB connectors
-    current_sheet_name: str | None = None
+    seat: Callable[[], str | None] | None = field(default=None, repr=False, compare=False)
+    _current: str | None = field(default=None, repr=False)
+    _seats: dict[str, str] = field(default_factory=dict, repr=False, compare=False)
+
+    def _seat(self) -> str | None:
+        return self.seat() if self.seat is not None else None
+
+    @property
+    def current_sheet_name(self) -> str | None:
+        """Name of the currently active sheet: the asking viewer's own, if it has a seat
+        and its sheet is still there, else the shared one."""
+        seat = self._seat()
+        if seat is not None and self._seats.get(seat) in self.sheets:
+            return self._seats[seat]
+        return self._current
+
+    @current_sheet_name.setter
+    def current_sheet_name(self, name: str | None) -> None:
+        seat = self._seat()
+        if seat is not None and name is not None:
+            self._seats[seat] = name
+        else:
+            self._current = name
 
     @property
     def current_sheet(self) -> Sheet | None:
@@ -286,8 +310,8 @@ class Workbook:
         self.sheets[name] = sheet
 
         # Set as current if it's the first sheet
-        if self.current_sheet_name is None:
-            self.current_sheet_name = name
+        if self._current is None:
+            self._current = name
 
         return sheet
 
@@ -310,8 +334,8 @@ class Workbook:
         self.sheets[name] = sheet
 
         # Set as current if it's the first sheet
-        if self.current_sheet_name is None:
-            self.current_sheet_name = name
+        if self._current is None:
+            self._current = name
 
         return sheet
 
@@ -382,8 +406,9 @@ class Workbook:
         del self.sheets[name]
 
         # Update current sheet if necessary
-        if self.current_sheet_name == name:
-            self.current_sheet_name = next(iter(self.sheets.keys())) if self.sheets else None
+        if self._current == name:
+            self._current = next(iter(self.sheets.keys())) if self.sheets else None
+        self._seats = {seat: sheet for seat, sheet in self._seats.items() if sheet != name}
 
     def export_polars(self) -> str:
         """Export all transformation steps as Polars code.

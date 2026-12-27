@@ -32,6 +32,7 @@ from textual.widgets import (
 )
 from textual.widgets.option_list import Option
 
+from ...core.policy import author_label
 from ...core.steps import NotExportable, Step, StepError
 from ...core.table_steps import TableStep
 
@@ -174,7 +175,7 @@ class StepsPanel(Vertical):
     def _line(self, head: Text, label: str, style: str, author: str) -> Text:
         """`head`, then `label`, then the author (unless it's the person), with the label
         cut short so the author still fits."""
-        tail = f"  {author}" if author != "human" else ""
+        tail = f"  {author_label(author)}" if author_label(author) else ""
         options = self.option_list
         padding = options.get_component_styles("option-list--option").padding.width
         # (Leaving room for a scrollbar, which may come once the options are in)

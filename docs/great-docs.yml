@@ -90,8 +90,10 @@ cli:
         - detect-outliers
         - suggest
     - title: Agents and sessions
-      desc: The MCP server agents connect through, and the viewers they attach to.
-      contents: [mcp, sessions]
+      desc: >-
+        The MCP server agents connect through, the sessions they (and other people's viewers, in
+        a terminal or a browser) attach to, and the audit log of what everyone did.
+      contents: [mcp, sessions, attach, web, audit]
     - title: Sharing and history
       desc: Bundles of data and steps to share, snapshots, and tables (and the Chrome that draws their PNGs).
       contents: [share, open, commit, log, gt, install-chrome]
@@ -282,11 +284,13 @@ nav_icons:
     "Privacy and masks": eye-off
     "Demonstrations": presentation
     "Headless sessions": server
+    "Grants and the audit log": key-round
     "Live data": activity
     "From Python": code
     "Keys": keyboard
     "Plugins": puzzle
     "First-party plugins": package
+    "Several viewers": users
     # The demos, their groups (Live data and Agents are the guide's), and their pages
     "Demos": clapperboard
     "Getting in": log-in

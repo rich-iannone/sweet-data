@@ -8,10 +8,12 @@ journaled step; sorting is a view (it becomes a step when data is saved).
 from __future__ import annotations
 
 import asyncio
+import contextlib
 import datetime as dt
 import io
 import os
 import re
+import sys
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
@@ -19,7 +21,11 @@ from pathlib import Path
 from typing import Any
 
 import polars as pl
+from rich.console import COLOR_SYSTEMS, Console
 from textual import events, work
+from textual._context import active_app
+from textual.worker import active_worker
+from textual.actions import parse as parse_action
 from textual.app import App, ComposeResult, SystemCommand
 from textual.containers import Horizontal
 from textual.content import Content
@@ -69,7 +75,7 @@ from ...core.rules import RuleChange
 from ...core.table_steps import TableStep, any_step, is_table_path, table_warning
 from ...core.view import ROW_ID, TableView
 from ...core.workspace import Workspace
-from ...core.policy import Policy
+from ...core.policy import EVERY_AGENT, Policy, author_label
 from ...core.session import Selection, Session
 from ...core.sources import ColumnsDiffer, open_sources
 from ...core.stream import LIVE_SEQ, is_stream_target
@@ -110,6 +116,21 @@ from .steps_panel import ComposerScreen, StepsPanel
 
 #: The actions of registry commands (without arguments)
 _COMMAND_ACTIONS = frozenset(c.action.split("(")[0] for c in COMMANDS)
+
+#: Commands any viewer of a session runs (see `Session.attach`): ones that look around,
+#: in its own views and panels. The rest need control.
+VIEWING = frozenset(
+    {"find.open", "view.sort_ascending", "view.sort_descending", "view.clear_sort",
+     "view.goto_row", "edit.copy", "panel.inspector", "panel.overview", "panel.steps",
+     "panel.table", "table.image", "table.column", "panel.rules", "rules.image", "panel.plot",
+     "plot.image", "plot.menu", "panel.plugin", "sheet.next", "sheet.previous", "view.back",
+     "preview.next_change", "live.freeze", "view.html", "agent.stop", "control.ask",
+     "app.quit"}
+)  # fmt: skip
+#: The (action, arguments) of the commands that need control
+_CONTROLLED = frozenset(
+    parse_action(c.action)[1:] for c in COMMANDS if c.id not in VIEWING
+)
 
 
 @dataclass
@@ -213,8 +234,27 @@ class ViewerApp(App):
         images: str | None = None,
         rules: str | None = None,
         union_by_name: bool = False,
+        host: ViewerApp | None = None,
+        seat: str | None = None,
+        colors: str | None = None,
     ) -> None:
         super().__init__()
+        # A guest viewer (`sweet attach`, see `run_guest`): it shares `host`'s workspace and
+        # session, with views, a cursor and panels of its own, for the person known as `seat`
+        # (the host's seat is None), drawing in their terminal's `colors` ("truecolor",
+        # "256" or "standard")
+        self.host = host
+        self.seat = seat
+        if colors in COLOR_SYSTEMS:  # (Textual draws in its console's, as its own terminal's)
+            self.console._color_system = COLOR_SYSTEMS[colors]
+        self.guests: dict[str, ViewerApp] = {}  # The host's guests, by seat
+        self._hosted = False  # (It's had guests)
+        # A guest's connection to its client, what the client said of itself, and an event
+        # set once it's left (see `run_guest`)
+        self.guest_streams: tuple[asyncio.StreamReader, asyncio.StreamWriter] | None = None
+        self.guest_info: dict[str, Any] = {}
+        self._left = asyncio.Event()
+        self._unsubscribe: Callable[[], None] | None = None
         self.targets = list(targets or [])
         # Read a glob's (or a folder's) files by their columns' names (`--union-by-name`)
         self.union_by_name = union_by_name
@@ -237,16 +277,27 @@ class ViewerApp(App):
         self._frozen: dict[str, int] = {}  # sheet -> rows ingested when frozen
         self._flash: dict[int, float] = {}  # row sequence number -> flash expiry (alerts)
         self._live_ticks = 0
+        self._live_seen: dict[str, Any] = {}  # Live sheet -> the version its view shows
         self.lazy = lazy
-        self.workspace = Workspace()
         # The live session agents attach to (`session` is its name; "" picks one;
-        # None means no socket server, e.g. in tests)
-        self.session_name = session
-        if policy is None:
-            policy = read_policy()
-        if mask_pii:
-            policy.mask_pii = True
-        self.session = Session(self.workspace, policy=policy, ui=self, name=session or "sweet")
+        # None means no socket server, e.g. in tests, and for guests)
+        self.session_name = session if host is None else None
+        if host is not None:
+            self.workspace, self.session = host.workspace, host.session
+            self.system_clipboard = False  # (The host's isn't the guest's)
+        else:
+            self.workspace = Workspace()
+            if policy is None:
+                policy = read_policy()
+            if mask_pii:
+                policy.mask_pii = True
+            name = session or "sweet"
+            self.session = Session(self.workspace, policy=policy, ui=self, name=name)
+        # The session's other viewers, and those asking for control, as last heard, and
+        # whether this one had control (to say what changed: see `_viewers_changed`)
+        self._seen_viewers = list(self.session.viewers)
+        self._seen_requests = list(self.session.requests)
+        self._had_control = self.session.in_control(seat)
         self.server: SessionServer | None = None
         self.html_view: HtmlView | None = None  # (Started by B)
         self.views: dict[str, TableView] = {}
@@ -310,7 +361,7 @@ class ViewerApp(App):
         self._find_total: int | None = None
         # Each sheet's steps (see `_saved_as`) when it opened or was last saved, as data or
         # as a pipeline that replays it; None for pasted data that's never been saved
-        self._saved: dict[str, tuple[str, ...] | None] = {}
+        self._saved: dict[str, tuple[str, ...] | None] = host._saved if host else {}
         self._quit_confirm: QuitScreen | None = None  # Asking to quit without saving
 
     def get_system_commands(self, screen: Screen) -> Iterable[SystemCommand]:
@@ -389,7 +440,12 @@ class ViewerApp(App):
     async def on_mount(self) -> None:
         self.grid.highlight_lookup = self._highlight_for
         self.grid.column_badge = self._column_badge
-        self.session.subscribe(self._on_session_event)
+        self._unsubscribe = self.session.subscribe(self._on_session_event)
+        if self.host is not None:  # (A guest starts where the host's sheets are)
+            self._sync_sheets()
+            current = self.workspace.current_sheet_name
+            if current in self.views:
+                self.show_sheet(current)
         self._say_failed_plugins()
         for target in self.targets:
             self.open_target(target, follow=self.follow)
@@ -428,10 +484,93 @@ class ViewerApp(App):
         self._update_agent_strip()
 
     async def on_unmount(self) -> None:
+        if self._unsubscribe is not None:
+            self._unsubscribe()
         if self.html_view is not None:
             await self.html_view.stop()
         if self.server is not None:
             await self.server.stop()
+
+    # -- guests: other viewers of the session -------------------------------------------
+
+    async def run_guest(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        seat: str,
+        info: dict[str, Any],
+    ) -> None:
+        """Run a viewer for the person at `seat` (see `Session.attach`) over their connection
+        to the session's socket, until they leave (see `guest.SocketDriver`). `info` is what
+        their client said of itself: its "width" and "height", "colors", "images", whether
+        it's a browser ("web"), and its "term_program"."""
+        from .guest import SocketDriver
+
+        if self.workspace.seat is None:  # (Each viewer has its own current sheet from now)
+            self.workspace.seat = _seat
+        images = info.get("images") if info.get("images") in ("sixel", "tgp", "halfcell") else None
+        guest = ViewerApp(host=self, seat=seat, images=images, colors=info.get("colors"))
+        guest.guest_streams = (reader, writer)
+        guest.guest_info = dict(info)
+        guest.driver_class = SocketDriver
+        self.guests[seat] = guest
+        self._hosted = True
+        size = (max(int(info.get("width") or 80), 1), max(int(info.get("height") or 24), 1))
+        try:
+            await guest.run_async(size=size)
+        finally:
+            self.guests.pop(seat, None)
+            guest._left.set()
+
+    async def _on_exit_app(self) -> None:
+        """Quitting the host closes its guests' viewers first, saying why."""
+        guests = list(self.guests.values())
+        for guest in guests:
+            guest._say({"type": "goodbye", "text": "The host ended the session."})
+            guest.exit()
+        if guests:
+            waits = asyncio.gather(*(guest._left.wait() for guest in guests))
+            with contextlib.suppress(asyncio.TimeoutError):
+                await asyncio.wait_for(waits, 3)
+        await super()._on_exit_app()
+
+    async def run_async(self, **kwargs: Any) -> Any:
+        streams = sys.stdout, sys.stderr
+        try:
+            return await super().run_async(**kwargs)
+        finally:
+            if self._hosted:  # (Guests redirect them too, and may not have unwound in order)
+                sys.stdout, sys.stderr = streams
+
+    def _say(self, data: dict[str, Any]) -> None:
+        """Send a guest's client metadata (see `guest`)."""
+        from .guest import meta
+
+        if self.guest_streams is not None and not self.guest_streams[1].is_closing():
+            self.guest_streams[1].write(meta(data))
+
+    def _print_error_renderables(self) -> None:
+        """A guest's errors are for the person at it, not the host's terminal."""
+        if self.host is None:
+            super()._print_error_renderables()
+            return
+        for renderable in self._exit_renderables[:1]:
+            out = io.StringIO()
+            console = Console(
+                file=out,
+                force_terminal=True,
+                color_system=self.console.color_system,
+                width=self.size.width,
+            )
+            console.print(renderable)
+            self._say({"type": "error", "text": out.getvalue()})
+        self._exit_renderables.clear()
+
+    def _sync_sheets(self) -> None:
+        """Add a tab for each sheet another viewer (or an agent) opened or made."""
+        for name in self.workspace.sheet_names:
+            if name not in self.views:
+                self._add_sheet_view(name, show=self.view is None)
 
     def _update_empty_state(self) -> None:
         has_data = bool(self.views)
@@ -440,10 +579,71 @@ class ViewerApp(App):
         self.refresh_bindings()
 
     def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
-        """Hide (and disable) commands that need data until a sheet is open."""
+        """Hide (and disable) commands that need data until a sheet is open, and ^ but with
+        others viewing; dim those that need control while another viewer has it."""
+        if action == "control":
+            return bool(self.session.viewers)
         if self.view is None and action in _COMMAND_ACTIONS:
             return action in self.NO_DATA_ACTIONS
+        if (action, tuple(parameters)) in _CONTROLLED and not self._in_control():
+            return None
         return True
+
+    async def run_action(
+        self,
+        action: str | Any,
+        default_namespace: Any = None,
+        namespaces: Any = None,
+    ) -> bool:
+        """Run `action`, unless it's a command that needs control and another viewer has it
+        (which says so)."""
+        if isinstance(action, str) and default_namespace in (None, self):
+            target, name, parameters = parse_action(action)
+            if target in ("", "app") and (name, parameters) in _CONTROLLED:
+                if not self._require_control():
+                    return True
+        return await super().run_action(action, default_namespace, namespaces)
+
+    def _in_control(self) -> bool:
+        """Whether this viewer has control (see `Session.attach`): always, but while
+        another viewer of the session has it."""
+        return self.session.in_control(self.seat)
+
+    def _require_control(self) -> bool:
+        """True if this viewer has control; otherwise say who does."""
+        if self._in_control():
+            return True
+        holder = self.session.holder or "Another viewer"
+        how = "^ takes it back" if self.host is None else "^ asks for it"
+        self.notify(f"{escape(holder)} has control · {how}", severity="warning")
+        return False
+
+    def action_control(self) -> None:
+        """^: ask for control (the host's viewer takes it back at once), or, with control,
+        hand it to the first viewer asking for it."""
+        session = self.session
+        if not session.viewers:
+            return
+        if not self._in_control():
+            if session.ask_control(self.seat) == "taken":
+                self.notify("You have control")
+            else:
+                holder = escape(session.holder or "")
+                self.notify(f"Asked {holder} for control: ^ there hands it over")
+            return
+        if session.requests:
+            session.give_control(session.requests[0])
+            return
+        everyone = [*([] if session.unattended else [session.host_name]), *session.viewers]
+        others = [n for n in everyone if n != self._seat_name]
+        self.notify(
+            f"You have control; {escape(', '.join(others))} can ask for it with ^", timeout=5
+        )
+
+    @property
+    def _seat_name(self) -> str:
+        """The name this viewer's person is known by."""
+        return self.seat or self.session.host_name
 
     # -- side panels ----------------------------------------------------------------
 
@@ -941,10 +1141,13 @@ class ViewerApp(App):
 
     # -- applying changes -------------------------------------------------------------
 
-    def _require_live(self) -> bool:
-        """True if the live data is shown; otherwise explain how to get back to it."""
+    def _require_live(self, *, viewing: bool = False) -> bool:
+        """True if the live data is shown, and this viewer has control (unless it's only
+        `viewing` the data); otherwise explain how to get back to it."""
         view = self.view
         if view is None:
+            return False
+        if not viewing and not self._require_control():
             return False
         if self._lesson_here():
             self.notify("This sheet is playing a lesson: Esc leaves it first", severity="warning")
@@ -974,8 +1177,15 @@ class ViewerApp(App):
         return True
 
     def run_command(self, command_id: str) -> None:
-        """Run a registered command by id (see `commands.COMMANDS`)."""
-        self.call_later(self.run_action, COMMANDS_BY_ID[command_id].action)
+        """Run a registered command by id (see `commands.COMMANDS`), in the viewer in
+        control (an agent's command is for what the person in control sees)."""
+        viewer = self._controlling()
+        viewer.call_later(viewer.run_action, COMMANDS_BY_ID[command_id].action)
+
+    def _controlling(self) -> ViewerApp:
+        """The viewer in control: this one, or one of its guests."""
+        guest = self.guests.get(self.session.controller or "")
+        return guest if guest is not None and guest.is_running else self
 
     def goto_column(self, column: str) -> None:
         if column in self.grid.columns:
@@ -1004,6 +1214,9 @@ class ViewerApp(App):
     async def action_html_view(self) -> None:
         """Open the HTML view: the sheet in a browser, following the viewer (B). Over SSH,
         say where it is, to forward its port."""
+        if self.host is not None:
+            self.notify("The HTML view is the host viewer's (B there opens it)", timeout=5)
+            return
         if self.html_view is None:
             try:
                 view = HtmlView(self.session)
@@ -1068,7 +1281,7 @@ class ViewerApp(App):
 
     def action_sort(self, descending: bool) -> None:
         column = self.grid.current_column
-        if column is None or not self._require_live():
+        if column is None or not self._require_live(viewing=True):
             return
         self.view.toggle_sort(column, descending)
         self.grid.reload()
@@ -1452,6 +1665,8 @@ class ViewerApp(App):
     def paste(self, text: str) -> None:
         """Paste `text`: a value sets the selected cells; a table (from a spreadsheet or
         a web page) asks where it goes."""
+        if not self._require_control():
+            return
         table = parse_table(text)
         view = self.view
         if table is None:
@@ -2068,7 +2283,7 @@ class ViewerApp(App):
         self.notify(
             f"Made the sheet [b]{escape(name)}[/b]: {_plural(frame.height, 'row')} × "
             f"{_plural(frame.width, 'column')}",
-            title=author if author != "human" else "",
+            title=author_label(author),
         )
 
     def action_query_database(self) -> None:
@@ -2293,8 +2508,9 @@ class ViewerApp(App):
         return lines
 
     async def action_quit(self) -> None:
-        """Quit, asking first if there are changes that aren't saved (q again quits)."""
-        if self._quit_confirm is not None:
+        """Quit, asking first if there are changes that aren't saved (q again quits). A
+        guest just leaves: the data stays with the host."""
+        if self._quit_confirm is not None or self.host is not None:
             self.exit()
             return
         unsaved = self._unsaved()
@@ -2386,6 +2602,8 @@ class ViewerApp(App):
             return
         if event.kind == "show_table":
             self._show_table(str(event.target))
+            return
+        if not self._require_control():
             return
         if event.kind in ("accept", "reject"):
             accept = event.kind == "accept"
@@ -2532,7 +2750,7 @@ class ViewerApp(App):
                 self.action_table_designer()
             elif key == "i":
                 self.action_table_image()
-            elif line:
+            elif line and self._require_control():
                 names = {
                     "col": _quoted_name(column),
                     "cols": ", ".join(_quoted_name(c) for c in columns),
@@ -3743,8 +3961,12 @@ class ViewerApp(App):
         for name, view in self.views.items():
             if name in self._frozen or view.read_only:
                 continue
-            if not self.workspace.refresh_live(name):
+            # (Its new rows, whoever brought the sheet up to date: an agent, another viewer)
+            self.workspace.refresh_live(name)
+            version = getattr(self.workspace._workbook.sheets.get(name), "live_version", None)
+            if version is None or self._live_seen.get(name) == version:
                 continue
+            self._live_seen[name] = version
             if view is self.view:
                 self.grid.hold_rows()
             view.invalidate(stats=refresh_stats, count=True)
@@ -3806,8 +4028,8 @@ class ViewerApp(App):
 
     def _share_selection(self) -> None:
         view = self.view
-        if view is None or view.read_only:
-            return
+        if view is None or view.read_only or not self._in_control():
+            return  # (Agents see the selection of the person in control)
         r0, r1, c0, c1 = self.grid.selection
         self.session.set_selection(
             Selection(view.sheet, r0, r1 + 1, self.grid.columns[c0 : c1 + 1])
@@ -3852,20 +4074,28 @@ class ViewerApp(App):
         view = self.view
         if view is None:  # (A preview's or an earlier step's columns are the sheet's too)
             return ""
-        masked = self.session.masked_columns(view.sheet)
+        masked = self.session.masked_columns(view.sheet, EVERY_AGENT)
         if column in masked:
             return "🔒"
         if column in self.session.pii(view.sheet):
             return "PII?"
         return ""
 
-    def _on_session_event(self, event: str, data: dict[str, Any]) -> None:
-        """React to changes made through the session (mostly by agents)."""
+    def _on_session_event(self, event: str, data: dict[str, Any], foreign: bool = False) -> None:
+        """React to changes made through the session (mostly by agents, or the people at
+        other viewers: their changes are `foreign`, heard in this viewer's turn)."""
         if not self.is_running:
+            return
+        if active_app.get(None) not in (self, None):  # (Another viewer's, or its agents')
+            self.call_later(self._on_session_event, event, data, foreign=True)
             return
         author = str(data.get("author", ""))
         by_agent = author.startswith("agent")
-        if event in ("step", "amend", "transform", "undo", "redo") and by_agent:
+        if foreign:
+            self._sync_sheets()
+        if event == "viewers":
+            self._viewers_changed(data)
+        if event in ("step", "amend", "transform", "undo", "redo") and (by_agent or foreign):
             for view in self.views.values():
                 view.invalidate()
             if self._pending is not None and self._pending[0] == "shown":
@@ -3906,7 +4136,8 @@ class ViewerApp(App):
             self._mark_saved(data.get("sheet"), str(data.get("what", "data")))
         elif event == "highlight":
             highlight = data.get("highlight")
-            if highlight and self.view is not None and highlight["sheet"] == self.view.sheet:
+            here = self.view is not None and self._in_control()  # (Others look on their own)
+            if highlight and here and highlight["sheet"] == self.view.sheet:
                 if (
                     highlight.get("row") is not None
                     and not self.view.sort
@@ -4025,14 +4256,67 @@ class ViewerApp(App):
         self._notifications.add(toast)
         self._refresh_notifications()
 
+    def _viewers_changed(self, data: dict[str, Any]) -> None:
+        """Someone attached or left, asked for control, or got it."""
+        session, seen = self.session, self._seen_viewers
+        joined = [n for n in session.viewers if n not in seen and n != self.seat]
+        left = [n for n in seen if n not in session.viewers and n != self.seat]
+        self._seen_viewers = list(session.viewers)
+        for name in joined:
+            self.notify(f"{escape(name)} is viewing the session too (sweet attach)", timeout=5)
+        for name in left:
+            self.notify(f"{escape(name)} left the session", timeout=5)
+        has = self._in_control()
+        if has != self._had_control:
+            self._had_control = has
+            if has:
+                self.notify("You have control", timeout=4)
+            else:
+                if self._pending is not None and self._pending[0] in ("add", "replace"):
+                    self._end_preview()  # (A change of one's own: it's for whoever has control)
+                self._close_line()
+                how = "^ takes it back" if self.host is None else "^ asks for it"
+                holder = escape(session.holder or "Another viewer")
+                self.notify(f"{holder} has control now · {how}", timeout=5)
+        asking = [n for n in session.requests if n not in self._seen_requests]
+        self._seen_requests = list(session.requests)
+        if has and asking:
+            self.notify(f"{escape(', '.join(asking))} asks for control · ^ hands it over")
+        self._update_agent_strip()
+        self.refresh_bindings()
+
+    def _viewers_part(self) -> str:
+        """The agent strip's part about the session's viewers: who has control, and who
+        else is viewing it."""
+        session = self.session
+        names = [*([] if session.unattended else [session.host_name]), *session.viewers]
+
+        def label(name: str) -> str:
+            return "you" if name == self._seat_name else escape(name)
+
+        holder = session.holder
+        others = [label(n) for n in names if n != holder]
+        part = f"control: [b]{label(holder)}[/b]" if holder else "no one has control"
+        part += f" · viewing: {', '.join(others)}" if others else ""
+        if self._in_control() and session.requests:
+            hint = f"^ hands it to {escape(session.requests[0])}"
+        elif self._in_control():
+            hint = ""
+        elif self.seat in session.requests:
+            hint = "asked for control"
+        else:
+            hint = "^ takes it back" if self.host is None else "^ asks for control"
+        return part + (f" [dim]{hint}[/dim]" if hint else "")
+
     def _update_agent_strip(self) -> None:
         strip = self.query_one("#agent-strip", Static)
         session = self.session
-        if not session.agents and session.demo is None and not session.narration:
+        agents = session.agents or session.demo is not None or session.narration
+        if not agents and not session.viewers:
             strip.add_class("hidden")
             return
         strip.remove_class("hidden")
-        parts = []
+        parts = [self._viewers_part()] if session.viewers else []
         if session.agents:
             parts.append("● " + ", ".join(session.agents) + f" [dim]({session.policy.mode})[/dim]")
         if session.control == "human":
@@ -4043,10 +4327,14 @@ class ViewerApp(App):
             parts.append(f"demo ({hint})")
         if session.narration:
             parts.append(f"[i]“{session.narration}”[/i]")
-        if session.policy.active:
+        if session.policy.active or session.policy.grants:
             rules = len(session.policy.masks) + (1 if session.policy.mask_pii else 0)
-            parts.append(f"🔒 {rules} mask rule{'s' * (rules != 1)}")
-        parts.append("[dim]ctrl+x stop agents · M mode[/dim]")
+            grants = len(session.policy.grants)
+            locks = [f"{rules} mask rule{'s' * (rules != 1)}"] if rules or not grants else []
+            locks += [f"{grants} grant{'s' * (grants != 1)}"] if grants else []
+            parts.append("🔒 " + ", ".join(locks))
+        if agents:
+            parts.append("[dim]ctrl+x stop agents · M mode[/dim]")
         strip.update("  ·  ".join(parts))
 
     def on_key(self, event) -> None:
@@ -4060,13 +4348,14 @@ class ViewerApp(App):
             return  # (Typing)
         if self._lesson_here():
             if event.key in ("space", "backspace"):
-                self._lesson_next() if event.key == "space" else self._lesson_back()
+                if self._require_control():  # (Its steps change the sheet)
+                    self._lesson_next() if event.key == "space" else self._lesson_back()
                 event.prevent_default()
                 event.stop()
             return
         session = self.session
-        if session.demo is None:
-            return
+        if session.demo is None or not self._in_control():
+            return  # (A demonstration is the viewer in control's to step through)
         stepping = session.demo["mode"] == "step" and session.control != "human"
         pending = self._pending
         proposal = pending is not None and pending[0] in ("proposal", "table")
@@ -4144,7 +4433,15 @@ class ViewerApp(App):
     # -- agent/test hooks -----------------------------------------------------------
 
     def screen_state(self) -> dict[str, Any]:
-        """What's on screen, as data (the agent-facing Screen IR)."""
+        """What's on screen, as data (the agent-facing Screen IR): the screen of the viewer
+        in control, this one's or a guest's."""
+        viewer = self._controlling()
+        if viewer is self:
+            return self._screen_state()
+        with viewer._context():  # (Its widgets, in its own turn)
+            return viewer._screen_state()
+
+    def _screen_state(self) -> dict[str, Any]:
         state = self.grid.state() if self.view is not None else {}
         if self.view is not None:
             r0, r1, c0, c1 = self.grid.selection
@@ -4226,6 +4523,16 @@ class ViewerApp(App):
         if self._pending is not None:
             return "applied" if self._pending[0] == "shown" else "preview"
         return "history" if self.view is not None and self.view.at_step is not None else "live"
+
+
+def _seat() -> str | None:
+    """Which viewer is asking (see `Workspace.seat`): the seat of the app whose turn it is,
+    or, in a thread worker, of the app the worker's for (the host's is None)."""
+    app = active_app.get(None)
+    if app is None and (worker := active_worker.get(None)) is not None:
+        with contextlib.suppress(Exception):
+            app = worker.node.app
+    return getattr(app, "seat", None)
 
 
 def _type_for(text: str) -> str:

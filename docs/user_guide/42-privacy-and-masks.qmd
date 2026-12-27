@@ -122,6 +122,9 @@ so several sessions can share the file. A step is written as it was given, value
 leave the log out of what you commit (add `.sweet/audit.jsonl` to `.gitignore`) unless you mean to
 share it. Without a policy file, the log is kept in memory, for the session.
 
+A policy file can also limit agents to some sheets, columns, and exports, with a grant, and
+`sweet audit` checks the log: see [Grants and the audit log](45-grants-and-the-audit-log.qmd).
+
 ## What an agent can change
 
 An agent can mask more, but never less. It can mask a column, turn on PII masking, or make a mask

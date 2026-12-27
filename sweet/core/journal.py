@@ -16,7 +16,7 @@ import uuid
 from dataclasses import asdict, dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any
+from typing import Any, Callable
 
 GENESIS_HASH = "0" * 64
 
@@ -33,7 +33,8 @@ class JournalEntry:
         seq: Position in the journal (0-based).
         action: What happened ("load", "step", "undo", "redo", "branch", ...).
         sheet: Sheet the action targeted (or "" for workspace-level actions).
-        author: "human", "agent:<name>", "system", ...
+        author: "human", "human:<name>" (a person at another viewer), "agent:<name>",
+            "system", ...
         payload: JSON-serializable details (step dict, source, hashes...).
         timestamp: ISO-8601 UTC timestamp.
         id: Unique entry id.
@@ -72,6 +73,9 @@ class Journal:
         self._entries: list[JournalEntry] = []
         self._kept: Path | None = None
         self.chain = uuid.uuid4().hex[:12]
+        # (Turns an author into the one recorded: a workspace several viewers share records a
+        # person at another viewer as "human:<name>")
+        self.attribute: Callable[[str], str] | None = None
 
     @property
     def entries(self) -> list[JournalEntry]:
@@ -95,6 +99,8 @@ class Journal:
         # Round-trip the payload through JSON so the stored entry is exactly what
         # gets hashed and exported (no live DataFrames or mutable references).
         clean_payload = json.loads(_canonical(payload or {}))
+        if self.attribute is not None:
+            author = self.attribute(author)
         entry = JournalEntry(
             seq=len(self._entries),
             action=action,

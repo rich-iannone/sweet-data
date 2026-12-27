@@ -20,6 +20,8 @@ Scene keys, besides `id`, `title`, `note`, and `compare`:
       send: keys                first, the person types these in the rightmost pane (the
                                 viewer, say): characters, or names like enter, escape, and down,
                                 space-separated
+      pane: n                   send them to the nth pane from the left instead (the agent's
+                                is 0)
       turn: n                   wait until the chat's turn n is over
       until: regex              and until this is on screen (giving up after `timeout`)
       settle: seconds           then let the screen settle (default 0.8)
@@ -233,7 +235,8 @@ def run_rex_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                 if n:
                     cells = watch(KEY_GAP)
                 try:
-                    _rex("send", "-s", session, "-b", _blocks(session)[-1], SENT.get(key, key))
+                    pane = _blocks(session)[step.get("pane", -1)]
+                    _rex("send", "-s", session, "-b", pane, SENT.get(key, key))
                 except subprocess.CalledProcessError:
                     # The pane's program has exited (as a base's failing command does)
                     print(f"  couldn't send {key!r}: the pane has exited", file=sys.stderr)

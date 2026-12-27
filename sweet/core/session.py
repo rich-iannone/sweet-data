@@ -21,6 +21,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import inspect
+import os
 import re
 import uuid
 from collections.abc import Callable
@@ -30,6 +32,7 @@ from typing import Any
 
 import polars as pl
 
+from .audit import AUDIT_FILE
 from .diff import CHANGED_PREFIX, OLD_PREFIX, TableDiff, diff_frames, is_internal, old_column
 from .lesson import effect
 from .policy import (
@@ -54,7 +57,6 @@ from .workspace import Workspace
 
 EventListener = Callable[[str, dict[str, Any]], None]
 
-AUDIT_FILE = "audit.jsonl"  # (Beside .sweet/policy.yaml)
 
 
 class SessionError(Exception):
@@ -127,6 +129,14 @@ class Session:
         # Agents waiting in `wait` (woken from any thread), and the decisions it has returned
         self._waiters: list[tuple[asyncio.AbstractEventLoop, asyncio.Event]] = []
         self._reported: set[str] = set()
+        # People at other viewers (`sweet attach`), by name, and which viewer has control
+        # (None: the host's, the viewer the session started in), with those asking for it.
+        # An unattended host (`sweet web` on files) has no one at it: control goes to guests.
+        self.viewers: dict[str, dict[str, Any]] = {}
+        self.host_name = _viewer_name(os.environ.get("USER") or "") or "host"
+        self.controller: str | None = None
+        self.requests: list[str] = []
+        self.unattended = False
         self.workspace.subscribe(self._on_workspace_event)
 
     # -- events -------------------------------------------------------------------
@@ -146,9 +156,11 @@ class Session:
         sheet = details.get("sheet")
         if event in ("step", "amend", "transform", "undo", "redo") and sheet:
             self._retaint(sheet)
-            view = self._views.get(sheet)
-            if view is not None:
-                view.invalidate()
+            # (The attached viewer's too: another viewer's change reaches it only later)
+            for views in (self._views, getattr(self.ui, "views", None) or {}):
+                view = views.get(sheet)
+                if view is not None:
+                    view.invalidate()
             self._forget_rows(sheet)
         if event == "load" and sheet and "query" in (details.get("metadata") or {}):
             self._taint_query(sheet, details["metadata"])
@@ -170,10 +182,15 @@ class Session:
 
     # -- helpers ------------------------------------------------------------------
 
-    def _sheet_name(self, sheet: str | None) -> str:
+    def _sheet_name(self, sheet: str | None, author: str = "human") -> str:
         name = sheet or self.workspace.current_sheet_name
         if name is None or name not in self.workspace._workbook.sheets:
             raise SessionError("No such sheet. Open data first (sheets lists what's open).")
+        if not self.policy.may_see(author, name):
+            said = f"The sheet '{name}'" if sheet else f"The current sheet, '{name}',"
+            raise PolicyError(
+                f"{said} isn't granted to {author}: sheets lists the ones you may see"
+            )
         if self.workspace.refresh_live(name):
             self.view_for(name).invalidate()
         return name
@@ -197,15 +214,17 @@ class Session:
                 self._pii[sheet] = {}
         return self._pii[sheet]
 
-    def masked_columns(self, sheet: str) -> dict[str, str]:
+    def masked_columns(self, sheet: str, author: str | None = None) -> dict[str, str]:
+        """{column: method} for `sheet`'s columns masked from agents, with those `author`'s
+        grants don't let it read (`EVERY_AGENT`: those masked from every agent)."""
         columns = self.view_for(sheet).columns
-        return self.policy.masked_columns(columns, self.pii(sheet))
+        return self.policy.masked_columns(columns, self.pii(sheet), author)
 
     def frame_for(self, sheet: str, author: str) -> pl.LazyFrame:
         """A sheet's data as `author` may see it (masked for agents)."""
         lf = self.workspace._workbook.sheets[sheet].lf
         if is_agent(author):
-            lf = self.policy.mask_frame(lf, self.pii(sheet))
+            lf = self.policy.mask_frame(lf, self.pii(sheet), author)
         return lf
 
     def _mask_rows(
@@ -215,7 +234,7 @@ class Session:
             return frame
         policy = policy or self.policy
         masked = policy.masked_columns(
-            [c for c in frame.columns if not c.startswith("__sweet_")], self.pii(sheet)
+            [c for c in frame.columns if not c.startswith("__sweet_")], self.pii(sheet), author
         )
         exprs = []
         for column, method in masked.items():
@@ -294,10 +313,33 @@ class Session:
             policy.masks[column] = ColumnMask(column, "redact", "policy", f"detected PII ({kind})")
         return list(found)
 
+    def _allow(self, author: str, operation: str) -> None:
+        """Check `author`'s grants let it do `operation` (see `Grant`)."""
+        if is_agent(author) and not self.policy.may(author, operation):
+            raise PolicyError(
+                f"'{operation}' isn't granted to {author}: the person grants it in the "
+                "session's policy (.sweet/policy.yaml)"
+            )
+
+    def _allow_step(self, author: str, step: Any) -> None:
+        """Check `author`'s grants let it add a step of `step`'s kind."""
+        if is_agent(author) and not self.policy.may_step(author, step.kind):
+            raise PolicyError(f"'{step.kind}' steps aren't granted to {author}")
+
+    def _visible(self, author: str) -> list[str]:
+        """The sheets `author` may see."""
+        return [s for s in self.workspace.sheet_names if self.policy.may_see(author, s)]
+
+    def _own(self, author: str, sheets: list[str]) -> None:
+        """`sheets` are ones `author` opened or made: it may see them, whatever its grants."""
+        if is_agent(author) and sheets:
+            self.policy.own.setdefault(author, set()).update(sheets)
+
     def _require(self, author: str, need: str) -> None:
         """Check `author` may change data ("propose" or "auto" level)."""
         if not is_agent(author):
             return
+        self._allow(author, "change")
         mode = self.policy.mode
         if mode == "read-only":
             raise PolicyError(
@@ -315,26 +357,137 @@ class Session:
         self._alert_seen.setdefault(author, self._alert_count)
         self.workspace.audit.append("connect", author=author, payload=info or {})
         self.emit("agent", author=author, connected=True)
-        return self.status()
+        return self.status(author)
 
     def disconnect(self, author: str) -> None:
         if self.agents.pop(author, None) is not None:
             self.workspace.audit.append("disconnect", author=author)
             self.emit("agent", author=author, connected=False)
 
+    def refused(self, author: str, call: str, reason: str, sheet: Any = None) -> None:
+        """Record that an agent's `call` was refused (by its grant, a guard, a mask, or the
+        mode), and why, in the audit log: on `sheet`, or the current one, for a call on one."""
+        if not is_agent(author):
+            return
+        method = getattr(self, call, None)
+        if sheet is None and callable(method) and "sheet" in inspect.signature(method).parameters:
+            sheet = self.workspace.current_sheet_name
+        self.workspace.audit.append(
+            "refused",
+            sheet=sheet if isinstance(sheet, str) else "",
+            author=author,
+            payload={"call": call, "reason": reason},
+        )
+
     def status(self, author: str = "human") -> dict[str, Any]:
-        return {
+        sheets = self._visible(author)
+        current = self.workspace.current_sheet_name
+        out = {
             "session": self.name,
             "mode": self.policy.mode,
             "control": self.control,
             "demo": self.demo,
             "agents": list(self.agents),
-            "sheets": self.workspace.sheet_names,
-            "current_sheet": self.workspace.current_sheet_name,
-            "masking": self.policy.to_dict(),
+            "sheets": sheets,
+            "current_sheet": current if current in sheets else None,
+            "masking": self._policy_for(author),
             "ui": self.ui is not None,
-            "live": {name: table.status() for name, table in self.workspace._live.items()},
+            "live": {
+                name: table.status()
+                for name, table in self.workspace._live.items()
+                if name in sheets
+            },
         }
+        grant = self.policy.grant_summary(author)
+        if grant is not None:
+            out["grant"] = grant
+        if self.viewers:
+            out["viewers"] = [*([] if self.unattended else [self.host_name]), *self.viewers]
+            out["in_control"] = self.holder
+        return out
+
+    # -- viewers ----------------------------------------------------------------------
+
+    def attach(self, name: str, info: dict[str, Any] | None = None) -> str:
+        """A person joins at another viewer (`sweet attach`). Returns the name they're
+        known by: `name`, made unique. One viewer has control at a time (see
+        `ask_control`); the others look around on their own."""
+        base = _viewer_name(name) or "guest"
+        name, n = base, 2
+        while name in self.viewers or name == self.host_name:
+            name, n = f"{base}-{n}", n + 1
+        self.viewers[name] = dict(info or {})
+        self.workspace.audit.append("attach", author=f"human:{name}", payload=info or {})
+        if self.unattended and self.controller is None:
+            self._hand(name, "system")
+        self._viewers_changed()
+        return name
+
+    def detach(self, name: str) -> None:
+        """The person at viewer `name` left. If they had control, it goes back to the host
+        (or, for an unattended host, to the next viewer asking for it, or else the first)."""
+        if self.viewers.pop(name, None) is None:
+            return
+        if name in self.requests:
+            self.requests.remove(name)
+        self.workspace.audit.append("detach", author=f"human:{name}")
+        if self.controller == name:
+            after = (self.requests or list(self.viewers)) if self.unattended else []
+            self._hand(after[0] if after else None, "system")
+        self._viewers_changed()
+
+    @property
+    def holder(self) -> str | None:
+        """The name of the person whose viewer has control (None: no one's, at an
+        unattended host)."""
+        if self.controller is None:
+            return None if self.unattended else self.host_name
+        return self.controller
+
+    def in_control(self, seat: str | None) -> bool:
+        """Whether the viewer at `seat` (None: the host's) has control."""
+        return seat == self.controller
+
+    def ask_control(self, seat: str | None) -> str:
+        """The viewer at `seat` (None: the host's) asks for control. The host takes it back
+        at once, as does a guest of an unattended host when no one has it; another waits
+        for the person in control to hand it over (`give_control`). Returns "has" (it had
+        it), "taken", or "asked"."""
+        if self.in_control(seat):
+            return "has"
+        if seat is None or (self.unattended and self.controller is None):
+            self.give_control(seat)
+            return "taken"
+        if seat not in self.viewers:
+            raise SessionError(f"No viewer '{seat}'")
+        if seat not in self.requests:
+            self.requests.append(seat)
+            self._viewers_changed()
+        return "asked"
+
+    def give_control(self, to: str | None) -> None:
+        """Give control to the viewer `to` (None: the host's). The person giving it is the
+        one asking (their viewer's seat says who, as for the audit log)."""
+        if to is not None and to not in self.viewers:
+            raise SessionError(f"No viewer '{to}'")
+        if to != self.controller:
+            self._hand(to, "human")
+            self._viewers_changed()
+
+    def _hand(self, to: str | None, author: str) -> None:
+        self.controller = to
+        if to in self.requests:
+            self.requests.remove(to)
+        holder = self.holder
+        self.workspace.audit.append("control", author=author, payload={"to": holder})
+
+    def _viewers_changed(self) -> None:
+        self.emit(
+            "viewers",
+            viewers=list(self.viewers),
+            in_control=self.holder,
+            requests=list(self.requests),
+        )
 
     # -- reading ------------------------------------------------------------------
 
@@ -356,6 +509,7 @@ class Session:
         """
         from .stream import is_stream_target
 
+        self._allow(author, "open")
         live = follow or is_stream_target(target)
         before = set(self.workspace.sheet_names)
         skipped: dict[str, str] = {}
@@ -372,10 +526,11 @@ class Session:
             except (FileNotFoundError, ValueError) as e:
                 raise SessionError(str(e)) from e
         sheet = self.workspace.current_sheet_name
+        opened = [s for s in self.workspace.sheet_names if s not in before]
+        self._own(author, opened)
         self.workspace.audit.append("open", sheet=sheet, author=author, payload={"target": target})
         self.emit("open", sheet=sheet, author=author)
         result = self.describe_sheet(sheet, author=author)
-        opened = [s for s in self.workspace.sheet_names if s not in before]
         if len(opened) > 1:
             result["opened"] = opened
         if skipped:
@@ -406,12 +561,14 @@ class Session:
         """
         from .create import make_frame
 
+        self._allow(author, "open")
         try:
             frame = make_frame(rows=rows, csv=csv, columns=columns, header=header)
         except ValueError as e:
             raise SessionError(str(e)) from e
         wanted = (name or "").strip() or "untitled"
         sheet = self.workspace.make_sheet(frame, wanted)
+        self._own(author, [sheet])
         if self.ui is not None and hasattr(self.ui, "show_made_sheet"):
             self.ui.show_made_sheet(sheet, author=author)
         self.workspace.audit.append(
@@ -501,14 +658,17 @@ class Session:
             monitor = self.monitors.get(alert.sheet)
             rule = monitor.rules.get(alert.rule) if monitor else None
             reads = [alert.rule, getattr(rule, "sql", "")]
-            data["message"] = self._scrub(data["message"], alert.sheet, reads, always=True)
+            data["message"] = self._scrub(
+                data["message"], alert.sheet, reads, always=True, author=author
+            )
         return data
 
     def add_alert(
         self, rule: dict[str, Any], *, sheet: str | None = None, author: str = "human"
     ) -> dict[str, Any]:
         """Add a live check: ``{"sql": "temp < 60"}`` or ``{"column": "temp", "stat": "null_rate", "threshold": 0.1}``."""
-        name = self._sheet_name(sheet)
+        name = self._sheet_name(sheet, author)
+        self._allow(author, "alert")
         monitor = self.monitors.setdefault(name, AlertMonitor(name, self._on_alert))
         try:
             parsed = rule_from_dict(rule)
@@ -523,8 +683,15 @@ class Session:
         self, *, sheet: str | None = None, limit: int = 20, author: str = "human"
     ) -> dict[str, Any]:
         """Rules and recent alerts (for one sheet, or all)."""
-        recent = [a for a in self.recent_alerts if sheet is None or a.sheet == sheet][-limit:]
-        rules = {name: m.describe() for name, m in self.monitors.items() if sheet in (None, name)}
+        seen = self.policy.may_see
+        recent = [
+            a for a in self.recent_alerts if sheet in (None, a.sheet) and seen(author, a.sheet)
+        ][-limit:]
+        rules = {
+            name: m.describe()
+            for name, m in self.monitors.items()
+            if sheet in (None, name) and seen(author, name)
+        }
         return {"rules": rules, "recent": [self._alert_for(a, author) for a in recent]}
 
     async def watch(
@@ -535,7 +702,9 @@ class Session:
         # Agents' cursors start when they connect; anyone else starts from now
         unseen = self._alert_count - self._alert_seen.setdefault(author, self._alert_count)
         backlog = self.recent_alerts[-unseen:] if unseen > 0 else []
-        backlog = [a for a in backlog if sheet is None or a.sheet == sheet]
+        backlog = [
+            a for a in backlog if sheet in (None, a.sheet) and self.policy.may_see(author, a.sheet)
+        ]
         self._alert_seen[author] = self._alert_count
         if backlog:
             return {
@@ -554,12 +723,16 @@ class Session:
                     alert = await asyncio.wait_for(queue.get(), remaining)
                 except asyncio.TimeoutError:
                     break
-                if sheet is None or alert.sheet == sheet:
+                if sheet in (None, alert.sheet) and self.policy.may_see(author, alert.sheet):
                     self._alert_seen[author] = self._alert_count
                     return {"alert": self._alert_for(alert, author)}
         finally:
             self._watchers.remove(queue)
-        live = {n: t.status() for n, t in self.workspace._live.items() if sheet in (None, n)}
+        live = {
+            n: t.status()
+            for n, t in self.workspace._live.items()
+            if sheet in (None, n) and self.policy.may_see(author, n)
+        }
         return {"alert": None, "note": f"No alerts in {timeout:g}s", "live": live}
 
     async def wait(
@@ -628,7 +801,7 @@ class Session:
     def describe_sheet(self, sheet: str, *, author: str = "human") -> dict[str, Any]:
         view = self.view_for(sheet)
         source = self.workspace._sources.get(sheet, {})
-        masked = self.masked_columns(sheet) if is_agent(author) else {}
+        masked = self.masked_columns(sheet, author) if is_agent(author) else {}
         return {
             "sheet": sheet,
             "rows": view.row_count(),
@@ -642,7 +815,7 @@ class Session:
         }
 
     def sheets(self, *, author: str = "human") -> list[dict[str, Any]]:
-        return [self.describe_sheet(s, author=author) for s in self.workspace.sheet_names]
+        return [self.describe_sheet(s, author=author) for s in self._visible(author)]
 
     def view(
         self,
@@ -663,7 +836,7 @@ class Session:
             sort: Optional column names to sort this view by ("-col" for descending).
             max_chars: Truncate the Markdown (by rows) to about this many characters.
         """
-        name = self._sheet_name(sheet)
+        name = self._sheet_name(sheet, author)
         lf = self.frame_for(name, author).with_row_index(ROW_ID)
         if where:
             lf = filter_sql(lf, where)
@@ -696,7 +869,7 @@ class Session:
             "total_rows": total,
             "returned": shown,
             "columns": [c for c in window.columns if c != ROW_ID],
-            "masked": self.masked_columns(name) if is_agent(author) else {},
+            "masked": self.masked_columns(name, author) if is_agent(author) else {},
             "markdown": markdown,
             "rows": window.head(shown).to_dicts(),
         }
@@ -705,9 +878,9 @@ class Session:
         self, sheet: str | None = None, *, columns: list[str] | None = None, author: str = "human"
     ) -> dict[str, Any]:
         """Column statistics. Masked columns report counts only, never values."""
-        name = self._sheet_name(sheet)
+        name = self._sheet_name(sheet, author)
         stats = self.view_for(name).stats(columns)
-        masked = self.masked_columns(name) if is_agent(author) else {}
+        masked = self.masked_columns(name, author) if is_agent(author) else {}
         out = {}
         for column, st in stats.items():
             entry = st.to_dict()
@@ -732,10 +905,12 @@ class Session:
     def query(self, sql: str, *, limit: int = 50, author: str = "human") -> dict[str, Any]:
         """Run read-only SQL (Polars SQL) over the open sheets, each named by its sheet name.
 
-        Agents query masked copies of the data, so results can't reveal masked values.
+        Agents query masked copies of the data, so results can't reveal masked values, and
+        only the sheets they may see.
         """
+        self._allow(author, "query")
         context = pl.SQLContext(
-            {name: self.frame_for(name, author) for name in self.workspace.sheet_names}
+            {name: self.frame_for(name, author) for name in self._visible(author)}
         )
         try:
             result = (
@@ -754,7 +929,7 @@ class Session:
         }
 
     def steps(self, sheet: str | None = None, *, author: str = "human") -> dict[str, Any]:
-        name = self._sheet_name(sheet)
+        name = self._sheet_name(sheet, author)
         return {
             "sheet": name,
             "steps": [
@@ -788,7 +963,7 @@ class Session:
         author: str = "human",
     ) -> dict[str, Any]:
         """Diff two sheets (masked samples for agents), matching rows by `key`, or whole."""
-        b, a = self._sheet_name(before), self._sheet_name(after)
+        b, a = self._sheet_name(before, author), self._sheet_name(after, author)
         result = diff_frames(
             self.frame_for(b, author), self.frame_for(a, author), key=key, whole_rows=not key
         )
@@ -809,7 +984,7 @@ class Session:
             stacked: Preview it on top of the sheet's pending proposals (default: when it
                 would be a proposal itself, from an agent in 'propose' mode).
         """
-        name = self._sheet_name(sheet)
+        name = self._sheet_name(sheet, author)
         line = isinstance(step, str)
         step = self._read_step(step, name, author)
         return self._preview(step, name, stacked, author, line)[1]
@@ -858,7 +1033,7 @@ class Session:
                 policy.propagate(earlier.step, before, later, self.pii(name))
                 self._mask_new_pii(policy, frame, before)
                 before = later
-            self._check_unmasking(step, policy, name)
+            self._check_unmasking(step, policy, name, author)
         try:
             result = self.workspace.preview_step(step, sheet_name=name, stacked=stacked)
             if policy is not None:
@@ -876,7 +1051,7 @@ class Session:
                 ran_on = self.workspace._workbook.sheets[name].frame if frame is None else frame
                 e = step.failure(ran_on, e)
             if policy is not None:
-                e = self._masked_error(e, name, step, policy=policy, frame=frame)
+                e = self._masked_error(e, name, step, author, policy=policy, frame=frame)
             raise _step_error(step, e, author, line=line) from e
         summary["effect"] = effect(step, result)
         return result, summary
@@ -891,7 +1066,7 @@ class Session:
             ws.table_preview(step, sheet_name=name, stacked=stacked)  # (Raises if it fails)
         except (StepError, ValueError) as e:
             if is_agent(author):
-                e = self._masked_error(e, name, step)
+                e = self._masked_error(e, name, step, author)
             raise _step_error(step, e, author, line=line) from e
         frame = ws.stacked_frame(name) if stacked else ws._workbook.sheets[name].frame
         steps = [*(ws.stacked_table(name) if stacked else ws.table_steps(name)), step]
@@ -908,7 +1083,7 @@ class Session:
         head = frame.head(rows)
         head = head.collect() if isinstance(head, pl.LazyFrame) else head
         out: dict[str, Any] = {}
-        masked = self.masked_columns(name) if is_agent(author) else {}
+        masked = self.masked_columns(name, author) if is_agent(author) else {}
         tries = [steps]
         if masked:
             head = self._mask_rows(head, name, author)
@@ -945,7 +1120,7 @@ class Session:
         Raises:
             SessionError: If the table can't be made (a table step doesn't fit the data).
         """
-        name = self._sheet_name(sheet)
+        name = self._sheet_name(sheet, author)
         steps = self.workspace.table_steps(name)
         frame = self.workspace._workbook.sheets[name].frame
         out = self._table_text(frame, steps, name, author, rows)[1]
@@ -961,7 +1136,7 @@ class Session:
         Raises:
             SessionError: If the table can't be made, or drawn (there's no Chrome, say).
         """
-        name = self._sheet_name(sheet)
+        name = self._sheet_name(sheet, author)
         steps = self.workspace.table_steps(name)
         frame = self.workspace._workbook.sheets[name].frame
         table, out = self._table_text(frame, steps, name, author, rows)
@@ -978,11 +1153,11 @@ class Session:
             "size": list(png_size(png)),
         }
 
-    def _check_unmasking(self, step: Step, policy: Policy, sheet: str) -> None:
+    def _check_unmasking(self, step: Step, policy: Policy, sheet: str, author: str) -> None:
         """Refuse an agent's step that would show masked values outside their columns: a
         pivot on a masked column makes its values into column names."""
         on = step.params.get("on") if step.kind == "pivot" else None
-        if isinstance(on, str) and policy.masked_columns([on], self.pii(sheet)):
+        if isinstance(on, str) and policy.masked_columns([on], self.pii(sheet), author):
             raise PolicyError(
                 f"'{on}' is masked, and a pivot on it would show its values as column names"
             )
@@ -992,15 +1167,16 @@ class Session:
         error: Exception,
         sheet: str,
         step: Step,
+        author: str,
         *,
         policy: Policy | None = None,
         frame: Any = None,
     ) -> Exception:
-        """`step`'s failure as an agent may read it (see `_scrub`). Free-form code might
-        read any column, so its errors are always scrubbed."""
+        """`step`'s failure as `author`, an agent, may read it (see `_scrub`). Free-form
+        code might read any column, so its errors are always scrubbed."""
         code = step.kind in ("polars", "sql", "manual", "gt")
         message = self._scrub(
-            str(error), sheet, _reads(step), policy=policy, frame=frame, always=code
+            str(error), sheet, _reads(step), policy=policy, frame=frame, always=code, author=author
         )
         return error if message == str(error) else StepError(message)
 
@@ -1013,6 +1189,7 @@ class Session:
         policy: Policy | None = None,
         frame: Any = None,
         always: bool = False,
+        author: str | None = None,
     ) -> str:
         """`message`, an error, without values of `sheet`'s masked columns: errors quote
         the values that didn't fit ("'123-45-6789' in ssn doesn't fit Int64").
@@ -1021,7 +1198,7 @@ class Session:
         the text in its params) or might (`always`), what's quoted or listed in the message
         is hidden, unless it's in `reads` (as a column's name is); and so, anywhere, is a
         word that's one of the column's values. `frame` is the data it ran on (default: the
-        sheet's).
+        sheet's). The columns are those masked from `author` (from every agent, without one).
         """
         policy = policy or self.policy
         if not policy.active:
@@ -1033,7 +1210,7 @@ class Session:
                 lf = frame.lazy()
             except Exception:
                 pass  # (The sheet's own data, then)
-        masked = policy.masked_columns(lf.collect_schema().names(), self.pii(sheet))
+        masked = policy.masked_columns(lf.collect_schema().names(), self.pii(sheet), author)
         if not masked or not (always or references_any(" ".join(reads), masked)):
             return message
         # (A text quoted with quotes in it, as a step's label can be, is set aside first,
@@ -1109,10 +1286,11 @@ class Session:
         Args:
             note: A line for the person about the step, kept with it (see `Step.note`).
         """
-        name = self._sheet_name(sheet)
+        name = self._sheet_name(sheet, author)
         self._require(author, "propose")
         line = isinstance(step, str)
         step = self._read_step(step, name, author)
+        self._allow_step(author, step)
         if note is not None:
             step.note = " ".join(str(note).split())
         diff, preview = self._preview(step, name, None, author, line)
@@ -1176,7 +1354,13 @@ class Session:
         if not is_agent(author):
             return lines
         return [
-            self._scrub(text, name, [c.rule.name, c.rule.check, c.rule.column or ""], always=True)
+            self._scrub(
+                text,
+                name,
+                [c.rule.name, c.rule.check, c.rule.column or ""],
+                always=True,
+                author=author,
+            )
             for c, text in zip(changes, lines)
         ]
 
@@ -1189,7 +1373,7 @@ class Session:
             self.workspace.apply_step(step, author=author)
         except (StepError, ValueError) as e:
             if is_agent(author):
-                e = self._masked_error(e, sheet, step)
+                e = self._masked_error(e, sheet, step, author)
             raise _step_error(step, e, author, line=line) from e
         finally:
             if previous in self.workspace._workbook.sheets:
@@ -1220,7 +1404,7 @@ class Session:
     ) -> dict[str, Any]:
         """toggle / remove / move (to `index`) / replace (with `step`, its dict form or
         its line) an existing step."""
-        name = self._sheet_name(sheet)
+        name = self._sheet_name(sheet, author)
         self._require(author, "auto")
         ws = self.workspace
         try:
@@ -1232,8 +1416,9 @@ class Session:
                 ws.move_step(step_id, int(index or 0), author=author, sheet_name=name)
             elif action == "replace":
                 new = self._read_step(step or {}, name, author)
+                self._allow_step(author, new)
                 if is_agent(author) and self.policy.active:
-                    self._check_unmasking(new, self.policy, name)
+                    self._check_unmasking(new, self.policy, name, author)
                 ws.replace_step(step_id, new, author=author, sheet_name=name)
             else:
                 raise SessionError(f"Unknown action '{action}' (toggle, remove, move, replace)")
@@ -1241,12 +1426,15 @@ class Session:
             if is_agent(author):
                 # (Any of the sheet's steps may be the one that failed, run again)
                 reads = [t for s in ws.steps(name) for t in _reads(s)] + _texts(step)
-                raise SessionError(self._scrub(str(e), name, reads, always=True)) from e
+                raise SessionError(
+                    self._scrub(str(e), name, reads, always=True, author=author)
+                ) from e
             raise SessionError(str(e)) from e
         return self.steps(name, author=author)
 
     def undo(self, *, author: str = "human") -> dict[str, Any]:
         self._require(author, "auto")
+        self._undoing(author)
         try:
             self.workspace.undo()
         except ValueError as e:
@@ -1255,11 +1443,21 @@ class Session:
 
     def redo(self, *, author: str = "human") -> dict[str, Any]:
         self._require(author, "auto")
+        self._undoing(author, redo=True)
         try:
             self.workspace.redo()
         except ValueError as e:
             raise SessionError(str(e)) from e
         return {"status": "redone"}
+
+    def _undoing(self, author: str, *, redo: bool = False) -> None:
+        """Check `author` may see the sheet an undo (or redo) would change."""
+        sheet = self.workspace.next_undone(redo=redo)
+        if sheet is not None and not self.policy.may_see(author, sheet):
+            raise PolicyError(
+                f"The last change {'undone ' if redo else ''}is to a sheet not granted to "
+                f"{author}"
+            )
 
     def export(
         self,
@@ -1277,16 +1475,21 @@ class Session:
 
         Agents can't export data or the table while masks are active (the file would hold
         raw values), nor the pipeline of a sheet made in Sweet, which holds its data (except
-        as dbt).
+        as dbt); nor what their grants don't, or where (see `_guard_export`).
         """
-        name = self._sheet_name(sheet)
+        name = self._sheet_name(sheet, author)
         if what is None:
             from .table_steps import is_table_path
 
             table = is_table_path(path, bool(self.workspace.table_steps(name)))
             what = "table" if table else "data"
+        if is_agent(author):
+            self._guard_export(path, what, author)
+            if self.policy.export_folders(author):
+                # (A folder it's granted may not be made yet, and the agent can't make it)
+                Path(path).expanduser().resolve().parent.mkdir(parents=True, exist_ok=True)
         if what in ("data", "table"):
-            if is_agent(author) and self.masked_columns(name):
+            if is_agent(author) and self.masked_columns(name, author):
                 raise PolicyError(
                     f"{what.title()} export is blocked while masks are active; export the "
                     "pipeline instead"
@@ -1306,7 +1509,7 @@ class Session:
             result = {"path": path, "rows": df.height}
         else:
             pipeline = self.workspace.pipeline(name)
-            if is_agent(author) and what != "dbt" and self.masked_columns(name):
+            if is_agent(author) and what != "dbt" and self.masked_columns(name, author):
                 from .create import is_inline
 
                 if is_inline(pipeline.source):
@@ -1348,6 +1551,32 @@ class Session:
         self.emit("export", sheet=name, author=author, what=what, path=path)
         return result
 
+    def _guard_export(self, path: str, what: str, author: str) -> None:
+        """Check `author`, an agent, may export `what` to `path`: its grants say what, and
+        into which of the project's folders; and no agent writes into the project's
+        `.sweet/` (the policy and the audit log), or over a file a sheet was read from."""
+        self._allow(author, "export")
+        target = Path(path).expanduser().resolve()
+        suffix = target.suffix.lstrip(".").lower()
+        if not self.policy.may_export(author, what, suffix):
+            said = f"{what} (as .{suffix})" if suffix and suffix != what else what
+            raise PolicyError(f"Exporting {said} isn't granted to {author}")
+        settings = self.policy.path.parent if self.policy.path is not None else None
+        project = (settings.parent if settings is not None else Path.cwd()).resolve()
+        for folders in self.policy.export_folders(author):
+            if not any(target.is_relative_to((project / f).resolve()) for f in folders):
+                raise PolicyError(
+                    f"{author} may export only into {', '.join(folders)} (in {project})"
+                )
+        if target.is_relative_to((settings or project / ".sweet").resolve()):
+            raise PolicyError(
+                "Agents can't write into .sweet/, which holds the policy and the audit log"
+            )
+        for source in self.workspace._sources.values():
+            read = source.get("path")
+            if read and Path(read).expanduser().resolve() == target:
+                raise PolicyError(f"A sheet was read from {path}: export to another file")
+
     # -- policy -----------------------------------------------------------------------
 
     def set_policy(
@@ -1374,7 +1603,15 @@ class Session:
             self._retaint(sheet)
         self.workspace.audit.append("policy", author=author, payload=self.policy.to_dict())
         self.emit("policy", policy=self.policy.to_dict(), author=author)
-        return self.policy.to_dict()
+        return self._policy_for(author)
+
+    def _policy_for(self, author: str) -> dict[str, Any]:
+        """The policy, as `author` may read it: an agent reads its own grant (in `status`),
+        not every agent's."""
+        out = self.policy.to_dict()
+        if is_agent(author):
+            out.pop("grants", None)
+        return out
 
     # -- attention -----------------------------------------------------------------------
 
@@ -1387,6 +1624,9 @@ class Session:
         sel = self.selection
         if sel is None:
             return {"selection": None}
+        if not self.policy.may_see(author, sel.sheet):
+            note = "The person's selection is on a sheet not granted to you"
+            return {"selection": None, "note": note}
         view = self.view_for(sel.sheet)
         window = view.fetch(sel.start, max(sel.end - sel.start, 1))
         columns = [c for c in sel.columns if c in window.columns]
@@ -1409,7 +1649,8 @@ class Session:
         author: str = "human",
     ) -> dict[str, Any]:
         """Point at a row (by row id), a column, or a cell, optionally with a note."""
-        name = self._sheet_name(sheet)
+        name = self._sheet_name(sheet, author)
+        self._allow(author, "present")
         if row is None and column is None:
             raise SessionError("Give a row, a column, or both")
         if column is not None and column not in self.view_for(name).columns:
@@ -1434,6 +1675,7 @@ class Session:
         return {"cleared": len(removed)}
 
     def narrate(self, text: str, *, author: str = "human") -> dict[str, Any]:
+        self._allow(author, "present")
         self.narration = text
         self.emit("narrate", text=text, author=author)
         return {"ok": True}
@@ -1452,7 +1694,7 @@ class Session:
             raise PolicyError("Only the person moves the cursor: point at a cell with highlight")
         if self.ui is None or not hasattr(self.ui, "goto"):
             raise SessionError("No viewer is attached")
-        name = self._sheet_name(sheet)
+        name = self._sheet_name(sheet, author)
         columns = self.view_for(name).columns
         if column is not None and (is_internal(column) or column not in columns):
             raise SessionError(f"Unknown column '{column}'")
@@ -1469,6 +1711,9 @@ class Session:
         if self.ui is None or not hasattr(self.ui, "screen_state"):
             return {"ui": False, "note": "No viewer is attached; use view for data."}
         state = self.ui.screen_state()
+        if state.get("sheet") and not self.policy.may_see(author, state["sheet"]):
+            state = {"note": "The person is on a sheet not granted to you"}
+        state["sheets"] = self._visible(author)
         image = state.pop("panel_image", None)
         if images and image and not is_agent(author):
             state["panel_image"] = image
@@ -1480,17 +1725,22 @@ class Session:
             state.pop("visible_window", None)
         if is_agent(author) and state.get("plot_text") and state.get("sheet"):
             plot = self.workspace.plot(state["sheet"])
-            if plot is not None and set(plot.columns) & set(self.masked_columns(state["sheet"])):
+            masked = self.masked_columns(state["sheet"], author)
+            if plot is not None and set(plot.columns) & set(masked):
                 state["plot_text"] = "(The plot is of a column masked from agents)"
         if is_agent(author) and state.get("panel_text") and state.get("sheet"):
             # (A plugin's panel may say anything of the sheet's data, and its linked sheets':
             # of a sheet with masked columns, agents don't see what)
             linked = self.workspace.linked_sheets(state["sheet"]).values()
-            if any(self.masked_columns(s) for s in [state["sheet"], *linked]):
+            if any(self.masked_columns(s, author) for s in [state["sheet"], *linked]):
                 state["panel_text"] = "(The panel is of a sheet with columns masked from agents)"
-        state["highlights"] = [asdict(h) for h in self.highlights.values()]
+        state["highlights"] = [
+            asdict(h) for h in self.highlights.values() if self.policy.may_see(author, h.sheet)
+        ]
         state["narration"] = self.narration
         state["control"] = self.control
+        if self.viewers:  # (Whose screen this is: the viewer in control's)
+            state["viewer"] = self.holder
         return state
 
     def command(self, command_id: str, *, author: str = "human") -> dict[str, Any]:
@@ -1502,6 +1752,7 @@ class Session:
             raise SessionError(f"Unknown command '{command_id}'. Commands: {', '.join(commands)}")
         if is_agent(author) and command_id in getattr(self.ui, "HUMAN_ONLY", ()):
             raise PolicyError(f"Only the person can run '{command_id}'")
+        self._allow(author, "present")
         if is_agent(author) and command_id in getattr(self.ui, "DATA_COMMANDS", ()):
             self._require(author, "auto")
         self.ui.run_command(command_id)
@@ -1511,6 +1762,7 @@ class Session:
     def start_demo(
         self, mode: str = "continuous", speed: float = 1.0, *, author: str = "human"
     ) -> dict[str, Any]:
+        self._allow(author, "present")
         if mode not in ("continuous", "step"):
             raise SessionError("mode must be 'continuous' or 'step'")
         self.demo = {"mode": mode, "speed": max(0.25, min(float(speed), 4.0)), "author": author}
@@ -1535,6 +1787,7 @@ class Session:
         from . import lesson
         from .pipeline import Pipeline
 
+        self._allow(author, "present")
         try:
             pipeline = Pipeline.load(path)
         except FileNotFoundError as e:
@@ -1617,6 +1870,11 @@ class Session:
                 pass
         if self.control == "human":
             raise ControlError("The person took control. Wait for them to resume.")
+
+
+def _viewer_name(name: str) -> str:
+    """`name` as a viewer's name: letters, digits, `.`, `_` and `-`, at most 32."""
+    return re.sub(r"[^A-Za-z0-9._-]+", "-", name).strip("-.")[:32]
 
 
 def _markdown(frame: pl.DataFrame, max_chars: int) -> tuple[str, int]:
