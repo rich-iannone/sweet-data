@@ -10,6 +10,7 @@ NAMES = {
     "plus": "+", "minus": "-", "equals_sign": "=", "slash": "/", "colon": ":",
     "exclamation_mark": "!", "less_than_sign": "<", "greater_than_sign": ">",
     "left_square_bracket": "[", "right_square_bracket": "]", "number_sign": "#",
+    "circumflex_accent": "^",
 }  # fmt: skip
 
 
