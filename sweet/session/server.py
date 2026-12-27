@@ -4,7 +4,10 @@ Protocol:
 
 1. The client sends ``{"jsonrpc": "2.0", "id": 1, "method": "hello",
    "params": {"token": "...", "client": "claude"}}``. A wrong token closes the
-   connection. Clients are always agents: their author is ``agent:<client>``.
+   connection. Clients are agents: their author is ``agent:<client>``. (Or a person
+   at another viewer, `sweet attach`: their hello's ``"viewer"`` says who, with their
+   terminal's size, and after the reply the connection carries their screen and keys;
+   see `sweet.ui.viewer.guest`.)
 2. Then any method in `METHODS`, with keyword params. Results come back as
    ``{"id": ..., "result": ...}``; failures as ``{"id": ..., "error": {"code",
    "message"}}`` (-32001: not allowed by policy, -32002: the person has
@@ -190,6 +193,9 @@ class SessionServer:
                         )
                         await writer.drain()
                         break
+                    if isinstance(params.get("viewer"), dict):
+                        await self._serve_viewer(reader, writer, request_id, params["viewer"])
+                        break
                     client = safe_name(re.sub(r"^agent:", "", str(params.get("client") or "agent")))
                     author = f"agent:{client}"
                     self.clients[writer] = author
@@ -217,6 +223,34 @@ class SessionServer:
             with contextlib.suppress(Exception):
                 writer.close()
 
+    async def _serve_viewer(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        request_id: Any,
+        viewer: dict[str, Any],
+    ) -> None:
+        """A person at another viewer (`sweet attach`): after the reply, the connection
+        carries their screen and keys (see `sweet.ui.viewer.guest`), until they leave."""
+        ui = self.session.ui
+        if ui is None or not hasattr(ui, "run_guest"):
+            message = "This session has no viewer to attach to (an agent's, working headless)"
+            error = {"code": ERROR_FAILED, "message": message}
+            writer.write(_dumps({"jsonrpc": "2.0", "id": request_id, "error": error}))
+            await writer.drain()
+            return
+        keys = ("width", "height", "colors", "images", "web", "term_program")
+        info = {key: viewer.get(key) for key in keys}
+        name = self.session.attach(str(viewer.get("name") or ""), {"web": bool(info["web"])})
+        self.clients[writer] = f"human:{name}"
+        try:
+            result = {"viewer": name, "session": self.name, "in_control": self.session.holder}
+            writer.write(_dumps({"jsonrpc": "2.0", "id": request_id, "result": result}))
+            await writer.drain()
+            await ui.run_guest(reader, writer, name, info)
+        finally:
+            self.session.detach(name)
+
     async def _dispatch(
         self, method: str | None, params: dict[str, Any], author: str
     ) -> dict[str, Any]:
@@ -237,6 +271,7 @@ class SessionServer:
                 result = await result
             return {"result": result}
         except PolicyError as e:
+            self.session.refused(author, method, str(e), params.get("sheet"))
             return {"error": {"code": ERROR_POLICY, "message": str(e)}}
         except ControlError as e:
             return {"error": {"code": ERROR_CONTROL, "message": str(e)}}
