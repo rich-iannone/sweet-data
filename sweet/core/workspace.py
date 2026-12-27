@@ -130,6 +130,11 @@ class Operation:
     redo_plot: Plot | None = field(default=None, repr=False)
 
 
+def _undoable(op: Operation) -> bool:
+    """Whether `undo` can undo `op` (loads, exports, and sheet switches it skips)."""
+    return op.snapshot is not None or op.table_snapshot is not None or op.kind == OperationKind.PLOT
+
+
 @dataclass
 class Proposal:
     """A step that has been suggested (e.g. by an agent) but not applied.
@@ -186,6 +191,7 @@ class Workspace:
         self._redo_stack: list[Operation] = []
         self._version_store: Any = None  # Lazy-loaded VersionStore
         self.audit = Journal()  # Append-only, hash-chained record of everything
+        self.audit.attribute = self._who
         self._listeners: list[Listener] = []
         self._sources: dict[str, dict[str, Any]] = {}  # sheet -> source description
         self._proposals: dict[str, Proposal] = {}  # Pending, oldest first
@@ -209,6 +215,23 @@ class Workspace:
     def current_sheet(self) -> Sheet | None:
         """The active Sheet object."""
         return self._workbook.current_sheet
+
+    @property
+    def seat(self) -> Callable[[], str | None] | None:
+        """Says which viewer is asking, for a workspace several viewers share (None for the
+        first viewer, or an agent): each viewer has its own active sheet, and a person at
+        another viewer is recorded as "human:<name>"."""
+        return self._workbook.seat
+
+    @seat.setter
+    def seat(self, resolve: Callable[[], str | None] | None) -> None:
+        self._workbook.seat = resolve
+
+    def _who(self, author: str) -> str:
+        """`author` as recorded: the person at another viewer by their name."""
+        if author == "human" and (seat := self._workbook._seat()) is not None:
+            return f"human:{seat}"
+        return author
 
     @property
     def sheet_names(self) -> list[str]:
@@ -310,6 +333,7 @@ class Workspace:
             step = any_step(step)
         if author is not None:
             step.author = author
+        step.author = self._who(step.author)
 
         sheet = self._require_active_sheet()
         if not sheet.has_data():
@@ -523,6 +547,7 @@ class Workspace:
         """
         if author is not None:
             step.author = author
+        step.author = self._who(step.author)
         sheet = self._require_active_sheet()
         op = self._journal[-1] if self._journal else None
         if (
@@ -946,6 +971,7 @@ class Workspace:
         step = rows_filter_step(matches, dict(schema), exclude=exclude)
         if author is not None:
             step.author = author
+        step.author = self._who(step.author)
         previous = origin.get("filter")
         if previous is not None and any(s.id == previous for s in self.steps(source)):
             self.replace_step(previous, step, author=step.author, sheet_name=source)
@@ -1089,7 +1115,7 @@ class Workspace:
             self.table_preview(step, sheet_name=sheet.name, stacked=True)
         else:
             self.preview_step(step, sheet_name=sheet.name, stacked=True)
-        step.author = author
+        step.author = author = self._who(author)
         proposal = Proposal(
             id=uuid.uuid4().hex[:8],
             sheet=sheet.name,
@@ -3228,9 +3254,7 @@ class Workspace:
         """
         for i in range(len(self._journal) - 1, -1, -1):
             op = self._journal[i]
-            if op.snapshot is None and op.table_snapshot is None and op.kind != OperationKind.PLOT:
-                continue
-            if sheet_name is not None and op.sheet != sheet_name:
+            if not _undoable(op) or sheet_name not in (None, op.sheet):
                 continue
             sheet = self._workbook.sheets.get(op.sheet)
             if sheet is not None and op.kind == OperationKind.PLOT:
@@ -3253,6 +3277,12 @@ class Workspace:
             return self
 
         raise ValueError(f"Nothing to undo in '{sheet_name}'" if sheet_name else "Nothing to undo")
+
+    def next_undone(self, *, redo: bool = False) -> str | None:
+        """The sheet `undo` (or `redo`) would change, if there's anything to undo (redo)."""
+        if redo:
+            return self._redo_stack[-1].sheet if self._redo_stack else None
+        return next((op.sheet for op in reversed(self._journal) if _undoable(op)), None)
 
     def redo(self, sheet_name: str | None = None) -> "Workspace":
         """Redo the most recently undone operation.
@@ -3741,6 +3771,7 @@ class Workspace:
         """Record an operation in the undo journal and the audit log, then notify listeners.
         (`table_snapshot` is the sheet's table steps before a change to them, and
         `plot_snapshot` its plot before a PLOT operation.)"""
+        author = self._who(author)
         op = Operation(
             id=str(uuid.uuid4()),
             timestamp=datetime.now(timezone.utc),
@@ -3788,6 +3819,7 @@ class Workspace:
     def _audit(
         self, action: str, sheet: str, payload: dict[str, Any], *, author: str = "human"
     ) -> None:
+        author = self._who(author)
         self.audit.append(action, sheet=sheet, author=author, payload=payload)
         if action in self._RECHECK and sheet in self._rules:  # (Before listeners hear of it)
             self._guard_pending(sheet)
