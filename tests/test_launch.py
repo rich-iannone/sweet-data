@@ -269,7 +269,8 @@ async def test_attach_reaches_a_viewer_opened_later(sessions_dir, people):
 
 async def test_a_viewer_opened_after_the_agent_is_found(sessions_dir, people):
     """Started with no viewer, `sweet mcp` attaches to the first one the person opens."""
-    mcp = SweetMCP(LocalBackend(Session(), AGENT), author=AGENT, find_viewer=True)
+    headless = Session()
+    mcp = SweetMCP(LocalBackend(headless, AGENT), author=AGENT, find_viewer=True)
     assert '"ui":false' in (await mcp.call_tool("status", {}))[0].text
     server = SessionServer(Session(), name="sales")
     await server.start()
@@ -278,6 +279,9 @@ async def test_a_viewer_opened_after_the_agent_is_found(sessions_dir, people):
         text = (await mcp.call_tool("sheets", {}))[0].text
         assert text.startswith("(Attached to the viewer the person opened: session 'sales'.)")
         assert "people" in text and mcp.backend.attached
+        # (The session it left behind, and its audit log, say it left)
+        assert headless.agents == {}
+        assert headless.workspace.audit.entries[-1].action == "disconnect"
         assert not (await mcp.call_tool("status", {}))[0].text.startswith("(Attached")
     finally:
         await _stop(mcp, [server])
