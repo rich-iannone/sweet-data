@@ -143,6 +143,11 @@ prints a table to fit a budget of tokens, and `sweet do` runs steps and prints t
 [In the shell](32-in-the-shell.qmd)). The command line reads files directly, so masks don't apply
 to it, and the skill tells the agent to use only the MCP tools while columns are masked.
 
+A grant limits an agent to some sheets, columns, and exports (see
+[Grants and the audit log](45-grants-and-the-audit-log.qmd)). And when others view the session
+too, from their own terminals or browsers, the agent sees the screen of the viewer that has
+control (see [Several viewers](55-several-viewers.qmd)).
+
 ## With no viewer
 
 With no viewer open, the agent works in a session of its own, where its steps apply as it makes
