@@ -1,0 +1,129 @@
+---
+title: "Grants and the audit log"
+guide-section: "Agents"
+bread-crumbs: false
+tags: [Agents, Privacy]
+---
+
+# Grants and the audit log
+
+A mask hides a column's values from agents (see [Privacy and masks](42-privacy-and-masks.qmd)).
+A grant goes further: in a project's `.sweet/policy.yaml`, it limits agents to some sheets,
+some columns, some of what they can do, and some exports. And a session with a policy file
+keeps an audit log of what everyone did, which `sweet audit` checks and exports.
+
+## A grant
+
+Put the grant under `grants`, beside the mode and the masks:
+
+```yaml
+mode: propose
+grants:
+  sheets: [orders, orders_*]
+  columns: [order_id, region, amount, placed_at]
+  operations: [query, change, export]
+  exports: [pipeline, csv]
+  export_to: [out]
+```
+
+Each limit is a list of names, or of patterns like `orders_*`. A limit left out is no limit,
+and the people at the viewers are never limited:
+
+| Limit | The agent may |
+|-------|---------------|
+| `sheets` | See these sheets: the others aren't listed for it, and it can't view, query, or change them |
+| `columns` | Read these columns' values: the others are masked from it (with dots), and so are the columns made from them |
+| `operations` | Do these, besides reading: `query` (SQL), `change` (steps, and undo), `open` (open and make sheets), `export`, `present` (highlights, narration, the viewer's commands, demonstrations), and `alert` (live data's alerts) |
+| `steps` | Add these kinds of steps (`filter`, `sort`, `mutate`, and so on) |
+| `exports` | Export these: `data`, `table`, a file's suffix (`csv`), or a pipeline's form (`pipeline`, `polars`, `python`, `r`, `sql`, `dbt`, `marimo`) |
+| `export_to` | Export into these folders, in the project (the folder that holds `.sweet/`), made if they're missing |
+
+The sheets an agent opens or makes are its own: it sees them whatever `sheets` says. While it
+can't read some of a sheet's columns, it can export the sheet's pipeline, but not its data or
+its table, as with masks.
+
+A grant like this one is for every agent. To give agents grants of their own, name each by
+the name it goes by (`claude`, for `agent:claude`, as `sweet mcp --client` names it), with `*`
+for every agent. An agent has both its own grant and the `*` one, and may do only what both
+allow:
+
+```yaml
+grants:
+  "*":
+    sheets: [orders*]
+    export_to: [out]
+  claude:
+    operations: [query]
+```
+
+An agent's `status` says what its grant allows, but not what the other agents' grants do. It
+can't change a grant: only you can, in the file. When it asks for what it isn't granted, it's
+told so:
+
+```text
+The sheet 'people' isn't granted to agent:claude: sheets lists the ones you may see
+'change' isn't granted to agent:claude: the person grants it in the session's policy (.sweet/policy.yaml)
+'sort' steps aren't granted to agent:claude
+Exporting data (as .parquet) isn't granted to agent:claude
+agent:claude may export only into out (in /work/sales)
+```
+
+Each refusal is in the audit log too (see [The audit log](#the-audit-log)). In the viewer, a
+column the `*` grant doesn't let agents read has a `🔒` in its header, as a masked column has,
+and the agent strip says how many grants there are (`🔒 1 grant`).
+
+## Guards on exports
+
+Whatever the grants say, an agent never writes into `.sweet/`, which holds the policy and the
+audit log, or over a file a sheet was read from:
+
+```text
+Agents can't write into .sweet/, which holds the policy and the audit log
+A sheet was read from sales.csv: export to another file
+```
+
+## The audit log
+
+With a policy file, each session adds a line to `.sweet/audit.jsonl` for each thing done: a
+sheet opened, a step, a proposal and its answer, an undo, an agent connecting, a viewer
+joining or leaving (see [Several viewers](55-several-viewers.qmd)), and what an agent was
+refused (by its grant, a guard, a mask, or the mode), and why. Each line says who did it and
+when:
+
+| Author | Is |
+|--------|----|
+| `human` | The person at the session's own viewer |
+| `human:sam` | The person at another viewer, by their name |
+| `agent:claude` | An agent, by the name it goes by |
+| `system` | Sweet itself (control going back to the session's own viewer, say) |
+
+Each session's lines make a chain, each holding the hash of the line before. `sweet audit
+verify` checks every chain, and exits 1 if a line was changed, taken out, or moved:
+
+```bash
+sweet audit verify
+```
+
+```text
+  .sweet/audit.jsonl: 2 chains, 8 entries
+  a12a09e1f532  2026-12-26 21:47  4 entries  BROKEN at entry 2
+  5c0570987cab  2026-12-26 21:52  4 entries  intact
+  1 chain broken.
+```
+
+Lines taken off a chain's end look as if its session stopped sooner. To check for those too,
+keep each chain's head (its last entry's hash, in `--json`) somewhere else, as in CI's records.
+
+`sweet audit export` writes the entries, all or some of them, with whether each one's chain
+holds up to it:
+
+```bash
+sweet audit export --author agent                     # JSON Lines, to the terminal
+sweet audit export --since 2026-12-01 -o audit.csv    # or .parquet, .xlsx, .json
+```
+
+Each entry has its `chain`, `seq`, `timestamp`, `author`, `action`, `sheet`, `payload` (what
+was done, as JSON), `prev_hash`, `hash`, and `intact`. `--author agent` is every agent's,
+`--author human` every person's, and `--chain` a session's (its first few characters will do).
+
+See the [`sweet audit`](../reference/cli/audit.qmd) reference for every option.
