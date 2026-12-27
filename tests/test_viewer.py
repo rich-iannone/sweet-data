@@ -1659,8 +1659,8 @@ async def test_quit_asks_first_about_changes_not_saved(trips, tmp_path):
         await pilot.press("u")
         await settle(pilot)
         assert app._unsaved() == ["[b]trips[/b] · changed since it was saved"]
-        # As is what an agent exports
-        app.session.export(str(tmp_path / "trips.parquet"), author="agent:test")
+        # As is what an agent exports (elsewhere: never over the file it was read from)
+        app.session.export(str(tmp_path / "trips-kept.parquet"), author="agent:test")
         await settle(pilot)
         assert app._unsaved() == []
         await pilot.press("q")
