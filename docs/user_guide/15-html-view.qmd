@@ -9,9 +9,10 @@ tags: [Viewer, Browser]
 
 `B`{.key} opens the sheet in your browser, as a page that follows the viewer. Move the cursor, sort,
 switch sheets, or apply a step, and the page changes with it. Click a cell there, and the
-viewer's cursor goes to it. It's a second screen on the same session: a wider grid, the steps
-and the proposals beside it, the rules the data is checked against, the table your table
-steps make, as it will be published, and the sheet's plot.
+viewer's cursor goes to it; double-click it, and you can change its value. It's a second screen
+on the same session: a wider grid, a line for steps, the steps and the proposals beside it (to
+accept or reject), the rules the data is checked against, the table your table steps make, as
+it will be published, and the sheet's plot.
 
 ## What it shows
 
@@ -24,7 +25,8 @@ The page has five parts:
   than 60 columns shows the 60 around the cursor's.
 - **The steps.** The sheet's steps, its table steps, and the proposals waiting for you. Each
   data proposal comes with what it would do and a few of the rows it changes, as a diff, and
-  what it would do to the rules, if there are any. The one in the viewer's preview is marked.
+  what it would do to the rules, if there are any, with buttons to accept or reject it. The
+  one in the viewer's preview is marked.
 - **The rules.** The data quality rules the sheet is checked against, if it is, as
   Pointblank's report of them, and its title says how many fail. It's the rules panel's
   report (see [Checks and comparisons](33-checks.qmd#rules-in-the-viewer)): of the data in
@@ -45,7 +47,8 @@ The page has five parts:
 
 The bar at the top names the sheets (click one to go to it), says where the cursor is and how
 the sheet is sorted, and says when the viewer is previewing a step, showing an earlier one, or
-running a lesson. An agent's narration shows there too.
+running a lesson. An agent's narration shows there too. Under it is a line for steps (see
+[Changing the data](#changing-the-data)).
 
 ![The HTML view's page for 60 sales in the North: the bar, the grid with a cell highlighted in red, and beside it the steps, with an agent's proposal to filter revenue >= 300 and a few of the rows it would remove](../assets/stills/view-html-parts-page.png){.lightbox
   caption="The grid, with an agent's highlight, and the steps, with a proposal and its diff"
@@ -65,9 +68,10 @@ through, added ones are green, and a changed cell shows its old value beside its
 
 ## Following and clicking
 
-The page follows the viewer, not the other way round. Clicking a cell moves the viewer's cursor
-to it, clicking a header moves it to that column, and clicking a row's number moves it to that
-row. The page changes nothing else: edits, steps, and answers to proposals stay in the viewer.
+The page follows the viewer: it shows what the viewer shows, and what's done there is done in
+the viewer. Clicking a cell moves the viewer's cursor to it, clicking a header moves it to that
+column, and clicking a row's number moves it to that row (and the page can change the data too:
+see [Changing the data](#changing-the-data)).
 
 ::: {.lightbox-compare}
 ![The HTML view's page for 240 sales, with the cursor on row 4's rep](../assets/stills/view-html-follow-before.png){caption="The page"}
@@ -77,6 +81,39 @@ row. The page changes nothing else: edits, steps, and answers to proposals stay 
 One page follows the viewer at a time. Press `B`{.key} again (or open the link in another tab) and the
 newer page takes over: the older one says it stopped following, with a button to follow there
 again. When the viewer closes, the page says so.
+
+## Changing the data
+
+The page changes the data as the viewer does. Each change is a step, made by the viewer as if
+you'd made it there, so `u`{.key} in the viewer undoes it, and the audit log records it as
+yours (see [Grants and the audit log](45-grants-and-the-audit-log.qmd#the-audit-log)).
+
+- **A cell.** Double-click a cell, type its new value, and press `Enter`{.key} to set it, or
+  `Esc`{.key} to leave it as it was. A blank value (or `∅`) is null. If the value doesn't fit
+  the column's type, the page says so and keeps the cell open to try again (`C`{.key} in the
+  viewer changes the type). The first value typed into an empty text column sets its type, as
+  in the viewer.
+- **Steps.** The line under the bar takes steps as `:`{.key} in the viewer does (see
+  [Steps as lines](21-steps-as-lines.qmd)): `filter revenue > 0`, `sort -revenue`, a few
+  with `|` between them, or a row number to go to. If one of them is wrong, none of them are
+  made.
+- **Proposals.** Each proposal waiting has **Accept** and **Reject** buttons. Proposals apply
+  in order, so only the first can be accepted, but any of them can be rejected. Accepting one
+  that breaks an error rule asks first, as `a`{.key} does in the viewer (see
+  [Proposals](41-proposals.qmd#rules)).
+
+The page waits for the viewer to be ready for a change. While it isn't, the line for steps says
+why, a double-click says so instead of opening the cell, and nothing changes:
+
+- another viewer of the session has control (see [Several viewers](55-several-viewers.qmd)):
+  `^`{.key} at the viewer takes it back;
+- the viewer is previewing a change, showing an earlier step or a step's changes, or playing a
+  lesson (in a preview of a proposal, the page can still accept or reject that proposal);
+- the viewer has a dialog open, like a form or the table designer.
+
+A value you type is set only in the row you saw. If the data changes while you're typing (an
+agent's step comes in, say, or the rows move), the page says so and leaves the cell as it was,
+for you to try again.
 
 ## Over SSH
 
@@ -109,9 +146,10 @@ The page is only for you:
 - The link has a token in it, new each time the viewer starts. Without it, the server answers
   nothing but a page saying so. The viewer opens the link through a file of its own, so the
   token isn't on the browser's command line.
-- Requests must be for this machine (`127.0.0.1` or `localhost`), and clicks must come from the
-  page itself, so another page in your browser can't use the server.
+- Requests must be for this machine (`127.0.0.1` or `localhost`), and clicks and changes must
+  come from the page itself, so another page in your browser can't use the server.
 - The page runs its own script and nothing else. A value that looks like HTML (or a script)
   shows as text.
-- Agents can't open the page, and can't move your cursor: they point at a cell with a
-  highlight instead (see [Agents in your view](40-agents-in-your-view.qmd)).
+- Agents can't open the page, move your cursor, or change anything through it: they point at
+  a cell with a highlight instead (see [Agents in your view](40-agents-in-your-view.qmd)),
+  and propose their steps.
