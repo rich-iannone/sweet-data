@@ -213,6 +213,10 @@ def main() -> None:
     args = parser.parse_args()
 
     if args.capture_to:
+        # (`tools` is a namespace package: imported after the source is on sys.path, its
+        # modules would be the source's; the recorder, and its names for keys, are this one's)
+        from .. import keys  # noqa: F401
+
         if args.source:
             sys.path.insert(0, args.source)
         import sweet
