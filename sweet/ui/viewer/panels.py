@@ -4,6 +4,7 @@ keys, a column to pick, prompts, and confirmations."""
 from __future__ import annotations
 
 import math
+import os
 from typing import Any
 
 from rich.cells import cell_len
@@ -18,10 +19,29 @@ from textual.widgets import Button, DataTable, Input, Label, OptionList, Static
 from textual.widgets.option_list import Option
 
 from ...core.stats import ColumnStats
+from .commands import Command
 from .data_view import format_value
 from .steps_panel import KeyHints
 
 BAR_WIDTH = 18
+#: Seconds a menu of keys (`T`'s, say) waits before listing them, so that a key pressed
+#: sooner goes on without the list showing: `SWEET_KEY_HINTS` (0 lists them at once, and
+#: "off" never does; ? in the menu lists them then)
+HINTS_ENV = "SWEET_KEY_HINTS"
+HINTS_DELAY = 0.3
+
+
+def hints_delay() -> float | None:
+    """Seconds a menu of keys waits before listing them (see `HINTS_ENV`); None: it never
+    does."""
+    text = os.environ.get(HINTS_ENV, "").strip().lower()
+    if text in ("off", "never", "no", "false"):
+        return None
+    try:
+        seconds = float(text)
+    except ValueError:
+        return HINTS_DELAY
+    return max(0.0, seconds) if math.isfinite(seconds) else HINTS_DELAY
 
 
 def _num(value: Any) -> str:
@@ -546,7 +566,12 @@ class ColumnPicker(ModalScreen[str | None]):
 
 class KeyMenu(ModalScreen[str | None]):
     """The keys that can follow a key (`T`, say), and what each does, over the bottom of
-    the screen. Pressing one dismisses the menu with it; any other key (Esc) closes it."""
+    the screen. Pressing one dismisses the menu with it; any other key (Esc) closes it.
+
+    The title shows at once, and the keys after `hints_delay()` (with `wait`; else at once),
+    so that a key pressed in time goes on without them flashing by. Keys too many for the
+    screen scroll (with the arrows).
+    """
 
     DEFAULT_CSS = """
     KeyMenu { align: center bottom; background: $background 0%; }
@@ -557,39 +582,104 @@ class KeyMenu(ModalScreen[str | None]):
     KeyMenu #menu-title {
         text-style: bold; color: $accent; text-wrap: nowrap; text-overflow: ellipsis;
     }
+    KeyMenu #menu-scroll { height: auto; max-height: 75vh; scrollbar-size-vertical: 1; }
+    KeyMenu #menu-scroll.hidden { display: none; }
     KeyMenu #menu-keys { text-wrap: nowrap; }
     """
 
-    def __init__(self, title: str, keys: list[tuple[str, str]]) -> None:
+    #: Keys that scroll a list too long for the screen (rather than close it)
+    SCROLL_KEYS = {
+        "up": "scroll_up", "down": "scroll_down", "pageup": "scroll_page_up",
+        "pagedown": "scroll_page_down", "home": "scroll_home", "end": "scroll_end",
+    }  # fmt: skip
+
+    def __init__(self, title: str, keys: list[tuple[str, str]], *, wait: bool = True) -> None:
         super().__init__()
         self._title = title
         self._keys = keys
+        self._delay = hints_delay() if wait else 0.0
 
     def compose(self) -> ComposeResult:
         with Vertical():
-            yield Static(self._title, id="menu-title", markup=False)
-            yield Static("", id="menu-keys")
+            yield Static(self._heading(self._delay == 0), id="menu-title", markup=False)
+            with VerticalScroll(id="menu-scroll", can_focus=False) as scroll:
+                scroll.set_class(self._delay != 0, "hidden")
+                yield Static("", id="menu-keys")
+
+    def on_mount(self) -> None:
+        if self._delay:
+            self.set_timer(self._delay, self.show_keys)
+
+    @property
+    def listed(self) -> bool:
+        """Whether the keys show (not yet, before the delay)."""
+        return not self.query_one("#menu-scroll").has_class("hidden")
+
+    def show_keys(self) -> None:
+        """List the keys (at once, as ? does)."""
+        if self.is_attached and not self.listed:
+            self.query_one("#menu-scroll").remove_class("hidden")
+            self.query_one("#menu-title", Static).update(self._heading(True))
+
+    def _heading(self, listed: bool) -> str:
+        if listed or self._delay is not None:
+            return self._title
+        return f"{self._title}  ·  ? lists the keys"  # (With SWEET_KEY_HINTS=off)
+
+    def _entries(self) -> list[tuple[str, str, str]]:
+        """The keys as they show: (key, what it does, its style)."""
+        return [*((key, what, "") for key, what in self._keys), ("Esc", "close", "")]
 
     def on_resize(self) -> None:
         # In columns, down then across, as many as fit
-        entries = [*self._keys, ("Esc", "close")]
-        cell = max(cell_len(f"{key}  {what}") for key, what in entries) + 3
+        entries = self._entries()
+        cell = max(cell_len(f"{key}  {what}") for key, what, _ in entries) + 3
         across = max(1, (self.size.width - 2) // cell)
         down = -(-len(entries) // across)
         lines = []
         for row in range(down):
             line = Text()
-            for key, what in entries[row::down]:
-                entry = Text.assemble((key, "bold"), f"  {what}")
+            for key, what, style in entries[row::down]:
+                entry = Text.assemble((key, "bold"), f"  {what}", style=style)
                 entry.pad_right(cell - entry.cell_len)
                 line.append_text(entry)
+            line.rstrip()  # (So that a line fits beside the scroll bar, when there is one)
             lines.append(line)
         self.query_one("#menu-keys", Static).update(Text("\n").join(lines))
 
     def on_key(self, event: Key) -> None:
         event.stop()
         event.prevent_default()  # (The keys are the menu's, not the app's)
-        self.dismiss(event.key if any(event.key == key for key, _ in self._keys) else None)
+        scroll = self.query_one("#menu-scroll", VerticalScroll)
+        if event.key in self.SCROLL_KEYS and self.listed and scroll.max_scroll_y:
+            getattr(scroll, self.SCROLL_KEYS[event.key])(animate=False)
+            return
+        chosen = self._chosen(event.key)
+        if chosen is None and event.key == "question_mark" and not self.listed:
+            self.show_keys()
+            return
+        self.dismiss(chosen)
+
+    def _chosen(self, key: str) -> str | None:
+        """What pressing `key` dismisses the menu with (None: it closes it)."""
+        return key if any(key == listed for listed, _ in self._keys) else None
+
+
+class KeysMenu(KeyMenu):
+    """Every key (?): each command's that runs here, as (the command, its key as shown,
+    whether it's dim, needing control another viewer has), and what it does. Pressing
+    one dismisses the list with the command's id."""
+
+    def __init__(self, title: str, commands: list[tuple[Command, str, bool]]) -> None:
+        super().__init__(title, [], wait=False)
+        self._commands = commands
+
+    def _entries(self) -> list[tuple[str, str, str]]:
+        shown = [(key, c.title, "dim" if dim else "") for c, key, dim in self._commands]
+        return [*shown, ("Esc", "close", "")]
+
+    def _chosen(self, key: str) -> str | None:
+        return next((c.id for c, _, _ in self._commands if key in (c.key or "").split(",")), None)
 
 
 class PromptScreen(ModalScreen[str | None]):
