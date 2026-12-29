@@ -109,8 +109,9 @@ and asks first.
 
 ## The keys to know
 
-`Ctrl+P`{.key} opens the command palette, which finds any command by a few of its letters and shows
-its key. These are the keys you'll use most:
+`?`{.key} lists the keys that do something where you are, and `Ctrl+P`{.key} opens the command
+palette, which finds any command by a few of its letters and shows its key. These are the keys
+you'll use most:
 
 | Key | Does |
 |-----|------|
