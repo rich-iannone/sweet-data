@@ -50,6 +50,17 @@ def is_null_text(text: str) -> bool:
     return not text.strip() or text.strip() == NULL_TEXT
 
 
+def typed_text(value: Any) -> str:
+    """A cell's value as it's typed into a cell, and copied (null is empty)."""
+    if value is None:
+        return ""
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, dt.datetime):
+        return value.isoformat(sep=" ")
+    return str(value)
+
+
 def format_value(value: Any) -> str:
     """Render a cell value as display text."""
     if value is None:
