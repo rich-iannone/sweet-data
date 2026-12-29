@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
-import datetime as dt
 import io
 import os
 import re
@@ -27,6 +26,7 @@ from textual._context import active_app
 from textual.worker import active_worker
 from textual.actions import parse as parse_action
 from textual.app import App, ComposeResult, SystemCommand
+from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.content import Content
 from textual.events import Resize
@@ -50,7 +50,7 @@ from ...core.bundle import BUNDLE_EXTENSION, is_bundle
 from ...core.create import is_inline
 from ...core.databases import SERVERS, database_format, is_database_source, redact
 from ...core.diff import STATUS, TableDiff, is_internal
-from ...core.display import is_null_text
+from ...core.display import is_null_text, typed_text
 from ...core.find import count_matches, match_expr, next_match
 from ...core.io import write_file
 from ...core.panels import PANELS, Panel, PanelData, PanelView
@@ -76,7 +76,7 @@ from ...core.table_steps import TableStep, any_step, is_table_path, table_warnin
 from ...core.view import ROW_ID, TableView
 from ...core.workspace import Workspace
 from ...core.policy import EVERY_AGENT, Policy, author_label
-from ...core.session import Selection, Session
+from ...core.session import Conflict, Selection, Session, SessionError, Unconfirmed
 from ...core.sources import ColumnsDiffer, open_sources
 from ...core.stream import LIVE_SEQ, is_stream_target
 from ...session.server import SessionServer
@@ -94,6 +94,7 @@ from .panels import (
     ConfirmScreen,
     Inspector,
     KeyMenu,
+    KeysMenu,
     OverviewScreen,
     PlotPanel,
     PluginPanel,
@@ -125,7 +126,7 @@ VIEWING = frozenset(
      "panel.table", "table.image", "table.column", "panel.rules", "rules.image", "panel.plot",
      "plot.image", "plot.menu", "panel.plugin", "sheet.next", "sheet.previous", "view.back",
      "preview.next_change", "live.freeze", "view.html", "agent.stop", "control.ask",
-     "app.quit"}
+     "help.keys", "app.quit"}
 )  # fmt: skip
 #: The (action, arguments) of the commands that need control
 _CONTROLLED = frozenset(
@@ -191,7 +192,7 @@ class ViewerApp(App):
         {"preview.accept", "preview.reject", "agent.mode", "agent.stop", "policy.mask_column",
          "policy.mask_pii", "demo.resume", "app.quit", "file.open", "file.database",
          "file.query", "file.save", "edit.copy", "edit.paste", "table.column", "view.html",
-         "file.rules", "plot.menu", "panel.plugin"}
+         "file.rules", "plot.menu", "panel.plugin", "help.keys"}
     )  # fmt: skip
     #: Commands that change data (agents need 'auto' mode)
     DATA_COMMANDS = frozenset(
@@ -209,7 +210,7 @@ class ViewerApp(App):
     #: Actions of commands that work before any data is open (the rest are hidden)
     NO_DATA_ACTIONS = frozenset(
         {"open_file", "open_database", "new_sheet", "quit", "agent_mode", "stop_agents",
-         "resume_agent", "paste"}
+         "resume_agent", "paste", "keys"}
     )  # fmt: skip
     #: A new sheet's size: columns column_1, column_2, ... (text until a value is typed),
     #: and the rows to type into, made for a sheet that starts with none
@@ -603,6 +604,31 @@ class ViewerApp(App):
                 if not self._require_control():
                     return True
         return await super().run_action(action, default_namespace, namespaces)
+
+    def action_keys(self) -> None:
+        """List the keys (?): each command's that runs here, and what it does (dim, if it
+        needs control another viewer has). Pressing one runs it, as the key does; T, P, and
+        I then list the keys after them."""
+        listed = []
+        for command in COMMANDS:
+            if not command.key or command.id == "help.keys" or command.key == "escape":
+                continue  # (Esc closes the list)
+            allowed = self.check_action(*parse_action(command.action)[1:])
+            if allowed is False:
+                continue
+            first = command.key.split(",")[0]
+            key = command.key_display or self.get_key_display(Binding(first, command.action))
+            if first.startswith("ctrl+"):
+                key = f"Ctrl+{first.removeprefix('ctrl+').upper()}"  # (Not ^G, which is ^ G)
+            listed.append((command, key, allowed is None))
+        listed.sort(key=lambda entry: _key_order(entry[1]))
+
+        def done(command_id: str | None) -> None:
+            if command_id is not None:
+                self.call_later(self.run_action, COMMANDS_BY_ID[command_id].action)
+
+        title = "Keys: press one to do it (Ctrl+P has every command)"
+        self.push_screen(KeysMenu(title, listed), done)
 
     def _in_control(self) -> bool:
         """Whether this viewer has control (see `Session.attach`): always, but while
@@ -1204,6 +1230,159 @@ class ViewerApp(App):
         if row is not None or column is not None:
             self.grid.move_cursor(row=row, column=column)
 
+    # -- changes from the HTML view ----------------------------------------------------
+
+    #: Why the HTML view can't change the data, for what the viewer shows instead of it
+    #: (its `_mode`)
+    PAGE_NOT_LIVE = {
+        "lesson": "The viewer is playing a lesson on this sheet: Esc there leaves it first",
+        "applied": "The viewer shows a step's changes: Esc there goes back to the live data",
+        "preview": "The viewer is previewing a change: accept (a) or reject (r) it there first",
+        "history": "The viewer shows an earlier step: Esc there goes back to the live data",
+    }
+
+    def page_change(self, sheet: str, proposal: str | None = None) -> str:
+        """Why the HTML view can't change `sheet` now ("" if it can). A change there is this
+        viewer's, as if it were made here: so this viewer needs control, the sheet in view
+        with its live data (or `proposal` previewed, to decide on it), and no dialog open
+        (a question it's asking, or the table designer)."""
+        if not self._in_control():
+            holder = self.session.holder or "Another viewer"
+            return f"{holder} has control: ^ in the viewer takes it back"
+        if self.view is None or sheet != self.sheet:
+            return "The viewer shows another sheet now"
+        if len(self.screen_stack) > 1:
+            return "The viewer has a dialog open: finish it there first"
+        pending = self._pending
+        if pending is not None and pending[0] in ("proposal", "table") and pending[1] == proposal:
+            return ""
+        return self.PAGE_NOT_LIVE.get(self._mode(), "")
+
+    def _page_ready(self, sheet: str, proposal: str | None = None) -> None:
+        why = self.page_change(sheet, proposal)
+        if why:
+            raise Conflict(why)
+
+    def page_edit(self, sheet: str, row_id: int, column: str, text: str) -> str:
+        """Set a cell from the HTML view, as Enter in the grid does: the one in row `row_id`
+        (its place in the data) and `column` of `sheet`, to `text` read as the column's type
+        (blank, or ∅, is null). A value in an empty text column sets its type. Returns what
+        to say of it ("" for nothing); raises `Conflict` if it can't go ahead now, and
+        `SessionError` if the value doesn't fit the column."""
+        with self._context():
+            self._page_ready(sheet)
+            if column not in self.grid.columns:
+                raise SessionError(f"Unknown column '{column}'")
+            dtype = self.view.schema[column]
+            if is_null_text(text):
+                self._page_apply(self._cell_step(row_id, column, None, dtype))
+                return ""
+            value = text
+            try:
+                cell = typed_value(value, dtype)
+            except StepError as e:
+                raise SessionError(f"{e}: C in the viewer changes {column}'s type") from e
+            new = _type_for(value)
+            if dtype == pl.String and new != "String" and self._all_null(column):
+                # The first value in an empty text column (a new one, say) sets its type
+                cast = Step("cast", {"columns": {column: new}})
+                typed = getattr(pl, new)
+                edit = self._cell_step(row_id, column, typed_value(value, typed), typed)
+                self._page_apply(cast, edit)
+                return f"{column} is now {new}"
+            self._page_apply(self._cell_step(row_id, column, cell, dtype))
+            return ""
+
+    @staticmethod
+    def _cell_step(row_id: int, column: str, value: Any, dtype: pl.DataType) -> Step:
+        params = {"row": row_id, "column": column, "value": value, "dtype": str(dtype)}
+        return Step("edit_cell", params)
+
+    def _page_apply(self, *steps: Step) -> None:
+        """Apply steps from the HTML view to the sheet in view: all of them, or none if one
+        fails (which raises `SessionError`, saying why)."""
+        ws, sheet, done = self.workspace, self.view.sheet, 0
+        try:
+            for step in steps:
+                ws.apply_step(step)
+                done += 1
+        except (StepError, ValueError) as e:
+            for _ in range(done):
+                ws.undo(sheet)  # (Don't leave a column's type changed for nothing)
+            raise SessionError(str(e)) from e
+        finally:
+            if done:
+                self.view.invalidate()
+                self._data_changed()
+
+    def page_line(self, sheet: str, text: str) -> str:
+        """Run a line of steps from the HTML view, as the command line (:) does: all of its
+        steps, or none if one fails (raising `SessionError`), or go to its row. Returns what
+        to say of it."""
+        text = text.strip()
+        with self._context():
+            if re.fullmatch(r"-?\d[\d,_]*", text) and self.view is not None:
+                if sheet == self.sheet:
+                    self.goto_row(text)
+                return ""
+            self._page_ready(sheet)
+            ws = self.workspace
+            step = self._sheet_step(text)
+            if step is not None:  # (A model's results, say: a sheet of their own)
+                try:
+                    made = ws.derive_sheet(step, sheet_name=sheet)
+                except (StepError, ValueError) as e:
+                    raise SessionError(str(e)) from e
+                self._show_derived(made)
+                return f"Made the sheet {made} of {step.label}"
+            before, steps = len(ws.table_steps(sheet)), len(ws.steps(sheet))
+            try:
+                ws.do(text)
+            except (StepError, ValueError) as e:
+                raise SessionError(str(e)) from e
+            self.view.invalidate()
+            self._data_changed()
+            if len(ws.table_steps(sheet)) > before:
+                self._open_table_panel()  # (Table steps change the table, not the data in view)
+            added = len(ws.steps(sheet)) - steps + len(ws.table_steps(sheet)) - before
+            return f"Added {_plural(added, 'step')}" if added > 0 else ""
+
+    def page_decide(
+        self, sheet: str, proposal_id: str, accept: bool, *, confirmed: bool = False
+    ) -> str:
+        """Accept or reject a proposal from the HTML view, as a and r do: `proposal_id`, one
+        waiting on `sheet` (previewed in the viewer, or not). Accepting one that breaks
+        error rules raises `Unconfirmed`, asking, unless it's `confirmed`. Returns what to
+        say of it."""
+        with self._context():
+            self._page_ready(sheet, proposal_id)
+            ws = self.workspace
+            proposal = next((p for p in ws.pending(sheet) if p.id == proposal_id), None)
+            if proposal is None:
+                raise Conflict("That proposal isn't waiting any more")
+            label = f"{proposal.step.label} ({proposal.author})"
+            breaks = [c for c in proposal.guard or [] if c.blocks]
+            if accept and breaks and not confirmed:
+                lines = "\n".join(f"  {c.text()}" for c in breaks)
+                raise Unconfirmed(
+                    f"{label} breaks rules the data is checked against:\n\n{lines}"
+                    "\n\nAccept it anyway?"
+                )
+            pending = self._pending
+            try:
+                if pending is not None and pending[1] == proposal_id:  # (It's previewed)
+                    if accept:
+                        ws.accept(proposal_id)
+                    else:
+                        ws.reject(proposal_id)
+                    self._end_preview()
+                    self._preview_next()
+                else:
+                    self._settle(proposal, accept)
+            except (StepError, ValueError) as e:
+                raise SessionError(str(e)) from e
+            return f"{'Accepted' if accept else 'Rejected'} {label}"
+
     # -- the HTML view ----------------------------------------------------------------
 
     def open_browser(self, url: str) -> bool:
@@ -1228,8 +1407,8 @@ class ViewerApp(App):
         view = self.html_view
         if await asyncio.to_thread(self.open_browser, view.launcher()):
             self.notify(
-                "Opened the HTML view in the browser: it follows the viewer, and a click there "
-                "moves the cursor here",
+                "Opened the HTML view in the browser: it follows the viewer, and what's done "
+                "there (a click, a cell edited, a step) is done here",
                 timeout=6,
             )
             return
@@ -1545,11 +1724,7 @@ class ViewerApp(App):
         edit(dtypes)
 
     def _edit_cell(self, row_id: int, column: str, value: Any, dtype: pl.DataType) -> bool:
-        return self.apply_step(
-            Step(
-                "edit_cell", {"row": row_id, "column": column, "value": value, "dtype": str(dtype)}
-            )
-        )
+        return self.apply_step(self._cell_step(row_id, column, value, dtype))
 
     def _edit_with_new_type(
         self,
@@ -1636,7 +1811,7 @@ class ViewerApp(App):
             return
         columns = grid.columns[c0 : c1 + 1]
         rows = [
-            [_copy_text(v) for v in row] for row in view.fetch(r0, count).select(columns).rows()
+            [typed_text(v) for v in row] for row in view.fetch(r0, count).select(columns).rows()
         ]
         text = rows[0][0] if count == 1 and len(columns) == 1 else to_tsv(rows)
         self.copy_to_clipboard(text)
@@ -3691,20 +3866,24 @@ class ViewerApp(App):
             )
             return
         try:
-            if accept:
-                ws.accept(proposal.id)
-            else:
-                ws.reject(proposal.id)
+            self._settle(proposal, accept)
         except (StepError, ValueError) as e:
             self.notify(str(e), severity="error", timeout=8)
             return
+        verb = "Accepted" if accept else "Rejected"
+        self.notify(f"{verb} {escape(proposal.step.label)} ({proposal.author})", timeout=3)
+
+    def _settle(self, proposal: Any, accept: bool) -> None:
+        """Accept or reject `proposal` (one not previewed), and show what it changes."""
+        if accept:
+            self.workspace.accept(proposal.id)
+        else:
+            self.workspace.reject(proposal.id)
         if isinstance(proposal.step, TableStep):
             self._update_topbar()  # (A table step leaves the data as it is)
         elif accept and not proposal.author.startswith("agent"):
-            view.invalidate()  # (An agent's step refreshes the view when it arrives)
+            self.view.invalidate()  # (An agent's step refreshes the view when it arrives)
             self._data_changed()
-        verb = "Accepted" if accept else "Rejected"
-        self.notify(f"{verb} {escape(proposal.step.label)} ({proposal.author})", timeout=3)
         self._update_steps_panel()
 
     def _preview_next(self) -> None:
@@ -4432,10 +4611,10 @@ class ViewerApp(App):
 
     # -- agent/test hooks -----------------------------------------------------------
 
-    def screen_state(self) -> dict[str, Any]:
+    def screen_state(self, *, host: bool = False) -> dict[str, Any]:
         """What's on screen, as data (the agent-facing Screen IR): the screen of the viewer
-        in control, this one's or a guest's."""
-        viewer = self._controlling()
+        in control, this one's or a guest's (this one's, with `host`: the HTML view's)."""
+        viewer = self if host else self._controlling()
         if viewer is self:
             return self._screen_state()
         with viewer._context():  # (Its widgets, in its own turn)
@@ -4535,6 +4714,14 @@ def _seat() -> str | None:
     return getattr(app, "seat", None)
 
 
+def _key_order(key: str) -> tuple[int, str, bool]:
+    """Where a key goes in ?'s list: letters first (a, A, b, B, ...), then the other
+    characters, then named keys (esc, space, ...), then Ctrl+ ones."""
+    if len(key) == 1:
+        return (0 if key.isalpha() else 1, key.lower(), key.isupper())
+    return (3 if key.startswith("Ctrl+") else 2, key.lower(), False)
+
+
 def _type_for(text: str) -> str:
     """The type a value typed into a cell suggests: a number, true or false, a date or a
     time, or else text."""
@@ -4559,17 +4746,6 @@ def _listed(names: list[str], limit: int = 3) -> str:
     if len(names) > limit:
         return ", ".join(names[:limit]) + f" and {len(names) - limit} more"
     return names[0] if len(names) == 1 else ", ".join(names[:-1]) + " and " + names[-1]
-
-
-def _copy_text(value: Any) -> str:
-    """A cell's value as copied text, as it's typed into a cell (null is empty)."""
-    if value is None:
-        return ""
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, dt.datetime):
-        return value.isoformat(sep=" ")
-    return str(value)
 
 
 def _pasted_value(text: str, dtype: pl.DataType) -> str | None:
