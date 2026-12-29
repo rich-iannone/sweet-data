@@ -8,9 +8,12 @@ puts a part in its place as it comes.
 - **bar**: the sheets (a click shows one in the viewer), where the cursor is, the sort, the
   mode (a preview, an earlier step, a lesson), and an agent's narration.
 - **grid**: the rows on the viewer's screen and the ones after, with the cursor, the
-  selection, agents' highlights, and a preview's changes, as the viewer shows them.
+  selection, agents' highlights, and a preview's changes, as the viewer shows them. When
+  the page may edit them, each row has its `id` (its place in the data), and the table the
+  sheet's `basis` (its steps, in short), which the page sends with an edit.
 - **steps**: the sheet's steps, its table steps, and the proposals waiting, each data
-  proposal with its diff, and what it does to the sheet's rules.
+  proposal with its diff, what it does to the sheet's rules, and buttons to accept or
+  reject it.
 - **rules**: the data quality rules the sheet is checked against, as their Pointblank
   report, as the rules panel shows them (as a preview leaves the data, with what its change
   does to them).
@@ -195,6 +198,8 @@ class GridData:
         stats: Columns' statistics, where they've been worked out.
         added, removed: A diff preview's added and removed columns.
         shown: The columns shown, when there are too many to show them all: (first, last).
+        basis: The sheet's steps, in short, if the page may edit the cells ("" if it can't
+            now: another viewer has control, say, or the viewer shows a preview).
     """
 
     sheet: str
@@ -214,6 +219,7 @@ class GridData:
     added: list[str] = field(default_factory=list)
     removed: list[str] = field(default_factory=list)
     shown: tuple[int, int] | None = None
+    basis: str = ""
 
 
 def _highlight_classes(
@@ -314,7 +320,11 @@ def grid(data: GridData) -> str:
                 note=note,
             )
             cells.append(cell)
-        attrs = f' data-r="{index}"' + (f' class="{" ".join(row_classes)}"' if row_classes else "")
+        attrs = f' data-r="{index}"'
+        if data.basis and row.get(ROW_ID) is not None:
+            attrs += f' data-id="{int(row[ROW_ID])}"'
+        if row_classes:
+            attrs += f' class="{" ".join(row_classes)}"'
         body.append(f"<tr{attrs}>{''.join(cells)}</tr>")
     shown = len(data.rows)
     of = f"{data.total:,}" + ("" if data.known else "+")
@@ -328,8 +338,13 @@ def grid(data: GridData) -> str:
             "(the cursor's among them)"
         )
     note += ". A bar beside a row's number marks the rows on the viewer's screen."
+    if data.basis:
+        note += " Double-click a cell to edit it."
+    table = 'class="grid"'
+    if data.basis:
+        table = f'class="grid editable" data-basis="{_attr(data.basis)}"'
     return (
-        f'<div class="scroll"><table class="grid" data-sheet="{_attr(data.sheet)}">'
+        f'<div class="scroll"><table {table} data-sheet="{_attr(data.sheet)}">'
         f'<thead><tr><th class="n"></th>{head}</tr></thead>'
         f"<tbody>{''.join(body)}</tbody></table></div>"
         f'<p class="grid-note">{note}</p>'
@@ -444,7 +459,9 @@ def _step_item(number: str, step: Any, *, later: bool = False) -> str:
     )
 
 
-def _proposal(number: str, shown: Shown, previewing: bool) -> str:
+def _proposal(number: str, shown: Shown, previewing: bool, first: bool) -> str:
+    """A proposal waiting, with buttons to decide on it (accepting it if it's the `first` of
+    the sheet's: they apply in order)."""
     by = f'<span class="by">{escape(shown.author)}</span>'
     chip = ' <span class="chip preview">In the viewer\'s preview</span>' if previewing else ""
     parts = [
@@ -465,7 +482,12 @@ def _proposal(number: str, shown: Shown, previewing: bool) -> str:
         if shown.sample is not None and shown.sample.height:
             parts.append(_diff_table(shown.diff, shown.sample))
     parts.append(_rule_changes(shown.rules))
-    parts.append("</div>")
+    accept = "" if first else ' disabled title="Proposals apply in order: the ones before it first"'
+    parts.append(
+        f'<p class="decide" data-proposal="{_attr(shown.id)}">'
+        f'<button type="button" data-decide="accept"{accept}>Accept</button>'
+        '<button type="button" data-decide="reject">Reject</button></p></div>'
+    )
     return "".join(parts)
 
 
@@ -512,16 +534,17 @@ def steps(
         stage = "table" if p.table else "data"
         counts[stage] += 1
         numbers[p.id] = f"T{counts[stage]}" if p.table else str(counts[stage])
+    first = proposals[0].id if proposals else None
     data = [p for p in proposals if not p.table]
     if data:
         out.append(f'<h3>Proposed <span class="count">· {len(data)}</span></h3>')
-        out += [_proposal(numbers[p.id], p, p.id == previewing) for p in data]
+        out += [_proposal(numbers[p.id], p, p.id == previewing, p.id == first) for p in data]
     tabled = [p for p in proposals if p.table]
     if table or tabled:
         out.append('<h3>Table steps</h3><ol class="steps">')
         out += [_step_item(f"T{n}", s) for n, s in enumerate(table, 1)]
         out.append("</ol>")
-        out += [_proposal(numbers[p.id], p, p.id == previewing) for p in tabled]
+        out += [_proposal(numbers[p.id], p, p.id == previewing, p.id == first) for p in tabled]
     out.append("</div>")
     return "".join(out)
 
