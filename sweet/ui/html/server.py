@@ -1,34 +1,51 @@
 """The HTML view's server: a small HTTP server in the viewer's process.
 
 It serves the page (`page.py`) and a stream of server-sent events that sends the page its
-parts (`parts.py`) as they change, and takes the page's clicks, which move the viewer's
-cursor (`Session.goto`). It's the standard library's asyncio, on the viewer's event loop:
+parts (`parts.py`) as they change. It takes the page's clicks, which move the viewer's
+cursor (`Session.goto`), and its changes: a cell's new value, a line of steps, and a
+decision on a proposal. It's the standard library's asyncio, on the viewer's event loop:
 
 - `GET /?token=...`: the page.
 - `GET /sweet.js`: its script.
 - `GET /events?token=...`: the stream. A newer page's stream ends an older one's (the older
   page is told it stopped following).
-- `POST /goto`: `{"sheet", "row", "column"}`, with the token in `X-Sweet-Token`.
+- `POST /goto`: `{"sheet", "row", "column"}`, to move the cursor.
+- `POST /cell`: `{"sheet", "row", "id", "column", "basis"}`, a cell's value to edit, as
+  it's typed (`{"text", "type", "id", "column", "basis"}`).
+- `POST /edit`: `{"sheet", "id", "column", "basis", "text"}`, to set the cell.
+- `POST /step`: `{"sheet", "text"}`, a line of steps, as the viewer's command line runs it.
+- `POST /decide`: `{"sheet", "proposal", "accept", "confirmed"}`, to accept or reject one.
 
 It listens on 127.0.0.1 only, on a free port (or `SWEET_HTML_PORT`). Requests need the
-token (the page's link carries it), a `Host` that's this machine (`127.0.0.1` or
-`localhost`, at any port, so that a forwarded port works), and, from a page, its own
-`Origin`. Nothing the page sends changes data: it can only move the cursor.
+token (the page's link carries it; a post has it in `X-Sweet-Token`), a `Host` that's this
+machine (`127.0.0.1` or `localhost`, at any port, so that a forwarded port works), and,
+from a page, its own `Origin`.
 
-The parts follow the viewer: the session's events wake the server, which also looks every
-`TICK` seconds (scrolling and sorting send no event), and sends what changed.
+A change from the page is the host viewer's, as if it were made there (`Session.page_edit`
+and the rest): so it needs the host viewer in control, with the sheet's live data in view,
+and it's the person's in the audit log. The page sends what it was shown with it: the
+sheet's steps as they were (its `basis`) and the row's place in the data (its `id`). If
+they've changed, or the viewer can't take the change now, the answer is 409 (Conflict),
+saying why; if it needs confirming (it breaks error rules), the 409's JSON asks. A change
+made answers 200 with what the viewer says of it.
+
+The parts follow the viewer (the host's, which the page shows, whoever has control): the
+session's events wake the server, which also looks every `TICK` seconds (scrolling and
+sorting send no event), and sends what changed.
 """
 
 from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
 import hmac
 import json
 import os
 import secrets
 import tempfile
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from http import HTTPStatus
 from pathlib import Path
@@ -38,11 +55,14 @@ from urllib.parse import parse_qs, urlsplit
 import polars as pl
 
 from ...core import rule_report
+from ...core.diff import is_internal
+from ...core.display import short_type, typed_text
 from ...core.panels import PANELS
 from ...core.plots import svg
 from ...core.policy import EVERY_AGENT, PolicyError
-from ...core.session import Session, SessionError
+from ...core.session import Conflict, Session, SessionError, Unconfirmed
 from ...core.table_steps import TableStep, build_table
+from ...core.view import ROW_ID
 from . import page as pages
 from . import parts
 
@@ -83,6 +103,10 @@ SECURITY = {
     "Cache-Control": "no-store",
 }
 STALE = "This link isn't the viewer's (or the viewer has restarted): press B in it for a new one."
+CHANGED = "The data has changed since the page showed it: try again"
+MOVED = "The rows have moved since the page showed them: try again"
+#: Why the page can't change anything, with nothing open
+NOTHING = "Nothing is open in the viewer yet"
 
 
 class _Refused(Exception):
@@ -140,6 +164,51 @@ def _kind(change: Any) -> str:
     """How a `RuleChange` shows: "bad" if it breaks an error rule (or makes one fail more),
     "warn" if it harms another, "good" if it's for the better."""
     return "bad" if change.blocks else "warn" if change.harms else "good"
+
+
+def _json(status: int, data: Any) -> bytes:
+    return _response(status, json.dumps(data, ensure_ascii=False), "application/json")
+
+
+def _basis(ws: Any, sheet: str) -> str:
+    """The sheet's steps, in short: a change from the page is refused if they've changed
+    since it was shown the rows (a row's `id`, its place in the data, may mean another)."""
+    steps = json.dumps([s.to_dict() for s in ws.steps(sheet)], default=str, sort_keys=True)
+    return hashlib.sha1(steps.encode()).hexdigest()[:12]
+
+
+def _sheet(given: dict[str, Any]) -> str:
+    sheet = given.get("sheet")
+    if not isinstance(sheet, str) or sheet == "":
+        raise _Refused(400, "Give the sheet")
+    return sheet
+
+
+def _count(given: dict[str, Any], name: str, what: str, *, optional: bool = False) -> Any:
+    """`given[name]`, a whole number, 0 or more (`what` it is says, if it isn't one)."""
+    value = given.get(name)
+    if value is None and optional:
+        return None
+    if isinstance(value, bool) or not isinstance(value, int) or value < 0:
+        raise _Refused(400, f"{name} must be {what} (0 or more)")
+    return value
+
+
+def _string(given: dict[str, Any], name: str, what: str, *, optional: bool = False) -> Any:
+    """`given[name]`, a string (`what` it is says, if it isn't one)."""
+    value = given.get(name)
+    if value is None and optional:
+        return None
+    if not isinstance(value, str):
+        raise _Refused(400, f"{name} must be {what}")
+    return value
+
+
+def _flag(given: dict[str, Any], name: str, *, default: bool | None = None) -> bool:
+    value = given.get(name, default)
+    if not isinstance(value, bool):
+        raise _Refused(400, f"{name} must be true or false")
+    return value
 
 
 def _event(name: str, data: Any) -> bytes:
@@ -333,32 +402,44 @@ class HtmlView:
             if request.method != "GET":
                 return _response(405, "Use GET", headers={"Allow": "GET"})
             return _response(200, pages.JS, "text/javascript; charset=utf-8")
-        if request.path == "/goto":
+        posts = {
+            "/goto": self._goto,
+            "/cell": lambda r: self._change(r, "sheet, row, id, column, and basis", self._cell),
+            "/edit": lambda r: self._change(r, "sheet, id, column, basis, and text", self._edit),
+            "/step": lambda r: self._change(r, "sheet and text", self._step),
+            "/decide": lambda r: self._change(r, "sheet, proposal, and accept", self._decide),
+        }
+        if request.path in posts:
             if request.method != "POST":
                 return _response(405, "Use POST", headers={"Allow": "POST"})
-            return self._goto(request)
+            return posts[request.path](request)
         return _response(404, "There's nothing here")
+
+    def _post(self, request: _Request, fields: str) -> dict[str, Any]:
+        """A post's object (raising `_Refused` if the token is stale, or the body isn't an
+        object, of `fields`)."""
+        if not self._token(request.headers.get("x-sweet-token")):
+            raise _Refused(403, STALE)
+        kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
+        if kind != "application/json":
+            raise _Refused(415, "Send JSON")
+        try:
+            given = json.loads(request.body)
+        except (ValueError, UnicodeDecodeError) as e:
+            raise _Refused(400, "That isn't JSON") from e
+        if not isinstance(given, dict):
+            raise _Refused(400, f"Send an object: {fields}")
+        return given
 
     def _goto(self, request: _Request) -> bytes:
         """Move the viewer's cursor where the page was clicked."""
-        if not self._token(request.headers.get("x-sweet-token")):
-            return _response(403, STALE)
-        kind = request.headers.get("content-type", "").split(";")[0].strip().lower()
-        if kind != "application/json":
-            return _response(415, "Send JSON")
         try:
-            where = json.loads(request.body)
-        except (ValueError, UnicodeDecodeError):
-            return _response(400, "That isn't JSON")
-        if not isinstance(where, dict):
-            return _response(400, "Send an object: sheet, row, and column")
-        sheet, row, column = where.get("sheet"), where.get("row"), where.get("column")
-        if not isinstance(sheet, str) or sheet == "":
-            return _response(400, "Give the sheet")
-        if row is not None and (isinstance(row, bool) or not isinstance(row, int) or row < 0):
-            return _response(400, "row must be a row's position (0 or more)")
-        if column is not None and not isinstance(column, str):
-            return _response(400, "column must be a column's name")
+            where = self._post(request, "sheet, row, and column")
+            sheet = _sheet(where)
+            row = _count(where, "row", "a row's position", optional=True)
+            column = _string(where, "column", "a column's name", optional=True)
+        except _Refused as e:
+            return _response(e.status, str(e))
         try:
             self.session.goto(sheet, row=row, column=column)
         except PolicyError as e:
@@ -368,6 +449,82 @@ class HtmlView:
         except Exception as e:  # (The viewer's own trouble)
             return _response(500, f"The viewer couldn't move there: {e}")
         return _response(204)
+
+    # -- changes from the page ----------------------------------------------------------
+
+    def _change(
+        self, request: _Request, fields: str, change: Callable[[dict[str, Any]], Any]
+    ) -> bytes:
+        """Answer a post asking for a change (`change(its object)`): with what's said of it,
+        as JSON, or why it can't be made. 409 is for a change out of step with the viewer
+        (with JSON asking, for one to confirm), 403 one not allowed, 400 one that's wrong."""
+        try:
+            answer = change(self._post(request, fields))
+        except _Refused as e:
+            return _response(e.status, str(e))
+        except Unconfirmed as e:
+            return _json(409, {"confirm": str(e)})
+        except Conflict as e:
+            return _response(409, str(e))
+        except PolicyError as e:
+            return _response(403, str(e))
+        except SessionError as e:
+            return _response(400, str(e))
+        except Exception as e:  # (The viewer's own trouble)
+            return _response(500, f"The viewer couldn't do that: {e}")
+        self._wake.set()  # (The page sees the change at once)
+        return _json(200, answer)
+
+    def _same_rows(self, sheet: str, given: dict[str, Any]) -> str:
+        """The sheet's basis, if it's the one the page was shown (else `Conflict`)."""
+        basis = _string(given, "basis", "the grid's (its data-basis)")
+        ws = self.session.workspace
+        if sheet not in ws._workbook.sheets or basis != _basis(ws, sheet):
+            raise Conflict(CHANGED)
+        return basis
+
+    def _cell(self, given: dict[str, Any]) -> dict[str, Any]:
+        """A cell's value, to edit: the one in row `row` (its position in the view) and
+        `column`, if it's still the row with `id` (its place in the data)."""
+        sheet = _sheet(given)
+        row = _count(given, "row", "a row's position")
+        row_id = _count(given, "id", "a row's place in the data")
+        column = _string(given, "column", "a column's name")
+        why = self.session.page_change(sheet)
+        if why:
+            raise Conflict(why)
+        view = self.session.view_for(sheet)
+        if is_internal(column) or column not in view.columns:
+            raise SessionError(f"Unknown column '{column}'")
+        basis = self._same_rows(sheet, given)
+        found = view.fetch(row, 1)
+        if found.height == 0 or ROW_ID not in found.columns or found[ROW_ID][0] != row_id:
+            raise Conflict(MOVED)
+        value = found[column][0]
+        kind = short_type(view.schema[column])
+        return {"text": typed_text(value), "type": kind, "id": row_id, "column": column,
+                "basis": basis}  # fmt: skip
+
+    def _edit(self, given: dict[str, Any]) -> dict[str, Any]:
+        """Set a cell (as `_cell` gave it) to `text`, read as its column's type."""
+        sheet = _sheet(given)
+        row_id = _count(given, "id", "a row's place in the data")
+        column = _string(given, "column", "a column's name")
+        text = _string(given, "text", "the cell's value, as text")
+        self._same_rows(sheet, given)
+        return self.session.page_edit(sheet, row_id, column, text)
+
+    def _step(self, given: dict[str, Any]) -> dict[str, Any]:
+        """Run a line of steps, as the viewer's command line (:) does."""
+        sheet = _sheet(given)
+        return self.session.page_line(sheet, _string(given, "text", "a line of steps"))
+
+    def _decide(self, given: dict[str, Any]) -> dict[str, Any]:
+        """Accept or reject a proposal (one that breaks error rules, once it's confirmed)."""
+        sheet = _sheet(given)
+        proposal = _string(given, "proposal", "a proposal's id")
+        accept, confirmed = _flag(given, "accept"), _flag(given, "confirmed", default=False)
+        return self.session.page_decide(sheet, proposal, accept, confirmed=confirmed)
 
     async def _stream(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """Send the page its parts as they change, until it goes (or a newer page comes)."""
@@ -430,7 +587,7 @@ class HtmlView:
     async def _render(self) -> None:
         """Make the parts again, those whose sources changed since they were made."""
         session = self.session
-        state = session.screen(images=True)
+        state = session.screen(images=True, host=True)
         sheet = state.get("sheet")
         ws = session.workspace
         if not sheet or sheet not in ws._workbook.sheets:
@@ -439,7 +596,7 @@ class HtmlView:
                 self._signature, self._keys = signature, {}
                 self._parts = {"bar": parts.bar(state), "grid": parts.nothing(), "steps": "",
                                "rules": "", "table": "", "plot": "", "panel": ""}  # fmt: skip
-                self._extra = {"title": "sweet", "cursor": None}
+                self._extra = {"title": "sweet", "cursor": None, "locked": NOTHING}
             return
         view = session.view_for(sheet)
         steps, table, pending = ws.steps(sheet), ws.table_steps(sheet), ws.pending(sheet)
@@ -458,15 +615,20 @@ class HtmlView:
         plot = plot.to_dict() if plot is not None else None
         columns = state.get("columns") or []
         stats = sum(view.cached_stats(c) is not None for c in columns)
+        try:
+            locked = session.page_change(sheet)  # (Why the page can't change it, if it can't)
+        except SessionError as e:
+            locked = str(e)
         signature = json.dumps(
-            [state, view.version, stats, basis, rules, plot], default=str, sort_keys=True
+            [state, view.version, stats, basis, rules, plot, locked], default=str, sort_keys=True
         )
         if signature == self._signature:
             return
         self._signature = signature  # (Set first: what fails waits for the next change)
         at_step = view.at_step if state.get("mode") == "history" else None
         made = {"bar": parts.bar(state, at_step=at_step)}
-        made["grid"] = await asyncio.to_thread(self._grid, state, view)
+        editable = "" if locked else _basis(ws, sheet)
+        made["grid"] = await asyncio.to_thread(self._grid, state, view, editable)
         key = json.dumps([sheet, basis, rules, at_step, state.get("proposal")], default=str)
         if self._keys.get("steps") != key:
             made["steps"] = await asyncio.to_thread(
@@ -494,10 +656,12 @@ class HtmlView:
         self._extra = {
             "title": f"{sheet} · sweet",
             "cursor": [sheet, cursor.get("row"), cursor.get("column")],
+            "locked": locked,
         }
 
-    def _grid(self, state: dict[str, Any], view: Any) -> str:
-        """The grid part (in a thread: it reads rows, which may not be loaded yet)."""
+    def _grid(self, state: dict[str, Any], view: Any, basis: str = "") -> str:
+        """The grid part (in a thread: it reads rows, which may not be loaded yet), with the
+        sheet's `basis` if the page may edit its cells ("" if it can't now)."""
         sheet, columns = state["sheet"], state.get("columns") or []
         if not columns:
             return parts.nothing("This sheet has no columns yet.")
@@ -533,6 +697,7 @@ class HtmlView:
                 added=list(diff.added_columns) if diff is not None else [],
                 removed=list(diff.removed_columns) if diff is not None else [],
                 shown=parts.column_window(columns, cursor.get("column"), COLUMNS),
+                basis=basis,
             )
         )
 
