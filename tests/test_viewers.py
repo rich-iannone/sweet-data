@@ -25,6 +25,8 @@ from sweet.ui.viewer import ViewerApp
 from sweet.ui.viewer.commands import SweetCommands
 from sweet.ui.viewer.guest import Packets, meta, packet
 
+from .test_html_view import Page, open_view, post
+
 SIZE = (110, 30)
 
 
@@ -289,6 +291,36 @@ class TestGuest:
             await settle(pilot)
             assert (app.sheet, guest.viewer.sheet) == (hosts, hosts)  # (The guest's sheet)
             await client.close()
+            await guest.leave()
+
+    async def test_the_html_view_is_the_hosts(self, people, monkeypatch):
+        """The host's HTML view follows the host's viewer, whoever has control, and changes
+        nothing while a guest has it (and then, what it changes is the host's)."""
+        monkeypatch.setattr(ViewerApp, "open_browser", lambda self, url: True)
+        app = ViewerApp([str(people)], session="live")
+        async with app.run_test(size=SIZE) as pilot:
+            guest = await join(app, pilot)
+            view = await open_view(pilot)
+            page = await Page.open(view)
+            await page.until(lambda p: p.locked == "")
+            await guest.keys(b"jj")
+            app.session.give_control("ann")
+            await settle(pilot)
+            await page.until(lambda p: (p.locked or "").startswith("ann has control"))
+            assert page.cursor == [app.sheet, 0, "id"]  # (The host's: ann's is on row 2)
+            assert "data-basis" not in page.parts["grid"]
+            line = {"sheet": app.sheet, "text": "filter id > 1"}
+            status, text = await post(view, "/step", line)
+            assert (status, text) == (409, "ann has control: ^ in the viewer takes it back")
+            assert app.view.row_count() == 4
+            app.session.ask_control(None)
+            await page.until(lambda p: p.locked == "")
+            status, _ = await post(view, "/step", line)
+            await settle(pilot)
+            assert status == 200 and app.view.row_count() == 3
+            assert app.workspace.audit.entries[-1].author == "human"  # (Not human:ann)
+            assert guest.viewer.view.row_count() == 3
+            page.close()
             await guest.leave()
 
     async def test_host_quits(self, people):
