@@ -156,20 +156,36 @@ def _image_track(scene_id: str, data: dict[str, Any], capture: dict[str, Any]) -
     return f'<script type="application/json" class="gd-demo-images">{_json_script(images)}</script>'
 
 
-def _browser(capture: dict[str, Any], step: dict[str, Any], body: str) -> str:
-    """A still's terminal (`body`) beside the HTML view's page, for a `browser` step."""
+def _browser(
+    capture: dict[str, Any],
+    step: dict[str, Any],
+    body: str,
+    before: tuple[dict, dict] | None = None,
+    labels: tuple[str, str] = ("", ""),
+) -> str:
+    """A still's terminal (`body`) beside the HTML view's page, for a `browser` step; and
+    beside the page before, too, if `before` (the "before" capture and its step) shot it."""
     browser = step.get("browser")
     if not browser:
         return body
-    clicked = " · after a click" if browser.get("clicked") else ""
+    pages = _page(capture, browser, "browser", "Browser · the HTML view")
+    if before is not None and before[1].get("browser"):
+        then = _page(before[0], before[1]["browser"], "before", f"Browser · before · {labels[0]}")
+        now = _page(capture, browser, "after", f"Browser · after · {labels[1]}")
+        pages = f'<div class="pair">{then}{now}</div>'
+    return f'<div class="pair"><div><p class="tag terminal">Terminal</p>{body}</div>{pages}</div>'
+
+
+def _page(capture: dict[str, Any], browser: dict[str, Any], kind: str, label: str) -> str:
+    """A capture's shot of the HTML view's page, with its tag (`label`, and what was done
+    there first)."""
+    did = browser.get("did") or ("a click" if browser.get("clicked") else "")
+    clicked = f" · after {did}" if did else ""
     src = "data:image/png;base64," + capture["browsers"][browser["image"]]
     return (
-        '<div class="pair">'
-        f'<div><p class="tag terminal">Terminal</p>{body}</div>'
-        f'<div><p class="tag browser">Browser · the HTML view{clicked}</p>'
+        f'<div><p class="tag {kind}">{escape(label)}{escape(clicked)}</p>'
         f'<img class="browser" src="{src}" width="{browser["width"]}" '
         'alt="The HTML view\'s page"></div>'
-        "</div>"
     )
 
 
@@ -205,8 +221,10 @@ def scene_html(
             continue
         k += 1
         after_html = _shot(data, capture, step)
+        was = None
         if before is not None and step.get("compare", True) and i < len(before[1]["steps"]):
             then = before[1]["steps"][i]
+            was = (before[1], then)
             before_html = _shot(before[0], before[1], then)
             body = (
                 '<div class="pair">'
@@ -220,7 +238,7 @@ def scene_html(
             body = f'<p class="tag after">{_took(step).removeprefix(" · ")}</p>{after_html}'
         else:
             body = after_html
-        body = _browser(capture, step, body)
+        body = _browser(capture, step, body, was, labels)
         caption = (
             f'<span class="n">{n}.{k}</span>{_keys(step["keys"])}{inline(step["caption"] or "")}'
         )
