@@ -7,9 +7,15 @@ tags: [Viewer, Reference]
 
 # Keys
 
-Every key in the viewer, on one page. The palette (`Ctrl+P`{.key}) has every command, too, with its key
-beside it, including the few that have no key. Keys are case-sensitive: `s`{.key} and `S`{.key} sort
-ascending and descending.
+Every key in the viewer, on one page. In the viewer, `?`{.key} lists the keys that do something
+where you are, and what, and pressing one does it. The palette (`Ctrl+P`{.key}) has every command,
+too, with its key beside it, including the few that have no key. Keys are case-sensitive: `s`{.key}
+and `S`{.key} sort ascending and descending.
+
+After a key that other keys follow (`T`{.key}, `P`{.key}, or `I`{.key}), they show along the bottom
+of the screen after a moment, so that a key you know goes on at once, with nothing flashing by. The
+`SWEET_KEY_HINTS` environment variable sets the moment, in seconds: `0` lists the keys at once, and
+`off` never does (`?`{.key} lists them then).
 
 ## Moving around
 
@@ -24,6 +30,7 @@ ascending and descending.
 | `Ctrl+G`{.key} | Go to a row, by its number (`-1` is the last row) |
 | `Shift`{.key} + an arrow | Select a block of cells, from the cursor |
 | `Ctrl+P`{.key} | The palette: every command, and **Go to column** for each column |
+| `?`{.key} | The keys that do something here, and what (press one to do it) |
 | `]`{.key}, `[`{.key} | The next sheet, the sheet before |
 :::
 
