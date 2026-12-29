@@ -405,17 +405,66 @@ PAGE_CLICKED = """(() => {
   target.click();
   return false;
 })()"""
+#: With `run`, what a person does on the page (the body of an async function, with
+#: `sweet`'s helpers: `dblclick(selector)`, `click(selector)`, `type(selector, text)`,
+#: `key(selector, key)`, `submit(selector)`, `until(selector)`, and `wait(ms)`), once it has
+#: its parts; the page is shot when it's done. `confirm()` says yes. (A selector that never
+#: shows ends it: "before", say, where the page couldn't)
+PAGE_RUN = """(() => {
+  const root = document.documentElement;
+  if (window.sweetRun === undefined) {
+    if (root.dataset.ready !== '1') return false;
+    window.sweetRun = 'running';
+    window.confirm = () => true;
+    const wait = (ms) => new Promise((done) => setTimeout(done, ms));
+    const until = async (selector) => {
+      for (let i = 0; i < 60; i++) {
+        const found = document.querySelector(selector);
+        if (found) return found;
+        await wait(50);
+      }
+      throw new Error(`No ${selector} on the page`);
+    };
+    const sweet = {
+      wait, until,
+      click: async (selector) => (await until(selector)).click(),
+      dblclick: async (selector) => {
+        const target = await until(selector);
+        target.click();
+        target.click();
+        target.dispatchEvent(new MouseEvent('dblclick', {bubbles: true}));
+      },
+      type: async (selector, text) => {
+        const field = await until(selector);
+        field.focus();
+        field.value = text;
+        field.dispatchEvent(new Event('input', {bubbles: true}));
+      },
+      key: async (selector, key) => (await until(selector)).dispatchEvent(
+        new KeyboardEvent('keydown', {key, bubbles: true})),
+      submit: async (selector) => (await until(selector)).requestSubmit(),
+    };
+    (async () => { %s })().catch(() => {}).then(() => { window.sweetRun = 'done'; });
+    return false;
+  }
+  return window.sweetRun === 'done';
+})()"""
 
 
 def browser_shot(url: str, spec: dict[str, Any]) -> bytes:
     """The HTML view's page at `url`, in headless Chrome (nokap), as a PNG at twice its size.
     `spec` may have `click` (a CSS selector on the page, clicked once it has its parts),
-    `size` ([width, height]), `scheme` ("light" or "dark"), `delay` (seconds), and `window`
-    (true: only what's in the window, not the whole page, which is longer)."""
+    `run` (what a person does on the page: see `PAGE_RUN`), `size` ([width, height]),
+    `scheme` ("light" or "dark"), `delay` (seconds), and `window` (true: only what's in the
+    window, not the whole page, which is longer). (And `did`, for the still: what was done
+    there, "a double-click on a cell", say)"""
     import nokap
 
     width, height = spec.get("size", BROWSER_SIZE)
-    click = spec.get("click")
+    click, run = spec.get("click"), spec.get("run")
+    wait = PAGE_CLICKED % json.dumps(click) if click else PAGE_READY
+    if run:
+        wait = PAGE_RUN % run
     with tempfile.TemporaryDirectory(prefix="sweet-demo-page-") as tmp:
         file = Path(tmp) / "page.png"
         nokap.webshot(
@@ -424,8 +473,8 @@ def browser_shot(url: str, spec: dict[str, Any]) -> bytes:
             vwidth=width,
             vheight=height,
             zoom=2,
-            wait_js=PAGE_CLICKED % json.dumps(click) if click else PAGE_READY,
-            delay=spec.get("delay", 0.8 if click else 0.3),
+            wait_js=wait,
+            delay=spec.get("delay", 0.8 if click or run else 0.3),
             color_scheme=spec.get("scheme", "light"),
             cliprect=(0, 0, width, height) if spec.get("window") else None,
         )
@@ -488,8 +537,28 @@ def _forget_plugins() -> None:
     plugins.reset()
 
 
+@contextlib.contextmanager
+def environment(changes: dict[str, Any]) -> Iterator[None]:
+    """A scene's `env`: environment variables set (or, given null, unset) while it records,
+    and put back after it."""
+    was = {name: os.environ.get(name) for name in changes}
+    try:
+        for name, value in changes.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = str(value)
+        yield
+    finally:
+        for name, value in was.items():
+            if value is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = value
+
+
 async def run_scene(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
-    with plugins_installed(scene.get("plugins", []), workdir):
+    with plugins_installed(scene.get("plugins", []), workdir), environment(scene.get("env", {})):
         return await _record(scene, workdir)
 
 
@@ -617,6 +686,7 @@ async def _record(scene: dict[str, Any], workdir: Path) -> dict[str, Any]:
                         "image": len(browsers),
                         "width": spec.get("size", BROWSER_SIZE)[0],
                         "clicked": spec.get("click"),
+                        "did": spec.get("did"),
                     }
                     browsers.append(base64.b64encode(png).decode("ascii"))
                     await settle(pilot)
