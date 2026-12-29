@@ -67,6 +67,17 @@ class ControlError(SessionError):
     """The person at the keyboard has taken control; agents must wait for them to resume."""
 
 
+class Conflict(SessionError):
+    """A change from the HTML view is out of step with the viewer: another viewer has
+    control, it shows something other than the sheet's live data, or the rows have changed
+    since the page showed them."""
+
+
+class Unconfirmed(Conflict):
+    """A change from the HTML view breaks rules the data is checked against: the person
+    confirms it first (the message asks them)."""
+
+
 @dataclass
 class Highlight:
     """Something an agent (or person) points at: a cell, a row, or a column."""
@@ -1703,14 +1714,70 @@ class Session:
         self.ui.goto(name, row=row, column=column)
         return {"ok": True, "sheet": name, "row": row, "column": column}
 
+    # -- changes from the HTML view ----------------------------------------------------
+
+    def _page(self, author: str) -> Any:
+        """The viewer that makes the HTML view's changes (the host's, as the person's)."""
+        if is_agent(author):
+            raise PolicyError("Only the person changes data from the HTML view")
+        if self.ui is None or not hasattr(self.ui, "page_change"):
+            raise SessionError("No viewer is attached")
+        return self.ui
+
+    def page_change(
+        self, sheet: str, *, proposal: str | None = None, author: str = "human"
+    ) -> str:
+        """Why the HTML view can't change `sheet` now ("" if it can): see the viewer's
+        `page_change`."""
+        return self._page(author).page_change(sheet, proposal)
+
+    def page_edit(
+        self, sheet: str, row: int, column: str, text: str, *, author: str = "human"
+    ) -> dict[str, Any]:
+        """Set a cell from the HTML view: the one in row `row` (its place in the data, not
+        the view) and `column` of `sheet`, to `text`, as Enter in the viewer's grid does."""
+        ui = self._page(author)
+        name = self._sheet_name(sheet, author)
+        if is_internal(column) or column not in self.view_for(name).columns:
+            raise SessionError(f"Unknown column '{column}'")
+        return {"ok": True, "said": ui.page_edit(name, row, column, text)}
+
+    def page_line(self, sheet: str, text: str, *, author: str = "human") -> dict[str, Any]:
+        """Run a line of steps on `sheet` from the HTML view, as the viewer's command line
+        (:) does."""
+        ui = self._page(author)
+        name = self._sheet_name(sheet, author)
+        if not text.strip():
+            raise SessionError("Write a step, like filter revenue > 0")
+        return {"ok": True, "said": ui.page_line(name, text)}
+
+    def page_decide(
+        self,
+        sheet: str,
+        proposal: str,
+        accept: bool,
+        *,
+        confirmed: bool = False,
+        author: str = "human",
+    ) -> dict[str, Any]:
+        """Accept or reject a proposal waiting on `sheet` from the HTML view, as a and r do
+        in the viewer (raising `Unconfirmed` for one that breaks error rules, unless it's
+        `confirmed`)."""
+        ui = self._page(author)
+        name = self._sheet_name(sheet, author)
+        return {"ok": True, "said": ui.page_decide(name, proposal, accept, confirmed=confirmed)}
+
     # -- interface control and demonstrations ---------------------------------------------
 
-    def screen(self, *, author: str = "human", images: bool = False) -> dict[str, Any]:
-        """What's on screen, as data (requires an attached UI). With `images`, a plugin
-        panel's image too, as a data: URI (for the HTML view; never an agent's)."""
+    def screen(
+        self, *, author: str = "human", images: bool = False, host: bool = False
+    ) -> dict[str, Any]:
+        """What's on screen, as data (requires an attached UI): the viewer in control's, or
+        with `host`, the host viewer's (the HTML view's, which follows it). With `images`, a
+        plugin panel's image too, as a data: URI (for the HTML view; never an agent's)."""
         if self.ui is None or not hasattr(self.ui, "screen_state"):
             return {"ui": False, "note": "No viewer is attached; use view for data."}
-        state = self.ui.screen_state()
+        state = self.ui.screen_state(host=True) if host else self.ui.screen_state()
         if state.get("sheet") and not self.policy.may_see(author, state["sheet"]):
             state = {"note": "The person is on a sheet not granted to you"}
         state["sheets"] = self._visible(author)
@@ -1740,7 +1807,7 @@ class Session:
         state["narration"] = self.narration
         state["control"] = self.control
         if self.viewers:  # (Whose screen this is: the viewer in control's)
-            state["viewer"] = self.holder
+            state["viewer"] = self.host_name if host else self.holder
         return state
 
     def command(self, command_id: str, *, author: str = "human") -> dict[str, Any]:

@@ -232,3 +232,10 @@ def test_palette(snap_compare, orders, size):
     """The command palette, searching for sort."""
     app = ViewerApp([orders])
     assert snap_compare(app, terminal_size=size, run_before=keys("ctrl+p", *typed("sort")))
+
+
+@pytest.mark.parametrize("size", SIZES, ids=SIZE_IDS)
+def test_keys_list(snap_compare, orders, size):
+    """The list of keys (?), in columns: scrolling, where it doesn't fit."""
+    app = ViewerApp([orders])
+    assert snap_compare(app, terminal_size=size, run_before=keys("question_mark"))

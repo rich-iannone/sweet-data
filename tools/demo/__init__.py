@@ -31,6 +31,8 @@ Script keys:
       plugins: [names]      plugins' packages (folders from `data`, or beside the script, each
                             with its pyproject.toml and src/) installed for the scene, as
                             `pip install -e` would: Sweet finds them as it starts
+      env: {name: value}    environment variables while it records (null: unset), like
+                            SWEET_KEY_HINTS
       compare: true         also record from `base`
       steps[]:
         press: keys         key names, space-separated or a list ("right", "ctrl+s", "i")
@@ -45,7 +47,10 @@ Script keys:
         browser: true       a still of the HTML view's page (B opens it) beside the terminal's,
                             from headless Chrome; or {click: selector, size: [w, h], scheme,
                             delay, window: true}, to click on the page first (the terminal is
-                            shot after), or to shoot only the window, not the whole page
+                            shot after), or to shoot only the window, not the whole page; or
+                            {run: js, did: text}, what a person does there first
+                            (double-click a cell, type, press Enter: see capture.PAGE_RUN),
+                            and what the still's tag says of it
         timed: true         time each key until the grid has moved (or re-sorted) and its
                             rows on screen are loaded; the still is labeled with the total
         caption: text       the chapter label and the still's caption

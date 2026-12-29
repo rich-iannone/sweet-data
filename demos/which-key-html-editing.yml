@@ -1,0 +1,175 @@
+title: "Which-key hints, and editing in the HTML view"
+summary: >
+  Two things. A key that starts others (`T` for table steps, `P` for plots, `I` for
+  integrations) now lists the keys after it only after a moment, as which-key does, so the
+  keys of a sequence you know go by without a menu flashing up (`SWEET_KEY_HINTS` sets the
+  moment: `0` lists them at once, `off` never), and `?` lists the keys that do something
+  here, with what each does. And the HTML view changes the data now: a double-click on a cell
+  edits it, a line under the page's bar runs steps as `:` in the viewer writes them, and each
+  proposal has Accept and Reject buttons. A change from the page is the viewer's, as if it
+  were made there: it needs the viewer in control (with its live data in view and no dialog
+  open), it's recorded in the audit log as `human`, and `u` in the viewer undoes it. Before
+  (main), `T` listed its keys at once, `?` did nothing, and the page only followed the
+  viewer. The recorder shoots the page in headless Chrome, and each still shows it beside the
+  terminal.
+base: main
+data: data.py
+
+scenes:
+  - id: keys
+    title: "`?` lists the keys"
+    note: >
+      240 sales lines. `?` lists the keys that do something here, with what each does.
+    size: [100, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: "?"
+        caption: >
+          `?` lists the keys that do something here, letters first (a, A, b, B, …), then the
+          others, with what each does; pressing one does it (here, `s` would sort by
+          sale_id). A key that needs control (when another viewer has it) is dim. Before, `?`
+          did nothing
+        highlight:
+          - match: "Keys: press one to do it.*"
+
+  - id: hints
+    title: "`T` lists its keys after a moment"
+    note: >
+      `T` starts the table steps' keys. A person who knows them types on without a menu
+      flashing up; one who doesn't waits a moment, and the keys show. (The moment is 0.3
+      seconds; here, for the recording, it's 1.5, with `SWEET_KEY_HINTS`)
+    size: [100, 30]
+    open: [sales.csv]
+    env: {SWEET_KEY_HINTS: "1.5"}
+    compare: true
+    steps:
+      - press: T
+        caption: >
+          Just after `T`, its menu has only its title, till the next key: a person who knows
+          the keys (`T t` for a title, say) goes on without a list flashing up. Before, `T`
+          listed its keys at once
+        highlight:
+          - match: "Table step for sale_id"
+      - wait: 2
+        caption: >
+          A moment later (0.3 seconds, or what `SWEET_KEY_HINTS` says: `0` for at once, `off`
+          for never), the menu lists the keys after `T`, as before. (`?` in the menu lists
+          them at once)
+
+  - id: cell
+    title: "A double-click on a cell in the page edits it"
+    note: >
+      `B` opens the HTML view. A double-click on row 3's revenue (638) edits it there, and
+      Enter sets it to 640, in the viewer, as Enter in its grid would.
+    size: [110, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: B
+        browser: {size: [1000, 600]}
+        caption: >
+          `B` opens the HTML view, as before, and the page has a line under its bar for steps
+          now, as `:` in the viewer writes them. Before, there was no line: the page only
+          followed the viewer
+      - browser:
+          did: a double-click on a cell
+          size: [1000, 600]
+          run: |-
+            await sweet.dblclick("#grid tr[data-r='2'] td[data-name='revenue']");
+            await sweet.type('.cell-input', '640');
+        caption: >
+          A double-click on row 3's revenue (638) edits it in the page, with the cell's value
+          as text (here, 640 is typed over it); the page's bar says Enter sets it and Esc
+          leaves it. The click moved the cursor to the cell, in the viewer and in the page.
+          Before, a double-click only moved the cursor
+        highlight:
+          - match: "row 3 · revenue[^│]*"
+      - browser:
+          did: a double-click on a cell, 640, and Enter
+          size: [1000, 600]
+          run: |-
+            await sweet.dblclick("#grid tr[data-r='2'] td[data-name='revenue']");
+            await sweet.type('.cell-input', '640');
+            await sweet.key('.cell-input', 'Enter');
+            await sweet.wait(900);
+        caption: >
+          Enter sets it, in the viewer, as Enter in its grid does: row 3's revenue is 640 in
+          both, and the page says `u` in the viewer undoes it. It's a step of the viewer's
+          (the page lists it), recorded in the audit log as `human`. Before, nothing changed
+        highlight:
+          - match: "640"
+          - match: "1 step"
+
+  - id: line
+    title: "The page's line runs steps"
+    note: >
+      The line under the page's bar runs steps as `:` in the viewer does: here, the sales
+      over 500, the biggest first.
+    size: [110, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: B
+        still: false
+      - browser:
+          did: a line of steps, and Enter
+          size: [1000, 600]
+          run: |-
+            await sweet.type('#line-text', 'filter revenue > 500 | sort -revenue');
+            await sweet.submit('#line');
+            await sweet.wait(1000);
+        caption: >
+          `filter revenue > 500 | sort -revenue` in the page's line, and Enter, adds the two
+          steps in the viewer, which has the 135 sales over 500, the biggest first, as the
+          page does, with its steps beside the grid. Before, there was no line
+        highlight:
+          - match: "135 rows.*2 steps"
+
+  - id: decide
+    title: "Accept and Reject in the page"
+    note: >
+      An agent proposes two steps. The page has buttons for them; and while the viewer
+      previews a proposal, the page leaves the data to the viewer.
+    size: [110, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - agent:
+          - propose_step: {step: "filter revenue >= 300", note: "Small sales are tests"}
+          - propose_step: {step: "sort -revenue", note: "The biggest first"}
+        still: false
+      - press: B
+        browser: {size: [1000, 600]}
+        caption: >
+          The agent's proposals each have Accept and Reject buttons in the page. Only the
+          first can be accepted, as in the viewer, since they go in order; either can be
+          rejected. Before, the page listed them without buttons
+      - browser:
+          did: a click on Accept
+          size: [1000, 600]
+          run: |-
+            await sweet.click("#steps [data-proposal] button[data-decide='accept']");
+            await sweet.wait(1000);
+        caption: >
+          Accept on the first adds its step, as `a` in the viewer does: the sheet has only
+          the sales of 300 or more, and the sort is first now, with its Accept enabled. The
+          decision is recorded as `human`'s. Before, nothing changed
+        highlight:
+          - match: "187 rows.*1 step"
+      - press: t
+        still: false
+      - press: enter
+        browser:
+          did: a double-click on a cell
+          size: [1000, 600]
+          run: |-
+            await sweet.dblclick("#grid tr[data-r='1'] td[data-name='revenue']");
+            await sweet.wait(600);
+        caption: >
+          While the viewer previews the sort, the page can't change the data: its line says
+          why, and so does a double-click on a cell, till the viewer accepts or rejects it.
+          The previewed proposal's buttons still work. Before (where the filter was still
+          waiting, so the viewer previews it), the page couldn't change the data anyway
+        highlight:
+          - match: "PREVIEW"

@@ -43,6 +43,15 @@ database…**, and **Mask detected PII from agents**.
 
 {{< termshow file="assets/termshow/palette.termshow.json" autoplay="false" loop="true" poster="5.1" >}}
 
+## The keys
+
+`?`{.key} lists the keys that do something where you are, along the bottom of the screen, and what
+each does: press one to do it, or `Esc`{.key} to close the list. While another viewer of the session
+has control (see [Several viewers](55-several-viewers.qmd)), the keys that change something are
+dim. After a key that other keys follow, like `T`{.key} for a table step, the list comes by itself,
+after a moment: press a key before then, and it doesn't show at all. [Keys](52-keys.qmd) has every
+key on one page.
+
 ## Selecting
 
 Hold `Shift`{.key} with an arrow key to select a block of cells, starting at the cursor. Most commands
@@ -60,7 +69,7 @@ The line under the grid says which row you're on, the column and its type, and t
 the cursor (its first 80 characters, however narrow the column is). In a preview of a step (see
 [Editing in steps](20-editing-in-steps.qmd#previews)), on a cell the step changes, it says what
 the value was before, and on a row it adds or removes, it says so. The footer below it lists the
-keys you'll use most, as many as fit the window, with `Ctrl+P`{.key} for the rest.
+keys you'll use most, as many as fit the window; `?`{.key} and `Ctrl+P`{.key} have the rest.
 
 ![Six reviews, with the cursor on row 2 of the review column, which shows only the start of it; the line under the grid says row 2, review, str, and the whole review, and the footer under that lists keys](../assets/stills/status-line.svg){.lightbox
   caption="The line under the grid, on a review too long for its column"

@@ -1,5 +1,6 @@
-"""The HTML view (sweet.ui.html): B opens it, its page follows the viewer, and a click on
-it moves the viewer's cursor. (Its requests are made here as a browser makes them.)"""
+"""The HTML view (sweet.ui.html): B opens it, its page follows the viewer, a click on it
+moves the viewer's cursor, and its changes (a cell's value, a line of steps, a decision on a
+proposal) are the viewer's. (Its requests are made here as a browser makes them.)"""
 
 import asyncio
 import json
@@ -7,6 +8,7 @@ import re
 import sys
 from html import escape
 from pathlib import Path
+from typing import Any
 from urllib.parse import unquote, urlsplit
 
 import polars as pl
@@ -17,6 +19,7 @@ from sweet.core.session import SessionError
 from sweet.core.steps import Step
 from sweet.core.text_form import parse_step
 from sweet.ui import html
+from sweet.ui.html import page as html_page
 from sweet.ui.html import parts, server
 from sweet.ui.viewer import ViewerApp
 
@@ -94,6 +97,25 @@ async def goto(view, where: dict, *, token: str | None = None, origin: str | Non
     )
 
 
+async def post(view, path: str, body: Any, *, token: str | None = None) -> tuple[int, Any]:
+    """A change from the page: its post to `path` (the status, and the answer's JSON, or its
+    text)."""
+    status, headers, text = await request(
+        view,
+        "POST",
+        path,
+        body=json.dumps(body).encode(),
+        headers={
+            "Origin": f"http://127.0.0.1:{view.port}",
+            "Content-Type": "application/json",
+            "X-Sweet-Token": token or view.token,
+        },
+    )
+    if headers.get("content-type", "").startswith("application/json"):
+        return status, json.loads(text)
+    return status, text
+
+
 class Page:
     """A page following the viewer: its stream of events, and the parts it has."""
 
@@ -102,6 +124,7 @@ class Page:
         self.parts: dict[str, str] = {}
         self.cursor = None
         self.title = None
+        self.locked = None
         self.events: list[str] = []
         self._buffer = b""
 
@@ -136,6 +159,7 @@ class Page:
         if name == "update":
             self.parts.update(update["parts"])
             self.cursor, self.title = update["cursor"], update["title"]
+            self.locked = update.get("locked")
         return name, update
 
     async def until(self, predicate, timeout: float = 8.0) -> None:
@@ -356,9 +380,9 @@ async def test_the_page_follows_the_viewer(sales, opened):
         assert page.cursor == ["sales", 0, "region"] and page.title == "sales · sweet"
         assert "Row <b>1</b> of 30" in page.parts["bar"]
         grid = page.parts["grid"]
-        assert '<table class="grid" data-sheet="sales">' in grid
+        assert re.search(r'<table class="grid editable" data-basis="\w+" data-sheet="sales">', grid)
         assert 'data-c="0" data-name="region" class="cursor">North</td>' in grid
-        assert '<tr data-r="0" class="cursor-row onscreen">' in grid
+        assert '<tr data-r="0" data-id="0" class="cursor-row onscreen">' in grid
         assert 'class="num">1.50</td>' in grid and 'class="num null">∅</td>' in grid
         assert page.parts["steps"] == "" and page.parts["table"] == ""  # (Nothing to show)
         await pilot.press("down", "right")
@@ -370,7 +394,7 @@ async def test_the_page_follows_the_viewer(sales, opened):
         assert ">39</td>" in page.parts["grid"].split("</tr>")[1]
         await pilot.press("G")
         await page.until(lambda p: p.cursor[1] == 29)
-        assert 'data-r="29" class="cursor-row onscreen"' in page.parts["grid"]
+        assert 'data-r="29" data-id="0" class="cursor-row onscreen"' in page.parts["grid"]
         page.close()
 
 
@@ -555,6 +579,227 @@ async def test_the_page_is_told_when_the_viewer_closes(sales, opened):
 
 
 # -----------------------------------------------------------------------------
+# Changes from the page
+# -----------------------------------------------------------------------------
+
+
+def basis(page) -> str:
+    """The grid's basis: the sheet's steps, in short, which an edit is sent with."""
+    found = re.search(r'data-basis="(\w+)"', page.parts["grid"])
+    assert found, "The grid isn't editable"
+    return found.group(1)
+
+
+def cell(app, row: int, column: str):
+    """A value in the data (as it is: no step filters it here)."""
+    return app.workspace.df[column][row]
+
+
+async def test_a_cell_is_edited_on_the_page(sales, opened):
+    """A double-click on a cell asks for its value, as it's typed, and Enter sets it, as Enter
+    in the viewer's grid does: a step, the person's in the audit log."""
+    app = ViewerApp([str(sales)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        view = await open_view(pilot)
+        page = await Page.open(view)
+        await page.until(lambda p: "data-basis" in p.parts.get("grid", ""))
+        assert page.locked == "" and "Double-click a cell to edit it." in page.parts["grid"]
+        at = {"sheet": "sales", "row": 2, "id": 2, "column": "price", "basis": basis(page)}
+        status, found = await post(view, "/cell", at)
+        assert status == 200
+        assert found == {"text": "3.0", "type": "f64", "id": 2, "column": "price",
+                         "basis": at["basis"]}  # fmt: skip
+        edit = {"sheet": "sales", "id": 2, "column": "price", "basis": at["basis"]}
+        status, done = await post(view, "/edit", {**edit, "text": "3.25"})
+        assert (status, done) == (200, {"ok": True, "said": ""})
+        await settle(pilot)
+        assert cell(app, 2, "price") == 3.25
+        step = app.workspace.steps()[-1]
+        assert (step.kind, step.params["row"], step.author) == ("edit_cell", 2, "human")
+        assert app.workspace.audit.entries[-1].author == "human"
+        await page.until(lambda p: basis(p) != at["basis"])
+        assert 'data-name="price" class="num">3.25</td>' in page.parts["grid"]
+        # (Sent with the steps as they were, it's out of step: the page asks again)
+        status, text = await post(view, "/edit", {**edit, "text": "4"})
+        assert status == 409 and text == server.CHANGED and cell(app, 2, "price") == 3.25
+        # (And a row that isn't where the page saw it: the viewer's been sorted, say)
+        at = {**at, "basis": basis(page), "id": 5}
+        status, text = await post(view, "/cell", at)
+        assert status == 409 and text == server.MOVED
+        # A value that doesn't fit: 400, and the page's cell stays open, to try again
+        edit = {**edit, "basis": basis(page), "column": "units"}
+        status, text = await post(view, "/edit", {**edit, "text": "lots"})
+        assert status == 400 and "C in the viewer changes units's type" in text
+        # Blank (or ∅) is null, in a text column too
+        status, _ = await post(view, "/edit", {**edit, "column": "rep", "text": " "})
+        assert status == 200 and cell(app, 2, "rep") is None
+        page.close()
+
+
+async def test_a_cell_edited_in_a_sorted_view(sales, opened):
+    """A row's `id` is its place in the data, wherever the view's sort puts it."""
+    app = ViewerApp([str(sales)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        await pilot.press("right", "S")  # (By units, descending: row 0 is the data's last)
+        await settle(pilot)
+        view = await open_view(pilot)
+        page = await Page.open(view)
+        await page.until(lambda p: "sorted by units" in p.parts.get("bar", ""))
+        assert '<tr data-r="0" data-id="29" class="cursor-row onscreen">' in page.parts["grid"]
+        at = {"sheet": "sales", "row": 0, "id": 29, "column": "rep", "basis": basis(page)}
+        status, found = await post(view, "/cell", at)
+        assert status == 200 and found["text"] == ""  # (Null)
+        status, _ = await post(view, "/edit", {**at, "text": "Flo"})
+        assert status == 200 and cell(app, 29, "rep") == "Flo"
+        # The first value in an empty text column sets its type, as in the viewer
+        status, done = await post(view, "/step", {"sheet": "sales",
+                                                  "text": "mutate note = CAST(NULL AS VARCHAR)"})
+        assert (status, done["said"]) == (200, "Added 1 step")
+        await settle(pilot)
+        await page.until(lambda p: 'data-name="note"' in p.parts["grid"])
+        at = {**at, "column": "note", "basis": basis(page)}
+        status, done = await post(view, "/edit", {**at, "text": "12"})
+        assert (status, done["said"]) == (200, "note is now Int64")
+        assert app.view.schema["note"] == pl.Int64 and cell(app, 29, "note") == 12
+        assert [s.kind for s in app.workspace.steps()][-2:] == ["cast", "edit_cell"]
+        page.close()
+
+
+async def test_steps_from_the_page(sales, opened):
+    """The line under the bar runs steps as : does in the viewer: all of them, or none if
+    one fails; a number goes to its row."""
+    app = ViewerApp([str(sales)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        view = await open_view(pilot)
+        status, done = await post(
+            view, "/step", {"sheet": "sales", "text": "filter units > 20 | sort -units"}
+        )
+        assert (status, done) == (200, {"ok": True, "said": "Added 2 steps"})
+        await settle(pilot)
+        assert [s.kind for s in app.workspace.steps()] == ["filter", "sort"]
+        assert app.view.row_count() == 19
+        status, text = await post(view, "/step", {"sheet": "sales", "text": "drop rep | drop no"})
+        assert status == 400 and len(app.workspace.steps()) == 2
+        status, text = await post(view, "/step", {"sheet": "sales", "text": "  "})
+        assert status == 400 and text == "Write a step, like filter revenue > 0"
+        status, done = await post(view, "/step", {"sheet": "sales", "text": "5"})
+        await settle(pilot)
+        assert (status, done["said"], app.grid.cursor_row) == (200, "", 4)
+        status, text = await post(view, "/step", {"sheet": "gone", "text": "drop rep"})
+        assert status == 400 and text.startswith("No such sheet")
+        for bad in ({"sheet": "sales"}, {"sheet": "sales", "text": 3}, ["drop rep"]):
+            assert (await post(view, "/step", bad))[0] == 400
+        assert (await post(view, "/step", {"sheet": "sales", "text": "x"}, token="no"))[0] == 403
+        assert (await request(view, "GET", "/step"))[0] == 405
+        with pytest.raises(PolicyError):
+            app.session.page_line("sales", "drop rep", author="agent:x")
+        with pytest.raises(PolicyError):
+            app.session.page_edit("sales", 0, "rep", "x", author="agent:x")
+
+
+async def test_proposals_decided_on_the_page(sales, tmp_path, opened):
+    """A proposal's buttons accept or reject it (accepting the first only: they apply in
+    order). One that breaks an error rule asks first, as a does in the viewer."""
+    rules = tmp_path / "rules.yaml"
+    rules.write_text("rules:\n  - name: units positive\n    column: units\n    check: '> 0'\n")
+    app = ViewerApp([str(sales)], rules=str(rules))
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        view = await open_view(pilot)
+        page = await Page.open(view)
+        await page.until(lambda p: "grid" in p.parts)
+        app.workspace.propose(parse_step("mutate units = units - 100"), author="agent:scout")
+        app.workspace.propose(parse_step("filter region != 'South'"), author="agent:scout")
+        await settle(pilot)
+        await page.until(lambda p: p.parts["steps"].count('data-decide="reject"') == 2)
+        steps = page.parts["steps"]
+        assert steps.count('data-decide="accept">Accept') == 1
+        assert steps.count('data-decide="accept" disabled') == 1
+        first, second = app.workspace.proposals
+        assert f'<p class="decide" data-proposal="{second.id}">' in steps
+        decide = {"sheet": "sales", "proposal": second.id, "accept": False}
+        status, done = await post(view, "/decide", decide)
+        assert (status, done["said"]) == (200, "Rejected filter region != 'South' (agent:scout)")
+        status, text = await post(view, "/decide", decide)
+        assert status == 409 and text == "That proposal isn't waiting any more"
+        # (It breaks an error rule: the page asks, and sends it again, confirmed)
+        decide = {"sheet": "sales", "proposal": first.id, "accept": True}
+        status, asked = await post(view, "/decide", decide)
+        assert status == 409 and "breaks rules the data is checked against" in asked["confirm"]
+        assert asked["confirm"].endswith("Accept it anyway?") and app.workspace.proposals
+        status, done = await post(view, "/decide", {**decide, "confirmed": True})
+        assert status == 200 and done["said"].startswith("Accepted ")
+        await settle(pilot)
+        assert app.workspace.proposals == [] and cell(app, 0, "units") == -90
+        decisions = [e for e in app.workspace.audit.entries if e.action in ("accept", "reject")]
+        assert [(e.action, e.author) for e in decisions] == [("reject", "human"),
+                                                             ("accept", "human")]  # fmt: skip
+        assert (await post(view, "/decide", {**decide, "accept": "yes"}))[0] == 400
+        page.close()
+
+
+async def test_the_page_changes_nothing_the_viewer_cant(sales, opened):
+    """A change from the page is the viewer's, as if it were made there: so it's refused
+    (409, saying why) while another viewer has control, or the viewer has a dialog open, or
+    shows something other than the live data. The page is told why (and its grid can't be
+    edited); deciding on the proposal previewed is the exception."""
+    app = ViewerApp([str(sales)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        view = await open_view(pilot)
+        page = await Page.open(view)
+        await page.until(lambda p: p.locked == "")
+        line = {"sheet": "sales", "text": "drop rep"}
+        # Another viewer has control
+        app.session.attach("ann")
+        app.session.give_control("ann")
+        await page.until(lambda p: p.locked == "ann has control: ^ in the viewer takes it back")
+        assert "data-basis" not in page.parts["grid"] and "data-id" not in page.parts["grid"]
+        status, text = await post(view, "/step", line)
+        assert status == 409 and text.startswith("ann has control")
+        app.session.ask_control(None)  # (The host takes it back)
+        await page.until(lambda p: p.locked == "")
+        # A dialog's open
+        await pilot.press("R")
+        await settle(pilot)
+        await page.until(lambda p: "dialog open" in p.locked)
+        status, text = await post(view, "/step", line)
+        assert status == 409 and text == "The viewer has a dialog open: finish it there first"
+        await pilot.press("escape")
+        await settle(pilot)
+        # A preview: of the proposal it is, which the page may decide on
+        app.workspace.propose(parse_step("filter region != 'North'"), author="agent:scout")
+        await settle(pilot)
+        proposal = app.workspace.proposals[0]
+        app._preview_proposal(proposal.id)
+        await settle(pilot)
+        await page.until(lambda p: (p.locked or "").startswith("The viewer is previewing"))
+        at = {"sheet": "sales", "row": 0, "id": 0, "column": "rep", "basis": "x"}
+        status, text = await post(view, "/cell", at)
+        assert status == 409 and "accept (a) or reject (r) it there first" in text
+        decide = {"sheet": "sales", "proposal": proposal.id, "accept": True}
+        status, done = await post(view, "/decide", decide)
+        assert status == 200 and done["said"].startswith("Accepted")
+        await settle(pilot)
+        assert app._pending is None and app.view.row_count() == 20
+        # An earlier step
+        app.workspace.apply_step(parse_step("drop rep"))
+        await settle(pilot)
+        await pilot.press("t")
+        await settle(pilot)
+        app.steps_panel.option_list.focus()
+        await pilot.press("up", "enter")
+        await settle(pilot)
+        await page.until(lambda p: (p.locked or "").startswith("The viewer shows an earlier"))
+        status, _ = await post(view, "/step", line)
+        assert status == 409
+        page.close()
+
+
+# -----------------------------------------------------------------------------
 # Parts
 # -----------------------------------------------------------------------------
 
@@ -583,6 +828,26 @@ def test_the_grid_shows_the_cursors_columns_of_many():
     assert 'data-name="c4"' not in grid and 'data-name="c65"' not in grid
     assert 'data-c="20" data-name="c20" class="cursor num"' in grid
     assert "columns 6 to 65 of 100" in grid
+
+
+def test_the_grid_may_be_edited_with_its_basis():
+    """With the sheet's basis (the page may change it), the grid is editable: the table has
+    the basis, each row its place in the data. Without it, neither."""
+    rows = pl.DataFrame({"x": [1, 2], "__sweet_row": [7, 3]})
+    data = parts.GridData(sheet="s", columns=["x"], schema=dict(rows.schema), rows=rows,
+                          first=0, total=2, known=True, onscreen=(0, 2), cursor=(1, "x"),
+                          basis="ab12")  # fmt: skip
+    grid = parts.grid(data)
+    assert '<table class="grid editable" data-basis="ab12" data-sheet="s">' in grid
+    assert '<tr data-r="0" data-id="7" class="onscreen">' in grid
+    assert '<tr data-r="1" data-id="3" class="cursor-row onscreen">' in grid
+    assert "Double-click a cell to edit it." in grid
+    grid = parts.grid(parts.GridData(**{**data.__dict__, "basis": ""}))
+    assert '<table class="grid" data-sheet="s">' in grid and "data-id" not in grid
+    assert "Double-click" not in grid
+    assert '<form id="line" class="line" autocomplete="off">' in html_page.page("t")
+    script = html_page.JS
+    assert all(f"'/{path}'" in script for path in ("goto", "cell", "edit", "step", "decide"))
 
 
 def test_the_bar_says_the_mode():

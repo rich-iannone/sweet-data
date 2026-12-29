@@ -23,7 +23,8 @@ from sweet.ui.viewer.data_view import (
     short_type,
 )
 from sweet.ui.viewer.footer import Footer
-from sweet.ui.viewer.panels import ConfirmScreen, KeyMenu, OverviewScreen, PromptScreen
+from sweet.ui.viewer.panels import ConfirmScreen, KeyMenu, KeysMenu, OverviewScreen, PromptScreen
+from sweet.ui.viewer.panels import hints_delay
 
 SIZE = (120, 32)
 N = 5_000
@@ -966,6 +967,133 @@ async def test_T_writes_a_table_step_for_the_column(trips):
         await pilot.press("T")  # (Hides the table)
         await settle(pilot)
         assert not app.screen_state()["table_panel_open"]
+
+
+def menu_title(app) -> str:
+    return str(app.screen.query_one("#menu-title").render())
+
+
+def menu_keys(app) -> str:
+    return str(app.screen.query_one("#menu-keys").render())
+
+
+def test_how_long_a_menu_of_keys_waits(monkeypatch):
+    for text, delay in [("", 0.3), ("0", 0.0), ("1.5", 1.5), ("-2", 0.0), ("nan", 0.3),
+                        ("soon", 0.3), ("off", None), (" Never ", None)]:  # fmt: skip
+        monkeypatch.setenv("SWEET_KEY_HINTS", text)
+        assert hints_delay() == delay, text
+
+
+async def test_a_menu_of_keys_lists_them_after_a_moment(trips, monkeypatch):
+    """T's keys show after a moment (its title at once), so that one pressed in time goes on
+    without them flashing by. SWEET_KEY_HINTS sets the wait: 0 lists them at once, and off
+    never does (? in the menu does then)."""
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        app.goto_column("fare")
+        await pilot.press("T")
+        await pilot.pause(0.05)
+        menu = app.screen
+        assert isinstance(menu, KeyMenu) and not menu.listed
+        assert menu_title(app) == "Table step for fare"
+        assert not menu.query_one("#menu-scroll").display
+        await pilot.pause(0.4)
+        assert menu.listed and menu.query_one("#menu-scroll").display
+        await pilot.press("escape")
+        await pilot.press("T")
+        await pilot.press("l")  # (In time: the line, as ever)
+        await settle(pilot)
+        assert app.command_line.input.value == "label fare ''"
+        await pilot.press("escape")
+        monkeypatch.setenv("SWEET_KEY_HINTS", "0")
+        await pilot.press("T")
+        await pilot.pause(0.05)
+        assert app.screen.listed
+        await pilot.press("escape")
+        monkeypatch.setenv("SWEET_KEY_HINTS", "off")
+        await pilot.press("T")
+        await settle(pilot, 0.6)
+        menu = app.screen
+        assert not menu.listed and menu_title(app) == "Table step for fare  ·  ? lists the keys"
+        await pilot.press("question_mark")
+        await pilot.pause(0.05)
+        assert app.screen is menu and menu.listed and menu_title(app) == "Table step for fare"
+        await pilot.press("l")
+        await settle(pilot)
+        assert app.command_line.input.value == "label fare ''"
+
+
+async def test_question_mark_lists_the_keys(trips):
+    """? lists every key that does something here, and what, at once: pressing one does it
+    (T, P, and I then list theirs). A key needing control another viewer has is dim."""
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        await pilot.press("question_mark")
+        await pilot.pause(0.05)
+        menu = app.screen
+        assert isinstance(menu, KeysMenu) and menu.listed
+        assert menu_title(app) == "Keys: press one to do it (Ctrl+P has every command)"
+        keys = menu_keys(app)
+        assert "s  Sort ascending" in keys and "Ctrl+G  Go to row…" in keys
+        assert "/  Find…" in keys and "Esc  close" in keys  # (Last: down, then across)
+        assert "Keys" not in keys and "Ask for control" not in keys  # (^: no one to ask)
+        shown = [key for _, key, _ in menu._commands]
+        assert shown[:5] == ["a", "A", "B", "c", "C"] and shown[-1] == "Ctrl+X"
+        assert shown.index("y") < shown.index("!") < shown.index("⏎") < shown.index("del")
+        await pilot.press("S")  # (Sorts, as S does)
+        await settle(pilot)
+        assert not isinstance(app.screen, KeyMenu)
+        assert app.screen_state()["sort"] == [{"column": "trip_id", "descending": True}]
+        await pilot.press("question_mark")
+        await pilot.press("T")
+        await settle(pilot)
+        assert isinstance(app.screen, KeyMenu) and menu_title(app) == "Table step for trip_id"
+        await pilot.press("escape")
+        await pilot.press("question_mark")
+        await pilot.press("question_mark")  # (Closes it: so does a key that isn't one)
+        await settle(pilot)
+        assert not isinstance(app.screen, KeyMenu)
+        app.session.attach("ann")
+        app.session.give_control("ann")
+        await pilot.press("question_mark")
+        await pilot.pause(0.05)
+        dim = {c.id: dim for c, _, dim in app.screen._commands}
+        assert dim["row.delete"] and dim["column.drop"] and not dim["panel.inspector"]
+        assert not dim["control.ask"] and not dim["app.quit"]
+        await pilot.press("x")
+        await settle(pilot)
+        assert app.grid.total_rows == N  # (ann has control)
+
+
+async def test_the_list_of_keys_scrolls(trips):
+    """Too many keys for the screen, the list scrolls (the arrows, Page Up and Down, Home,
+    and End): before any data's open, it's those that work then."""
+    app = ViewerApp([str(trips)], lazy=True)
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(pilot)
+        await pilot.press("question_mark")
+        await pilot.pause(0.05)
+        menu = app.screen
+        scroll = menu.query_one("#menu-scroll")
+        assert scroll.max_scroll_y > 0 and scroll.scroll_y == 0
+        await pilot.press("down")
+        assert app.screen is menu and scroll.scroll_y == 1
+        await pilot.press("end")
+        assert scroll.scroll_y == scroll.max_scroll_y
+        await pilot.press("escape")
+        await settle(pilot)
+        assert not isinstance(app.screen, KeyMenu)
+    app = ViewerApp([])
+    async with app.run_test(size=(80, 24)) as pilot:
+        await settle(pilot)
+        await pilot.press("question_mark")
+        await pilot.pause(0.05)
+        assert [key for _, key, _ in app.screen._commands] == [
+            "M", "q", "Ctrl+N", "Ctrl+O", "Ctrl+R", "Ctrl+V", "Ctrl+X"
+        ]  # fmt: skip
+        assert app.screen.query_one("#menu-scroll").max_scroll_y == 0
 
 
 from textual.widgets import Checkbox, Select, Tree  # noqa: E402

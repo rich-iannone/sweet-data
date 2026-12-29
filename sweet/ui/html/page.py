@@ -3,8 +3,17 @@
 The page is a frame for the parts the server sends (`parts.py`): the bar, the grid, the
 steps, the rules, the table, and the plot. It opens a stream of server-sent events at
 `/events`, puts each part it's sent in its place, and posts a click on a cell, a column, or
-a sheet's tab to `/goto`. The server's Content-Security-Policy runs `/sweet.js` and nothing
-else, so a script in a cell's value (or in a table) is only text.
+a sheet's tab to `/goto`. It makes changes too, as the viewer would (`server.py` says how):
+
+- A double-click on a cell edits it, in place (`/cell` says its value, and `/edit` sets it).
+  While it's edited, the grid waits: a new one comes when it's done.
+- The line under the bar runs steps, as the viewer's command line (:) does (`/step`).
+- A proposal's buttons accept it or reject it (`/decide`), asking first if it breaks error
+  rules.
+
+When the page can't change anything (another viewer has control, say), the server says why
+(`locked`), and the line says it. The server's Content-Security-Policy runs `/sweet.js` and
+nothing else, so a script in a cell's value (or in a table) is only text.
 """
 
 from __future__ import annotations
@@ -66,15 +75,29 @@ header {
 .narration, .caption { margin: 6px 0 0; color: var(--fg); white-space: pre-line; }
 .narration::before { content: "💬 "; }
 .caption { color: var(--muted); }
-#status { margin-left: auto; color: var(--muted); font-size: 13px; }
+#status { margin-left: auto; color: var(--muted); font-size: 13px; white-space: pre-line; }
 #status:empty { display: none; }
 #status.closed, #status.error { color: var(--removed); }
+#status.note { color: var(--fg); }
 #status button {
   font: inherit; margin-left: 6px; cursor: pointer; color: var(--accent);
   background: transparent; border: 1px solid var(--accent); border-radius: 6px;
 }
 .top { display: flex; align-items: center; gap: 12px; }
 .top .bar { flex: 1; }
+.line { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.line label { color: var(--muted); font: 600 13px var(--mono); }
+.line input {
+  flex: 1; min-width: 0; font: 13px var(--mono); color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 3px 8px;
+}
+.line input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+.line.locked input { background: var(--panel); color: var(--muted); }
+.line button, .decide button {
+  font: inherit; font-size: 13px; cursor: pointer; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 1px 10px;
+}
+.line button:disabled, .decide button:disabled { cursor: default; opacity: .5; }
 main {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
   gap: 16px; padding: 12px 16px 24px; align-items: start;
@@ -90,7 +113,7 @@ aside > section:empty { display: none; }
 
 /* The grid */
 .scroll {
-  overflow: auto; max-height: calc(100vh - 120px); border: 1px solid var(--line);
+  overflow: auto; max-height: calc(100vh - 152px); border: 1px solid var(--line);
   border-radius: 8px; width: fit-content; max-width: 100%;
 }
 table.grid {
@@ -113,6 +136,12 @@ table.grid {
 .grid thead .n { z-index: 3; cursor: default; }
 .grid td { cursor: pointer; }
 .grid .num { text-align: right; }
+table.grid.editable tbody td:not(.n) { cursor: cell; }
+td.editing { padding: 0; outline: 2px solid var(--accent); outline-offset: -2px; }
+.cell-input {
+  font: inherit; width: 100%; min-width: 8em; border: 0; padding: 3px 10px; outline: none;
+  color: var(--fg); background: var(--bg);
+}
 .h-name { font-weight: 600; }
 .h-type { color: var(--muted); font-size: 12px; }
 .h-spark { color: var(--accent); font: 12px/1.2 var(--mono); letter-spacing: -.5px; }
@@ -168,6 +197,9 @@ li.later { opacity: .5; }
 .proposal .scroll { margin-top: 6px; max-height: 220px; border-radius: 6px; }
 .proposal table.grid { font-size: 12px; }
 .proposal .grid td { cursor: default; }
+.proposal p.decide { display: flex; gap: 6px; margin-top: 6px; }
+.decide button[data-decide="accept"]:enabled { border-color: var(--added); color: var(--added); }
+.decide button[data-decide="reject"] { border-color: var(--removed); color: var(--removed); }
 ul.rules { list-style: none; margin: 4px 0 0; padding: 0; font-size: 13px; }
 li.rule { overflow-wrap: anywhere; }
 li.rule.bad { color: var(--removed); }
@@ -186,17 +218,26 @@ pre.panel-text {
 }
 """
 
-#: The page's script: the stream of parts, and clicks that move the viewer's cursor
+#: The page's script: the stream of parts, clicks that move the viewer's cursor, and changes
 JS = """
 'use strict';
 (() => {
   const token = document.querySelector('meta[name="sweet-token"]').content;
   const status = document.getElementById('status');
   const main = document.querySelector('main');
+  const line = document.getElementById('line');
+  const lineText = line.querySelector('input');
+  const lineRun = line.querySelector('button');
   let source = null;
   let cursor = null;
+  let sheet = null;  // The sheet the page shows
+  let locked = 'Connecting to the viewer…';  // Why the page can't change it ('' if it can)
+  let editing = null;  // The cell being edited: {td, html, input, cell, saving}
+  let held = null;  // A grid that came while it was
+  let noted = 0;
 
   const say = (text, kind, button) => {
+    noted += 1;
     status.className = kind || '';
     status.textContent = text;
     if (button) {
@@ -208,22 +249,62 @@ JS = """
     }
   };
 
+  // Say something for a while (a change made, or why not)
+  const note = (text, kind) => {
+    say(text, kind || 'note');
+    const at = noted;
+    setTimeout(() => { if (noted === at) say(''); }, kind === 'error' ? 12000 : 6000);
+  };
+
+  const put = (name, html) => {
+    const el = document.getElementById(name);
+    if (!el) return;
+    // (A part comes whole: where its tables were scrolled to stays)
+    const was = [...el.querySelectorAll('.scroll')].map((s) => [s.scrollLeft, s.scrollTop]);
+    el.innerHTML = html;
+    el.querySelectorAll('.scroll').forEach((s, i) => {
+      if (was[i]) [s.scrollLeft, s.scrollTop] = was[i];
+    });
+  };
+
+  const lock = (why) => {
+    locked = why || '';
+    lineText.disabled = lineRun.disabled = Boolean(locked);
+    lineText.placeholder = locked || lineText.dataset.placeholder;
+    line.classList.toggle('locked', Boolean(locked));
+    line.title = locked;
+  };
+
+  // Mark where the cursor is in the grid there is (one that waits while a cell's edited)
+  const mark = (at) => {
+    const table = document.querySelector('#grid table[data-sheet]');
+    if (!table || !at || at[0] !== table.dataset.sheet) return;
+    for (const name of ['cursor', 'cursor-row', 'cursor-col']) {
+      table.querySelectorAll('.' + name).forEach((el) => el.classList.remove(name));
+    }
+    const [, row, column] = at;
+    const tr = table.querySelector(`tbody tr[data-r="${row}"]`);
+    if (tr) tr.classList.add('cursor-row');
+    if (column == null) return;
+    const named = `[data-name="${CSS.escape(column)}"]`;
+    table.querySelector('thead th' + named)?.classList.add('cursor-col');
+    tr?.querySelector('td' + named)?.classList.add('cursor');
+  };
+
   const apply = (update) => {
     for (const [name, html] of Object.entries(update.parts || {})) {
-      const el = document.getElementById(name);
-      if (!el) continue;
-      // (A part comes whole: where its tables were scrolled to stays)
-      const was = [...el.querySelectorAll('.scroll')].map((s) => [s.scrollLeft, s.scrollTop]);
-      el.innerHTML = html;
-      el.querySelectorAll('.scroll').forEach((s, i) => {
-        if (was[i]) [s.scrollLeft, s.scrollTop] = was[i];
-      });
+      if (name === 'grid' && editing) {  // (Till the edit's done: the cursor moves in it now)
+        held = html;
+        mark(update.cursor);
+      } else put(name, html);
     }
     if (update.title) document.title = update.title;
+    sheet = update.cursor ? update.cursor[0] : null;
+    if ('locked' in update) lock(update.locked);
     const asides = ['steps', 'rules', 'table', 'plot', 'panel'].map((id) => document.getElementById(id));
     main.classList.toggle('solo', asides.every((el) => !el.innerHTML));
     const at = JSON.stringify(update.cursor || null);
-    if (at !== cursor) {
+    if (at !== cursor && !editing) {
       cursor = at;
       const cell = document.querySelector('#grid td.cursor');
       if (cell) cell.scrollIntoView({block: 'nearest', inline: 'nearest'});
@@ -236,16 +317,18 @@ JS = """
     say('Connecting to the viewer…');
     source = new EventSource('/events?token=' + encodeURIComponent(token));
     source.addEventListener('update', (e) => {
-      if (status.className !== 'error') say('');
+      if (status.className === '' || status.className === 'waiting') say('');
       apply(JSON.parse(e.data));
     });
     source.addEventListener('moved', () => {
       source.close();
+      lock('This page stopped following the viewer');
       say('This page stopped following: the viewer opened a newer one.', 'moved',
           'Follow here');
     });
     source.addEventListener('closed', () => {
       source.close();
+      lock('The viewer has closed');
       say('The viewer has closed.', 'closed');
     });
     source.onerror = () => {
@@ -257,18 +340,154 @@ JS = """
     };
   }
 
+  const post = (path, body) => fetch(path, {
+    method: 'POST',
+    headers: {'Content-Type': 'application/json', 'X-Sweet-Token': token},
+    body: JSON.stringify(body),
+  });
+
+  // A change's answer: what's said of it, or an error saying why not (and its status, and,
+  // for a change to confirm, the question)
+  const change = async (path, body) => {
+    const response = await post(path, body);
+    if (response.ok) return response.json();
+    const error = new Error();
+    error.status = response.status;
+    if ((response.headers.get('Content-Type') || '').startsWith('application/json')) {
+      error.confirm = (await response.json()).confirm;
+    } else {
+      error.message = await response.text();
+    }
+    throw error;
+  };
+
+  const failed = (e) => note(e.status ? e.message : "The viewer isn't answering.", 'error');
+
+  // (A click that moves the cursor clears only its own error: a double-click's clicks
+  // answer after it, and would clear why the cell can't be edited)
+  let wentWrong = -1;  // The note saying why a click didn't move the cursor (its number)
   const go = (where) => {
-    fetch('/goto', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json', 'X-Sweet-Token': token},
-      body: JSON.stringify(where),
-    }).then((response) => {
-      if (!response.ok) response.text().then((text) => say(text, 'error'));
-      else if (status.className === 'error') say('');
-    }).catch(() => say("The viewer isn't answering.", 'error'));
+    const wrong = (text) => {
+      say(text, 'error');
+      wentWrong = noted;
+    };
+    post('/goto', where).then((response) => {
+      if (!response.ok) response.text().then(wrong);
+      else if (wentWrong === noted) say('');
+    }).catch(() => wrong("The viewer isn't answering."));
+  };
+
+  // -- editing a cell --
+
+  const finish = () => {
+    const was = editing;
+    editing = null;
+    if (was && was.input && was.td.isConnected) {
+      was.td.classList.remove('editing');
+      was.td.innerHTML = was.html;
+    }
+    if (held !== null) {
+      const grid = held;
+      held = null;
+      put('grid', grid);
+    }
+  };
+
+  const edit = (td) => {
+    const row = td.closest('tr[data-id]');
+    const table = td.closest('table[data-basis]');
+    if (!row || !table) {
+      if (locked) note(locked, 'error');
+      return;
+    }
+    if (editing) finish();
+    const where = {
+      sheet: table.dataset.sheet, row: Number(row.dataset.r), id: Number(row.dataset.id),
+      column: td.dataset.name, basis: table.dataset.basis,
+    };
+    const now = {td};
+    editing = now;
+    change('/cell', where).then((cell) => {
+      if (editing !== now) return;
+      const input = document.createElement('input');
+      input.className = 'cell-input';
+      input.value = cell.text;
+      input.placeholder = 'blank for null';
+      input.setAttribute('aria-label', `${cell.column} (${cell.type})`);
+      Object.assign(now, {html: td.innerHTML, input, cell, sheet: where.sheet});
+      td.classList.add('editing');
+      td.replaceChildren(input);
+      input.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          save(now);
+        } else if (e.key === 'Escape') {
+          e.preventDefault();
+          finish();
+          say('');
+        }
+      });
+      input.addEventListener('blur', () => {
+        if (editing === now && !now.saving) finish();
+      });
+      input.focus();
+      input.select();
+      note(`${cell.column} (${cell.type}): Enter sets it, Esc leaves it`);
+    }).catch((e) => {
+      if (editing === now) finish();
+      failed(e);
+    });
+  };
+
+  const save = (now) => {
+    const {cell, input} = now;
+    now.saving = true;
+    const body = {sheet: now.sheet, id: cell.id, column: cell.column, basis: cell.basis,
+                  text: input.value};
+    change('/edit', body).then((done) => {
+      if (editing === now) finish();
+      note(done.said || `Set ${cell.column}: u in the viewer undoes it`);
+    }).catch((e) => {
+      now.saving = false;
+      if (e.status === 400 && editing === now) {  // (The value doesn't fit: try another)
+        note(e.message, 'error');
+        input.focus();
+        return;
+      }
+      if (editing === now) finish();
+      failed(e);
+    });
+  };
+
+  // -- steps and proposals --
+
+  line.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const text = lineText.value.trim();
+    if (!text || !sheet || locked) return;
+    change('/step', {sheet, text}).then((done) => {
+      lineText.value = '';
+      if (done.said) note(done.said);
+    }).catch(failed);
+  });
+
+  const decide = (ask) => {
+    change('/decide', ask).then((done) => note(done.said)).catch((e) => {
+      if (e.confirm) {
+        if (window.confirm(e.confirm)) decide({...ask, confirmed: true});
+        return;
+      }
+      failed(e);
+    });
   };
 
   document.addEventListener('click', (e) => {
+    if (e.target.closest('.cell-input')) return;
+    const button = e.target.closest('#steps button[data-decide]');
+    if (button) {
+      const proposal = button.closest('[data-proposal]').dataset.proposal;
+      return decide({sheet, proposal, accept: button.dataset.decide === 'accept'});
+    }
     const tab = e.target.closest('#bar button[data-sheet]');
     if (tab) return go({sheet: tab.dataset.sheet});
     const cell = e.target.closest('#grid td, #grid th[data-name]');
@@ -281,13 +500,26 @@ JS = """
     go(where);
   });
 
+  document.addEventListener('dblclick', (e) => {
+    const td = e.target.closest('#grid tbody td[data-name]');
+    if (td && !e.target.closest('.cell-input')) edit(td);
+  });
+
+  lock(locked);
   connect();
 })();
 """
 
+#: What the line under the bar says it's for
+LINE = (
+    "Steps, as : in the viewer writes them: filter revenue > 0, sort -revenue, "
+    "mutate tax = revenue * 0.2, … (| between them)"
+)
+
 
 def page(token: str) -> str:
     """The page, with `token` for its requests to the server."""
+    line = escape(LINE)
     return f"""<!doctype html>
 <html lang="en">
 <head>
@@ -302,7 +534,10 @@ def page(token: str) -> str:
 </head>
 <body>
 <header><div class="top"><div id="bar" class="bar"><span class="brand">sweet</span></div>
-<div id="status" role="status">Connecting to the viewer…</div></div></header>
+<div id="status" role="status">Connecting to the viewer…</div></div>
+<form id="line" class="line" autocomplete="off"><label for="line-text">:</label>
+<input id="line-text" name="line" spellcheck="false" aria-label="Steps" data-placeholder="{line}">
+<button type="submit">Run</button></form></header>
 <main class="solo">
 <section id="grid"></section>
 <aside><section id="steps"></section><section id="rules"></section><section id="table"></section>
