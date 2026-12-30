@@ -27,6 +27,7 @@ OUTPUTS = SITE / "assets" / "outputs"
 LOGO = SITE / "assets"
 DEMOS = ROOT / "demos"
 AGENTS = DEMOS / "docs-agents.yml"
+VIDEO = ROOT / "tools" / "launch" / "video.yml"
 #: The player's fonts (vendored with `tools.demo`), for a scene's stills to carry
 FONTS = ROOT / "tools" / "demo" / "player"
 
@@ -547,6 +548,7 @@ def main() -> None:
     sub.add_argument("--snap", action="store_true", help="also a PNG of each still")
     sub = commands.add_parser("agents", help="record the agent scenes (in a scratch Rex session)")
     sub.add_argument("--snap", action="store_true", help="also a PNG of each still")
+    commands.add_parser("video", help="record the launch video's take (in a scratch Rex session)")
     sub = commands.add_parser("outputs", help="make the files in tools/docs/outputs.yml")
     sub.add_argument("names", nargs="*", help="outputs (default: all of them)")
     args = parser.parse_args()
@@ -557,6 +559,8 @@ def main() -> None:
         scenes(scene_files(args.files), args.snap)
     elif args.command == "agents":
         scenes([AGENTS], args.snap)
+    elif args.command == "video":
+        scenes([VIDEO])
     elif args.command == "outputs":
         outputs(args.names)
     else:
