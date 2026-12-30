@@ -168,8 +168,10 @@ TOOLS: list[Tool] = [
     ),
     Tool(
         name="open",
-        description="Open a file, glob, directory, or URL as a new sheet (Parquet, CSV, JSON, Excel, s3://, hf://, ...). follow=true (or a ws:// URL) opens it live: new rows keep arriving. A database (.duckdb, .sqlite, a postgres:// or mysql:// URL, or a trialforge:// mock clinical study) opens a sheet per table and view, read-only; pass table to open one. The result says which sheet is now current: the one calls without sheet use.",
-        inputSchema=_obj({"target": S, "name": S, "follow": B, "table": S}, ["target"]),
+        description="Open a file, glob, directory, or URL as a new sheet (Parquet, CSV, JSON, Excel, s3://, hf://, ...). follow=true (or a ws:// URL) opens it live: new rows keep arriving. A database (.duckdb, .sqlite, a postgres:// or mysql:// URL, or a trialforge:// mock clinical study) opens a sheet per table and view, read-only; pass table to open one. union_by_name=true reads a glob's or folder's files whose columns differ, matching them by name. The result says which sheet is now current: the one calls without sheet use.",
+        inputSchema=_obj(
+            {"target": S, "name": S, "follow": B, "table": S, "union_by_name": B}, ["target"]
+        ),
     ),
     Tool(
         name="create_sheet",
@@ -320,6 +322,10 @@ PARAM_HELP: dict[str, dict[str, tuple[str, Any]]] = {
         "name": ("The sheet's name (default: from the file's name)", None),
         "follow": ("Open it live, so that new rows keep arriving", False),
         "table": ("A database's one table or view to open (default: all of them)", None),
+        "union_by_name": (
+            "Read a glob's or folder's files whose columns differ, matching them by name",
+            False,
+        ),
     },
     "create_sheet": {
         "rows": ("The rows: objects, or lists in the order of columns", None),
