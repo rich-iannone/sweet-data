@@ -74,7 +74,7 @@ from ...core.renderers import renderer_for, save_table
 from ...core.rules import RuleChange
 from ...core.table_steps import TableStep, any_step, is_table_path, table_warning
 from ...core.view import ROW_ID, TableView
-from ...core.workspace import Workspace
+from ...core.workspace import Workspace, op_label
 from ...core.policy import EVERY_AGENT, Policy, author_label
 from ...core.session import Conflict, Selection, Session, SessionError, Unconfirmed
 from ...core.sources import ColumnsDiffer, open_sources
@@ -207,6 +207,8 @@ class ViewerApp(App):
     #: Rows a key deletes, sets, clears, copies, or pastes at most (more is a job for a
     #: step, or for saving the data)
     MAX_ROWS = 10_000
+    #: Seconds a guest's client has to say it opened its HTML view (an older one doesn't)
+    OPEN_WAIT = 5.0
     #: Actions of commands that work before any data is open (the rest are hidden)
     NO_DATA_ACTIONS = frozenset(
         {"open_file", "open_database", "new_sheet", "quit", "agent_mode", "stop_agents",
@@ -279,6 +281,7 @@ class ViewerApp(App):
         self._flash: dict[int, float] = {}  # row sequence number -> flash expiry (alerts)
         self._live_ticks = 0
         self._live_seen: dict[str, Any] = {}  # Live sheet -> the version its view shows
+        self._live_stale: set[str] = set()  # Live sheets with new rows since their stats
         self.lazy = lazy
         # The live session agents attach to (`session` is its name; "" picks one;
         # None means no socket server, e.g. in tests, and for guests)
@@ -301,6 +304,7 @@ class ViewerApp(App):
         self._had_control = self.session.in_control(seat)
         self.server: SessionServer | None = None
         self.html_view: HtmlView | None = None  # (Started by B)
+        self._opening: asyncio.Future[bool] | None = None  # (A guest's, till its client says)
         self.views: dict[str, TableView] = {}
         self.sheet: str | None = None
         self._tab_sheets: dict[str, str] = {}  # tab id -> sheet name
@@ -745,21 +749,25 @@ class ViewerApp(App):
         follow: bool = False,
         table: str | None = None,
         *,
+        name: str | None = None,
         union_by_name: bool | None = None,
+        ask: bool = True,
     ) -> bool:
-        """Open `target` as a new sheet and show it. Returns False on failure.
+        """Open `target` as a new sheet (named `name`, or for the target) and show it.
+        Returns False on failure.
 
         With `follow` (or a ws:// URL), the sheet is live and keeps updating. A database
         opens a sheet for each table and view (or just `table`), showing the first. A glob's
         or a folder's files are read by their columns' names with `union_by_name` (by
-        default, as the viewer was started); whose columns differ without it, it asks to.
+        default, as the viewer was started); whose columns differ without it, it asks to
+        (or, without `ask`, raises `ColumnsDiffer`: for an agent's call).
         """
         if union_by_name is None:
             union_by_name = self.union_by_name
         if follow or is_stream_target(target):
             try:
                 name = self.session.start_stream(
-                    target, stdin=self.stdin_fd if target == "-" else None
+                    target, name=name, stdin=self.stdin_fd if target == "-" else None
                 )
             except Exception as e:
                 self.notify(f"Couldn't follow {target}: {e}", severity="error", timeout=8)
@@ -772,6 +780,7 @@ class ViewerApp(App):
         try:
             names = self.workspace.read_sheets(
                 target,
+                name=name,
                 lazy=self.lazy,
                 stdin=stdin,
                 table=table,
@@ -779,6 +788,8 @@ class ViewerApp(App):
                 union_by_name=union_by_name,
             )
         except ColumnsDiffer as e:
+            if not ask:
+                raise
             self._offer_union(target, e)
             return False
         except Exception as e:
@@ -973,8 +984,8 @@ class ViewerApp(App):
         self.call_from_thread(self._after_background, view)
 
     @work(thread=True, exclusive=True, group="stats", exit_on_error=False)
-    def _compute_stats(self, view: TableView) -> None:
-        view.stats()
+    def _compute_stats(self, view: TableView, *, fresh: bool = False) -> None:
+        view.stats(fresh=fresh)
         self.call_from_thread(self._after_background, view)
 
     def _after_background(self, view: TableView) -> None:
@@ -1218,17 +1229,33 @@ class ViewerApp(App):
             self.grid.move_cursor(column=column)
             self.grid.focus()
 
-    def goto(self, sheet: str, *, row: int | None = None, column: str | None = None) -> None:
+    def goto(
+        self,
+        sheet: str,
+        *,
+        row: int | None = None,
+        column: str | None = None,
+        extend: bool = False,
+        anchor: tuple[int, str] | None = None,
+    ) -> dict[str, Any] | None:
         """Show `sheet`, and move the cursor to `row` (a position in the view) and `column`
-        (where they're given): the HTML view's clicks (see `Session.goto`)."""
-        if sheet not in self.views:
-            return
-        if sheet != self.sheet:
-            self.show_sheet(sheet)
-        if column is not None and column not in self.grid.columns:
-            column = None
-        if row is not None or column is not None:
-            self.grid.move_cursor(row=row, column=column)
+        (where they're given), selecting from where it was with `extend`, or from `anchor`
+        (a row and a column): the HTML view's clicks and drags (see `Session.goto`). Returns
+        the selection then, as the HTML view is shown it (see `page_selection`)."""
+        with self._context():
+            if sheet not in self.views:
+                return None
+            if sheet != self.sheet:
+                self.show_sheet(sheet)
+            grid = self.grid
+            if column is not None and column not in grid.columns:
+                column = None
+            if anchor is not None and anchor[1] in grid.columns:
+                grid.move_cursor(row=anchor[0], column=anchor[1])
+                extend = True
+            if row is not None or column is not None:
+                grid.move_cursor(row=row, column=column, extend=extend)
+            return self.page_selection()
 
     # -- changes from the HTML view ----------------------------------------------------
 
@@ -1248,7 +1275,8 @@ class ViewerApp(App):
         (a question it's asking, or the table designer)."""
         if not self._in_control():
             holder = self.session.holder or "Another viewer"
-            return f"{holder} has control: ^ in the viewer takes it back"
+            how = "takes it back" if self.host is None else "asks for it"
+            return f"{holder} has control: ^ in the viewer {how}"
         if self.view is None or sheet != self.sheet:
             return "The viewer shows another sheet now"
         if len(self.screen_stack) > 1:
@@ -1273,25 +1301,136 @@ class ViewerApp(App):
             self._page_ready(sheet)
             if column not in self.grid.columns:
                 raise SessionError(f"Unknown column '{column}'")
-            dtype = self.view.schema[column]
-            if is_null_text(text):
-                self._page_apply(self._cell_step(row_id, column, None, dtype))
-                return ""
-            value = text
+            return self._page_set([row_id], [column], text)
+
+    def _page_set(self, rows: list[int], columns: list[str], text: str) -> str:
+        """Set the cells of `rows` (their places in the data) in `columns` to `text`, from
+        the HTML view: read as each column's type, and blank (or ∅) is null. The first
+        value in an empty text column sets its type. Returns what to say of it."""
+        schema = self.view.schema
+        dtypes = [schema[c] for c in columns]
+        value = None if is_null_text(text) else text
+
+        def edit(types: list[pl.DataType]) -> Step:
+            if len(rows) == 1 and len(columns) == 1:
+                cell = typed_value(value, types[0]) if value is not None else None
+                return self._cell_step(rows[0], columns[0], cell, types[0])
+            params = {"columns": columns, "rows": rows, "value": value}
+            return Step("edit_cells", {**params, "dtypes": [str(t) for t in types]})
+
+        if value is not None and len(columns) == 1:
+            column, dtype = columns[0], dtypes[0]
             try:
-                cell = typed_value(value, dtype)
+                typed_value(value, dtype)
             except StepError as e:
                 raise SessionError(f"{e}: C in the viewer changes {column}'s type") from e
             new = _type_for(value)
             if dtype == pl.String and new != "String" and self._all_null(column):
                 # The first value in an empty text column (a new one, say) sets its type
-                cast = Step("cast", {"columns": {column: new}})
-                typed = getattr(pl, new)
-                edit = self._cell_step(row_id, column, typed_value(value, typed), typed)
-                self._page_apply(cast, edit)
+                self._page_apply(Step("cast", {"columns": {column: new}}), edit([getattr(pl, new)]))
                 return f"{column} is now {new}"
-            self._page_apply(self._cell_step(row_id, column, cell, dtype))
+        try:
+            step = edit(dtypes)
+        except StepError as e:
+            raise SessionError(str(e)) from e
+        self._page_apply(step)
+        if len(rows) * len(columns) == 1:
             return ""
+        return f"{'Set' if value is not None else 'Cleared'} {_cells(len(rows), len(columns))}"
+
+    def page_selection(self) -> dict[str, Any] | None:
+        """The selection (or the cursor's cell), as the HTML view is shown it: its rows
+        (positions in the view, from the first to the one after the last), its columns, and
+        the view's sort (which rows they are). The page sends it back with a change to the
+        cells, which are changed only if it's still the selection. (None with no sheet.)"""
+        view, grid = self.view, self.grid
+        if view is None or not grid.columns:
+            return None
+        r0, r1, c0, c1 = grid.selection
+        sort = [{"column": c, "descending": d} for c, d in view.sort]
+        return {"rows": [r0, r1 + 1], "columns": grid.columns[c0 : c1 + 1], "sort": sort}
+
+    def _page_same(self, selection: Any) -> None:
+        if selection != self.page_selection():
+            raise Conflict("The selection has changed since the page showed it: try again")
+
+    def _page_selected(self, selection: Any) -> tuple[list[int], list[str]]:
+        """The rows (their places in the data) and the columns selected, if they're the
+        `selection` the page was shown (else `Conflict`; `SessionError` for more than
+        `MAX_ROWS` rows)."""
+        self._page_same(selection)
+        grid = self.grid
+        r0, r1, c0, c1 = grid.selection
+        count = min(r1 + 1, grid.total_rows) - r0
+        if count <= 0:
+            raise Conflict("There are no rows there now: try again")
+        if count > self.MAX_ROWS:
+            raise SessionError(
+                f"That's {count:,} rows; to change more than {self.MAX_ROWS:,}, use a step "
+                "(the line above, or n in the viewer)"
+            )
+        rows = [int(r) for r in self.view.fetch(r0, count)[ROW_ID].to_list()]
+        return rows, grid.columns[c0 : c1 + 1]
+
+    def page_cells(self, sheet: str, selection: Any, text: str) -> str:
+        """Set the selected cells from the HTML view, as Enter in the grid does: if they're
+        the `selection` the page was shown (see `page_selection`), to `text`, read as each
+        column's type (blank, or ∅, is null). Returns what to say of it; raises `Conflict`
+        if it can't go ahead now, and `SessionError` if the value doesn't fit."""
+        with self._context():
+            self._page_ready(sheet)
+            rows, columns = self._page_selected(selection)
+            return self._page_set(rows, columns, text)
+
+    def page_paste(self, sheet: str, selection: Any, text: str) -> str:
+        """Paste `text` from the HTML view, as pasting into the grid does, if the cells
+        selected are the `selection` the page was shown: a value sets them (as `page_cells`
+        does), and a table (rows and columns, from a spreadsheet or a web page) goes into
+        the cells from the first of them, its first row taken as names if each names the
+        column it would go into. A line with commas is a value ("Smith, Ana"), not a row.
+        (As new rows, or a sheet: the viewer's paste asks.)"""
+        with self._context():
+            self._page_ready(sheet)
+            table = parse_table(text)
+            if table is not None and table.separator == "," and table.num_rows == 1:
+                table = None
+            if table is None:
+                value = text.strip("\r\n")
+                if not value.strip():
+                    raise SessionError("There's nothing to paste")
+                rows, columns = self._page_selected(selection)
+                return self._page_set(rows, columns, value) or f"Pasted into {columns[0]}"
+            self._page_same(selection)
+            _, _, c0, _ = self.grid.selection
+            try:
+                targets = cell_columns(table, self.grid.columns, c0)
+                names = [str(n).strip().lower() for n in table.rows[0]]
+                header = len(table.rows) > 1 and names == [c.strip().lower() for c in targets]
+                body = table.body(header)
+                if len(body) > self.MAX_ROWS:
+                    raise StepError(
+                        f"That's {len(body):,} rows; paste more than {self.MAX_ROWS:,} as a "
+                        "sheet of its own (Ctrl+V in the viewer)"
+                    )
+                self._paste_table(table, "cells", header)
+            except (StepError, ValueError) as e:
+                raise SessionError(str(e)) from e
+            return f"Pasted {_cells(len(body), table.num_cols)}"
+
+    def page_undo(self, sheet: str, *, redo: bool = False) -> str:
+        """Undo the last change to `sheet` from the HTML view (or, with `redo`, redo the
+        last one undone), as u (U) does. Returns what to say of it; raises `Conflict` if it
+        can't go ahead now, and `SessionError` if there's nothing to undo (redo)."""
+        with self._context():
+            self._page_ready(sheet)
+            ws = self.workspace
+            op = ws.undoable(sheet, redo=redo)
+            try:
+                ws.redo(sheet) if redo else ws.undo(sheet)
+            except ValueError as e:
+                raise SessionError(str(e)) from e
+            self._undone()
+            return f"{'Redid' if redo else 'Undid'}: {op_label(op)}"
 
     @staticmethod
     def _cell_step(row_id: int, column: str, value: Any, dtype: pl.DataType) -> Step:
@@ -1391,21 +1530,25 @@ class ViewerApp(App):
         return browse(url)
 
     async def action_html_view(self) -> None:
-        """Open the HTML view: the sheet in a browser, following the viewer (B). Over SSH,
-        say where it is, to forward its port."""
-        if self.host is not None:
-            self.notify("The HTML view is the host viewer's (B there opens it)", timeout=5)
-            return
+        """Open the HTML view: the sheet in a browser, following the viewer (B). A guest's
+        is its own, following it, and its client opens it (`sweet attach`'s, or `sweet
+        web`'s browser) if it's on this machine. Else, say where it is, to forward its port."""
+        guest = self.host is not None
         if self.html_view is None:
-            try:
-                view = HtmlView(self.session)
+            try:  # (A guest's on a port of its own: the host's may be SWEET_HTML_PORT)
+                viewer = self if guest else None
+                view = HtmlView(self.session, port=0 if guest else None, viewer=viewer)
                 await view.start()
             except (OSError, ValueError) as e:  # (The port's taken, or SWEET_HTML_PORT is bad)
                 self.notify(f"The HTML view can't start: {e}", severity="error", timeout=10)
                 return
             self.html_view = view
         view = self.html_view
-        if await asyncio.to_thread(self.open_browser, view.launcher()):
+        if guest:
+            opened = await self._guest_open(view.url)
+        else:
+            opened = await asyncio.to_thread(self.open_browser, view.launcher())
+        if opened:
             self.notify(
                 "Opened the HTML view in the browser: it follows the viewer, and what's done "
                 "there (a click, a cell edited, a step) is done here",
@@ -1420,6 +1563,24 @@ class ViewerApp(App):
             title="HTML view",
             timeout=30,
         )
+
+    async def _guest_open(self, url: str) -> bool:
+        """Ask a guest's client to open `url` (its HTML view's, on this machine), and whether
+        it did: not if it's on another (or a browser on a network), nor if it doesn't say in
+        `OPEN_WAIT` seconds (an older Sweet's)."""
+        self._opening = asyncio.get_running_loop().create_future()
+        self._say({"type": "open_url", "url": url, "new_tab": True, "local": True})
+        try:
+            return await asyncio.wait_for(self._opening, self.OPEN_WAIT)
+        except asyncio.TimeoutError:
+            return False
+        finally:
+            self._opening = None
+
+    def guest_opened(self, ok: bool) -> None:
+        """A guest's client opened its HTML view (`ok`), or couldn't (see `guest`)."""
+        if self._opening is not None and not self._opening.done():
+            self._opening.set_result(ok)
 
     def action_goto_row(self) -> None:
         view = self.view
@@ -2413,6 +2574,11 @@ class ViewerApp(App):
         except ValueError as e:
             self.notify(escape(str(e)), severity="warning")
             return
+        self._undone()
+
+    def _undone(self) -> None:
+        """Show the data as an undo (or a redo) left it: in each view, as a sheet another's
+        made from may have changed too."""
         for view in self.views.values():
             view.invalidate()
         self._data_changed()
@@ -4143,22 +4309,28 @@ class ViewerApp(App):
             # (Its new rows, whoever brought the sheet up to date: an agent, another viewer)
             self.workspace.refresh_live(name)
             version = getattr(self.workspace._workbook.sheets.get(name), "live_version", None)
-            if version is None or self._live_seen.get(name) == version:
+            if version is None:
                 continue
-            self._live_seen[name] = version
-            if view is self.view:
-                self.grid.hold_rows()
-            view.invalidate(stats=refresh_stats, count=True)
-            if view is self.view:
-                rows = view.row_count()  # Before reload, so the scroll area fits the new rows
-                self.grid.reload()
-                if self._following.get(name, False):
-                    self.grid.move_cursor(row=rows - 1)
-                if refresh_stats:
-                    self._compute_stats(view)
-                    self._update_plot_panel()  # (The plot and the rules, as often as the stats)
-                    self._update_plugin_panel()
-                    self._update_rules_panel()
+            if self._live_seen.get(name) != version:
+                self._live_seen[name] = version
+                self._live_stale.add(name)
+                if view is self.view:
+                    self.grid.hold_rows()
+                    # (Counted before reload, so the scroll area fits the new rows)
+                    rows = view.refresh(stats=False)
+                    self.grid.reload()
+                    if self._following.get(name, False):
+                        self.grid.move_cursor(row=rows - 1)
+                else:
+                    view.invalidate(stats=False, count=True)
+            # (Stats kept, a little stale, till found again: new rows a tick or a session call
+            # brought in since the last stats tick, or before the sheet was shown)
+            if refresh_stats and view is self.view and name in self._live_stale:
+                self._live_stale.discard(name)
+                self._compute_stats(view, fresh=True)
+                self._update_plot_panel()  # (The plot and the rules, as often as the stats)
+                self._update_plugin_panel()
+                self._update_rules_panel()
         if self.view is not None and self.workspace.live_table(self.view.sheet) is not None:
             self._update_topbar()
 
@@ -4615,9 +4787,9 @@ class ViewerApp(App):
         """What's on screen, as data (the agent-facing Screen IR): the screen of the viewer
         in control, this one's or a guest's (this one's, with `host`: the HTML view's)."""
         viewer = self if host else self._controlling()
-        if viewer is self:
-            return self._screen_state()
-        with viewer._context():  # (Its widgets, in its own turn)
+        if active_app.get(None) is viewer:
+            return viewer._screen_state()
+        with viewer._context():  # (Its widgets, in its own turn: a guest's)
             return viewer._screen_state()
 
     def _screen_state(self) -> dict[str, Any]:
