@@ -125,6 +125,8 @@ class Page:
         self.cursor = None
         self.title = None
         self.locked = None
+        self.selection = None
+        self.undo = self.redo = None
         self.events: list[str] = []
         self._buffer = b""
 
@@ -160,6 +162,8 @@ class Page:
             self.parts.update(update["parts"])
             self.cursor, self.title = update["cursor"], update["title"]
             self.locked = update.get("locked")
+            self.selection = update.get("selection")
+            self.undo, self.redo = update.get("undo"), update.get("redo")
         return name, update
 
     async def until(self, predicate, timeout: float = 8.0) -> None:
@@ -337,13 +341,13 @@ async def test_a_click_moves_the_viewers_cursor(sales, tmp_path, opened):
         app.show_sheet("sales")
         await settle(pilot)
         view = await open_view(pilot)
-        assert (await goto(view, {"sheet": "sales", "row": 4, "column": "units"}))[0] == 204
+        assert (await goto(view, {"sheet": "sales", "row": 4, "column": "units"}))[0] == 200
         await settle(pilot, 0.1)
         assert (app.grid.cursor_row, app.grid.current_column) == (4, "units")
-        assert (await goto(view, {"sheet": "sales", "column": "rep"}))[0] == 204
+        assert (await goto(view, {"sheet": "sales", "column": "rep"}))[0] == 200
         await settle(pilot, 0.1)
         assert (app.grid.cursor_row, app.grid.current_column) == (4, "rep")
-        assert (await goto(view, {"sheet": "other"}))[0] == 204
+        assert (await goto(view, {"sheet": "other"}))[0] == 200
         await settle(pilot)
         assert app.sheet == "other"
         status, _, body = await goto(view, {"sheet": "other", "column": "nope"})
@@ -361,6 +365,44 @@ async def test_a_click_moves_the_viewers_cursor(sales, tmp_path, opened):
                      "X-Sweet-Token": view.token},
         )  # fmt: skip
         assert status == 415
+
+
+async def test_a_shift_click_or_a_drag_selects(sales, opened):
+    """A shift-click selects from the cursor (`extend`), and a drag from where it started
+    (`anchor`): the answer is the selection then, which the page is shown too (with the
+    view's sort: which rows they are)."""
+    app = ViewerApp([str(sales)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        view = await open_view(pilot)
+        page = await Page.open(view)
+        await page.until(lambda p: p.selection is not None)
+        assert page.selection == {"rows": [0, 1], "columns": ["region"], "sort": []}
+        status, _, body = await goto(view, {"sheet": "sales", "row": 1, "column": "units"})
+        assert (status, json.loads(body)) == (
+            200, {"selection": {"rows": [1, 2], "columns": ["units"], "sort": []}}
+        )  # fmt: skip
+        where = {"sheet": "sales", "row": 3, "column": "price", "extend": True}
+        status, _, body = await goto(view, where)
+        chosen = {"rows": [1, 4], "columns": ["units", "price"], "sort": []}
+        assert (status, json.loads(body)["selection"]) == (200, chosen)
+        assert app.grid.selection == (1, 3, 1, 2)
+        await page.until(lambda p: p.selection == chosen)
+        # A drag: from its start, wherever the cursor was
+        where = {"sheet": "sales", "row": 6, "column": "units", "anchor": [5, "region"]}
+        status, _, body = await goto(view, where)
+        chosen = {"rows": [5, 7], "columns": ["region", "units"], "sort": []}
+        assert json.loads(body)["selection"] == chosen and app.grid.selection == (5, 6, 0, 1)
+        await pilot.press("right", "S")  # (By price, descending)
+        await settle(pilot)
+        await page.until(lambda p: p.selection["sort"] != [])
+        assert page.selection["sort"] == [{"column": "price", "descending": True}]
+        for bad in (["x"], [1, 2], [-1, "units"], "a", [1, "units", 2]):
+            where = {"sheet": "sales", "row": 1, "column": "units", "anchor": bad}
+            assert (await goto(view, where))[0] == 400
+        where = {"sheet": "sales", "row": 1, "column": "units", "extend": "yes"}
+        assert (await goto(view, where))[0] == 400
+        page.close()
 
 
 # -----------------------------------------------------------------------------
@@ -799,6 +841,164 @@ async def test_the_page_changes_nothing_the_viewer_cant(sales, opened):
         page.close()
 
 
+async def select(view, page, start: tuple[int, str], end: tuple[int, str]) -> dict:
+    """A drag on the page from `start` to `end` (a row and a column each): the selection,
+    once the page is shown it."""
+    where = {"sheet": "sales", "row": end[0], "column": end[1], "anchor": list(start)}
+    status, _, body = await goto(view, where)
+    assert status == 200
+    chosen = json.loads(body)["selection"]
+    await page.until(lambda p: p.selection == chosen)
+    return chosen
+
+
+async def test_selected_cells_are_set_on_the_page(sales, opened, monkeypatch):
+    """Enter (or F2) with cells selected asks for one value for them all, as Enter in the
+    viewer's grid does, and Delete clears them: one step. Sent with the selection the page
+    was shown, it's refused (409) if the viewer's selection has changed since."""
+    app = ViewerApp([str(sales)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        view = await open_view(pilot)
+        page = await Page.open(view)
+        await page.until(lambda p: "data-basis" in p.parts.get("grid", ""))
+        chosen = await select(view, page, (0, "units"), (2, "price"))
+        change = {"sheet": "sales", "basis": basis(page), "selection": chosen}
+        status, done = await post(view, "/cells", {**change, "text": "7"})
+        assert (status, done) == (200, {"ok": True, "said": "Set 6 cells (3 rows × 2 columns)"})
+        await settle(pilot)
+        assert [cell(app, r, "units") for r in range(4)] == [7, 7, 7, 13]
+        assert [cell(app, r, "price") for r in range(3)] == [7.0, 7.0, 7.0]
+        step = app.workspace.steps()[-1]
+        assert (step.kind, step.params["rows"], step.author) == ("edit_cells", [0, 1, 2], "human")
+        # (Sent with the steps as they were, it's out of step)
+        status, text = await post(view, "/cells", {**change, "text": "8"})
+        assert status == 409 and text == server.CHANGED
+        await page.until(lambda p: basis(p) != change["basis"])
+        change["basis"] = basis(page)
+        # A value that doesn't fit a column: 400, and nothing's changed
+        status, text = await post(view, "/cells", {**change, "text": "lots"})
+        assert status == 400 and cell(app, 0, "price") == 7.0
+        units = await select(view, page, (0, "units"), (1, "units"))
+        status, text = await post(view, "/cells", {**change, "selection": units, "text": "x"})
+        assert status == 400 and text.endswith(": C in the viewer changes units's type")
+        # Delete: blank is null
+        status, done = await post(view, "/cells", {**change, "selection": units, "text": ""})
+        assert (status, done["said"]) == (200, "Cleared 2 cells (2 rows × 1 column)")
+        assert cell(app, 0, "units") is None and cell(app, 2, "units") == 7
+        await page.until(lambda p: basis(p) != change["basis"])
+        change["basis"] = basis(page)
+        # The selection the page was shown isn't the viewer's now
+        await pilot.press("down")
+        await settle(pilot)
+        status, text = await post(view, "/cells", {**change, "selection": units, "text": "1"})
+        assert status == 409 and text.startswith("The selection has changed since")
+        for bad in (None, [0, 2], "units"):
+            assert (await post(view, "/cells", {**change, "selection": bad, "text": "1"}))[0] == 400
+        # Too many rows for the page: a step, which says which rows
+        monkeypatch.setattr(ViewerApp, "MAX_ROWS", 2)
+        many = await select(view, page, (0, "rep"), (2, "rep"))
+        status, text = await post(view, "/cells", {**change, "selection": many, "text": "Al"})
+        assert status == 400 and text.startswith("That's 3 rows; to change more than 2, use")
+        page.close()
+
+
+async def test_pasting_into_the_page(sales, opened):
+    """What's pasted on the page goes where the viewer's paste puts it: a value into the
+    cells selected, a table from a spreadsheet into the cells from the first of them (its
+    first row as names if they name the columns it goes into). A line with commas is a
+    value. A paste may be longer than the page's other requests (`PASTE_LIMIT`)."""
+    app = ViewerApp([str(sales)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        view = await open_view(pilot)
+        page = await Page.open(view)
+        await page.until(lambda p: "data-basis" in p.parts.get("grid", ""))
+
+        async def paste(start, end, text):
+            chosen = await select(view, page, start, end)
+            change = {"sheet": "sales", "basis": basis(page), "selection": chosen, "text": text}
+            found = await post(view, "/paste", change)
+            await settle(pilot)
+            await page.until(lambda p: basis(p) != change["basis"] or found[0] != 200)
+            return found
+
+        status, done = await paste((0, "rep"), (0, "rep"), "Smith, Ana\n")
+        assert (status, done["said"]) == (200, "Pasted into rep")
+        assert cell(app, 0, "rep") == "Smith, Ana"
+        status, done = await paste((3, "units"), (4, "units"), "5")
+        assert (status, done["said"]) == (200, "Set 2 cells (2 rows × 1 column)")
+        assert [cell(app, r, "units") for r in (3, 4)] == [5, 5]
+        # A table, with its names: they're the columns it goes into
+        status, done = await paste((1, "units"), (1, "units"), "Units\tprice\n50\t9.5\n60\t\n")
+        assert (status, done["said"]) == (200, "Pasted 4 cells (2 rows × 2 columns)")
+        assert [cell(app, r, "units") for r in (1, 2)] == [50, 60]
+        assert [cell(app, r, "price") for r in (1, 2)] == [9.5, None]
+        step = app.workspace.steps()[-1]
+        assert (step.kind, step.params["rows"], step.author) == ("edit_cells", [1, 2], "human")
+        status, done = await paste((6, "units"), (6, "units"), "70\t8\n")  # (No names)
+        assert (status, done["said"]) == (200, "Pasted 2 cells (1 row × 2 columns)")
+        assert (cell(app, 6, "units"), cell(app, 6, "price")) == (70, 8.0)
+        status, text = await paste((0, "rep"), (0, "rep"), "a\tb\nc\td\n")
+        assert status == 400 and text == "2 columns, but only 1 from rep on"
+        status, text = await paste((0, "rep"), (0, "rep"), "\n")
+        assert status == 400 and text == "There's nothing to paste"
+        status, done = await paste((7, "rep"), (7, "rep"), "x" * 5000)
+        assert status == 200 and cell(app, 7, "rep") == "x" * 5000
+        headers = {"Origin": f"http://127.0.0.1:{view.port}", "Content-Type": "application/json",
+                   "X-Sweet-Token": view.token}  # fmt: skip
+        for path, limit in (("/paste", server.PASTE_LIMIT), ("/cells", server.BODY_LIMIT)):
+            length = {"Content-Length": str(limit + 1)}
+            status, _, text = await request(view, "POST", path, headers={**headers, **length})
+            assert (status, text) == (413, "The request's body is too long")
+        page.close()
+
+
+async def test_undo_and_redo_from_the_page(sales, opened):
+    """The page's Undo and Redo (Ctrl+Z, Ctrl+Y; ⌘Z, ⇧⌘Z on a Mac) undo the sheet's last
+    change and redo it, as u and U do in the viewer: the page is told what they'd undo
+    (redo), and they're sent with the grid's basis, so it's the change the page said."""
+    app = ViewerApp([str(sales)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        view = await open_view(pilot)
+        page = await Page.open(view)
+        await page.until(lambda p: "data-basis" in p.parts.get("grid", ""))
+        assert (page.undo, page.redo) == ("", "")
+        edit = {"sheet": "sales", "id": 2, "column": "price", "basis": basis(page)}
+        assert (await post(view, "/edit", {**edit, "text": "3.25"}))[0] == 200
+        label = "Edit cell: price[2] = 3.25"
+        await page.until(lambda p: p.undo == label)
+        undo = {"sheet": "sales", "basis": basis(page)}
+        status, done = await post(view, "/undo", undo)
+        assert (status, done) == (200, {"ok": True, "said": f"Undid: {label}"})
+        await settle(pilot)
+        assert cell(app, 2, "price") == 3.0 and app.view.fetch(2, 1)["price"][0] == 3.0
+        await page.until(lambda p: (p.undo, p.redo) == ("", label))
+        assert ">3.25</td>" not in page.parts["grid"]
+        # (Sent with the steps as they were: it's out of step)
+        status, text = await post(view, "/undo", {**undo, "redo": True})
+        assert status == 409 and text == server.CHANGED
+        undo["basis"] = basis(page)
+        status, text = await post(view, "/undo", undo)
+        assert status == 400 and cell(app, 2, "price") == 3.0  # (Nothing to undo)
+        status, done = await post(view, "/undo", {**undo, "redo": True})
+        assert (status, done["said"]) == (200, f"Redid: {label}")
+        await settle(pilot)
+        assert cell(app, 2, "price") == 3.25
+        await page.until(lambda p: (p.undo, p.redo) == (label, ""))
+        undo["basis"] = basis(page)
+        assert (await post(view, "/undo", {**undo, "redo": "yes"}))[0] == 400
+        # Not while another viewer has control
+        app.session.attach("ann")
+        app.session.give_control("ann")
+        await page.until(lambda p: p.locked.startswith("ann has control"))
+        status, text = await post(view, "/undo", undo)
+        assert status == 409 and text.startswith("ann has control")
+        assert cell(app, 2, "price") == 3.25
+        page.close()
+
+
 # -----------------------------------------------------------------------------
 # Parts
 # -----------------------------------------------------------------------------
@@ -845,9 +1045,13 @@ def test_the_grid_may_be_edited_with_its_basis():
     grid = parts.grid(parts.GridData(**{**data.__dict__, "basis": ""}))
     assert '<table class="grid" data-sheet="s">' in grid and "data-id" not in grid
     assert "Double-click" not in grid
-    assert '<form id="line" class="line" autocomplete="off">' in html_page.page("t")
+    page = html_page.page("t")
+    assert '<form id="line" class="line" autocomplete="off">' in page
+    assert '<button type="button" id="undo" disabled>Undo</button>' in page
+    assert '<button type="button" id="redo" disabled>Redo</button>' in page
     script = html_page.JS
-    assert all(f"'/{path}'" in script for path in ("goto", "cell", "edit", "step", "decide"))
+    posts = ("goto", "cell", "edit", "cells", "paste", "undo", "step", "decide")
+    assert all(f"'/{path}'" in script for path in posts)
 
 
 def test_the_bar_says_the_mode():
