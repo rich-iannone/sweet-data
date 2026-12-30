@@ -25,6 +25,8 @@ from sweet.core.renderers import (
 from sweet.core.table_steps import build_table
 from sweet.core.text_form import parse_step
 
+from .extras import needs_mcp
+
 DATA = pl.DataFrame({"region": ["East", "West"], "revenue": [1200.5, 980.0]})
 
 
@@ -234,6 +236,7 @@ def mcp(tmp_path):
     return SweetMCP(LocalBackend(session, AGENT))
 
 
+@needs_mcp
 @needs_chrome
 async def test_the_table_tool_as_a_png(mcp):
     import base64
@@ -249,6 +252,7 @@ async def test_the_table_tool_as_a_png(mcp):
     assert "People" in drawn.text and not any(v in drawn.text for v in SSNS)
 
 
+@needs_mcp
 async def test_the_table_tool_without_chrome_says_how_to_get_it(mcp, no_chrome):
     with pytest.raises(RuntimeError, match="sweet install-chrome"):
         await mcp.call_tool("table", {"image": True})

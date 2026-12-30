@@ -15,7 +15,13 @@ from sweet.core.rules import check, compare, parse_rules
 from sweet.core.session import Session, SessionError
 from sweet.core.steps import Step
 from sweet.core.workspace import Workspace
-from sweet.session.mcp import _format_proposal
+
+from .extras import needs_mcp
+
+try:
+    from sweet.session.mcp import _format_proposal
+except ModuleNotFoundError:  # (Without the mcp extra: the tests that need it skip)
+    pass
 
 AGENT = "agent:test"
 NAN = float("nan")
@@ -313,6 +319,7 @@ def test_with_no_viewer_an_agents_breaking_step_isnt_added(session):
     assert session.workspace.steps() == [] and session.workspace.proposals == []
 
 
+@needs_mcp
 def test_a_step_that_keeps_the_error_rules_applies_and_says_what_it_does(session):
     result = session.propose_step("filter region IS NOT NULL", author=AGENT)
     assert result["status"] == "applied"
@@ -324,6 +331,7 @@ def test_a_step_that_keeps_the_error_rules_applies_and_says_what_it_does(session
     assert result["status"] == "applied" and result["rules"][0].startswith("✗ breaks region")
 
 
+@needs_mcp
 def test_with_a_viewer_an_agents_breaking_step_waits_for_the_person(session):
     session.ui = SimpleNamespace()  # (Someone is there to decide)
     result = session.propose_step("mutate revenue = revenue - 6", author=AGENT)
@@ -340,6 +348,7 @@ def test_with_a_viewer_an_agents_breaking_step_waits_for_the_person(session):
     assert result["status"] == "applied" and result["rules"][0].startswith("✗ breaks")
 
 
+@needs_mcp
 def test_in_propose_mode_a_proposal_says_what_it_does(session):
     session.ui = SimpleNamespace()
     session.policy.set_mode("propose")

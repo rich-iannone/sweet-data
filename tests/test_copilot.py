@@ -16,8 +16,14 @@ from sweet.core.policy import Policy, PolicyError, detect_pii
 from sweet.core.session import ControlError, Selection, Session, SessionError
 from sweet.core.steps import Step
 from sweet.session import RemoteError, SessionClient, SessionServer, list_sessions
-from sweet.session.mcp import STEP_HELP, TOOLS, LocalBackend, SweetMCP, headless_policy
 from sweet.session.registry import SessionInfo
+
+from .extras import needs_mcp
+
+try:
+    from sweet.session.mcp import STEP_HELP, TOOLS, LocalBackend, SweetMCP, headless_policy
+except ModuleNotFoundError:  # (Without the mcp extra: the tests that need it skip)
+    pass
 
 AGENT = "agent:test"
 SSNS = ["123-45-6789", "987-65-4321", "555-12-3456"]
@@ -634,6 +640,7 @@ class TestServer:
 # -----------------------------------------------------------------------------
 
 
+@needs_mcp
 class TestMCP:
     @pytest.fixture
     def mcp(self, session):
@@ -738,6 +745,7 @@ class TestMCP:
         assert SweetMCP(LocalBackend(session, AGENT)).labs is False
 
 
+@needs_mcp
 class TestHeadless:
     """A session with no viewer: its policy, and what it tells the agent."""
 
@@ -890,6 +898,21 @@ class TestHeadless:
         note = session.open(str(path), table="orders", name="o", author=AGENT)["note"]
         assert note.endswith("It's the tab the person is on, so it changes if they switch tabs.")
 
+    async def test_a_folder_whose_columns_differ_opens_by_name(self, tmp_path):
+        """open had no union_by_name, so an agent couldn't open them (and was told of
+        --union-by-name, which it can't pass)."""
+        logs = tmp_path / "logs"
+        logs.mkdir()
+        pl.DataFrame({"day": [1, 2], "hits": [5, 6]}).write_csv(logs / "jan.csv")
+        pl.DataFrame({"day": [3], "hits": [7], "status": ["ok"]}).write_csv(logs / "feb.csv")
+        mcp = SweetMCP(LocalBackend(Session(policy=headless_policy()), AGENT))
+        with pytest.raises(RuntimeError) as e:
+            await self.call(mcp, "open", target=str(logs))
+        assert "union_by_name=true reads them by the columns' names" in str(e.value)
+        assert "--union-by-name" not in str(e.value)
+        opened = json.loads(await self.call(mcp, "open", target=str(logs), union_by_name=True))
+        assert opened["sheet"] == "logs" and opened["rows"] == 3
+
     def test_strict_cast_errors_say_how_to_let_it_through(self, tmp_path):
         path = tmp_path / "money.csv"
         pl.DataFrame({"amount": ["1", "$1,234", "N/A"], "code": ["7", "x", None]}).write_csv(path)
@@ -939,6 +962,7 @@ class TestHeadless:
             session.preview("sort id\nsort name", author=AGENT)
 
 
+@needs_mcp
 def test_step_help_covers_every_kind():
     """propose_step's help gives every kind an agent can use: its line's form (with each
     option), or, for cell edits, its params."""
@@ -957,11 +981,13 @@ def test_step_help_covers_every_kind():
         assert option in STEP_HELP, option
 
 
+@needs_mcp
 def test_tool_names_unique():
     names = [t.name for t in TOOLS]
     assert len(names) == len(set(names))
 
 
+@needs_mcp
 async def test_the_catalog_lists_the_tools():
     """The docs site's MCP reference lists the tools from `catalog`, which runs none: each as
     agents get it, but with a list of types written out, each parameter described, and the
@@ -1002,6 +1028,7 @@ async def test_the_catalog_lists_the_tools():
     assert "\n- `filter <condition>`\n" in shown
 
 
+@needs_mcp
 async def test_sweet_mcp_over_stdio(people, sessions_dir, tmp_path):
     """`sweet mcp --headless` speaks MCP over stdio (official client), and with nobody to
     accept proposals, the agent's steps apply."""
@@ -1035,6 +1062,7 @@ async def test_sweet_mcp_over_stdio(people, sessions_dir, tmp_path):
             assert denied.is_error and "auto" in denied.content[0].text
 
 
+@needs_mcp
 def test_mcp_mode_flag(monkeypatch):
     """`sweet mcp --mode` reaches the server, and only takes a mode Sweet knows."""
     from click.testing import CliRunner

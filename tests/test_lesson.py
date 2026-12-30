@@ -13,8 +13,14 @@ from sweet.core.pipeline import Pipeline
 from sweet.core.session import Session, SessionError
 from sweet.core.steps import Step, StepError
 from sweet.core.text_form import parse_step
-from sweet.session.mcp import LocalBackend, SweetMCP
 from sweet.ui.viewer import ViewerApp
+
+from .extras import needs_mcp
+
+try:
+    from sweet.session.mcp import LocalBackend, SweetMCP
+except ModuleNotFoundError:  # (Without the mcp extra: the tests that need it skip)
+    pass
 
 SIZE = (120, 30)
 
@@ -248,6 +254,7 @@ def test_play_without_a_viewer(session, lesson):
         session.play(str(lesson.parent / "missing.sweet.yaml"))
 
 
+@needs_mcp
 async def test_mcp_demo_play(session, lesson):
     mcp = SweetMCP(LocalBackend(session, "agent:test"))
     (text,) = await mcp.call_tool("demo", {"action": "play", "path": str(lesson)})

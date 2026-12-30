@@ -121,7 +121,7 @@ async def test_the_table_is_made_in_the_viewer(tmp_path, opened):  # noqa: F811
         await page.until(lambda p: "Table 14.1.1 Demographics" in p.parts.get("table", ""))
         assert page.cursor == ["ADSL", 4, "Placebo (N=150)"]
         assert "66 (44.0%)" in page.parts["table"] and "66 (44.0%)" in page.parts["grid"]
-        assert (await goto(view, {"sheet": "ADSL", "row": 10, "column": "Total (N=300)"}))[0] == 204
+        assert (await goto(view, {"sheet": "ADSL", "row": 10, "column": "Total (N=300)"}))[0] == 200
         await settle(pilot)
         assert (app.grid.cursor_row, app.grid.current_column) == (10, "Total (N=300)")
         assert app.grid.current_value() == "200 (66.7%)"
