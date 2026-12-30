@@ -4,8 +4,11 @@
 screen and the ones after, the cursor, the selection, agents' highlights, a preview's
 changes), the sheet's steps and the proposals waiting (each with its diff), and the table
 its table steps make (as Great Tables' HTML). The page follows the viewer as it changes,
-and a click on a cell, a column, or a sheet moves the viewer's cursor there. Edits stay in
-the viewer: the page changes nothing.
+and a click on a cell, a column, or a sheet moves the viewer's cursor there (a shift-click
+or a drag selects cells). A change made on the page is made as the viewer makes it, when
+the viewer's in control: a cell's value (or the selected cells'), a paste, an undo, a line
+of steps, a proposal accepted or rejected. A guest's viewer (`sweet attach`, `sweet web`)
+opens one of its own, following it.
 
 - `server.py`: the server (in the viewer's process, on 127.0.0.1) and the following.
 - `parts.py`: the page's parts, as HTML.
