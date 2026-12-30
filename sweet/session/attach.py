@@ -4,6 +4,11 @@ The session's process runs the viewer (a guest of its own: see `sweet.ui.viewer.
 with its own cursor and panels, and this one relays: keys from the terminal to it, and its
 screen back. Over SSH, the same runs on the session's machine (`ssh -t HOST sweet attach`),
 so only the screen travels.
+
+The viewer's HTML view (B) opens in this machine's browser, when the viewer asks (an
+`"open_url"` that's `"local"`, a link to the session's machine) and the page is here to
+open: not over SSH, nor through a forwarded session (the page is on the session's machine
+then). The relay tells the viewer if it opened it (`"opened"`).
 """
 
 from __future__ import annotations
@@ -15,7 +20,10 @@ import os
 import shutil
 import signal
 import sys
+import tempfile
+from collections.abc import Callable
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any
 
 from .client import RemoteError
@@ -75,19 +83,57 @@ async def open_viewer(
     return reader, writer, reply.get("result") or {}
 
 
+class Opener:
+    """Opens the viewer's HTML view in this machine's browser, if it can: through a page of
+    its own (a file only this user can read), so the link's token isn't on the browser's
+    command line. `close` deletes the pages it made."""
+
+    def __init__(self, info: SessionInfo) -> None:
+        self.info = info
+        self._pages: list[Path] = []
+
+    def __call__(self, url: str) -> bool:
+        from ..ui.html import can_open_browser, open_browser
+        from ..ui.html.page import launcher
+
+        if self.info.forwarded or not can_open_browser() or not url.startswith("http://"):
+            return False  # (The page is on the session's machine, or there's no browser here)
+        fd, name = tempfile.mkstemp(prefix="sweet-", suffix=".html")
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            f.write(launcher(url))
+        self._pages.append(Path(name))
+        return open_browser(Path(name).as_uri())
+
+    def close(self) -> None:
+        for page in self._pages:
+            page.unlink(missing_ok=True)
+        self._pages.clear()
+
+
 async def relay(
     reader: asyncio.StreamReader,
     writer: asyncio.StreamWriter,
     *,
     keys: int = 0,
     screen: int = 1,
+    opener: Callable[[str], bool] | None = None,
 ) -> list[dict[str, Any]]:
     """Relay the terminal (`keys` its input, `screen` its output) until the viewer stops,
-    and return what the session said as it ended. The terminal should be in raw mode."""
+    and return what the session said as it ended. The terminal should be in raw mode.
+    `opener(url)` opens the link to the viewer's HTML view, when it asks, saying if it did."""
     from ..ui.viewer.guest import Packets, meta, packet
 
     loop = asyncio.get_running_loop()
     said: list[dict[str, Any]] = []
+    opening: set[asyncio.Task] = set()
+
+    async def open_url(url: Any) -> None:
+        ok = False
+        if opener is not None and isinstance(url, str):
+            with contextlib.suppress(Exception):
+                ok = bool(await asyncio.to_thread(opener, url))
+        if not writer.is_closing():
+            writer.write(meta({"type": "opened", "ok": ok}))
 
     def typed() -> None:
         try:
@@ -123,9 +169,15 @@ async def relay(
                         message = json.loads(payload)
                         if message.get("type") in ("goodbye", "error"):
                             said.append(message)
+                        elif message.get("type") == "open_url" and message.get("local"):
+                            task = asyncio.create_task(open_url(message.get("url")))
+                            opening.add(task)
+                            task.add_done_callback(opening.discard)
     except ConnectionError:
         pass
     finally:
+        for task in list(opening):
+            task.cancel()
         loop.remove_reader(keys)
         for number in handled:
             loop.remove_signal_handler(number)
@@ -167,12 +219,14 @@ def attach(name: str | None = None, *, as_name: str | None = None) -> Attached:
         reader, writer, said = await open_viewer(info, viewer_hello(as_name))
         visited = Attached(said.get("session", info.name), said.get("viewer", ""))
         saved = termios.tcgetattr(0)
+        opener = Opener(info)
         try:
             tty.setraw(0)
-            visited.said = await relay(reader, writer)
+            visited.said = await relay(reader, writer, opener=opener)
         finally:
             termios.tcsetattr(0, termios.TCSADRAIN, saved)
             _write(1, RESTORE.encode())  # (As the viewer would have, had it said goodbye)
+            opener.close()
         return visited
 
     return asyncio.run(visit())
