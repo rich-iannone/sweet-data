@@ -52,6 +52,7 @@ class TableView:
         self._order: pl.Series | None = None  # Sort order as ROW_IDs, for lazy sheets
         self._order_lock = threading.Lock()  # (So concurrent fetches sort only once)
         self.version = 0  # Bumped on every invalidation
+        self._stats_version = 0  # Bumped when the stats are forgotten
         # Modes (both read-only): a diff preview, or the data as of an earlier step
         self.diff: TableDiff | None = None
         self.at_step: int | None = None
@@ -137,7 +138,19 @@ class TableView:
                 self._row_count = None
             if stats:
                 self._stats = {}
+                self._stats_version += 1
             self.version += 1
+
+    def refresh(self, *, stats: bool = True) -> int:
+        """Forget cached rows (and with `stats`, stats) after a live sheet's new rows, with
+        its row count found first: so it's never unknown in between (as `invalidate`'s
+        is), which a screen drawn then would say as "counting… rows". Returns the count."""
+        counted = self.diff.frame if self.diff_rows else self.base
+        count = counted.select(pl.len()).collect(engine="streaming").item()
+        with self._lock:
+            self.invalidate(stats=stats, count=True)
+            self._row_count = count
+        return count
 
     def set_sort(self, sort: list[tuple[str, bool]]) -> None:
         unknown = [c for c, _ in sort if c not in self.columns]
@@ -269,16 +282,22 @@ class TableView:
 
     # -- statistics ---------------------------------------------------------------
 
-    def stats(self, columns: list[str] | None = None) -> dict[str, ColumnStats]:
-        """Column statistics over all rows (cached until `invalidate()`)."""
+    def stats(
+        self, columns: list[str] | None = None, *, fresh: bool = False
+    ) -> dict[str, ColumnStats]:
+        """Column statistics over all rows (cached until `invalidate()`).
+
+        `fresh` finds them again (a live sheet's, kept a little stale as its rows come in),
+        the cached ones shown till then.
+        """
         wanted = columns or self.columns
         with self._lock:
-            missing = [c for c in wanted if c not in self._stats]
+            missing = list(wanted) if fresh else [c for c in wanted if c not in self._stats]
         if missing:
-            version = self.version
+            version = self._stats_version
             computed = summarize(self.base, missing)
             with self._lock:
-                if version == self.version:
+                if version == self._stats_version:
                     self._stats.update(computed)
                 else:
                     return {c: computed[c] for c in wanted if c in computed}
