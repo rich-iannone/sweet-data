@@ -13,6 +13,9 @@ summary: >
 footnote: >-
   Recorded in one take, in real time. The agent's messages and calls are scripted; Sweet,
   and everything it did, is real.
+# (The docs site plays the take too: `python -m tools.docs video` publishes it as
+# docs/assets/termshow/video-take.termshow.json)
+prefix: video-
 
 scenes:
   - id: take
