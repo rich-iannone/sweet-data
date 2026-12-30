@@ -988,6 +988,9 @@ async def test_a_menu_of_keys_lists_them_after_a_moment(trips, monkeypatch):
     """T's keys show after a moment (its title at once), so that one pressed in time goes on
     without them flashing by. SWEET_KEY_HINTS sets the wait: 0 lists them at once, and off
     never does (? in the menu does then)."""
+    # A second's wait rather than the default's 0.3 (test_how_long_a_menu_of_keys_waits has
+    # it), so that a busy runner's press and pause don't take longer than the wait
+    monkeypatch.setenv("SWEET_KEY_HINTS", "1")
     app = ViewerApp([str(trips)], lazy=True)
     async with app.run_test(size=SIZE) as pilot:
         await settle(pilot)
@@ -998,8 +1001,8 @@ async def test_a_menu_of_keys_lists_them_after_a_moment(trips, monkeypatch):
         assert isinstance(menu, KeyMenu) and not menu.listed
         assert menu_title(app) == "Table step for fare"
         assert not menu.query_one("#menu-scroll").display
-        await pilot.pause(0.4)
-        assert menu.listed and menu.query_one("#menu-scroll").display
+        await wait_for(pilot, lambda: menu.listed)
+        assert menu.query_one("#menu-scroll").display
         await pilot.press("escape")
         await pilot.press("T")
         await pilot.press("l")  # (In time: the line, as ever)
