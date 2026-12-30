@@ -203,7 +203,11 @@ class Session:
                 f"{said} isn't granted to {author}: sheets lists the ones you may see"
             )
         if self.workspace.refresh_live(name):
-            self.view_for(name).invalidate()
+            # (Counted at once, and a viewer's own view keeps its stats, a little stale, as
+            # the viewer's refresh of its live sheets does: else its header would say
+            # "counting… rows", and its sparklines "…", till the viewer's next refresh)
+            shown = name in (getattr(self.ui, "views", None) or {})
+            self.view_for(name).refresh(stats=not shown)
         return name
 
     def view_for(self, sheet: str) -> TableView:
@@ -509,33 +513,56 @@ class Session:
         name: str | None = None,
         follow: bool = False,
         table: str | None = None,
+        union_by_name: bool = False,
         author: str = "human",
     ) -> dict[str, Any]:
         """Open data as a new sheet (allowed in every mode: it doesn't change existing data).
 
         With `follow` (or a ws:// URL), the sheet is live: new rows keep arriving. A
         database opens one sheet per table and view (or just `table`); the result
-        describes the first, and lists them all under "opened". Its "note" says which
-        sheet is now current, the one calls without a sheet use.
+        describes the first, and lists them all under "opened". A glob's or a folder's
+        files whose columns differ are read by the columns' names with `union_by_name`.
+        Its "note" says which sheet is now current, the one calls without a sheet use.
         """
+        from .sources import ColumnsDiffer
         from .stream import is_stream_target
 
         self._allow(author, "open")
         live = follow or is_stream_target(target)
         before = set(self.workspace.sheet_names)
         skipped: dict[str, str] = {}
-        if self.ui is not None and hasattr(self.ui, "open_target"):
-            if not self.ui.open_target(target, follow=live, table=table):
-                raise SessionError(f"Couldn't open {target}")
-        elif live:
-            self.start_stream(target, name=name)
-        else:
-            try:
-                self.workspace.read_sheets(
-                    target, name=name, table=table, on_skip=lambda t, e: skipped.update({t: str(e)})
+        try:
+            if self.ui is not None and hasattr(self.ui, "open_target"):
+                # (Columns that differ are said to the agent, rather than asked of the person;
+                # without union_by_name, the viewer's own, as it was started, is used)
+                opened = self.ui.open_target(
+                    target,
+                    follow=live,
+                    table=table,
+                    name=name,
+                    union_by_name=union_by_name or None,
+                    ask=False,
                 )
-            except (FileNotFoundError, ValueError) as e:
-                raise SessionError(str(e)) from e
+                if not opened:
+                    raise SessionError(f"Couldn't open {target}")
+            elif live:
+                self.start_stream(target, name=name)
+            else:
+                self.workspace.read_sheets(
+                    target,
+                    name=name,
+                    table=table,
+                    on_skip=lambda t, e: skipped.update({t: str(e)}),
+                    union_by_name=union_by_name,
+                )
+        except ColumnsDiffer as e:
+            hint = (
+                "union_by_name=true reads them by the columns' names, with nulls where a file "
+                "hasn't one"
+            )
+            raise SessionError(e.saying(hint)) from e
+        except (FileNotFoundError, ValueError) as e:
+            raise SessionError(str(e)) from e
         sheet = self.workspace.current_sheet_name
         opened = [s for s in self.workspace.sheet_names if s not in before]
         self._own(author, opened)
@@ -1697,55 +1724,127 @@ class Session:
         *,
         row: int | None = None,
         column: str | None = None,
+        extend: bool = False,
+        anchor: tuple[int, str] | None = None,
         author: str = "human",
+        viewer: Any = None,
     ) -> dict[str, Any]:
-        """Move the viewer's cursor: show `sheet`, and go to row `row` (a position in the
-        view, as shown) and column `column`. (The HTML view's clicks come here.)"""
+        """Move the viewer's cursor (`viewer`'s, a guest's, else the host's): show `sheet`,
+        and go to row `row` (a position in the view, as shown) and column `column`. With
+        `extend`, select from where the cursor was to there (as shift and an arrow do); with
+        `anchor` (a row and a column), select from there to there. (The HTML view's clicks,
+        shift-clicks, and drags come here: the selection then is in the answer, as the HTML
+        view is shown it.)"""
         if is_agent(author):
             raise PolicyError("Only the person moves the cursor: point at a cell with highlight")
-        if self.ui is None or not hasattr(self.ui, "goto"):
+        ui = viewer if viewer is not None else self.ui
+        if ui is None or not hasattr(ui, "goto"):
             raise SessionError("No viewer is attached")
         name = self._sheet_name(sheet, author)
-        columns = self.view_for(name).columns
-        if column is not None and (is_internal(column) or column not in columns):
-            raise SessionError(f"Unknown column '{column}'")
-        if row is not None and row < 0:
-            raise SessionError("row must be 0 or more")
-        self.ui.goto(name, row=row, column=column)
-        return {"ok": True, "sheet": name, "row": row, "column": column}
+        columns = self._view_of(ui, name).columns
+        for where in [(row, column), *([anchor] if anchor is not None else [])]:
+            if where[1] is not None and (is_internal(where[1]) or where[1] not in columns):
+                raise SessionError(f"Unknown column '{where[1]}'")
+            if where[0] is not None and where[0] < 0:
+                raise SessionError("row must be 0 or more")
+        selection = ui.goto(name, row=row, column=column, extend=extend, anchor=anchor)
+        return {"ok": True, "sheet": name, "row": row, "column": column, "selection": selection}
+
+    def _view_of(self, ui: Any, sheet: str) -> TableView:
+        """The view of `sheet` in the viewer `ui` (a guest has views of its own)."""
+        views = getattr(ui, "views", None) or {}
+        return views[sheet] if sheet in views else self.view_for(sheet)
 
     # -- changes from the HTML view ----------------------------------------------------
 
-    def _page(self, author: str) -> Any:
-        """The viewer that makes the HTML view's changes (the host's, as the person's)."""
+    def _page(self, author: str, viewer: Any = None) -> Any:
+        """The viewer that makes the HTML view's changes, as the person's: `viewer` (a
+        guest's, for its own HTML view), else the host's."""
         if is_agent(author):
             raise PolicyError("Only the person changes data from the HTML view")
-        if self.ui is None or not hasattr(self.ui, "page_change"):
+        ui = viewer if viewer is not None else self.ui
+        if ui is None or not hasattr(ui, "page_change"):
             raise SessionError("No viewer is attached")
-        return self.ui
+        return ui
 
     def page_change(
-        self, sheet: str, *, proposal: str | None = None, author: str = "human"
+        self,
+        sheet: str,
+        *,
+        proposal: str | None = None,
+        author: str = "human",
+        viewer: Any = None,
     ) -> str:
         """Why the HTML view can't change `sheet` now ("" if it can): see the viewer's
-        `page_change`."""
-        return self._page(author).page_change(sheet, proposal)
+        `page_change`. (Each of these takes the `viewer` whose HTML view it is: a guest's,
+        else the host's.)"""
+        return self._page(author, viewer).page_change(sheet, proposal)
 
     def page_edit(
-        self, sheet: str, row: int, column: str, text: str, *, author: str = "human"
+        self,
+        sheet: str,
+        row: int,
+        column: str,
+        text: str,
+        *,
+        author: str = "human",
+        viewer: Any = None,
     ) -> dict[str, Any]:
         """Set a cell from the HTML view: the one in row `row` (its place in the data, not
         the view) and `column` of `sheet`, to `text`, as Enter in the viewer's grid does."""
-        ui = self._page(author)
+        ui = self._page(author, viewer)
         name = self._sheet_name(sheet, author)
-        if is_internal(column) or column not in self.view_for(name).columns:
+        if is_internal(column) or column not in self._view_of(ui, name).columns:
             raise SessionError(f"Unknown column '{column}'")
         return {"ok": True, "said": ui.page_edit(name, row, column, text)}
 
-    def page_line(self, sheet: str, text: str, *, author: str = "human") -> dict[str, Any]:
+    def page_cells(
+        self,
+        sheet: str,
+        selection: dict[str, Any],
+        text: str,
+        *,
+        author: str = "human",
+        viewer: Any = None,
+    ) -> dict[str, Any]:
+        """Set the cells selected in the viewer from the HTML view, to `text`, as Enter in
+        the viewer's grid does with cells selected: if they're still the `selection` the
+        page was shown (see the viewer's `page_selection`)."""
+        ui = self._page(author, viewer)
+        name = self._sheet_name(sheet, author)
+        return {"ok": True, "said": ui.page_cells(name, selection, text)}
+
+    def page_paste(
+        self,
+        sheet: str,
+        selection: dict[str, Any],
+        text: str,
+        *,
+        author: str = "human",
+        viewer: Any = None,
+    ) -> dict[str, Any]:
+        """Paste `text` from the HTML view into the cells selected in the viewer (if they're
+        still the `selection` the page was shown): a value sets them, and a table (from a
+        spreadsheet, say) goes into the cells from the first of them."""
+        ui = self._page(author, viewer)
+        name = self._sheet_name(sheet, author)
+        return {"ok": True, "said": ui.page_paste(name, selection, text)}
+
+    def page_undo(
+        self, sheet: str, *, redo: bool = False, author: str = "human", viewer: Any = None
+    ) -> dict[str, Any]:
+        """Undo the last change to `sheet` from the HTML view (or, with `redo`, redo the
+        last undone), as u (U) does in the viewer."""
+        ui = self._page(author, viewer)
+        name = self._sheet_name(sheet, author)
+        return {"ok": True, "said": ui.page_undo(name, redo=redo)}
+
+    def page_line(
+        self, sheet: str, text: str, *, author: str = "human", viewer: Any = None
+    ) -> dict[str, Any]:
         """Run a line of steps on `sheet` from the HTML view, as the viewer's command line
         (:) does."""
-        ui = self._page(author)
+        ui = self._page(author, viewer)
         name = self._sheet_name(sheet, author)
         if not text.strip():
             raise SessionError("Write a step, like filter revenue > 0")
@@ -1759,25 +1858,33 @@ class Session:
         *,
         confirmed: bool = False,
         author: str = "human",
+        viewer: Any = None,
     ) -> dict[str, Any]:
         """Accept or reject a proposal waiting on `sheet` from the HTML view, as a and r do
         in the viewer (raising `Unconfirmed` for one that breaks error rules, unless it's
         `confirmed`)."""
-        ui = self._page(author)
+        ui = self._page(author, viewer)
         name = self._sheet_name(sheet, author)
         return {"ok": True, "said": ui.page_decide(name, proposal, accept, confirmed=confirmed)}
 
     # -- interface control and demonstrations ---------------------------------------------
 
     def screen(
-        self, *, author: str = "human", images: bool = False, host: bool = False
+        self,
+        *,
+        author: str = "human",
+        images: bool = False,
+        host: bool = False,
+        viewer: Any = None,
     ) -> dict[str, Any]:
         """What's on screen, as data (requires an attached UI): the viewer in control's, or
-        with `host`, the host viewer's (the HTML view's, which follows it). With `images`, a
-        plugin panel's image too, as a data: URI (for the HTML view; never an agent's)."""
-        if self.ui is None or not hasattr(self.ui, "screen_state"):
+        with `host`, the host viewer's (or `viewer`'s, a guest's: an HTML view's, which
+        follows it). With `images`, a plugin panel's image too, as a data: URI (for the HTML
+        view; never an agent's)."""
+        ui, own = (viewer, True) if viewer is not None else (self.ui, host)
+        if ui is None or not hasattr(ui, "screen_state"):
             return {"ui": False, "note": "No viewer is attached; use view for data."}
-        state = self.ui.screen_state(host=True) if host else self.ui.screen_state()
+        state = ui.screen_state(host=True) if own else ui.screen_state()
         if state.get("sheet") and not self.policy.may_see(author, state["sheet"]):
             state = {"note": "The person is on a sheet not granted to you"}
         state["sheets"] = self._visible(author)
@@ -1806,8 +1913,8 @@ class Session:
         ]
         state["narration"] = self.narration
         state["control"] = self.control
-        if self.viewers:  # (Whose screen this is: the viewer in control's)
-            state["viewer"] = self.host_name if host else self.holder
+        if self.viewers:  # (Whose screen this is: the viewer in control's, or its own)
+            state["viewer"] = (getattr(ui, "seat", None) or self.host_name) if own else self.holder
         return state
 
     def command(self, command_id: str, *, author: str = "human") -> dict[str, Any]:
