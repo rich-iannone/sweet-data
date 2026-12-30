@@ -30,7 +30,13 @@ from sweet.core.stream import (
     pump,
     run_stream,
 )
-from sweet.session.mcp import LocalBackend, SweetMCP
+
+from .extras import needs_mcp
+
+try:
+    from sweet.session.mcp import LocalBackend, SweetMCP
+except ModuleNotFoundError:  # (Without the mcp extra: the tests that need it skip)
+    pass
 
 
 async def wait_until(predicate, timeout=3.0):
@@ -396,6 +402,7 @@ class TestAlerts:
 # -----------------------------------------------------------------------------
 
 
+@needs_mcp
 class TestWatching:
     async def test_watch_alerts_and_masking(self, feed):
         session = Session()
@@ -665,6 +672,41 @@ class TestViewerLive:
             view.row_count()
             grid.reload()
             assert "·" in screen(grid)
+
+    async def test_a_session_call_keeps_the_count_and_stats(self, feed):
+        """New rows a session call brings in (an alert added, an agent's read) are counted at
+        once, and the viewer's stats kept: the header doesn't say "counting… rows", nor its
+        sparklines "…", till the viewer's next tick. Its next stats tick finds them again,
+        though no more rows come (as for the first rows, which came between stats ticks)."""
+        from sweet.ui.viewer import ViewerApp
+
+        app = ViewerApp([str(feed)], follow=True)
+        async with app.run_test(size=(120, 30)) as pilot:
+            await settle(pilot, 0.8)
+            view = app.view
+            await wait_until(lambda: getattr(view.cached_stats("temp"), "count", 0) == 6)
+            app.workspace.live_table(view.sheet).append([{"id": 6, "temp": 30.0, "site": "a"}])
+            app.session.add_alert({"sql": "temp < 60"}, sheet=view.sheet)
+            assert view.known_row_count == 7
+            assert view.cached_stats("temp").count == 6
+            app._update_topbar()
+            assert "counting" not in str(app.query_one("#topbar").render())
+            await wait_until(lambda: view.cached_stats("temp").count == 7)
+
+    async def test_a_headless_session_call_forgets_the_stats(self, feed):
+        """With no viewer, nothing finds a live sheet's stats again later: a call that brings
+        in new rows forgets them (and counts the rows)."""
+        session = Session()
+        session.start_stream(str(feed))
+        name = "sensors"
+        view = session.view_for(name)
+        await wait_until(lambda: session.workspace.live_table(name).total == 6)
+        session.add_alert({"sql": "temp < 60"}, sheet=name)  # (Brings in the first rows)
+        assert view.stats()["temp"].count == 6
+        session.workspace.live_table(name).append([{"id": 6, "temp": 30.0, "site": "a"}])
+        session.add_alert({"sql": "temp < 70"}, sheet=name)
+        assert view.known_row_count == 7 and view.cached_stats("temp") is None
+        session.stop_stream(name)
 
     async def test_tick_while_closing(self, feed):
         """The live timer can fire while the app shuts down, after its widgets are gone."""
