@@ -11,6 +11,7 @@ from textual.worker import WorkerCancelled
 
 from sweet.session import RemoteError, SessionClient
 from sweet.ui.viewer import ViewerApp
+from sweet.ui.viewer.panels import ConfirmScreen
 
 SIZE = (130, 34)
 SSN = "123-45-6789"
@@ -336,4 +337,25 @@ async def test_open_from_agent(people, tmp_path):
         await settle(pilot)
         assert result["sheet"] == "other"
         assert app.screen_state()["sheets"] == ["people", "other"]
+        await client.close()
+
+
+async def test_an_agent_opens_a_folder_by_name_and_names_its_sheet(people, tmp_path):
+    """open's union_by_name: files whose columns differ were asked of the person, and the
+    agent told only "Couldn't open"; its name was the file's, not the one given."""
+    logs = tmp_path / "logs"
+    logs.mkdir()
+    pl.DataFrame({"day": [1, 2], "hits": [5, 6]}).write_csv(logs / "jan.csv")
+    pl.DataFrame({"day": [3], "hits": [7], "status": ["ok"]}).write_csv(logs / "feb.csv")
+    app = ViewerApp([str(people)], session="live")
+    async with app.run_test(size=SIZE) as pilot:
+        client = await attach(pilot)
+        with pytest.raises(RemoteError, match="union_by_name=true reads them by the columns"):
+            await client.call("open", target=str(logs))
+        await settle(pilot)
+        assert not isinstance(app.screen, ConfirmScreen)
+        result = await client.call("open", target=str(logs), union_by_name=True, name="hits")
+        await settle(pilot)
+        assert result["sheet"] == "hits" and result["rows"] == 3
+        assert app.screen_state()["sheets"] == ["people", "hits"]
         await client.close()
