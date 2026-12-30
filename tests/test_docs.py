@@ -12,9 +12,11 @@ import yaml
 
 from sweet.cli import main
 from sweet.core.text_form import FORMS, TABLE_FORMS
-from sweet.session.mcp import PARAM_HELP, TOOLS, _for_readers
 from sweet.ui.viewer.commands import COMMANDS
 from tools.keys import written
+
+pytest.importorskip("mcp")  # (The docs describe the MCP tools: they're checked with the extras)
+from sweet.session.mcp import PARAM_HELP, TOOLS, _for_readers  # noqa: E402
 
 ROOT = Path(__file__).resolve().parent.parent
 DOCS = ROOT / "docs"
@@ -276,11 +278,12 @@ def test_recordings_exist_and_are_used():
     assert bundles - used == set(), "A recording no page plays"
 
 
-#: The recordings' scripts, and the scenes (`demos/docs-*.yml`) with the prefix of their names
+#: The recordings' scripts, and the scenes (`demos/docs-*.yml`, and the launch video's take)
+#: with the prefix of their names
 SCRIPTS = sorted((ROOT / "tools/docs/recordings").glob("*.termshow.yml"))
 SCENES = [
     (script.get("prefix", ""), scene)
-    for path in sorted((ROOT / "demos").glob("docs-*.yml"))
+    for path in [*sorted((ROOT / "demos").glob("docs-*.yml")), ROOT / "tools/launch/video.yml"]
     for script in [yaml.safe_load(path.read_text())]
     for scene in script["scenes"]
 ]
