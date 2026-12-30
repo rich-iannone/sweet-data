@@ -51,6 +51,31 @@ jobs:
         env:
           CODECOV_TOKEN: ${{ secrets.CODECOV_TOKEN }}
 
+  # Sweet as `pip install sweet-data` installs it, with none of its extras: it starts, and the
+  # tests that need an extra (MCP's, `sweet web`'s, ...) skip while the rest pass
+  no-extras:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Install dependencies (no extras)
+        run: uv sync --python 3.13
+
+      - name: Check that Sweet starts
+        run: uv run sweet --version
+
+      - name: Run tests
+        run: uv run pytest -q --no-cov
+
   # The first-party plugins (plugins/*), each its own package, with this Sweet and the libraries
   # they work with
   plugins:
@@ -101,8 +126,9 @@ jobs:
     name: "Release to PyPI"
     runs-on: ubuntu-latest
     if: github.event_name == 'release'
-    # (The plugins' tests too: a release that breaks them breaks every plugin's install)
-    needs: [test, plugins]
+    # (The plugins' tests too: a release that breaks them breaks every plugin's install; and
+    # without the extras, as most install it)
+    needs: [test, no-extras, plugins]
       
     steps:
       - uses: actions/checkout@v4
