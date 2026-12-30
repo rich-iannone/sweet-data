@@ -3,10 +3,15 @@
 The page is a frame for the parts the server sends (`parts.py`): the bar, the grid, the
 steps, the rules, the table, and the plot. It opens a stream of server-sent events at
 `/events`, puts each part it's sent in its place, and posts a click on a cell, a column, or
-a sheet's tab to `/goto`. It makes changes too, as the viewer would (`server.py` says how):
+a sheet's tab to `/goto` (a shift-click, or a drag across cells, selects them there). It
+makes changes too, as the viewer would (`server.py` says how):
 
 - A double-click on a cell edits it, in place (`/cell` says its value, and `/edit` sets it).
   While it's edited, the grid waits: a new one comes when it's done.
+- Enter (or F2) edits the cell under the cursor, or sets the cells selected (`/cells`);
+  Delete clears them; a paste (Ctrl+V, ⌘V) goes into them (`/paste`).
+- Undo and Redo (Ctrl+Z and Ctrl+Y, ⌘Z and ⇧⌘Z) undo the last change, as u and U do
+  (`/undo`).
 - The line under the bar runs steps, as the viewer's command line (:) does (`/step`).
 - A proposal's buttons accept it or reject it (`/decide`), asking first if it breaks error
   rules.
@@ -98,6 +103,7 @@ header {
   border: 1px solid var(--line); border-radius: 6px; padding: 1px 10px;
 }
 .line button:disabled, .decide button:disabled { cursor: default; opacity: .5; }
+body.selecting { user-select: none; cursor: cell; }
 main {
   display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 38%);
   gap: 16px; padding: 12px 16px 24px; align-items: start;
@@ -227,12 +233,18 @@ JS = """
   const main = document.querySelector('main');
   const line = document.getElementById('line');
   const lineText = line.querySelector('input');
-  const lineRun = line.querySelector('button');
+  const lineRun = line.querySelector('button[type="submit"]');
+  const undoButton = document.getElementById('undo');
+  const redoButton = document.getElementById('redo');
+  const mac = /Mac|iPhone|iPad/.test(navigator.platform);
+  const keys = mac ? {undo: '⌘Z', redo: '⇧⌘Z'} : {undo: 'Ctrl+Z', redo: 'Ctrl+Y'};
   let source = null;
   let cursor = null;
   let sheet = null;  // The sheet the page shows
   let locked = 'Connecting to the viewer…';  // Why the page can't change it ('' if it can)
-  let editing = null;  // The cell being edited: {td, html, input, cell, saving}
+  let selection = null;  // The cells selected, as the viewer says (sent back with a change)
+  let history = {undo: '', redo: ''};  // What undo (redo) would undo ('' for nothing)
+  let editing = null;  // The cell being edited: {td, html, input, send, done, saving}
   let held = null;  // A grid that came while it was
   let noted = 0;
 
@@ -267,12 +279,24 @@ JS = """
     });
   };
 
+  // The undo and redo buttons: what they'd do (or why they can't)
+  const buttons = () => {
+    for (const [button, what, key] of [[undoButton, history.undo, keys.undo],
+                                       [redoButton, history.redo, keys.redo]]) {
+      const verb = button.textContent;
+      button.disabled = Boolean(locked) || !what;
+      const nothing = `Nothing to ${verb.toLowerCase()}`;
+      button.title = locked || (what ? `${verb}: ${what} (${key})` : nothing);
+    }
+  };
+
   const lock = (why) => {
     locked = why || '';
     lineText.disabled = lineRun.disabled = Boolean(locked);
     lineText.placeholder = locked || lineText.dataset.placeholder;
     line.classList.toggle('locked', Boolean(locked));
     line.title = locked;
+    buttons();
   };
 
   // Mark where the cursor is in the grid there is (one that waits while a cell's edited)
@@ -300,6 +324,8 @@ JS = """
     }
     if (update.title) document.title = update.title;
     sheet = update.cursor ? update.cursor[0] : null;
+    if ('selection' in update) selection = update.selection;
+    if ('undo' in update) history = {undo: update.undo || '', redo: update.redo || ''};
     if ('locked' in update) lock(update.locked);
     const asides = ['steps', 'rules', 'table', 'plot', 'panel'].map((id) => document.getElementById(id));
     main.classList.toggle('solo', asides.every((el) => !el.innerHTML));
@@ -371,13 +397,22 @@ JS = """
       say(text, 'error');
       wentWrong = noted;
     };
-    post('/goto', where).then((response) => {
-      if (!response.ok) response.text().then(wrong);
-      else if (wentWrong === noted) say('');
+    return post('/goto', where).then(async (response) => {
+      if (!response.ok) return wrong(await response.text());
+      const moved = await response.json();
+      if ('selection' in moved) selection = moved.selection;
+      if (wentWrong === noted) say('');
     }).catch(() => wrong("The viewer isn't answering."));
   };
 
-  // -- editing a cell --
+  // The grid, if the page may change its cells (else say why not)
+  const editable = () => {
+    const table = document.querySelector('#grid table[data-basis]');
+    if (!table && locked) note(locked, 'error');
+    return table;
+  };
+
+  // -- editing a cell, or the cells selected --
 
   const finish = () => {
     const was = editing;
@@ -391,6 +426,35 @@ JS = """
       held = null;
       put('grid', grid);
     }
+  };
+
+  // An input in `td`, for what `now` sets (`now.send(text)` sends it)
+  const open = (now, text, label, hint) => {
+    const {td} = now;
+    const input = document.createElement('input');
+    input.className = 'cell-input';
+    input.value = text;
+    input.placeholder = 'blank for null';
+    input.setAttribute('aria-label', label);
+    Object.assign(now, {html: td.innerHTML, input});
+    td.classList.add('editing');
+    td.replaceChildren(input);
+    input.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        save(now);
+      } else if (e.key === 'Escape') {
+        e.preventDefault();
+        finish();
+        say('');
+      }
+    });
+    input.addEventListener('blur', () => {
+      if (editing === now && !now.saving) finish();
+    });
+    input.focus();
+    input.select();
+    note(hint);
   };
 
   const edit = (td) => {
@@ -409,44 +473,65 @@ JS = """
     editing = now;
     change('/cell', where).then((cell) => {
       if (editing !== now) return;
-      const input = document.createElement('input');
-      input.className = 'cell-input';
-      input.value = cell.text;
-      input.placeholder = 'blank for null';
-      input.setAttribute('aria-label', `${cell.column} (${cell.type})`);
-      Object.assign(now, {html: td.innerHTML, input, cell, sheet: where.sheet});
-      td.classList.add('editing');
-      td.replaceChildren(input);
-      input.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          save(now);
-        } else if (e.key === 'Escape') {
-          e.preventDefault();
-          finish();
-          say('');
-        }
-      });
-      input.addEventListener('blur', () => {
-        if (editing === now && !now.saving) finish();
-      });
-      input.focus();
-      input.select();
-      note(`${cell.column} (${cell.type}): Enter sets it, Esc leaves it`);
+      now.send = (text) => change('/edit', {sheet: where.sheet, id: cell.id, column: cell.column,
+                                            basis: cell.basis, text});
+      now.done = `Set ${cell.column}: ${keys.undo} undoes it`;
+      open(now, cell.text, `${cell.column} (${cell.type})`,
+           `${cell.column} (${cell.type}): Enter sets it, Esc leaves it`);
     }).catch((e) => {
       if (editing === now) finish();
       failed(e);
     });
   };
 
+  const size = (chosen) => {
+    const rows = chosen.rows[1] - chosen.rows[0];
+    const columns = chosen.columns.length;
+    return {rows, columns, one: rows === 1 && columns === 1};
+  };
+
+  // Enter: edit the cell under the cursor, or set the cells selected (to one value)
+  const editSelection = () => {
+    const table = editable();
+    if (!table || !selection) return;
+    const cell = table.querySelector('tbody td.cursor');
+    const chosen = selection;
+    const {rows, columns, one} = size(chosen);
+    if (one) {
+      if (cell) edit(cell);
+      return;
+    }
+    const td = cell || table.querySelector('tbody td.sel');
+    if (!td) {
+      return note("The cells selected aren't on the page: scroll the viewer to them", 'error');
+    }
+    if (editing) finish();
+    const count = `${(rows * columns).toLocaleString()} cells`;
+    const now = {td, done: `Set ${count}: ${keys.undo} undoes it`};
+    now.send = (text) => change('/cells', {sheet: table.dataset.sheet, basis: table.dataset.basis,
+                                           selection: chosen, text});
+    editing = now;
+    open(now, '', `The ${count} selected`,
+         `Set ${count} (${rows} × ${columns}): Enter sets them, Esc leaves them`);
+  };
+
+  // Delete: clear the cells selected (or the cursor's)
+  const clearSelection = () => {
+    const table = editable();
+    if (!table || !selection) return;
+    const one = size(selection).one && selection.columns[0];
+    const body = {sheet: table.dataset.sheet, basis: table.dataset.basis, selection, text: ''};
+    change('/cells', body).then((done) => {
+      note(`${done.said || `Cleared ${one}`}: ${keys.undo} undoes it`);
+    }).catch(failed);
+  };
+
   const save = (now) => {
-    const {cell, input} = now;
+    const {input} = now;
     now.saving = true;
-    const body = {sheet: now.sheet, id: cell.id, column: cell.column, basis: cell.basis,
-                  text: input.value};
-    change('/edit', body).then((done) => {
+    now.send(input.value).then((done) => {
       if (editing === now) finish();
-      note(done.said || `Set ${cell.column}: u in the viewer undoes it`);
+      note(done.said ? `${done.said}: ${keys.undo} undoes it` : now.done);
     }).catch((e) => {
       now.saving = false;
       if (e.status === 400 && editing === now) {  // (The value doesn't fit: try another)
@@ -458,6 +543,101 @@ JS = """
       failed(e);
     });
   };
+
+  // -- undo, and pasting --
+
+  const undo = (redo) => {
+    const table = editable();
+    if (!table || !(redo ? history.redo : history.undo)) return;
+    const body = {sheet: table.dataset.sheet, basis: table.dataset.basis, redo};
+    change('/undo', body).then((done) => note(done.said)).catch(failed);
+  };
+  undoButton.addEventListener('click', () => undo(false));
+  redoButton.addEventListener('click', () => undo(true));
+
+  // (Keys and pastes in an input are its own)
+  const typing = (target) => target.closest && target.closest('input, textarea, select');
+
+  document.addEventListener('paste', (e) => {
+    if (typing(e.target) || editing || !document.querySelector('#grid table[data-sheet]')) return;
+    e.preventDefault();
+    const table = editable();
+    if (!table || !selection) return;
+    const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
+    if (!text.trim()) return note("There's nothing to paste", 'error');
+    const body = {sheet: table.dataset.sheet, basis: table.dataset.basis, selection, text};
+    change('/paste', body).then((done) => note(`${done.said}: ${keys.undo} undoes it`))
+      .catch(failed);
+  });
+
+  document.addEventListener('keydown', (e) => {
+    if (e.isComposing || typing(e.target) || editing) return;
+    const key = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === 'z' || key === 'y')) {
+      e.preventDefault();
+      undo(key === 'y' || e.shiftKey);
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey || e.target.closest('button')) return;
+    if (e.key === 'Enter' || e.key === 'F2') {
+      e.preventDefault();
+      editSelection();
+    } else if (e.key === 'Delete' || e.key === 'Backspace') {
+      e.preventDefault();
+      clearSelection();
+    }
+  });
+
+  // -- selecting: a shift-click, or a drag across the cells --
+
+  let drag = null;  // A drag: {sheet, anchor, last, to, busy, moved} (rows and columns)
+  let dragged = false;  // (A drag's click, when it ends, isn't one)
+  const cellAt = (target) => {
+    const td = target.closest && target.closest('#grid tbody td[data-name]');
+    const row = td && td.closest('tr[data-r]');
+    return row ? [Number(row.dataset.r), td.dataset.name] : null;
+  };
+  // (One move at a time, to the latest cell: the viewer keeps up)
+  const dragOn = (d) => {
+    if (d.busy || !d.to) return;
+    const [row, column] = d.to;
+    d.to = null;
+    d.busy = true;
+    go({sheet: d.sheet, row, column, anchor: d.anchor}).finally(() => {
+      d.busy = false;
+      dragOn(d);
+    });
+  };
+  document.addEventListener('mousedown', (e) => {
+    dragged = false;
+    const at = e.button === 0 && !e.target.closest('.cell-input') && cellAt(e.target);
+    if (!at) return;
+    if (e.shiftKey) {
+      e.preventDefault();  // (Not the browser's selection of the text)
+      return;
+    }
+    const table = e.target.closest('table[data-sheet]');
+    drag = {sheet: table.dataset.sheet, anchor: at, last: at, to: null, busy: false,
+            moved: false};
+  });
+  document.addEventListener('mouseover', (e) => {
+    if (!drag || !(e.buttons & 1)) return;
+    const at = cellAt(e.target);
+    if (!at || (at[0] === drag.last[0] && at[1] === drag.last[1])) return;
+    drag.last = drag.to = at;
+    if (!drag.moved) {
+      drag.moved = true;
+      document.body.classList.add('selecting');
+      window.getSelection().removeAllRanges();
+    }
+    dragOn(drag);
+  });
+  document.addEventListener('mouseup', () => {
+    if (!drag) return;
+    dragged = drag.moved;
+    drag = null;
+    document.body.classList.remove('selecting');
+  });
 
   // -- steps and proposals --
 
@@ -482,6 +662,10 @@ JS = """
   };
 
   document.addEventListener('click', (e) => {
+    if (dragged) {
+      dragged = false;
+      return;
+    }
     if (e.target.closest('.cell-input')) return;
     const button = e.target.closest('#steps button[data-decide]');
     if (button) {
@@ -497,6 +681,7 @@ JS = """
     const where = {sheet: table.dataset.sheet};
     if (cell.dataset.name !== undefined) where.column = cell.dataset.name;
     if (row) where.row = Number(row.dataset.r);
+    if (e.shiftKey) where.extend = true;
     go(where);
   });
 
@@ -537,7 +722,9 @@ def page(token: str) -> str:
 <div id="status" role="status">Connecting to the viewer…</div></div>
 <form id="line" class="line" autocomplete="off"><label for="line-text">:</label>
 <input id="line-text" name="line" spellcheck="false" aria-label="Steps" data-placeholder="{line}">
-<button type="submit">Run</button></form></header>
+<button type="submit">Run</button>
+<button type="button" id="undo" disabled>Undo</button>
+<button type="button" id="redo" disabled>Redo</button></form></header>
 <main class="solo">
 <section id="grid"></section>
 <aside><section id="steps"></section><section id="rules"></section><section id="table"></section>
