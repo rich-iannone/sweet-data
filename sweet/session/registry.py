@@ -37,6 +37,12 @@ class SessionInfo:
             return True
         return True
 
+    @property
+    def forwarded(self) -> bool:
+        """Whether the session runs on another machine, its socket forwarded here over SSH
+        (`sweet sessions forward`): it's listed as NAME@HOST, as no session here can be."""
+        return "@" in self.name
+
 
 def sessions_dir() -> Path:
     path = Path(os.environ.get("SWEET_SESSIONS_DIR") or Path.home() / ".sweet" / "sessions")

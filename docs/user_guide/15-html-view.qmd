@@ -73,6 +73,10 @@ the viewer. Clicking a cell moves the viewer's cursor to it, clicking a header m
 column, and clicking a row's number moves it to that row (and the page can change the data too:
 see [Changing the data](#changing-the-data)).
 
+To select cells, shift-click (from the cursor to the cell clicked) or drag across them. The
+selection is the viewer's, as if you'd made it there with shift and the arrow keys, so the
+viewer shows it too, and `y`{.key} there copies it.
+
 ::: {.lightbox-compare}
 ![The HTML view's page for 240 sales, with the cursor on row 4's rep](../assets/stills/view-html-follow-before.png){caption="The page"}
 ![The same page after S in the viewer: the rows sorted by revenue, largest first, and the bar saying so](../assets/stills/view-html-follow-after.png){caption="After S in the viewer"}
@@ -85,14 +89,25 @@ again. When the viewer closes, the page says so.
 ## Changing the data
 
 The page changes the data as the viewer does. Each change is a step, made by the viewer as if
-you'd made it there, so `u`{.key} in the viewer undoes it, and the audit log records it as
-yours (see [Grants and the audit log](45-grants-and-the-audit-log.qmd#the-audit-log)).
+you'd made it there, so the page's **Undo** (or `u`{.key} in the viewer) undoes it, and the
+audit log records it as yours (see
+[Grants and the audit log](45-grants-and-the-audit-log.qmd#the-audit-log)).
 
-- **A cell.** Double-click a cell, type its new value, and press `Enter`{.key} to set it, or
-  `Esc`{.key} to leave it as it was. A blank value (or `∅`) is null. If the value doesn't fit
-  the column's type, the page says so and keeps the cell open to try again (`C`{.key} in the
-  viewer changes the type). The first value typed into an empty text column sets its type, as
-  in the viewer.
+- **A cell.** Double-click a cell (or press `Enter`{.key} or `F2`{.key}), type its new value,
+  and press `Enter`{.key} to set it, or `Esc`{.key} to leave it as it was. A blank value (or
+  `∅`) is null. If the value doesn't fit the column's type, the page says so and keeps the
+  cell open to try again (`C`{.key} in the viewer changes the type). The first value typed
+  into an empty text column sets its type, as in the viewer.
+- **The cells selected.** With cells selected, `Enter`{.key} (or `F2`{.key}) asks for one
+  value and sets them all to it, and `Delete`{.key} (or `Backspace`{.key}) clears them, to
+  null, as in the viewer. Either is one step. The page changes up to 10,000 rows at a time;
+  for more, use a step (`mutate`, in the line under the bar).
+- **Pasting.** Paste (`⌘V`{.key} or `Ctrl+V`{.key}) puts what you copied into the cell, or the
+  cells selected: a value sets them, and a table copied from a spreadsheet or a web page goes
+  into the cells from the first one selected, row by row and column by column. If the
+  table's first row names the columns it goes into, it's taken as their names and not pasted.
+  A line with commas is a value (`Smith, Ana`), not a row. To paste a table as new rows, or
+  as a sheet of its own, use `Ctrl+V`{.key} in the viewer, which asks.
 - **Steps.** The line under the bar takes steps as `:`{.key} in the viewer does (see
   [Steps as lines](21-steps-as-lines.qmd)): `filter revenue > 0`, `sort -revenue`, a few
   with `|` between them, or a row number to go to. If one of them is wrong, none of them are
@@ -101,6 +116,12 @@ yours (see [Grants and the audit log](45-grants-and-the-audit-log.qmd#the-audit-
   in order, so only the first can be accepted, but any of them can be rejected. Accepting one
   that breaks an error rule asks first, as `a`{.key} does in the viewer (see
   [Proposals](41-proposals.qmd#rules)).
+
+**Undo** and **Redo**, beside the line for steps, undo the sheet's last change and redo it,
+as `u`{.key} and `U`{.key} do in the viewer, whether it was made on the page, in the viewer,
+or by an agent's proposal you accepted. Hover over one to see what it would undo (or redo).
+Their keys are `⌘Z`{.key} and `⇧⌘Z`{.key} on a Mac, and `Ctrl+Z`{.key} and `Ctrl+Y`{.key}
+elsewhere (in a cell you're editing, they're the cell's own).
 
 The page waits for the viewer to be ready for a change. While it isn't, the line for steps says
 why, a double-click says so instead of opening the cell, and nothing changes:
@@ -111,9 +132,24 @@ why, a double-click says so instead of opening the cell, and nothing changes:
   lesson (in a preview of a proposal, the page can still accept or reject that proposal);
 - the viewer has a dialog open, like a form or the table designer.
 
-A value you type is set only in the row you saw. If the data changes while you're typing (an
-agent's step comes in, say, or the rows move), the page says so and leaves the cell as it was,
-for you to try again.
+A value you type is set only in the row you saw, and the cells selected only if they're still
+the ones you saw selected. If the data changes while you're typing (an agent's step comes in,
+say, or the rows move), the page says so and leaves the cells as they were, for you to try
+again. Undo, too, undoes only the change it said it would.
+
+## At another viewer
+
+At another viewer of the session (`sweet attach`, or a browser at `sweet web`: see
+[Several viewers](55-several-viewers.qmd)), `B`{.key} opens an HTML view of that viewer's
+own. It follows that viewer, its cursor and its sheet, and what's done on it is done there:
+recorded as that viewer's person's (`human:sam`), and only while that viewer has control
+(`^`{.key} there asks for it).
+
+`sweet attach` opens the page in your browser when it runs on the session's machine. When it
+doesn't (the session's on another machine, or `sweet attach --ssh`), `B`{.key} says the
+page's link, to forward its port as below. `sweet web` opens the page in its browser's tab
+when it's listening on this machine only (`localhost`, its default); listening on a network,
+the browser may be another machine's, so it says the link instead.
 
 ## Over SSH
 

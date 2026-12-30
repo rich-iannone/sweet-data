@@ -25,7 +25,7 @@ from sweet.ui.viewer import ViewerApp
 from sweet.ui.viewer.commands import SweetCommands
 from sweet.ui.viewer.guest import Packets, meta, packet
 
-from .test_html_view import Page, open_view, post
+from .test_html_view import Page, basis, goto, open_view, post
 
 SIZE = (110, 30)
 
@@ -323,6 +323,57 @@ class TestGuest:
             page.close()
             await guest.leave()
 
+    async def test_a_guests_html_view_is_its_own(self, people):
+        """B at a guest's viewer opens an HTML view of its own, following that viewer: its
+        client is asked to open it (if it's on the session's machine), and says if it did;
+        if not, the guest's told where it is. What's done there is the guest's, while the
+        guest has control."""
+        app = ViewerApp([str(people)], session="live")
+        async with app.run_test(size=SIZE) as pilot:
+            guest = await join(app, pilot)
+            ann = guest.viewer
+            await guest.keys(b"jjB")
+            view = ann.html_view
+            assert view is not None and view.viewer is ann and app.html_view is None
+            asked = [m for m in guest.metas if m.get("type") == "open_url"]
+            assert asked == [{"type": "open_url", "url": view.url, "new_tab": True,
+                              "local": True}]  # fmt: skip
+            guest.writer.write(meta({"type": "opened", "ok": True}))
+            await guest.writer.drain()
+            await settle(pilot)
+            assert notes(ann)[-1].startswith("Opened the HTML view in the browser")
+            page = await Page.open(view)
+            await page.until(lambda p: p.cursor == [ann.sheet, 2, "id"])  # (The guest's)
+            assert page.locked == "host has control: ^ in the viewer asks for it"
+            assert "data-basis" not in page.parts["grid"]
+            status, _, body = await goto(view, {"sheet": ann.sheet, "row": 3, "column": "name"})
+            assert status == 200 and json.loads(body)["selection"]["rows"] == [3, 4]
+            assert (ann.grid.cursor_row, ann.grid.current_column) == (3, "name")
+            assert app.grid.cursor_row == 0  # (Not the host's)
+            line = {"sheet": ann.sheet, "text": "filter id > 1"}
+            status, text = await post(view, "/step", line)
+            assert (status, text) == (409, "host has control: ^ in the viewer asks for it")
+            app.session.give_control("ann")
+            await page.until(lambda p: p.locked == "")
+            status, _ = await post(view, "/step", line)
+            await settle(pilot)
+            assert status == 200 and app.view.row_count() == 3 == ann.view.row_count()
+            assert app.workspace.audit.entries[-1].author == "human:ann"
+            await page.until(lambda p: bool(p.undo))
+            status, done = await post(view, "/undo", {"sheet": ann.sheet, "basis": basis(page)})
+            await settle(pilot)
+            assert status == 200 and done["said"].startswith("Undid: ")
+            assert app.view.row_count() == 4 == ann.view.row_count()
+            # Its client didn't say (an older Sweet's): the guest's told where the page is
+            ann.OPEN_WAIT = 0.2
+            await guest.keys(b"B", wait=0.6)
+            assert ann.html_view is view
+            assert notes(ann)[-1].startswith(f"The HTML view is at {view.url}\n")
+            page.close()
+            await guest.leave()
+            await settle(pilot)
+            assert not view.running
+
     async def test_host_quits(self, people):
         app = ViewerApp([str(people)], session="live")
         async with app.run_test(size=SIZE) as pilot:
@@ -400,6 +451,71 @@ async def test_relay_ends_with_the_terminal():
     assert await asyncio.wait_for(task, 5) == []
     os.close(keys)
     os.close(screen)
+
+
+async def test_relay_opens_the_html_view():
+    """Asked to open its viewer's HTML view (a link to the session's machine), `sweet attach`
+    opens it (`opener`), and says if it did. Other links aren't its to open."""
+    keys, typing = os.pipe()
+    ours, theirs = socket.socketpair()
+    reader, writer = await asyncio.open_unix_connection(sock=ours)
+    session_reader, session_writer = await asyncio.open_unix_connection(sock=theirs)
+    screen = os.open(os.devnull, os.O_WRONLY)
+    urls = []
+
+    def opener(url):
+        urls.append(url)
+        if url.endswith("boom"):
+            raise OSError("No browser")
+        return url.endswith("ok")
+
+    task = asyncio.create_task(relay(reader, writer, keys=keys, screen=screen, opener=opener))
+    packets = Packets()
+
+    async def answer():
+        while True:
+            data = await asyncio.wait_for(session_reader.read(100), 5)
+            for kind, payload in packets.feed(data):
+                assert kind == b"M"
+                return json.loads(payload)
+
+    links = ["http://127.0.0.1:1/?token=ok", "http://127.0.0.1:1/?token=no",
+             "http://127.0.0.1:1/?token=boom"]  # fmt: skip
+    session_writer.write(meta({"type": "open_url", "url": "https://x.example", "new_tab": True}))
+    for url, ok in zip(links, (True, False, False)):
+        session_writer.write(meta({"type": "open_url", "url": url, "new_tab": True, "local": True}))
+        await session_writer.drain()
+        assert await answer() == {"type": "opened", "ok": ok}
+    assert urls == links
+    session_writer.close()
+    assert await asyncio.wait_for(task, 5) == []
+    for fd in (keys, typing, screen):
+        os.close(fd)
+
+
+def test_the_opener(monkeypatch):
+    """`sweet attach` opens the HTML view through a page of its own (so the token isn't on
+    the browser's command line), deleted as it ends; not for a forwarded session's viewer
+    (the page is on another machine), nor without a browser here."""
+    import sweet.ui.html as html
+    from sweet.session.attach import Opener
+    from sweet.session.registry import SessionInfo
+
+    opened = []
+    monkeypatch.setattr(html, "can_open_browser", lambda: True)
+    monkeypatch.setattr(html, "open_browser", lambda url: opened.append(url) or True)
+    info = SessionInfo("live", "/tmp/x.sock", "t", 1, "now", "/tmp")
+    opener = Opener(info)
+    url = "http://127.0.0.1:5/?token=abc"
+    assert opener(url) is True
+    page = Path(opened[0].removeprefix("file://"))
+    assert page.exists() and url in page.read_text() and "abc" not in opened[0]
+    assert opener("javascript:alert(1)") is False and len(opened) == 1
+    opener.close()
+    assert not page.exists()
+    assert Opener(dataclasses.replace(info, name="live@box"))(url) is False
+    monkeypatch.setattr(html, "can_open_browser", lambda: False)
+    assert opener(url) is False and len(opened) == 1
 
 
 def test_over_ssh():
@@ -622,6 +738,53 @@ class TestWeb:
                     await asyncio.wait_for(task, 5)
                 await settle(pilot, 0.5)
                 assert app.session.viewers == {}
+            finally:
+                await server.stop()
+
+    async def test_a_browsers_html_view(self, people):
+        """B at a browser's viewer opens its HTML view in that browser, if `sweet web` is on
+        the session's machine and not on a network (else the browser's another machine's:
+        the viewer says where the page is). Either way, the viewer's told at once."""
+        import aiohttp
+
+        from sweet.session.web import WebServer
+
+        app = ViewerApp([str(people)], session="live")
+        async with app.run_test(size=SIZE) as pilot:
+            await settle(pilot)
+            server = WebServer(find_session("live"), port=0)
+            await server.start()
+            base = f"http://localhost:{server.port}"
+            try:
+                async with aiohttp.ClientSession() as http:
+                    await (await http.get(server.url)).release()
+                    for here in (True, False):
+                        if not here:
+                            server.host = "box.example"  # (As if it listened on a network)
+                        ws = await http.ws_connect(f"{base}/ws?width=90&height=25", origin=base)
+                        texts = []
+
+                        async def receive(ws=ws, texts=texts):
+                            async for message in ws:
+                                if message.type == aiohttp.WSMsgType.TEXT:
+                                    texts.append(json.loads(message.data))
+
+                        task = asyncio.create_task(receive())
+                        await settle(pilot, 0.8)
+                        guest = app.guests["web"]
+                        guest.OPEN_WAIT = 30.0  # (It's told at once)
+                        await ws.send_str(json.dumps(["stdin", "B"]))
+                        await settle(pilot, 0.6)
+                        view = guest.html_view
+                        assert view is not None and view.viewer is guest
+                        shown = ["open_url", {"url": view.url, "new_tab": True}]
+                        assert (shown in texts) is here
+                        said = "Opened the HTML view" if here else "The HTML view is at"
+                        assert notes(guest)[-1].startswith(said)
+                        await ws.close()
+                        await asyncio.wait_for(task, 5)
+                        await settle(pilot, 0.5)
+                        assert not view.running and app.session.viewers == {}
             finally:
                 await server.stop()
 

@@ -270,7 +270,7 @@ sweet fares.parquet   # pane 1: you
 claude                # pane 2: your agent, with Sweet's plugin
 ```
 
-Or ask the agent to open the data in Sweet. In tmux, Zellij, Rex, WezTerm, kitty, or iTerm2, it opens the viewer in a pane beside itself and attaches to it.
+Or ask the agent to open the data in Sweet. In tmux, Zellij, Rex, WezTerm, kitty, or iTerm2, it opens the viewer in a pane beside itself and attaches to it. [Watch it from start to finish](https://rich-iannone.github.io/sweet-data/user-guide/agents-in-your-view.html#start-to-finish), in one take with no cuts: an agent demonstrates five steps on a table it makes, then proposes five more for a real dataset, which the person previews and accepts one by one.
 
 To set up Claude Code, install Sweet with its MCP server and add the plugin, which brings the server and a skill that teaches the inspect, propose, verify way of working:
 

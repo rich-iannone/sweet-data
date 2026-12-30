@@ -64,9 +64,12 @@ the viewer commands an agent runs (`command`) run there.
 What a person does at another viewer is theirs, by name: the steps panel says `sam` beside
 their steps, and the audit log records them as `human:sam`, with when they came and went, and
 each change of control (see [Grants and the audit log](45-grants-and-the-audit-log.qmd)).
-The HTML view (`B`{.key}) is the session's own viewer's: it follows that viewer, whoever has
+Each viewer has an HTML view of its own (`B`{.key}): it follows that viewer, whoever has
 control, and what it changes (see [The HTML view](15-html-view.qmd#changing-the-data)) needs
-that viewer to have control, and is recorded as the session's own person's, as `human`.
+that viewer to have control, and is recorded as that viewer's person's (`human:sam`, at
+Sam's). At another viewer, `B`{.key} opens the page in that viewer's browser if it's on the
+session's machine; else it says the link, to forward its port (see
+[The HTML view](15-html-view.qmd#at-another-viewer)).
 
 ## On another machine
 

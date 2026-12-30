@@ -406,10 +406,11 @@ PAGE_CLICKED = """(() => {
   return false;
 })()"""
 #: With `run`, what a person does on the page (the body of an async function, with
-#: `sweet`'s helpers: `dblclick(selector)`, `click(selector)`, `type(selector, text)`,
-#: `key(selector, key)`, `submit(selector)`, `until(selector)`, and `wait(ms)`), once it has
-#: its parts; the page is shot when it's done. `confirm()` says yes. (A selector that never
-#: shows ends it: "before", say, where the page couldn't)
+#: `sweet`'s helpers: `dblclick(selector)`, `click(selector)`, `shiftclick(selector)`,
+#: `drag(from, to)` (selectors), `type(selector, text)`, `key(selector, key, mods)` (mods
+#: like `{metaKey: true}`), `paste(text)`, `submit(selector)`, `until(selector)`, and
+#: `wait(ms)`), once it has its parts; the page is shot when it's done. `confirm()` says yes.
+#: (A selector that never shows ends it: "before", say, where the page couldn't)
 PAGE_RUN = """(() => {
   const root = document.documentElement;
   if (window.sweetRun === undefined) {
@@ -440,9 +441,31 @@ PAGE_RUN = """(() => {
         field.value = text;
         field.dispatchEvent(new Event('input', {bubbles: true}));
       },
-      key: async (selector, key) => (await until(selector)).dispatchEvent(
-        new KeyboardEvent('keydown', {key, bubbles: true})),
+      key: async (selector, key, mods) => (await until(selector)).dispatchEvent(
+        new KeyboardEvent('keydown', {key, bubbles: true, ...mods})),
       submit: async (selector) => (await until(selector)).requestSubmit(),
+      shiftclick: async (selector) => {
+        const target = await until(selector);
+        const how = {bubbles: true, shiftKey: true, button: 0};
+        target.dispatchEvent(new MouseEvent('mousedown', how));
+        target.dispatchEvent(new MouseEvent('mouseup', how));
+        target.dispatchEvent(new MouseEvent('click', how));
+      },
+      // (Pressed on one cell, moved over the other with the button down, and let go there)
+      drag: async (from, to) => {
+        const start = await until(from), end = await until(to);
+        start.dispatchEvent(new MouseEvent('mousedown', {bubbles: true, button: 0, buttons: 1}));
+        end.dispatchEvent(new MouseEvent('mouseover', {bubbles: true, buttons: 1}));
+        await wait(400);
+        end.dispatchEvent(new MouseEvent('mouseup', {bubbles: true, button: 0}));
+        end.dispatchEvent(new MouseEvent('click', {bubbles: true, button: 0}));
+      },
+      paste: async (text) => {
+        const data = new DataTransfer();
+        data.setData('text/plain', text);
+        document.body.dispatchEvent(
+          new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
+      },
     };
     (async () => { %s })().catch(() => {}).then(() => { window.sweetRun = 'done'; });
     return false;

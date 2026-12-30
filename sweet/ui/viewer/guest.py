@@ -8,9 +8,11 @@ the payload. (It's the framing of Textual's web driver, so a browser's textual-s
 client relays as it is.)
 
 Metadata from the client: ``{"type": "resize", "width": ..., "height": ...}``,
-``"focus"``, ``"blur"``, and ``"quit"``. To it: ``"exit"`` (the viewer stopped),
-``"goodbye"`` and ``"error"`` (with a ``"text"`` to show once the screen is restored), and
-``"open_url"`` (with ``"url"`` and ``"new_tab"``, for a browser).
+``"focus"``, ``"blur"``, ``"quit"``, and ``"opened"`` (with ``"ok"``: whether it opened the
+link to the viewer's HTML view). To it: ``"exit"`` (the viewer stopped), ``"goodbye"`` and
+``"error"`` (with a ``"text"`` to show once the screen is restored), and ``"open_url"``
+(with ``"url"`` and ``"new_tab"``, for a browser; ``"local"`` for the HTML view's, a link
+to this machine, which the client says if it opened).
 """
 
 from __future__ import annotations
@@ -156,6 +158,10 @@ class SocketDriver(Driver):
             self._app.post_message(events.AppBlur())
         elif kind == "quit":
             self._app.post_message(messages.ExitApp())
+        elif kind == "opened":  # (At once: the viewer's waiting, in the action that asked)
+            opened = getattr(self._app, "guest_opened", None)
+            if opened is not None:
+                opened(bool(data.get("ok")))
 
     def disable_input(self) -> None:
         if self._task is not None:

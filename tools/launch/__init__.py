@@ -12,5 +12,6 @@ ffmpeg makes the frames into `sweet-<version>.gif` and `sweet-<version>.mp4` in
 
 The video's take is `video.yml`'s, recorded in Rex: the scripted agent in one pane and Sweet in
 the other, for about 75 seconds. The card plays in before it and shows again after, settled,
-with the script's `footnote`; ffmpeg makes `sweet-<version>-video.mp4`, 1920 by 1080.
+with the script's `footnote`; ffmpeg makes `sweet-<version>-video.mp4`, 1920 by 1080. The docs
+site plays the take as a Termshow bundle (`python -m tools.docs video`).
 """

@@ -1,0 +1,246 @@
+title: "The HTML view, round two, and the leftovers"
+summary: >
+  The HTML view does more of what the viewer does. A drag across its cells, or a shift-click,
+  selects them, in the viewer too; with cells selected, Enter sets them all to one value and
+  Delete clears them; a paste puts a value, or a table copied from a spreadsheet, into the
+  cells; and Undo and Redo (⌘Z and ⇧⌘Z, or Ctrl+Z and Ctrl+Y) undo the sheet's last change
+  wherever it was made. Another viewer of the session (`sweet attach`, or a tab of `sweet
+  web`) has an HTML view of its own now, following it, whose changes are recorded as that
+  viewer's person's. And from the leftovers: an agent's `open` of files whose columns differ
+  says so, with `union_by_name` to read them by name. (Not shown: a live sheet no longer
+  flashes "counting… rows" when an alert is added, and CI runs the tests without the
+  extras.) Before is 84d9a96 (main, after #79). The page is shot in headless Chrome, beside
+  the terminal; the guest and the agent are recorded live in scratch Rex sessions.
+base: main
+data: data.py
+
+scenes:
+  - id: select
+    title: "A drag or a shift-click in the page selects cells"
+    note: >
+      240 sales lines, and `B` opens the HTML view. A drag across the page's cells selects
+      them, in the viewer, as shift and the arrow keys would; so does a shift-click.
+    size: [110, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: B
+        still: false
+      - browser:
+          did: a drag from row 2's month to row 5's revenue
+          size: [1000, 600]
+          run: |-
+            await sweet.drag("#grid tr[data-r='1'] td[data-name='month']",
+                             "#grid tr[data-r='4'] td[data-name='revenue']");
+            await sweet.wait(1000);
+        caption: >
+          A drag from row 2's month to row 5's revenue selects the 12 cells between them, in
+          the viewer, as shift and the arrow keys would, and the page shows them selected (`y`
+          in the viewer copies them). Before, a drag only moved the cursor to where it ended
+        highlight:
+          - match: "row 5 · revenue[^│]*"
+      - browser:
+          did: a click on row 1's rep, and a shift-click on row 7's
+          size: [1000, 600]
+          run: |-
+            await sweet.click("#grid tr[data-r='0'] td[data-name='rep']");
+            await sweet.wait(600);
+            await sweet.shiftclick("#grid tr[data-r='6'] td[data-name='rep']");
+            await sweet.wait(1000);
+        caption: >
+          A shift-click selects from the cursor to the cell clicked: rows 1 to 7 of rep.
+          Before, it moved the cursor
+        highlight:
+          - match: "row 7 · rep[^│]*"
+
+  - id: cells
+    title: "Enter sets the cells selected, and Delete clears them"
+    note: >
+      With cells selected in the page, Enter asks for one value and sets them all to it, and
+      Delete clears them, each as one step of the viewer's.
+    size: [110, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: B
+        still: false
+      - browser:
+          did: a drag down rows 1 to 3's rep, Enter, rep 10, and Enter
+          size: [1000, 600]
+          run: |-
+            await sweet.drag("#grid tr[data-r='0'] td[data-name='rep']",
+                             "#grid tr[data-r='2'] td[data-name='rep']");
+            await sweet.wait(800);
+            await sweet.key('body', 'Enter');
+            await sweet.type('.cell-input', 'rep 10');
+            await sweet.wait(300);
+            await sweet.key('.cell-input', 'Enter');
+            await sweet.wait(1200);
+        caption: >
+          Enter, with rows 1 to 3 of rep selected, asks for one value, and Enter sets the
+          three cells to it (rep 10), in the viewer, as one step: the page says Set 3 cells,
+          and that ⌘Z undoes it. Before, Enter did nothing
+        highlight:
+          - match: "rep 10"
+          - match: "1 step"
+      - browser:
+          did: a drag down rows 4 and 5's revenue, and Delete
+          size: [1000, 600]
+          run: |-
+            await sweet.drag("#grid tr[data-r='3'] td[data-name='revenue']",
+                             "#grid tr[data-r='4'] td[data-name='revenue']");
+            await sweet.wait(800);
+            await sweet.key('body', 'Delete');
+            await sweet.wait(1200);
+        caption: >
+          Delete clears the cells selected, to null, as Delete in the viewer does: rows 4 and
+          5's revenue are empty, a second step. Before, Delete did nothing
+        highlight:
+          - match: "2 steps"
+
+  - id: paste
+    title: "A table pasted into the page goes into its cells"
+    note: >
+      Three lines copied from a spreadsheet (a header, and two rows of a month and a rep) are
+      pasted into the page with the cursor on row 1's month.
+    size: [110, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: B
+        still: false
+      - browser:
+          did: a click on row 1's month, and a paste of three lines from a spreadsheet
+          size: [1000, 600]
+          run: |-
+            await sweet.click("#grid tr[data-r='0'] td[data-name='month']");
+            await sweet.wait(700);
+            await sweet.paste('month\trep\n2026-07\trep 12\n2026-08\trep 14\n');
+            await sweet.wait(1200);
+        caption: >
+          The paste goes into the cells from the cursor's, row by row and column by column:
+          rows 1 and 2's month and rep. Its first line names the columns, so it isn't pasted.
+          It's one step (the page says Pasted 4 cells). Before, a paste did nothing
+        highlight:
+          - match: "2026-07"
+          - match: "rep 14"
+
+  - id: undo
+    title: "Undo and Redo in the page"
+    note: >
+      A step from the page's line, then the page's Undo, and ⇧⌘Z to redo it.
+    size: [110, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: B
+        still: false
+      - browser:
+          did: "filter region = 'North' in the line, Enter, and a click on Undo"
+          size: [1000, 600]
+          run: |-
+            await sweet.type('#line-text', "filter region = 'North'");
+            await sweet.submit('#line');
+            await sweet.wait(1200);
+            await sweet.click('#undo');
+            await sweet.wait(1200);
+        caption: >
+          Undo, beside the line, undoes the sheet's last change (here, the filter the line
+          made), as `u` in the viewer does: all 240 rows are back, the page says Undid, and
+          Redo can redo it (hovering over either says what it would do). Before, there was no
+          Undo, and the filter stayed
+        highlight:
+          - match: "240 rows"
+      - browser:
+          did: ⇧⌘Z
+          size: [1000, 600]
+          run: |-
+            await sweet.key('body', 'z', {metaKey: true, shiftKey: true});
+            await sweet.wait(1200);
+        caption: >
+          ⇧⌘Z (Ctrl+Y off a Mac) redoes it, as `U` does: North's 60 sales again. Before, the
+          filter was never undone, so there was nothing to redo
+        highlight:
+          - match: "60 rows"
+
+  - id: guest
+    title: "B at another viewer opens that viewer's own HTML view"
+    note: >
+      Ana's session, in the middle, and Sam's viewer of it, on the right (`sweet attach --as
+      sam`). Both say they're over SSH here, so that nothing opens a browser in the recording:
+      B at Sam's viewer starts an HTML view of Sam's own, and says its link to forward.
+    rex: true
+    compare: true
+    files: [sales.csv]
+    panes: [[24, 26], [74, 26], [74, 26]]
+    chat:
+      - person: [sales.csv]
+        env: {USER: ana, SSH_CONNECTION: "10.0.0.2 50000 10.0.0.1 22"}
+        pause: 2.5
+      - person: [attach, --as, sam]
+        beside: 1
+        env: {USER: sam, SSH_CONNECTION: "10.0.0.3 50001 10.0.0.1 22"}
+        pause: 2.5
+      - pause: 12
+    steps:
+      - turn: 2
+        until: "viewing: sam"
+        settle: 1
+        still: false
+      - send: B
+        settle: 2.5
+        caption: >
+          B at Sam's viewer starts an HTML view of Sam's own, on a port of its own: it
+          follows Sam's cursor and sheet, and what's done there is recorded as `human:sam`'s,
+          while Sam has control. `sweet attach` on the session's machine opens it in the
+          browser; over SSH, as here, Sam's viewer says its link. Before, B there said the
+          HTML view was the host viewer's
+        highlight:
+          - match: "The HTML view is at[^│]*"
+          - match: "The HTML view is the host viewer's[^│]*"
+
+  - id: union
+    title: "An agent opens files whose columns differ"
+    note: >
+      Three months of a web server's logs, a CSV a month, whose columns changed along the
+      way (February's has a region). Asked to open them, the agent hears that the columns
+      differ, and how to read them by name, and opens them as one sheet with union_by_name.
+    rex: true
+    compare: true
+    files: [logs]
+    panes: [[58, 30], [84, 30]]
+    chat:
+      - say: Open the logs folder beside you, all three months of it.
+      - call: launch_session
+        args: {targets: []}
+        lines: 2
+        pause: 2.5
+      - call: open
+        args: {target: logs}
+        lines: 6
+        pause: 2
+      - call: open
+        args: {target: logs, union_by_name: true}
+        lines: 3
+        pause: 2
+      - reply: The three months are one sheet, with January's region empty.
+        pause: 3
+    steps:
+      - turn: 3
+        settle: 1.5
+        caption: >
+          The agent's `open` of the folder says that its files' columns differ (February's
+          has region, which January's hasn't), and that union_by_name reads them by name.
+          Before, the agent heard only "Couldn't open logs", while the viewer asked the
+          person, in a dialog
+        highlight:
+          - match: "union_by_name=true[^│]*"
+      - turn: 5
+        settle: 1.5
+        hold: 3
+        caption: >
+          With union_by_name, the three months are one sheet, region empty for January.
+          Before, `open` had no union_by_name ("Bad parameters for open"), and the dialog
+          still waited for the person
+        highlight:
+          - match: "region"

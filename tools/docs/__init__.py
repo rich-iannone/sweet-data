@@ -12,6 +12,7 @@ doesn't run Sweet, so they're made here and committed, as Termshow bundles and S
     uv run python -m tools.docs scenes [FILE...]  # the scenes in demos/docs-*.yml, as bundles
                                                   # and stills
     uv run python -m tools.docs agents            # the agent scenes (demos/docs-agents.yml)
+    uv run python -m tools.docs video             # the launch video's take, as a bundle
     uv run python -m tools.docs outputs [NAME...] # docs/assets/outputs/NAME, from outputs.yml
 
 `record` runs each script in `recordings/` (a Termshow script, `NAME.termshow.yml`) in a new
@@ -60,7 +61,9 @@ docs/assets/termshow/PREFIXSCENE.termshow.json (but a scene's with `player: fals
 of its steps with a `still:` name as docs/assets/stills/PREFIXSCENE-name.svg, drawn as
 `tools.demo` draws its stills (with the PNGs on screen, and the highlights), or for a step with
 `browser:`, the HTML view's page, as PREFIXSCENE-name.png. `agents` is `scenes` of the agent
-scenes alone. With `--snap`, `tools.demo` writes its stills as PNGs too, in `demos/out/`.
+scenes alone, and `video` of the launch video's take (`tools/launch/video.yml`, published as
+`video-take`: the same take as the video's MP4, played on the site). With `--snap`,
+`tools.demo` writes its stills as PNGs too, in `demos/out/`.
 
 `outputs` runs the commands in `outputs.yml` and keeps the files they write, which a page shows
 as a picture: a plot that `sweet run -o` saves, a table that `sweet do -o` does, a table

@@ -8,6 +8,11 @@ way. The page and its terminal are textual-serve's; it runs no process of its ow
 The link printed carries a token, made for this server, and the page keeps it as a cookie
 (HttpOnly, SameSite=Strict) once it's opened: requests without it get a 403, as do
 WebSockets from another site's page.
+
+A link the viewer opens (`"open_url"`) opens in the browser. Its HTML view's (B: a link to
+the session's machine, `"local"`) opens only if this server is on that machine too, and
+not on a network (where the browser's another machine's), and the viewer's told if it did
+(`"opened"`).
 """
 
 from __future__ import annotations
@@ -177,7 +182,7 @@ class WebServer:
             await socket.send_bytes(f"\r\n  {e}\r\n".encode())
             await socket.close()
             return socket
-        screen = asyncio.create_task(self._screen(reader, socket))
+        screen = asyncio.create_task(self._screen(reader, writer, socket))
         try:
             async for message in socket:
                 if message.type != WSMsgType.TEXT:
@@ -205,11 +210,19 @@ class WebServer:
             self._sockets.discard(socket)
         return socket
 
-    async def _screen(self, reader: asyncio.StreamReader, socket: web.WebSocketResponse) -> None:
-        """The viewer's screen, to the browser, until it stops; then close the page's socket."""
-        from ..ui.viewer.guest import Packets
+    async def _screen(
+        self,
+        reader: asyncio.StreamReader,
+        writer: asyncio.StreamWriter,
+        socket: web.WebSocketResponse,
+    ) -> None:
+        """The viewer's screen, to the browser, until it stops; then close the page's socket.
+        A link the viewer opens goes to the browser; its HTML view's only if the browser's on
+        the session's machine (see the module docstring), and the viewer's told if it did."""
+        from ..ui.viewer.guest import Packets, meta
 
         packets = Packets()
+        here = self.host in LOCAL and not self.info.forwarded
         try:
             while data := await reader.read(65536):
                 for kind, payload in packets.feed(data):
@@ -219,8 +232,12 @@ class WebServer:
                         with contextlib.suppress(ValueError):
                             said = json.loads(payload)
                             if said.get("type") == "open_url":
-                                where = {"url": said.get("url"), "new_tab": said.get("new_tab")}
-                                await socket.send_str(json.dumps(["open_url", where]))
+                                local = bool(said.get("local"))
+                                if here or not local:
+                                    where = {"url": said.get("url"), "new_tab": said.get("new_tab")}
+                                    await socket.send_str(json.dumps(["open_url", where]))
+                                if local:
+                                    writer.write(meta({"type": "opened", "ok": here}))
         except (ConnectionError, RuntimeError):  # (The page closed as it went)
             pass
         finally:

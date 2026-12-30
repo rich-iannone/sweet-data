@@ -2,17 +2,24 @@
 
 It serves the page (`page.py`) and a stream of server-sent events that sends the page its
 parts (`parts.py`) as they change. It takes the page's clicks, which move the viewer's
-cursor (`Session.goto`), and its changes: a cell's new value, a line of steps, and a
-decision on a proposal. It's the standard library's asyncio, on the viewer's event loop:
+cursor (`Session.goto`), and its changes: a cell's new value (or the selected cells'), a
+paste, an undo, a line of steps, and a decision on a proposal. It's the standard library's
+asyncio, on the viewer's event loop:
 
 - `GET /?token=...`: the page.
 - `GET /sweet.js`: its script.
 - `GET /events?token=...`: the stream. A newer page's stream ends an older one's (the older
   page is told it stopped following).
-- `POST /goto`: `{"sheet", "row", "column"}`, to move the cursor.
+- `POST /goto`: `{"sheet", "row", "column", "extend", "anchor"}`, to move the cursor (and
+  select, from where it was with `extend`, or from `anchor`, a row and a column). It
+  answers with the selection then (`{"selection"}`).
 - `POST /cell`: `{"sheet", "row", "id", "column", "basis"}`, a cell's value to edit, as
   it's typed (`{"text", "type", "id", "column", "basis"}`).
 - `POST /edit`: `{"sheet", "id", "column", "basis", "text"}`, to set the cell.
+- `POST /cells`: `{"sheet", "basis", "selection", "text"}`, to set the selected cells.
+- `POST /paste`: `{"sheet", "basis", "selection", "text"}`, to paste into them (a value,
+  or a table from a spreadsheet, up to `PASTE_LIMIT` bytes).
+- `POST /undo`: `{"sheet", "basis", "redo"}`, to undo the last change (or redo).
 - `POST /step`: `{"sheet", "text"}`, a line of steps, as the viewer's command line runs it.
 - `POST /decide`: `{"sheet", "proposal", "accept", "confirmed"}`, to accept or reject one.
 
@@ -21,17 +28,18 @@ token (the page's link carries it; a post has it in `X-Sweet-Token`), a `Host` t
 machine (`127.0.0.1` or `localhost`, at any port, so that a forwarded port works), and,
 from a page, its own `Origin`.
 
-A change from the page is the host viewer's, as if it were made there (`Session.page_edit`
-and the rest): so it needs the host viewer in control, with the sheet's live data in view,
+A change from the page is its viewer's, as if it were made there (`Session.page_edit`
+and the rest): so it needs that viewer in control, with the sheet's live data in view,
 and it's the person's in the audit log. The page sends what it was shown with it: the
-sheet's steps as they were (its `basis`) and the row's place in the data (its `id`). If
-they've changed, or the viewer can't take the change now, the answer is 409 (Conflict),
-saying why; if it needs confirming (it breaks error rules), the 409's JSON asks. A change
-made answers 200 with what the viewer says of it.
+sheet's steps as they were (its `basis`), the row's place in the data (its `id`), and
+the selection (its rows, columns, and the sort). If they've changed, or the viewer can't
+take the change now, the answer is 409 (Conflict), saying why; if it needs confirming (it
+breaks error rules), the 409's JSON asks. A change made answers 200 with what the viewer
+says of it.
 
-The parts follow the viewer (the host's, which the page shows, whoever has control): the
-session's events wake the server, which also looks every `TICK` seconds (scrolling and
-sorting send no event), and sends what changed.
+The parts follow the page's viewer (the host's, or a guest's: each opens its own, with B),
+whoever has control: the session's events wake the server, which also looks every `TICK`
+seconds (scrolling and sorting send no event), and sends what changed.
 """
 
 from __future__ import annotations
@@ -63,6 +71,7 @@ from ...core.policy import EVERY_AGENT, PolicyError
 from ...core.session import Conflict, Session, SessionError, Unconfirmed
 from ...core.table_steps import TableStep, build_table
 from ...core.view import ROW_ID
+from ...core.workspace import op_label
 from . import page as pages
 from . import parts
 
@@ -85,6 +94,8 @@ TABLE_ROWS = 20
 #: Bytes in a request's headers, and in its body, at most
 HEAD_LIMIT = 16384
 BODY_LIMIT = 4096
+#: Bytes in a paste's body, at most (a table from a spreadsheet)
+PASTE_LIMIT = 1 << 20
 #: Seconds a request has to arrive
 READ_TIMEOUT = 10.0
 #: Headers a request may have once
@@ -244,10 +255,10 @@ async def _read(reader: asyncio.StreamReader) -> _Request:
     length = headers.get("content-length", "0")
     if not length.isdigit():
         raise _Refused(400, "Content-Length isn't a number")
-    if int(length) > BODY_LIMIT:
+    url = urlsplit(target)
+    if int(length) > (PASTE_LIMIT if url.path == "/paste" else BODY_LIMIT):
         raise _Refused(413, "The request's body is too long")
     body = await reader.readexactly(int(length)) if int(length) else b""
-    url = urlsplit(target)
     return _Request(method, url.path, parse_qs(url.query), headers, body)
 
 
@@ -257,10 +268,13 @@ class HtmlView:
     Args:
         session: The viewer's session.
         port: The port to listen on (default `SWEET_HTML_PORT`, or else a free one).
+        viewer: The viewer it follows, a guest's (see `ViewerApp.run_guest`); by default,
+            the host's.
     """
 
-    def __init__(self, session: Session, *, port: int | None = None) -> None:
+    def __init__(self, session: Session, *, port: int | None = None, viewer: Any = None) -> None:
         self.session = session
+        self.viewer = viewer
         self.token = secrets.token_urlsafe(24)
         self.port = port_from_env() if port is None else port
         self._server: asyncio.Server | None = None
@@ -390,6 +404,11 @@ class HtmlView:
     def _token(self, given: str | None) -> bool:
         return given is not None and hmac.compare_digest(given.encode(), self.token.encode())
 
+    def _view(self, sheet: str) -> Any:
+        """The view of `sheet` the page shows: its viewer's (a guest has views of its own)."""
+        views = getattr(self.viewer, "views", None) or {}
+        return views[sheet] if sheet in views else self.session.view_for(sheet)
+
     def _answer(self, request: _Request) -> bytes:
         token = (request.query.get("token") or [None])[0]
         if request.path == "/":
@@ -406,6 +425,9 @@ class HtmlView:
             "/goto": self._goto,
             "/cell": lambda r: self._change(r, "sheet, row, id, column, and basis", self._cell),
             "/edit": lambda r: self._change(r, "sheet, id, column, basis, and text", self._edit),
+            "/cells": lambda r: self._change(r, "sheet, basis, selection, and text", self._cells),
+            "/paste": lambda r: self._change(r, "sheet, basis, selection, and text", self._paste),
+            "/undo": lambda r: self._change(r, "sheet, basis, and redo", self._undo),
             "/step": lambda r: self._change(r, "sheet and text", self._step),
             "/decide": lambda r: self._change(r, "sheet, proposal, and accept", self._decide),
         }
@@ -432,23 +454,36 @@ class HtmlView:
         return given
 
     def _goto(self, request: _Request) -> bytes:
-        """Move the viewer's cursor where the page was clicked."""
+        """Move the viewer's cursor where the page was clicked (selecting, from where it was
+        or from the `anchor` a drag started at), answering with the selection then."""
         try:
             where = self._post(request, "sheet, row, and column")
             sheet = _sheet(where)
             row = _count(where, "row", "a row's position", optional=True)
             column = _string(where, "column", "a column's name", optional=True)
+            extend = _flag(where, "extend", default=False)
+            anchor = where.get("anchor")
+            if anchor is not None:
+                if not isinstance(anchor, list) or len(anchor) != 2:
+                    raise _Refused(400, "anchor must be a row's position and a column's name")
+                anchor = (
+                    _count({"anchor": anchor[0]}, "anchor", "a row's position"),
+                    _string({"anchor": anchor[1]}, "anchor", "a column's name"),
+                )
         except _Refused as e:
             return _response(e.status, str(e))
         try:
-            self.session.goto(sheet, row=row, column=column)
+            moved = self.session.goto(
+                sheet, row=row, column=column, extend=extend, anchor=anchor, viewer=self.viewer
+            )
         except PolicyError as e:
             return _response(403, str(e))
         except SessionError as e:
             return _response(400, str(e))
         except Exception as e:  # (The viewer's own trouble)
             return _response(500, f"The viewer couldn't move there: {e}")
-        return _response(204)
+        self._wake.set()  # (The page sees where at once)
+        return _json(200, {"selection": moved.get("selection")})
 
     # -- changes from the page ----------------------------------------------------------
 
@@ -490,10 +525,10 @@ class HtmlView:
         row = _count(given, "row", "a row's position")
         row_id = _count(given, "id", "a row's place in the data")
         column = _string(given, "column", "a column's name")
-        why = self.session.page_change(sheet)
+        why = self.session.page_change(sheet, viewer=self.viewer)
         if why:
             raise Conflict(why)
-        view = self.session.view_for(sheet)
+        view = self._view(sheet)
         if is_internal(column) or column not in view.columns:
             raise SessionError(f"Unknown column '{column}'")
         basis = self._same_rows(sheet, given)
@@ -512,19 +547,51 @@ class HtmlView:
         column = _string(given, "column", "a column's name")
         text = _string(given, "text", "the cell's value, as text")
         self._same_rows(sheet, given)
-        return self.session.page_edit(sheet, row_id, column, text)
+        return self.session.page_edit(sheet, row_id, column, text, viewer=self.viewer)
+
+    def _selected(self, given: dict[str, Any], what: str) -> tuple[str, dict[str, Any], str]:
+        """The sheet, the selection, and the text of a change to the selected cells (if the
+        sheet's steps are the ones the page was shown: the viewer checks the selection)."""
+        sheet = _sheet(given)
+        selection = given.get("selection")
+        if not isinstance(selection, dict):
+            raise _Refused(400, "selection must be the selection the page was shown")
+        text = _string(given, "text", what)
+        self._same_rows(sheet, given)
+        return sheet, selection, text
+
+    def _cells(self, given: dict[str, Any]) -> dict[str, Any]:
+        """Set the selected cells to `text`, read as their columns' types."""
+        sheet, selection, text = self._selected(given, "the cells' value, as text")
+        return self.session.page_cells(sheet, selection, text, viewer=self.viewer)
+
+    def _paste(self, given: dict[str, Any]) -> dict[str, Any]:
+        """Paste `text` into the selected cells: a value, or a table (from a spreadsheet)."""
+        sheet, selection, text = self._selected(given, "what was pasted, as text")
+        return self.session.page_paste(sheet, selection, text, viewer=self.viewer)
+
+    def _undo(self, given: dict[str, Any]) -> dict[str, Any]:
+        """Undo the last change to the sheet (or redo the last undone), if the sheet's steps
+        are the ones the page was shown (so it's the change the page said it would undo)."""
+        sheet = _sheet(given)
+        redo = _flag(given, "redo", default=False)
+        self._same_rows(sheet, given)
+        return self.session.page_undo(sheet, redo=redo, viewer=self.viewer)
 
     def _step(self, given: dict[str, Any]) -> dict[str, Any]:
         """Run a line of steps, as the viewer's command line (:) does."""
         sheet = _sheet(given)
-        return self.session.page_line(sheet, _string(given, "text", "a line of steps"))
+        text = _string(given, "text", "a line of steps")
+        return self.session.page_line(sheet, text, viewer=self.viewer)
 
     def _decide(self, given: dict[str, Any]) -> dict[str, Any]:
         """Accept or reject a proposal (one that breaks error rules, once it's confirmed)."""
         sheet = _sheet(given)
         proposal = _string(given, "proposal", "a proposal's id")
         accept, confirmed = _flag(given, "accept"), _flag(given, "confirmed", default=False)
-        return self.session.page_decide(sheet, proposal, accept, confirmed=confirmed)
+        return self.session.page_decide(
+            sheet, proposal, accept, confirmed=confirmed, viewer=self.viewer
+        )
 
     async def _stream(self, reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
         """Send the page its parts as they change, until it goes (or a newer page comes)."""
@@ -587,7 +654,7 @@ class HtmlView:
     async def _render(self) -> None:
         """Make the parts again, those whose sources changed since they were made."""
         session = self.session
-        state = session.screen(images=True, host=True)
+        state = session.screen(images=True, host=True, viewer=self.viewer)
         sheet = state.get("sheet")
         ws = session.workspace
         if not sheet or sheet not in ws._workbook.sheets:
@@ -596,9 +663,10 @@ class HtmlView:
                 self._signature, self._keys = signature, {}
                 self._parts = {"bar": parts.bar(state), "grid": parts.nothing(), "steps": "",
                                "rules": "", "table": "", "plot": "", "panel": ""}  # fmt: skip
-                self._extra = {"title": "sweet", "cursor": None, "locked": NOTHING}
+                self._extra = {"title": "sweet", "cursor": None, "locked": NOTHING,
+                               "selection": None, "undo": "", "redo": ""}  # fmt: skip
             return
-        view = session.view_for(sheet)
+        view = self._view(sheet)
         steps, table, pending = ws.steps(sheet), ws.table_steps(sheet), ws.pending(sheet)
         basis = json.dumps(
             [
@@ -616,11 +684,16 @@ class HtmlView:
         columns = state.get("columns") or []
         stats = sum(view.cached_stats(c) is not None for c in columns)
         try:
-            locked = session.page_change(sheet)  # (Why the page can't change it, if it can't)
+            # (Why the page can't change it, if it can't)
+            locked = session.page_change(sheet, viewer=self.viewer)
         except SessionError as e:
             locked = str(e)
+        history = [ws.undoable(sheet), ws.undoable(sheet, redo=True)]
+        undo, redo = (op_label(op) if op is not None else "" for op in history)
         signature = json.dumps(
-            [state, view.version, stats, basis, rules, plot, locked], default=str, sort_keys=True
+            [state, view.version, stats, basis, rules, plot, locked, undo, redo],
+            default=str,
+            sort_keys=True,
         )
         if signature == self._signature:
             return
@@ -652,11 +725,15 @@ class HtmlView:
             self._keys["plot"] = key
         made["panel"] = self._panel(state)
         self._parts.update(made)
-        cursor = state.get("cursor") or {}
+        cursor, chosen = state.get("cursor") or {}, state.get("selection")
         self._extra = {
             "title": f"{sheet} · sweet",
             "cursor": [sheet, cursor.get("row"), cursor.get("column")],
             "locked": locked,
+            # (Sent back with a change to the selected cells: what they are, as shown)
+            "selection": {**chosen, "sort": state.get("sort") or []} if chosen else None,
+            "undo": undo,
+            "redo": redo,
         }
 
     def _grid(self, state: dict[str, Any], view: Any, basis: str = "") -> str:

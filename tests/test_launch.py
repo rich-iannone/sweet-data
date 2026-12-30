@@ -14,7 +14,13 @@ import pytest
 from sweet.core.session import Session
 from sweet.session import SessionServer
 from sweet.session.launch import LaunchError, detect, open_pane, viewer_command
-from sweet.session.mcp import LocalBackend, SweetMCP
+
+from .extras import needs_mcp
+
+try:
+    from sweet.session.mcp import LocalBackend, SweetMCP
+except ModuleNotFoundError:  # (Without the mcp extra: the tests that need it skip)
+    pass
 
 AGENT = "agent:test"
 COMMAND = ["/venv/bin/sweet", "--session", "agent-1", "my data.csv"]
@@ -226,6 +232,7 @@ async def _stop(mcp, servers):
         await server.stop()
 
 
+@needs_mcp
 async def test_launch_session_opens_a_pane_and_attaches(sessions_dir, monkeypatch):
     monkeypatch.setenv("REX_BLOCK", "block:01a2")
     servers = []
@@ -241,6 +248,7 @@ async def test_launch_session_opens_a_pane_and_attaches(sessions_dir, monkeypatc
         await _stop(mcp, servers)
 
 
+@needs_mcp
 async def test_launch_session_elsewhere_says_what_to_ask(sessions_dir):
     mcp = SweetMCP(LocalBackend(Session(), AGENT), author=AGENT)
     with pytest.raises(RuntimeError) as raised:
@@ -250,6 +258,7 @@ async def test_launch_session_elsewhere_says_what_to_ask(sessions_dir):
     assert "run `sweet 'my data.csv'` in a terminal beside you, then call attach" in message
 
 
+@needs_mcp
 async def test_attach_reaches_a_viewer_opened_later(sessions_dir, people):
     server = SessionServer(Session(), name="sales")
     mcp = SweetMCP(LocalBackend(Session(), AGENT), author=AGENT)
@@ -267,6 +276,7 @@ async def test_attach_reaches_a_viewer_opened_later(sessions_dir, people):
         await _stop(mcp, [server])
 
 
+@needs_mcp
 async def test_a_viewer_opened_after_the_agent_is_found(sessions_dir, people):
     """Started with no viewer, `sweet mcp` attaches to the first one the person opens."""
     headless = Session()
@@ -287,6 +297,7 @@ async def test_a_viewer_opened_after_the_agent_is_found(sessions_dir, people):
         await _stop(mcp, [server])
 
 
+@needs_mcp
 async def test_data_opened_headless_keeps_the_agent_there(sessions_dir, people):
     mcp = SweetMCP(LocalBackend(Session(), AGENT), author=AGENT, find_viewer=True)
     await mcp.call_tool("open", {"target": str(people)})
@@ -299,6 +310,7 @@ async def test_data_opened_headless_keeps_the_agent_there(sessions_dir, people):
         await server.stop()
 
 
+@needs_mcp
 async def test_sweet_mcp_launch_elsewhere_still_serves(sessions_dir):
     """`sweet mcp --launch` in a terminal with no launcher warns, then serves headless."""
     from mcp import ClientSession, StdioServerParameters

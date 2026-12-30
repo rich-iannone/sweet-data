@@ -22,6 +22,8 @@ from sweet.core.steps import STEP_TYPES, Step, StepError
 from sweet.core.table_sets import SOURCES
 from sweet.core.text_form import parse_step, plugin_forms, step_line
 
+from .extras import needs_mcp
+
 #: A plugin of each thing a plugin can add
 GEO = '''
 """A plugin of each thing."""
@@ -349,6 +351,7 @@ def test_sweet_do_lists_the_plugins_steps(geo):
     assert "zscore column [into value] [digits value]" in usage.output
 
 
+@needs_mcp
 def test_mcp_propose_step_lists_the_plugins_steps(geo):
     import asyncio
 

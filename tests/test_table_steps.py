@@ -56,6 +56,8 @@ from sweet.core.table_steps import (
 from sweet.core.text_form import TABLE_FORMS, parse_step, step_line
 from sweet.core.workspace import Workspace
 
+from .extras import needs_mcp
+
 GOLDEN = Path(__file__).parent / "golden" / "table_steps"
 UPDATE = bool(os.environ.get("SWEET_UPDATE_GOLDEN"))
 
@@ -877,6 +879,7 @@ def test_an_agents_table_proposal(session):
     assert [s["label"] for s in session.steps()["table"]] == ["title 'People'"]
 
 
+@needs_mcp
 async def test_the_table_tool(session):
     """MCP's `table` draws the table its table steps make, masked; `steps` lists them as T1,
     T2, ..., and a table step's proposal comes back with the table."""
@@ -911,6 +914,7 @@ async def test_the_table_tool(session):
     assert not any(v in screen for v in SSNS)
 
 
+@needs_mcp
 async def test_the_table_tool_gives_the_table_steps_forms(session):
     """propose_step's help names the table steps, and `table` with forms gives their forms
     (so each agent's context holds them only when it makes a table)."""

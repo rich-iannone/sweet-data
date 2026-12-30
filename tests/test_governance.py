@@ -12,6 +12,8 @@ from sweet.core import audit
 from sweet.core.policy import EVERY_AGENT, Grant, Policy, PolicyError
 from sweet.core.session import Session, SessionError
 
+from .extras import needs_mcp
+
 AGENT = "agent:claude"
 SSN = "123-45-6789"
 
@@ -289,6 +291,7 @@ class TestAudit:
         frame = reader.get(suffix, pl.read_json)(out)
         assert frame.columns == list(audit.COLUMNS) and frame.height == 8
 
+    @needs_mcp
     async def test_refusals(self, project):
         from sweet.session.mcp import LocalBackend
         from sweet.session.server import SessionServer
