@@ -135,6 +135,12 @@ def _undoable(op: Operation) -> bool:
     return op.snapshot is not None or op.table_snapshot is not None or op.kind == OperationKind.PLOT
 
 
+def op_label(op: Operation | None) -> str:
+    """What `op` did, as undo (or redo) says it: its step's description."""
+    description = op.metadata.get("description") if op is not None else None
+    return description or "the last change"
+
+
 @dataclass
 class Proposal:
     """A step that has been suggested (e.g. by an agent) but not applied.
@@ -3280,9 +3286,20 @@ class Workspace:
 
     def next_undone(self, *, redo: bool = False) -> str | None:
         """The sheet `undo` (or `redo`) would change, if there's anything to undo (redo)."""
+        op = self.undoable(redo=redo)
+        return op.sheet if op is not None else None
+
+    def undoable(self, sheet_name: str | None = None, *, redo: bool = False) -> Operation | None:
+        """The operation `undo(sheet_name)` would undo (or `redo` redo), if there's one."""
         if redo:
-            return self._redo_stack[-1].sheet if self._redo_stack else None
-        return next((op.sheet for op in reversed(self._journal) if _undoable(op)), None)
+            ops = (op for op in reversed(self._redo_stack) if sheet_name in (None, op.sheet))
+        else:
+            ops = (
+                op
+                for op in reversed(self._journal)
+                if _undoable(op) and sheet_name in (None, op.sheet)
+            )
+        return next(ops, None)
 
     def redo(self, sheet_name: str | None = None) -> "Workspace":
         """Redo the most recently undone operation.
