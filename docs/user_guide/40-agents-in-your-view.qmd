@@ -148,6 +148,18 @@ A grant limits an agent to some sheets, columns, and exports (see
 too, from their own terminals or browsers, the agent sees the screen of the viewer that has
 control (see [Several viewers](55-several-viewers.qmd)).
 
+## Start to finish
+
+This is one take, in real time, with no cuts. Asked how it would tidy a table of orders, the
+agent opens Sweet beside itself, makes a small table, and demonstrates five steps on it, each
+waiting for `Space`{.key} (see [Demonstrations](43-demonstrations.qmd)). Then it cleans a real
+dataset, New York's air quality in 1973: it proposes five steps and waits, and the person
+opens the steps panel, previews the first in the grid, and accepts each with `a`{.key},
+which previews the next. The agent's messages and calls are scripted; Sweet, and everything
+it does, is real.
+
+{{< termshow file="assets/termshow/video-take.termshow.json" autoplay="false" loop="false" poster="52" >}}
+
 ## With no viewer
 
 With no viewer open, the agent works in a session of its own, where its steps apply as it makes
