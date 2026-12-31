@@ -408,15 +408,24 @@ PAGE_CLICKED = """(() => {
 #: With `run`, what a person does on the page (the body of an async function, with
 #: `sweet`'s helpers: `dblclick(selector)`, `click(selector)`, `shiftclick(selector)`,
 #: `drag(from, to)` (selectors), `type(selector, text)`, `key(selector, key, mods)` (mods
-#: like `{metaKey: true}`), `paste(text)`, `submit(selector)`, `until(selector)`, and
-#: `wait(ms)`), once it has its parts; the page is shot when it's done. `confirm()` says yes.
-#: (A selector that never shows ends it: "before", say, where the page couldn't)
+#: like `{metaKey: true}`), `paste(text)`, `copy()` (what the browser's copy put on a
+#: clipboard of its own), `board(copied)` (a box on the page showing it), `submit(selector)`,
+#: `until(selector)`, and `wait(ms)`), once it has its parts; the page is shot when it's
+#: done. `confirm()` says yes. (A selector that never shows ends it: "before", say, where the
+#: page couldn't.) The system's clipboard is never written: the page's `navigator.clipboard`
+#: refuses.
 PAGE_RUN = """(() => {
   const root = document.documentElement;
   if (window.sweetRun === undefined) {
     if (root.dataset.ready !== '1') return false;
     window.sweetRun = 'running';
     window.confirm = () => true;
+    if (navigator.clipboard) {
+      const refuse = () => Promise.reject(new Error('No clipboard in a demo'));
+      for (const name of ['write', 'writeText', 'read', 'readText']) {
+        Object.defineProperty(navigator.clipboard, name, {value: refuse});
+      }
+    }
     const wait = (ms) => new Promise((done) => setTimeout(done, ms));
     const until = async (selector) => {
       for (let i = 0; i < 60; i++) {
@@ -465,6 +474,42 @@ PAGE_RUN = """(() => {
         data.setData('text/plain', text);
         document.body.dispatchEvent(
           new ClipboardEvent('paste', {clipboardData: data, bubbles: true, cancelable: true}));
+      },
+      copy: async () => {
+        const data = new DataTransfer();
+        document.body.dispatchEvent(
+          new ClipboardEvent('copy', {clipboardData: data, bubbles: true, cancelable: true}));
+        return {text: data.getData('text/plain'), html: data.getData('text/html')};
+      },
+      board: (copied) => {
+        const box = document.createElement('aside');
+        box.style.cssText = 'position: fixed; right: 14px; bottom: 14px; z-index: 9; ' +
+          'max-width: 44%%; padding: 8px 12px; font: 12px/1.4 ui-monospace, monospace; ' +
+          'background: #fffbe8; color: #222; border: 1px solid #d8c27a; border-radius: 6px; ' +
+          'box-shadow: 0 2px 10px rgba(0, 0, 0, 0.18)';
+        const part = (label, node) => {
+          const title = document.createElement('div');
+          title.style.cssText = 'font-weight: bold; margin: 4px 0 2px';
+          title.textContent = label;
+          box.append(title, node);
+        };
+        const plain = document.createElement('pre');
+        plain.style.cssText = 'margin: 0; tab-size: 10; white-space: pre';
+        plain.textContent = copied.text || '(nothing)';
+        part('On the clipboard, as text/plain (tabs between cells)', plain);
+        const html = document.createElement('div');
+        if (copied.html) {
+          html.innerHTML = copied.html;
+          for (const cell of html.querySelectorAll('td')) {
+            cell.style.cssText = 'border: 1px solid #b9b9b9; padding: 1px 6px';
+          }
+          const table = html.querySelector('table');
+          if (table) table.style.borderCollapse = 'collapse';
+        } else {
+          html.textContent = '(nothing)';
+        }
+        part('and as text/html (a table, as a spreadsheet reads it)', html);
+        document.body.append(box);
       },
     };
     (async () => { %s })().catch(() => {}).then(() => { window.sweetRun = 'done'; });
