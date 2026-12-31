@@ -2,8 +2,9 @@
 or into a new sheet.
 
 The dialog shows the table as Sweet reads it (with a choice of whether its first row
-names the columns) and where each choice puts it. The app does the pasting, through a
-callback, so a value that doesn't fit a column shows its error in the dialog.
+names the columns) and where each choice puts it (`place_notes`, which the HTML view's
+paste asks with too). The app does the pasting, through a callback, so a value that
+doesn't fit a column shows its error in the dialog.
 """
 
 from __future__ import annotations
@@ -79,6 +80,74 @@ def _span(first: str, last: str) -> str:
     return first if first == last else f"{first} to {last}"
 
 
+def _rows(count: int) -> str:
+    return f"{count:,} row{'s' if count != 1 else ''}"
+
+
+def table_size(rows: int, cols: int) -> str:
+    """E.g. "3 rows × 2 columns"."""
+    return f"{_rows(rows)} × {cols} column{'s' if cols != 1 else ''}"
+
+
+def default_place(table: PastedTable, header: bool, columns: list[str] | None) -> str:
+    """Where a table goes unless it's told: as new rows if its column names (with
+    `header`) mostly match the sheet's `columns`, as a new sheet if none does (or there are
+    no columns to paste into), else into the cells at the cursor."""
+    if columns is None:
+        return "sheet"
+    if header:
+        found = len(matched_columns(table.rows[0], columns))
+        if not found:
+            return "sheet"
+        if found * 2 >= table.num_cols:
+            return "rows"
+    return "cells"
+
+
+def place_notes(
+    table: PastedTable,
+    header: bool,
+    columns: list[str] | None,
+    start: tuple[int, int] = (0, 0),
+    *,
+    max_rows: int | None = None,
+    why_not: str = "",
+) -> dict[str, tuple[str, bool]]:
+    """Where each place (of `PLACES`) puts a table, as the paste dialog says it: a note for
+    each (`columns`, the sheet's, are None if it can only be a new sheet, for `why_not`;
+    `start` is the cursor's row and column index), and whether it's why the place can't
+    take it."""
+    body = table.body(header)
+    rows, cols = len(body), table.num_cols
+    notes = {"sheet": f"{table_size(rows, cols)}, each column with its own type"}
+    problems: dict[str, str] = {}
+    if columns is None:
+        problems["cells"] = problems["rows"] = why_not
+    elif max_rows is not None and rows > max_rows:
+        problems["cells"] = problems["rows"] = f"more than {_rows(max_rows)}"
+    else:
+        row, first = start
+        try:
+            targets = cell_columns(table, columns, first)
+        except StepError as e:
+            problems["cells"] = str(e)
+        else:
+            span = f"row {row + 1:,}" if rows == 1 else f"rows {row + 1:,}–{row + rows:,}"
+            notes["cells"] = f"{span}, {_span(targets[0], targets[-1])}"
+        try:
+            found = row_columns(table, header, columns)
+        except StepError as e:
+            problems["rows"] = str(e)
+        else:
+            matched = header and bool(matched_columns(table.rows[0], columns))
+            how = f"{len(found)} of {cols} columns by name" if matched else "column by column"
+            notes["rows"] = f"{_rows(rows)}, {how}"
+    return {
+        place: (problems[place], True) if place in problems else (notes.get(place, ""), False)
+        for place in PLACES
+    }
+
+
 class PasteScreen(StepForm):
     """Where to paste a table: into the cells at the cursor, as new rows, or as a sheet."""
 
@@ -130,72 +199,42 @@ class PasteScreen(StepForm):
         places = self.query_one("#paste-place", OptionList)
         ids = ["cells", "rows", "sheet"]
         enabled = [i for i in ids if not places.get_option(i).disabled]
-        default = self._default()
+        default = default_place(self._table, self._header, self._columns)
         places.highlighted = ids.index(default if default in enabled else enabled[0])
 
     def on_checkbox_changed(self, event: Checkbox.Changed) -> None:
         self._describe()
 
-    def _default(self) -> str:
-        """New rows if the column names mostly match the sheet's, a new sheet if none
-        does, else the cells at the cursor."""
-        if self._columns is None:
-            return "sheet"
-        if self._header:
-            found = len(matched_columns(self._table.rows[0], self._columns))
-            if not found:
-                return "sheet"
-            if found * 2 >= self._table.num_cols:
-                return "rows"
-        return "cells"
-
     def _describe(self) -> None:
         """Show the table, and where each choice puts it, as the header choice reads it."""
         table, header = self._table, self._header
         body = table.body(header)
-        rows, cols = len(body), table.num_cols
         where = "a web page" if table.web_style else "the clipboard"
-        about = f"{rows:,} row{'s' if rows != 1 else ''} × {cols} column{'s' if cols != 1 else ''}"
+        about = table_size(len(body), table.num_cols)
         self.query_one("#paste-about", Label).update(f"{about}, from {where}")
         self.query_one("#paste-table", Static).update(self._table_preview(body, header))
 
-        places = self.query_one("#paste-place", OptionList)
-        notes = {"sheet": f"{about}, each column with its own type"}
-        problems: dict[str, str] = {}
-        if self._columns is None:
-            problems["cells"] = problems["rows"] = self._why_not
-        elif self._max_rows is not None and rows > self._max_rows:
-            problems["cells"] = problems["rows"] = f"more than {self._max_rows:,} rows"
-        else:
-            row, start = self._start
-            try:
-                targets = cell_columns(table, self._columns, start)
-            except StepError as e:
-                problems["cells"] = str(e)
-            else:
-                span = f"row {row + 1:,}" if rows == 1 else f"rows {row + 1:,}–{row + rows:,}"
-                notes["cells"] = f"{span}, {_span(targets[0], targets[-1])}"
-            try:
-                found = row_columns(table, header, self._columns)
-            except StepError as e:
-                problems["rows"] = str(e)
-            else:
-                matched = header and bool(matched_columns(table.rows[0], self._columns))
-                how = f"{len(found)} of {cols} columns by name" if matched else "column by column"
-                notes["rows"] = f"{rows:,} row{'s' if rows != 1 else ''}, {how}"
-        for place, title in PLACES.items():
-            note = problems.get(place) or notes.get(place, "")
-            style = "dim italic" if place in problems else "dim"
+        options = self.query_one("#paste-place", OptionList)
+        described = place_notes(
+            table,
+            header,
+            self._columns,
+            self._start,
+            max_rows=self._max_rows,
+            why_not=self._why_not,
+        )
+        for place, (note, problem) in described.items():
+            style = "dim italic" if problem else "dim"
             # (A grid, so a note too long for the line wraps under itself)
             prompt = Table.grid(padding=(0, 2))
             prompt.add_column(min_width=max(map(len, PLACES.values())), style="bold")
             prompt.add_column()
-            prompt.add_row(title, Text(note, style))
-            places.replace_option_prompt(place, prompt)
-            if place in problems:
-                places.disable_option(place)
+            prompt.add_row(PLACES[place], Text(note, style))
+            options.replace_option_prompt(place, prompt)
+            if problem:
+                options.disable_option(place)
             else:
-                places.enable_option(place)
+                options.enable_option(place)
 
     def _table_preview(self, body: list[list[str]], header: bool) -> Group:
         table = self._table
@@ -235,4 +274,12 @@ class PasteScreen(StepForm):
         self.dismiss(None)
 
 
-__all__ = ["PasteScreen", "cell_columns", "matched_columns", "row_columns"]
+__all__ = [
+    "PasteScreen",
+    "cell_columns",
+    "default_place",
+    "matched_columns",
+    "place_notes",
+    "row_columns",
+    "table_size",
+]
