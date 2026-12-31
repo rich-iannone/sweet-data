@@ -127,6 +127,7 @@ class Page:
         self.locked = None
         self.selection = None
         self.undo = self.redo = None
+        self.version = None
         self.events: list[str] = []
         self._buffer = b""
 
@@ -164,6 +165,7 @@ class Page:
             self.locked = update.get("locked")
             self.selection = update.get("selection")
             self.undo, self.redo = update.get("undo"), update.get("redo")
+            self.version = update.get("version")
         return name, update
 
     async def until(self, predicate, timeout: float = 8.0) -> None:
@@ -905,8 +907,8 @@ async def test_selected_cells_are_set_on_the_page(sales, opened, monkeypatch):
 
 async def test_pasting_into_the_page(sales, opened):
     """What's pasted on the page goes where the viewer's paste puts it: a value into the
-    cells selected, a table from a spreadsheet into the cells from the first of them (its
-    first row as names if they name the columns it goes into). A line with commas is a
+    cells selected, and a table from a spreadsheet where it's told (see the next test: the
+    page asks first), here into the cells from the first of them. A line with commas is a
     value. A paste may be longer than the page's other requests (`PASTE_LIMIT`)."""
     app = ViewerApp([str(sales)])
     async with app.run_test(size=SIZE) as pilot:
@@ -915,12 +917,13 @@ async def test_pasting_into_the_page(sales, opened):
         page = await Page.open(view)
         await page.until(lambda p: "data-basis" in p.parts.get("grid", ""))
 
-        async def paste(start, end, text):
+        async def paste(start, end, text, **where):
             chosen = await select(view, page, start, end)
             change = {"sheet": "sales", "basis": basis(page), "selection": chosen, "text": text}
-            found = await post(view, "/paste", change)
+            found = await post(view, "/paste", {**change, **where})
             await settle(pilot)
-            await page.until(lambda p: basis(p) != change["basis"] or found[0] != 200)
+            changed = found[0] == 200 and "ask" not in found[1]
+            await page.until(lambda p: basis(p) != change["basis"] or not changed)
             return found
 
         status, done = await paste((0, "rep"), (0, "rep"), "Smith, Ana\n")
@@ -930,17 +933,20 @@ async def test_pasting_into_the_page(sales, opened):
         assert (status, done["said"]) == (200, "Set 2 cells (2 rows × 1 column)")
         assert [cell(app, r, "units") for r in (3, 4)] == [5, 5]
         # A table, with its names: they're the columns it goes into
-        status, done = await paste((1, "units"), (1, "units"), "Units\tprice\n50\t9.5\n60\t\n")
+        text = "Units\tprice\n50\t9.5\n60\t\n"
+        status, done = await paste((1, "units"), (1, "units"), text)
+        assert status == 200 and done["ask"]["header"] and cell(app, 1, "units") == 11
+        status, done = await paste((1, "units"), (1, "units"), text, place="cells", header=True)
         assert (status, done["said"]) == (200, "Pasted 4 cells (2 rows × 2 columns)")
         assert [cell(app, r, "units") for r in (1, 2)] == [50, 60]
         assert [cell(app, r, "price") for r in (1, 2)] == [9.5, None]
         step = app.workspace.steps()[-1]
         assert (step.kind, step.params["rows"], step.author) == ("edit_cells", [1, 2], "human")
-        status, done = await paste((6, "units"), (6, "units"), "70\t8\n")  # (No names)
+        status, done = await paste((6, "units"), (6, "units"), "70\t8\n", place="cells")
         assert (status, done["said"]) == (200, "Pasted 2 cells (1 row × 2 columns)")
         assert (cell(app, 6, "units"), cell(app, 6, "price")) == (70, 8.0)
-        status, text = await paste((0, "rep"), (0, "rep"), "a\tb\nc\td\n")
-        assert status == 400 and text == "2 columns, but only 1 from rep on"
+        status, text = await paste((0, "rep"), (0, "rep"), "a\tb\nc\td\n", place="cells")
+        assert status == 400 and text == "Not at the cursor: 2 columns, but only 1 from rep on"
         status, text = await paste((0, "rep"), (0, "rep"), "\n")
         assert status == 400 and text == "There's nothing to paste"
         status, done = await paste((7, "rep"), (7, "rep"), "x" * 5000)
@@ -951,6 +957,159 @@ async def test_pasting_into_the_page(sales, opened):
             length = {"Content-Length": str(limit + 1)}
             status, _, text = await request(view, "POST", path, headers={**headers, **length})
             assert (status, text) == (413, "The request's body is too long")
+        page.close()
+
+
+async def test_a_table_pasted_on_the_page_asks_where_it_goes(sales, opened, monkeypatch):
+    """A table pasted on the page (without a `place`) changes nothing yet: the answer asks
+    where it goes, as the viewer's paste dialog does, with the table both ways (without its
+    first row as names, and with them) and what each place makes of it. Sent again with a
+    place, it goes there: into the cells, after the last row, or into a new sheet."""
+    app = ViewerApp([str(sales)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        view = await open_view(pilot)
+        page = await Page.open(view)
+        await page.until(lambda p: "data-basis" in p.parts.get("grid", ""))
+        chosen = await select(view, page, (0, "units"), (0, "units"))
+        change = {"sheet": "sales", "basis": basis(page), "selection": chosen,
+                  "text": "units\tprice\n50\t9.5\n60\t7\n"}  # fmt: skip
+        status, done = await post(view, "/paste", change)
+        assert status == 200 and set(done) == {"ok", "ask"}
+        ask = done["ask"]
+        assert (ask["from"], ask["names"], ask["header"], ask["wide"]) == (
+            "the clipboard", True, True, False
+        )
+        plain, named = ask["choices"]
+        assert named == {
+            "size": "2 rows × 2 columns",
+            "names": ["units", "price"],
+            "rows": [["50", "9.5"], ["60", "7"]],
+            "more": 0,
+            "places": [
+                {"place": "cells", "title": "At the cursor", "note": "rows 1–2, units to price",
+                 "problem": False},
+                {"place": "rows", "title": "After the last row",
+                 "note": "2 rows, 2 of 2 columns by name", "problem": False},
+                {"place": "sheet", "title": "As a new sheet",
+                 "note": "2 rows × 2 columns, each column with its own type", "problem": False},
+            ],
+            "default": "rows",
+        }  # fmt: skip
+        assert (plain["size"], plain["names"], plain["default"]) == (
+            "3 rows × 2 columns", None, "cells"
+        )
+        assert plain["rows"][0] == ["units", "price"]
+        assert plain["places"][1]["note"] == "3 rows, column by column"
+        assert app.view.row_count() == 30 and app.workspace.steps() == []
+        # After the last row: its columns by name
+        status, done = await post(view, "/paste", {**change, "place": "rows", "header": True})
+        assert (status, done) == (200, {"ok": True, "said": "Pasted 2 rows at the end"})
+        await settle(pilot)
+        assert app.view.row_count() == 32
+        assert [cell(app, r, "units") for r in (30, 31)] == [50, 60]
+        assert cell(app, 30, "region") is None and cell(app, 30, "price") == 9.5
+        await page.until(lambda p: basis(p) != change["basis"])
+        change["basis"] = basis(page)
+        # What can't go: wider than the columns from the cursor on, or more than MAX_ROWS
+        rep = await select(view, page, (0, "rep"), (0, "rep"))
+        wide = {**change, "selection": rep, "text": "a\tb\nc\td\n"}
+        status, done = await post(view, "/paste", wide)
+        cells = done["ask"]["choices"][0]["places"][0]
+        assert (cells["note"], cells["problem"]) == ("2 columns, but only 1 from rep on", True)
+        assert done["ask"]["choices"][0]["default"] == "rows"  # (The first place it fits)
+        for bad, said in (({"place": "top"}, "place must be one of cells, rows, sheet"),
+                          ({"place": 1}, "place must be cells, rows, or sheet"),
+                          ({"place": "rows", "header": "yes"}, "header must be true or false")):  # fmt: skip
+            status, text = await post(view, "/paste", {**wide, **bad})
+            assert status == 400 and text == said, text
+        monkeypatch.setattr(ViewerApp, "MAX_ROWS", 2)
+        status, done = await post(view, "/paste", {**wide, "text": "1\n2\n3\n"})
+        places = done["ask"]["choices"][0]["places"]
+        assert [p["note"] for p in places[:2]] == ["more than 2 rows"] * 2
+        assert done["ask"]["choices"][0]["default"] == "sheet"
+        status, text = await post(view, "/paste", {**wide, "text": "1\n2\n3\n", "place": "rows"})
+        assert status == 400 and text == "Not after the last row: more than 2 rows"
+        monkeypatch.undo()
+        # A wide table, and long cells: the dialog's shown the first of them
+        long = "\t".join(f"c{j}" for j in range(10)) + "\n" + "\t".join(["y" * 300] * 10)
+        status, done = await post(view, "/paste", {**wide, "text": long + "\n"})
+        ask = done["ask"]
+        assert ask["wide"] and len(ask["choices"][1]["names"]) == 8
+        assert ask["choices"][1]["rows"] == [["y" * 100] * 8]
+        # Not while another viewer has control
+        app.session.attach("ann")
+        app.session.give_control("ann")
+        await page.until(lambda p: (p.locked or "").startswith("ann has control"))
+        status, text = await post(view, "/paste", wide)
+        assert status == 409 and text.startswith("ann has control")
+        app.session.ask_control(None)
+        await page.until(lambda p: p.locked == "")
+        # A new sheet: the viewer shows it, and the page follows
+        sheet = {**wide, "text": change["text"], "place": "sheet", "header": True}
+        status, done = await post(view, "/paste", sheet)
+        assert (status, done) == (200, {"ok": True, "made": "pasted",
+                                        "said": "Pasted 4 cells (2 rows × 2 columns) as the "
+                                                "sheet pasted"})  # fmt: skip
+        await settle(pilot)
+        assert app.sheet == "pasted" and app.view.row_count() == 2
+        assert app.workspace.df.columns == ["units", "price"]
+        await page.until(lambda p: 'data-sheet="pasted"' in p.parts.get("grid", ""))
+        page.close()
+
+
+async def test_copying_from_the_page(sales, opened, monkeypatch):
+    """⌘C (Ctrl+C) on the page copies the cells selected, as y does in the viewer: as
+    tab-separated text, and as an HTML table that spreadsheets paste as cells (one cell is
+    its value). It changes nothing, so it needs no control; but it's refused (409) if the
+    selection isn't the one the page was shown. Each update says the view's `version`,
+    which a copy made ahead of ⌘C is kept for."""
+    app = ViewerApp([str(sales)])
+    async with app.run_test(size=SIZE) as pilot:
+        await settle(pilot)
+        view = await open_view(pilot)
+        page = await Page.open(view)
+        await page.until(lambda p: "data-basis" in p.parts.get("grid", ""))
+        first = page.version
+        assert isinstance(first, int)
+        chosen = await select(view, page, (0, "units"), (1, "rep"))
+        status, done = await post(view, "/copy", {"sheet": "sales", "selection": chosen})
+        assert (status, done) == (200, {
+            "ok": True,
+            "text": "10\t1.5\t<script>alert(1)</script>\n11\t2.25\tBo",
+            "html": "<table><tr><td>10</td><td>1.5</td>"
+                    "<td>&lt;script&gt;alert(1)&lt;/script&gt;</td></tr>"
+                    "<tr><td>11</td><td>2.25</td><td>Bo</td></tr></table>",
+            "said": "Copied 6 cells (2 rows × 3 columns)",
+        })  # fmt: skip
+        # One cell; and while another viewer has control
+        app.session.attach("ann")
+        app.session.give_control("ann")
+        await page.until(lambda p: (p.locked or "").startswith("ann has control"))
+        one = await select(view, page, (1, "rep"), (1, "rep"))
+        status, done = await post(view, "/copy", {"sheet": "sales", "selection": one})
+        assert (status, done) == (200, {"ok": True, "text": "Bo", "said": "Copied 1 cell"})
+        app.session.ask_control(None)
+        await page.until(lambda p: p.locked == "")
+        # Not the selection the page was shown
+        status, text = await post(view, "/copy", {"sheet": "sales", "selection": chosen})
+        assert status == 409 and text.startswith("The selection has changed since")
+        for bad in ({"sheet": "sales"}, {"sheet": "sales", "selection": [0, 1]},
+                    {"sheet": "nowhere", "selection": one}):  # fmt: skip
+            assert (await post(view, "/copy", bad))[0] == 400
+        copy = {"sheet": "sales", "selection": one}
+        assert (await post(view, "/copy", copy, token="x"))[0] == 403
+        # Too many rows to copy from the page
+        monkeypatch.setattr(ViewerApp, "MAX_ROWS", 2)
+        many = await select(view, page, (0, "rep"), (2, "rep"))
+        status, text = await post(view, "/copy", {"sheet": "sales", "selection": many})
+        assert (status, text) == (
+            400, "That's 3 rows; to copy more than 2, save the data (w in the viewer)"
+        )
+        # A change to the data is a new version (so a copy made ahead is made again)
+        app.workspace.apply_step(parse_step("filter units > 12"))
+        await settle(pilot)
+        await page.until(lambda p: p.version != first)
         page.close()
 
 
@@ -1049,8 +1208,10 @@ def test_the_grid_may_be_edited_with_its_basis():
     assert '<form id="line" class="line" autocomplete="off">' in page
     assert '<button type="button" id="undo" disabled>Undo</button>' in page
     assert '<button type="button" id="redo" disabled>Redo</button>' in page
+    assert '<dialog id="paste" aria-labelledby="paste-title">' in page
+    assert '<span id="copy-target" aria-hidden="true">' in page
     script = html_page.JS
-    posts = ("goto", "cell", "edit", "cells", "paste", "undo", "step", "decide")
+    posts = ("goto", "cell", "edit", "cells", "paste", "copy", "undo", "step", "decide")
     assert all(f"'/{path}'" in script for path in posts)
 
 
