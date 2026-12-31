@@ -156,7 +156,9 @@ which open the table designer or change how the table is shown). See [Tables](27
 | `Ctrl+V`{.key} | Paste a value into the cell (or the selected cells), or a table from a spreadsheet or a web page |
 :::
 
-See [Cells and the clipboard](23-cells-and-clipboard.qmd).
+See [Cells and the clipboard](23-cells-and-clipboard.qmd). On the HTML view's page,
+`⌘C`{.key} (`Ctrl+C`{.key}) copies the cells selected and `⌘V`{.key} (`Ctrl+V`{.key}) pastes,
+as `y`{.key} and `Ctrl+V`{.key} do here (see [The HTML view](15-html-view.qmd)).
 
 ## Files and sheets
 
