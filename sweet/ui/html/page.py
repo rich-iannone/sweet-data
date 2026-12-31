@@ -9,7 +9,13 @@ makes changes too, as the viewer would (`server.py` says how):
 - A double-click on a cell edits it, in place (`/cell` says its value, and `/edit` sets it).
   While it's edited, the grid waits: a new one comes when it's done.
 - Enter (or F2) edits the cell under the cursor, or sets the cells selected (`/cells`);
-  Delete clears them; a paste (Ctrl+V, ⌘V) goes into them (`/paste`).
+  Delete clears them; a paste (Ctrl+V, ⌘V) goes into them (`/paste`). A table (from a
+  spreadsheet, say) asks first, as the viewer's paste does: into the cells, after the last
+  row, or as a new sheet, and whether its first row is column names.
+- Copy (Ctrl+C, ⌘C) copies the cells selected, as y does (`/copy`): as tab-separated text,
+  and as an HTML table, which spreadsheets paste as cells. (The browser copies only what the
+  page has when it's asked, so the page has a copy ready a moment after the cells are
+  chosen; a big one comes to the clipboard when it's made.)
 - Undo and Redo (Ctrl+Z and Ctrl+Y, ⌘Z and ⇧⌘Z) undo the last change, as u and U do
   (`/undo`).
 - The line under the bar runs steps, as the viewer's command line (:) does (`/step`).
@@ -222,6 +228,46 @@ li.rule.good { color: var(--added); }
 pre.panel-text {
   margin: 4px 0 8px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere;
 }
+
+/* Copying (what's selected for the browser to copy, out of sight) and pasting a table */
+#copy-target {
+  position: fixed; top: 0; left: 0; width: 1px; height: 1px; overflow: hidden; opacity: 0;
+  pointer-events: none; white-space: pre;
+}
+dialog#paste {
+  width: min(720px, 94vw); border: 1px solid var(--line); border-radius: 10px;
+  padding: 14px 18px 16px; color: var(--fg); background: var(--bg);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, .25);
+}
+dialog#paste::backdrop { background: rgba(0, 0, 0, .3); }
+#paste h2 { font-size: 16px; margin: 0; }
+#paste .scroll { margin-top: 10px; max-height: 230px; }
+#paste .grid th, #paste .grid td { cursor: default; max-width: 14em; }
+#paste .grid thead th { font-weight: 600; }
+#paste-more:empty, #paste-error:empty { display: none; }
+.check { display: flex; align-items: center; gap: 6px; margin-top: 10px; }
+#paste fieldset { border: 0; margin: 10px 0 0; padding: 0; }
+#paste legend { font-weight: 600; padding: 0; margin-bottom: 4px; }
+.place {
+  display: grid; grid-template-columns: auto 10em 1fr; gap: 8px; align-items: baseline;
+  padding: 3px 6px; border-radius: 6px; cursor: pointer;
+}
+.place:hover { background: var(--row); }
+.place .note { color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.place.off { cursor: default; }
+.place.off b { color: var(--faint); font-weight: 600; }
+.place.off .note { font-style: italic; }
+.place.off:hover { background: transparent; }
+#paste-error { margin: 8px 0 0; }
+.buttons { display: flex; justify-content: flex-end; gap: 8px; margin: 14px 0 0; }
+.buttons button {
+  font: inherit; cursor: pointer; color: var(--fg); background: var(--bg);
+  border: 1px solid var(--line); border-radius: 6px; padding: 3px 14px;
+}
+.buttons button[type="submit"] {
+  color: #fff; background: var(--accent); border-color: var(--accent); font-weight: 600;
+}
+.buttons button:disabled { cursor: default; opacity: .5; }
 """
 
 #: The page's script: the stream of parts, clicks that move the viewer's cursor, and changes
@@ -237,13 +283,16 @@ JS = """
   const undoButton = document.getElementById('undo');
   const redoButton = document.getElementById('redo');
   const mac = /Mac|iPhone|iPad/.test(navigator.platform);
-  const keys = mac ? {undo: '⌘Z', redo: '⇧⌘Z'} : {undo: 'Ctrl+Z', redo: 'Ctrl+Y'};
+  const keys = mac ? {undo: '⌘Z', redo: '⇧⌘Z', copy: '⌘C'}
+    : {undo: 'Ctrl+Z', redo: 'Ctrl+Y', copy: 'Ctrl+C'};
+  const pasteDialog = document.getElementById('paste');
   let source = null;
   let cursor = null;
   let sheet = null;  // The sheet the page shows
   let locked = 'Connecting to the viewer…';  // Why the page can't change it ('' if it can)
   let selection = null;  // The cells selected, as the viewer says (sent back with a change)
   let history = {undo: '', redo: ''};  // What undo (redo) would undo ('' for nothing)
+  let version = null;  // The data's version, as the viewer says (a copy's stale once it changes)
   let editing = null;  // The cell being edited: {td, html, input, send, done, saving}
   let held = null;  // A grid that came while it was
   let noted = 0;
@@ -325,6 +374,7 @@ JS = """
     if (update.title) document.title = update.title;
     sheet = update.cursor ? update.cursor[0] : null;
     if ('selection' in update) selection = update.selection;
+    if ('version' in update) version = update.version;
     if ('undo' in update) history = {undo: update.undo || '', redo: update.redo || ''};
     if ('locked' in update) lock(update.locked);
     const asides = ['steps', 'rules', 'table', 'plot', 'panel'].map((id) => document.getElementById(id));
@@ -333,8 +383,12 @@ JS = """
     if (at !== cursor && !editing) {
       cursor = at;
       const cell = document.querySelector('#grid td.cursor');
-      if (cell) cell.scrollIntoView({block: 'nearest', inline: 'nearest'});
+      const chosen = document.querySelectorAll('#grid td.sel');  // (Its far corner first:
+      const near = {block: 'nearest', inline: 'nearest'};        // a selection that fits shows whole)
+      if (cell && chosen.length) chosen[chosen.length - 1].scrollIntoView(near);
+      if (cell) cell.scrollIntoView(near);
     }
+    copyAhead();
     document.documentElement.dataset.ready = '1';
   };
 
@@ -401,6 +455,7 @@ JS = """
       if (!response.ok) return wrong(await response.text());
       const moved = await response.json();
       if ('selection' in moved) selection = moved.selection;
+      copyAhead();
       if (wentWrong === noted) say('');
     }).catch(() => wrong("The viewer isn't answering."));
   };
@@ -558,21 +613,225 @@ JS = """
   // (Keys and pastes in an input are its own)
   const typing = (target) => target.closest && target.closest('input, textarea, select');
 
+  // What's said of a paste (a new sheet's isn't undone: it's closed)
+  const pasted = (done) => note(done.made ? done.said : `${done.said}: ${keys.undo} undoes it`);
+
   document.addEventListener('paste', (e) => {
-    if (typing(e.target) || editing || !document.querySelector('#grid table[data-sheet]')) return;
+    if (typing(e.target) || editing || pasteDialog.open) return;
+    if (!document.querySelector('#grid table[data-sheet]')) return;
     e.preventDefault();
     const table = editable();
     if (!table || !selection) return;
     const text = e.clipboardData ? e.clipboardData.getData('text/plain') : '';
     if (!text.trim()) return note("There's nothing to paste", 'error');
     const body = {sheet: table.dataset.sheet, basis: table.dataset.basis, selection, text};
-    change('/paste', body).then((done) => note(`${done.said}: ${keys.undo} undoes it`))
+    change('/paste', body).then((done) => (done.ask ? ask(body, done.ask) : pasted(done)))
       .catch(failed);
   });
 
+  // -- pasting a table: where it goes, asked first (as the viewer's paste asks) --
+
+  const pasteForm = document.getElementById('paste-form');
+  const pasteHeader = document.getElementById('paste-header');
+  const pasteError = document.getElementById('paste-error');
+  const pasteButton = pasteForm.querySelector('button[type="submit"]');
+  let pasting = null;  // The table asked about: {body (its paste), ask (what to show), busy}
+
+  const tableRow = (texts, tag) => {
+    const tr = document.createElement('tr');
+    for (const text of texts) {
+      const cell = document.createElement(tag);
+      cell.textContent = text;
+      tr.append(cell);
+    }
+    return tr;
+  };
+
+  // Show the table, and where each place puts it, as the header choice reads it
+  const describe = () => {
+    const {ask: asked} = pasting;
+    const choice = asked.choices[pasteHeader.checked ? 1 : 0];
+    const wide = asked.wide ? ['…'] : [];
+    document.getElementById('paste-about').textContent = `${choice.size}, from ${asked.from}`;
+    const head = document.createElement('thead');
+    if (choice.names) head.append(tableRow([...choice.names, ...wide], 'th'));
+    const body = document.createElement('tbody');
+    for (const row of choice.rows) body.append(tableRow([...row, ...wide], 'td'));
+    document.getElementById('paste-table').replaceChildren(head, body);
+    const more = choice.more;
+    document.getElementById('paste-more').textContent = more
+      ? `and ${more.toLocaleString()} more row${more === 1 ? '' : 's'}` : '';
+    const was = pasteForm.querySelector('input[name="place"]:checked');
+    const open = (place) => choice.places.some((p) => p.place === place && !p.problem);
+    const chosen = was && open(was.value) ? was.value : choice.default;
+    const places = document.getElementById('paste-places');
+    const options = choice.places.map((p) => {
+      const label = document.createElement('label');
+      label.className = p.problem ? 'place off' : 'place';
+      const input = document.createElement('input');
+      Object.assign(input, {type: 'radio', name: 'place', value: p.place,
+                            disabled: p.problem, checked: p.place === chosen});
+      const title = document.createElement('b');
+      title.textContent = p.title;
+      const why = document.createElement('span');
+      why.className = 'note';
+      why.textContent = p.note;
+      label.append(input, title, why);
+      return label;
+    });
+    places.replaceChildren(places.querySelector('legend'), ...options);
+  };
+
+  const ask = (body, asked) => {
+    pasting = {body, ask: asked, busy: false};
+    pasteHeader.checked = asked.header;
+    pasteHeader.disabled = !asked.names;
+    pasteError.textContent = '';
+    pasteButton.disabled = false;
+    describe();
+    say('');
+    pasteDialog.showModal();
+    pasteForm.querySelector('input[name="place"]:checked')?.focus();
+  };
+
+  const paste = () => {
+    const now = pasting;
+    if (!now || now.busy) return;
+    const place = pasteForm.querySelector('input[name="place"]:checked');
+    if (!place) {
+      pasteError.textContent = 'Pick where to paste the table';
+      return;
+    }
+    now.busy = pasteButton.disabled = true;
+    change('/paste', {...now.body, place: place.value, header: pasteHeader.checked})
+      .then((done) => {
+        if (pasting === now) pasteDialog.close();
+        pasted(done);
+      }).catch((e) => {
+        now.busy = pasteButton.disabled = false;
+        if (pasting === now && e.status === 400) {  // (It doesn't fit: the dialog says why)
+          pasteError.textContent = e.message;
+          return;
+        }
+        if (pasting === now) pasteDialog.close();
+        failed(e);
+      });
+  };
+
+  pasteHeader.addEventListener('change', () => {
+    if (!pasting) return;
+    pasteError.textContent = '';
+    describe();
+  });
+  pasteForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    paste();
+  });
+  pasteForm.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.target.closest('button')) {
+      e.preventDefault();
+      paste();
+    }
+  });
+  document.getElementById('paste-cancel').addEventListener('click', () => pasteDialog.close());
+  pasteDialog.addEventListener('close', () => { pasting = null; });
+
+  // -- copying the cells selected, as the viewer's y does --
+
+  // (The browser's copy takes only what the page has then: so a copy of the cells is made a
+  // moment after they're chosen, if there aren't more than this many)
+  const AHEAD = 10000;
+  const copyTarget = document.getElementById('copy-target');
+  let copied = null;  // A copy of the cells selected: {key, done (its promise), copy, error}
+  let ahead = 0;
+
+  const copyKey = () => JSON.stringify([sheet, selection, version]);
+  const current = () => (copied && copied.key === copyKey() ? copied : null);
+
+  // A copy of the cells selected (the one made, if it's of them)
+  const copy = () => {
+    if (current()) return copied.done;
+    const now = {key: copyKey()};
+    now.done = change('/copy', {sheet, selection}).then((made) => {
+      now.copy = made;
+      return made;
+    }, (e) => {
+      if (e.status === 400) now.error = e;  // (Why they can't be: said when they're copied)
+      else if (copied === now) copied = null;  // (Out of step, say: made again when asked)
+      throw e;
+    });
+    now.done.catch(() => {});
+    copied = now;
+    return now.done;
+  };
+
+  const copyAhead = () => {
+    clearTimeout(ahead);
+    if (!sheet || !selection || current()) return;
+    const {rows, columns} = size(selection);
+    if (rows * columns <= AHEAD) ahead = setTimeout(copy, 200);
+  };
+
+  // Whether a copy is the cells' (not text selected on the page, or in an input)
+  const ours = (target) => {
+    if (typing(target) || editing || pasteDialog.open || !sheet || !selection) return false;
+    if (!document.querySelector('#grid table[data-sheet]')) return false;
+    const chosen = window.getSelection();
+    return !chosen || chosen.isCollapsed || copyTarget.contains(chosen.anchorNode);
+  };
+
+  const again = () => note(`Copied: press ${keys.copy} again for the clipboard`);
+
+  // ⌘C (Ctrl+C) with the copy made: the browser copies (the copy target, selected for it, as
+  // Safari copies only what's selected), and the copy event puts the cells in. Else the
+  // clipboard's given them as they come (or, in a browser that can't, ⌘C again has them).
+  const copyKeyed = (e) => {
+    const now = current();
+    if (now && (now.copy || now.error)) {
+      const range = document.createRange();
+      range.selectNodeContents(copyTarget);
+      window.getSelection().removeAllRanges();
+      window.getSelection().addRange(range);
+      return;
+    }
+    e.preventDefault();
+    const done = copy();
+    if (window.ClipboardItem && navigator.clipboard && navigator.clipboard.write) {
+      const blob = (kind, part) => done.then((made) => new Blob([made[part]], {type: kind}));
+      const item = {'text/plain': blob('text/plain', 'text')};
+      if (!size(selection).one) item['text/html'] = blob('text/html', 'html');
+      navigator.clipboard.write([new ClipboardItem(item)])
+        .then(() => done.then((made) => note(made.said)))
+        .catch(() => done.then(again, failed));
+      return;
+    }
+    note('Copying the cells…');
+    done.then(again, failed);
+  };
+
+  document.addEventListener('copy', (e) => {
+    if (!ours(e.target)) return;
+    const chosen = window.getSelection();
+    if (chosen && copyTarget.contains(chosen.anchorNode)) chosen.removeAllRanges();
+    e.preventDefault();  // (Not the copy target's text)
+    const now = current();
+    if (now && now.copy && e.clipboardData) {
+      e.clipboardData.setData('text/plain', now.copy.text);
+      if (now.copy.html) e.clipboardData.setData('text/html', now.copy.html);
+      return note(now.copy.said);
+    }
+    if (now && now.error) return failed(now.error);
+    note('Copying the cells…');
+    copy().then(again, failed);
+  });
+
   document.addEventListener('keydown', (e) => {
-    if (e.isComposing || typing(e.target) || editing) return;
+    if (e.isComposing || typing(e.target) || editing || pasteDialog.open) return;
     const key = e.key.toLowerCase();
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && key === 'c') {
+      if (ours(e.target)) copyKeyed(e);
+      return;
+    }
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (key === 'z' || key === 'y')) {
       e.preventDefault();
       undo(key === 'y' || e.shiftKey);
@@ -730,6 +989,18 @@ def page(token: str) -> str:
 <aside><section id="steps"></section><section id="rules"></section><section id="table"></section>
 <section id="plot"></section><section id="panel"></section></aside>
 </main>
+<span id="copy-target" aria-hidden="true">cells</span>
+<dialog id="paste" aria-labelledby="paste-title"><form id="paste-form" autocomplete="off">
+<h2 id="paste-title">Paste a table</h2>
+<p id="paste-about" class="hint"></p>
+<div class="scroll"><table id="paste-table" class="grid"></table></div>
+<p id="paste-more" class="hint"></p>
+<label class="check"><input type="checkbox" id="paste-header"> First row is column names</label>
+<fieldset id="paste-places"><legend>Paste it</legend></fieldset>
+<p id="paste-error" class="problem" role="alert"></p>
+<p class="buttons"><button type="button" id="paste-cancel">Cancel</button>
+<button type="submit">Paste</button></p>
+</form></dialog>
 </body>
 </html>
 """
