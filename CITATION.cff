@@ -3,8 +3,8 @@ message: 'If you wish to cite the "Sweet Data" package use:'
 type: software
 license: MIT
 title: "Sweet Data: Fast, friendly data viewing and editing, right in your terminal."
-version: "1.0.0"
-date-released: 2026-12-23
+version: "1.1.0"
+date-released: 2026-12-31
 abstract: >-
   Sweet Data is a data viewer and editor for the terminal. It opens Parquet, CSV, JSON, Arrow,
   Avro and Excel files, databases (DuckDB, SQLite, Postgres and MySQL), cloud storage, Hugging
