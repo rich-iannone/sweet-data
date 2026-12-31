@@ -12,6 +12,7 @@ from sweet.core.clipboard import (
     column_names,
     parse_table,
     table_frame,
+    to_html_table,
     to_tsv,
 )
 
@@ -126,6 +127,15 @@ def test_to_tsv_quotes_cells_that_need_it():
     )
     # What's copied pastes back as the same table
     assert parse_table(to_tsv([["x", "y"], ["1", "2"]])).rows == [["x", "y"], ["1", "2"]]
+
+
+def test_to_html_table_keeps_each_cell_whole():
+    rows = [["a", "<b> & c"], ['say "hi"', "two\nlines"], ["", "\t"]]
+    assert to_html_table(rows) == (
+        "<table><tr><td>a</td><td>&lt;b&gt; &amp; c</td></tr>"
+        '<tr><td>say &quot;hi&quot;</td><td>two<br style="mso-data-placement:same-cell">'
+        "lines</td></tr><tr><td></td><td>\t</td></tr></table>"
+    )
 
 
 # -----------------------------------------------------------------------------
