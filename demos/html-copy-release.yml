@@ -1,0 +1,153 @@
+title: "The HTML view, round three: copying, and pasting a table where you choose"
+summary: >
+  The HTML view copies now: ⌘C (Ctrl+C) on the page copies the cells selected, as `y` does in
+  the viewer, as tab-separated text and as an HTML table, which spreadsheets paste as cells.
+  And a table pasted into the page asks where it goes first, as the viewer's Ctrl+V does: at
+  the cursor, after the last row (its columns matched by name), or as a new sheet, with a
+  preview of the table and a box for whether its first row is names. (Not shown: the release
+  notes for 1.1.0, a wheel checked in a clean venv, and the citation's version.) Before is
+  6338078 (main, after #80). The page is shot in headless Chrome, beside the terminal; the
+  box in the copy scene shows what the page's copy put on the clipboard (a stand-in for the
+  system's, which the demo never touches).
+base: main
+data: data.py
+
+scenes:
+  - id: copy
+    title: "⌘C on the page copies the cells selected"
+    note: >
+      240 sales lines, and `B` opens the HTML view. A drag across rows 1 to 3, from month to
+      revenue, selects nine cells, and ⌘C copies them.
+    size: [110, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: B
+        still: false
+      - browser:
+          did: a drag from row 1's month to row 3's revenue, and ⌘C
+          size: [1000, 600]
+          run: |-
+            await sweet.drag("#grid tr[data-r='0'] td[data-name='month']",
+                             "#grid tr[data-r='2'] td[data-name='revenue']");
+            await sweet.wait(1200);
+            await sweet.key('body', 'c', {metaKey: true});
+            sweet.board(await sweet.copy());
+            await sweet.wait(600);
+        caption: >
+          ⌘C copies the nine cells, as `y` in the viewer does: as tab-separated text, and as an
+          HTML table, which a spreadsheet pastes as cells (and a document as a table). The page
+          says Copied 9 cells, and the box shows what's on the clipboard. Copying changes
+          nothing, so it works even while another viewer has control. Before, ⌘C copied nothing
+        highlight:
+          - match: "row 3 · revenue[^│]*"
+
+  - id: rows
+    title: "A table pasted into the page asks where it goes"
+    note: >
+      Three lines copied from a spreadsheet, a header and two new sales, pasted into the page
+      with the cursor on row 1's month.
+    size: [110, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: B
+        still: false
+      - browser:
+          did: a click on row 1's month, and a paste of three lines from a spreadsheet
+          size: [1000, 640]
+          run: |-
+            await sweet.click("#grid tr[data-r='0'] td[data-name='month']");
+            await sweet.wait(700);
+            await sweet.paste('sale_id\tregion\tmonth\trep\trevenue\n' +
+                              '241\tNorth\t2026-07\trep 3\t480\n242\tSouth\t2026-07\trep 5\t515\n');
+            await sweet.wait(1000);
+        caption: >
+          The paste asks where the table goes, as Ctrl+V in the viewer does, showing it as
+          Sweet reads it. Its names are all the sheet's, so it starts on After the last row; At
+          the cursor can't take it (five columns, and only three from month on), and says
+          so. Before, the paste went straight into the cells at the cursor, and failed
+        highlight:
+          - match: "row 1 · month[^│]*"
+      - browser:
+          did: the same paste, and a click on Paste
+          size: [1000, 640]
+          run: |-
+            await sweet.click("#grid tr[data-r='0'] td[data-name='month']");
+            await sweet.wait(700);
+            await sweet.paste('sale_id\tregion\tmonth\trep\trevenue\n' +
+                              '241\tNorth\t2026-07\trep 3\t480\n242\tSouth\t2026-07\trep 5\t515\n');
+            await sweet.wait(1000);
+            await sweet.click("#paste-form button[type='submit']");
+            await sweet.wait(1500);
+        caption: >
+          Paste adds the two sales after the last row, each value in its column by name, as one
+          step (the page says Pasted 2 rows at the end, and that ⌘Z undoes it): the sheet has
+          242 rows, and the new ones are selected. Before, there was no asking, and no adding
+          rows from the page
+        highlight:
+          - match: "242 rows"
+
+  - id: sheet
+    title: "Or as a new sheet"
+    note: >
+      Nine reps and their teams, copied from a spreadsheet, pasted into the page with the
+      cursor on row 1's region.
+    size: [110, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: B
+        still: false
+      - browser:
+          did: a click on row 1's region, and a paste of ten lines from a spreadsheet
+          size: [1000, 640]
+          run: |-
+            await sweet.click("#grid tr[data-r='0'] td[data-name='region']");
+            await sweet.wait(700);
+            const teams = ['Atlas', 'Borealis', 'Cirrus'];
+            const lines = ['person\tteam\tstarted'];
+            for (let i = 1; i <= 9; i++) {
+              lines.push(`rep ${i}\t${teams[i % 3]}\t2025-0${i}-01`);
+            }
+            await sweet.paste(lines.join('\n') + '\n');
+            await sweet.wait(1000);
+        caption: >
+          The table's names are none of the sheet's, so it starts on As a new sheet. The
+          dialog shows its first six rows (and says there are three more); its places say what
+          each does, and would do with the first row as values, if the box is unticked. Before,
+          the paste went into the cells at the cursor, over region, month, and rep
+
+  - id: made
+    title: "Paste, and it's a sheet of its own"
+    note: >
+      The same nine reps pasted with the cursor on row 1's region, and Paste clicked with As a
+      new sheet chosen.
+    size: [110, 30]
+    open: [sales.csv]
+    compare: true
+    steps:
+      - press: B
+        still: false
+      - browser:
+          did: the same paste, and a click on Paste
+          size: [1000, 640]
+          run: |-
+            await sweet.click("#grid tr[data-r='0'] td[data-name='region']");
+            await sweet.wait(700);
+            const teams = ['Atlas', 'Borealis', 'Cirrus'];
+            const lines = ['person\tteam\tstarted'];
+            for (let i = 1; i <= 9; i++) {
+              lines.push(`rep ${i}\t${teams[i % 3]}\t2025-0${i}-01`);
+            }
+            await sweet.paste(lines.join('\n') + '\n');
+            await sweet.wait(1000);
+            await sweet.click("#paste-form button[type='submit']");
+            await sweet.wait(1500);
+        caption: >
+          Paste opens the table as a sheet of its own, named pasted, with each column its own
+          type (started is a date), and the viewer and the page go to it. (PII? on person is
+          Sweet's usual hint for a column of names.) Before, the cells at the cursor were
+          overwritten
+        highlight:
+          - match: "pasted"
