@@ -1814,21 +1814,35 @@ class Session:
         name = self._sheet_name(sheet, author)
         return {"ok": True, "said": ui.page_cells(name, selection, text)}
 
+    def page_copy(
+        self, sheet: str, selection: dict[str, Any], *, author: str = "human", viewer: Any = None
+    ) -> dict[str, Any]:
+        """Copy the cells selected in the viewer from the HTML view, as y does in the viewer
+        (if they're still the `selection` the page was shown): as tab-separated text, and as
+        an HTML table for spreadsheets. (It changes nothing, so it needs no control.)"""
+        ui = self._page(author, viewer)
+        name = self._sheet_name(sheet, author)
+        return {"ok": True, **ui.page_copy(name, selection)}
+
     def page_paste(
         self,
         sheet: str,
         selection: dict[str, Any],
         text: str,
         *,
+        place: str | None = None,
+        header: bool | None = None,
         author: str = "human",
         viewer: Any = None,
     ) -> dict[str, Any]:
-        """Paste `text` from the HTML view into the cells selected in the viewer (if they're
-        still the `selection` the page was shown): a value sets them, and a table (from a
-        spreadsheet, say) goes into the cells from the first of them."""
+        """Paste `text` from the HTML view, as the viewer's paste does, if the cells selected
+        in the viewer are still the `selection` the page was shown: a value sets them, and a
+        table (from a spreadsheet, say) goes where `place` says (into the cells, after the
+        last row, or as a new sheet, its first row as names with `header`). Without a
+        `place`, the answer asks where (as the viewer's paste dialog does)."""
         ui = self._page(author, viewer)
         name = self._sheet_name(sheet, author)
-        return {"ok": True, "said": ui.page_paste(name, selection, text)}
+        return {"ok": True, **ui.page_paste(name, selection, text, place=place, header=header)}
 
     def page_undo(
         self, sheet: str, *, redo: bool = False, author: str = "human", viewer: Any = None
