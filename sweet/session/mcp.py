@@ -40,6 +40,7 @@ from mcp.types import CallToolResult, ImageContent, ListToolsResult, TextContent
 #: What a tool returns: text, or text and an image (`table`'s PNG)
 Content = list[TextContent | ImageContent]
 
+from .. import __version__
 from ..core.policy import Policy, PolicyError
 from ..core.session import ControlError, Session, SessionError
 from ..core.text_form import FORMS, TABLE_FORMS
@@ -440,7 +441,7 @@ async def _list_tools(ctx: Any, params: Any) -> ListToolsResult:
 
 #: The tools, listed by a server that runs none: the docs site's MCP reference reads it
 #: (`serve` runs a `SweetMCP`'s own server)
-catalog = Server("sweet", on_list_tools=_list_tools)
+catalog = Server("sweet", version=__version__, on_list_tools=_list_tools)
 
 TOOL_METHODS = {
     "status": "status",
@@ -557,7 +558,10 @@ class SweetMCP:
         #: Attach to the first viewer that starts, until the headless session has data
         self.find_viewer = find_viewer and not self.labs
         self.server = Server(
-            "sweet", on_list_tools=self._on_list_tools, on_call_tool=self._on_call_tool
+            "sweet",
+            version=__version__,  # (Clients show it, and it's empty without one)
+            on_list_tools=self._on_list_tools,
+            on_call_tool=self._on_call_tool,
         )
         if self.labs:
             self._legacy = legacy_tools()
