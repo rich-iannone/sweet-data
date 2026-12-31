@@ -3,8 +3,8 @@
 It serves the page (`page.py`) and a stream of server-sent events that sends the page its
 parts (`parts.py`) as they change. It takes the page's clicks, which move the viewer's
 cursor (`Session.goto`), and its changes: a cell's new value (or the selected cells'), a
-paste, an undo, a line of steps, and a decision on a proposal. It's the standard library's
-asyncio, on the viewer's event loop:
+paste, an undo, a line of steps, and a decision on a proposal (and its copies of the
+selected cells). It's the standard library's asyncio, on the viewer's event loop:
 
 - `GET /?token=...`: the page.
 - `GET /sweet.js`: its script.
@@ -17,8 +17,12 @@ asyncio, on the viewer's event loop:
   it's typed (`{"text", "type", "id", "column", "basis"}`).
 - `POST /edit`: `{"sheet", "id", "column", "basis", "text"}`, to set the cell.
 - `POST /cells`: `{"sheet", "basis", "selection", "text"}`, to set the selected cells.
-- `POST /paste`: `{"sheet", "basis", "selection", "text"}`, to paste into them (a value,
-  or a table from a spreadsheet, up to `PASTE_LIMIT` bytes).
+- `POST /paste`: `{"sheet", "basis", "selection", "text", "place", "header"}`, to paste
+  (up to `PASTE_LIMIT` bytes): a value into them, or a table from a spreadsheet where
+  `place` says, as the viewer's paste puts it (into the cells, after the last row, or as a
+  new sheet; without one, the answer asks where, `{"ask"}`).
+- `POST /copy`: `{"sheet", "selection"}`, the selected cells, as the viewer's y copies
+  them (`{"text", "html", "said"}`). It changes nothing, so it doesn't need control.
 - `POST /undo`: `{"sheet", "basis", "redo"}`, to undo the last change (or redo).
 - `POST /step`: `{"sheet", "text"}`, a line of steps, as the viewer's command line runs it.
 - `POST /decide`: `{"sheet", "proposal", "accept", "confirmed"}`, to accept or reject one.
@@ -213,6 +217,13 @@ def _string(given: dict[str, Any], name: str, what: str, *, optional: bool = Fal
     if not isinstance(value, str):
         raise _Refused(400, f"{name} must be {what}")
     return value
+
+
+def _selection(given: dict[str, Any]) -> dict[str, Any]:
+    selection = given.get("selection")
+    if not isinstance(selection, dict):
+        raise _Refused(400, "selection must be the selection the page was shown")
+    return selection
 
 
 def _flag(given: dict[str, Any], name: str, *, default: bool | None = None) -> bool:
@@ -427,6 +438,7 @@ class HtmlView:
             "/edit": lambda r: self._change(r, "sheet, id, column, basis, and text", self._edit),
             "/cells": lambda r: self._change(r, "sheet, basis, selection, and text", self._cells),
             "/paste": lambda r: self._change(r, "sheet, basis, selection, and text", self._paste),
+            "/copy": lambda r: self._change(r, "sheet and selection", self._copy, wake=False),
             "/undo": lambda r: self._change(r, "sheet, basis, and redo", self._undo),
             "/step": lambda r: self._change(r, "sheet and text", self._step),
             "/decide": lambda r: self._change(r, "sheet, proposal, and accept", self._decide),
@@ -488,11 +500,18 @@ class HtmlView:
     # -- changes from the page ----------------------------------------------------------
 
     def _change(
-        self, request: _Request, fields: str, change: Callable[[dict[str, Any]], Any]
+        self,
+        request: _Request,
+        fields: str,
+        change: Callable[[dict[str, Any]], Any],
+        *,
+        wake: bool = True,
     ) -> bytes:
         """Answer a post asking for a change (`change(its object)`): with what's said of it,
         as JSON, or why it can't be made. 409 is for a change out of step with the viewer
-        (with JSON asking, for one to confirm), 403 one not allowed, 400 one that's wrong."""
+        (with JSON asking, for one to confirm), 403 one not allowed, 400 one that's wrong.
+        (Without `wake`, it's a request that changes nothing: the page isn't sent anything
+        for it.)"""
         try:
             answer = change(self._post(request, fields))
         except _Refused as e:
@@ -507,7 +526,8 @@ class HtmlView:
             return _response(400, str(e))
         except Exception as e:  # (The viewer's own trouble)
             return _response(500, f"The viewer couldn't do that: {e}")
-        self._wake.set()  # (The page sees the change at once)
+        if wake:
+            self._wake.set()  # (The page sees the change at once)
         return _json(200, answer)
 
     def _same_rows(self, sheet: str, given: dict[str, Any]) -> str:
@@ -552,10 +572,7 @@ class HtmlView:
     def _selected(self, given: dict[str, Any], what: str) -> tuple[str, dict[str, Any], str]:
         """The sheet, the selection, and the text of a change to the selected cells (if the
         sheet's steps are the ones the page was shown: the viewer checks the selection)."""
-        sheet = _sheet(given)
-        selection = given.get("selection")
-        if not isinstance(selection, dict):
-            raise _Refused(400, "selection must be the selection the page was shown")
+        sheet, selection = _sheet(given), _selection(given)
         text = _string(given, "text", what)
         self._same_rows(sheet, given)
         return sheet, selection, text
@@ -566,9 +583,21 @@ class HtmlView:
         return self.session.page_cells(sheet, selection, text, viewer=self.viewer)
 
     def _paste(self, given: dict[str, Any]) -> dict[str, Any]:
-        """Paste `text` into the selected cells: a value, or a table (from a spreadsheet)."""
+        """Paste `text`: a value into the selected cells, or a table (from a spreadsheet)
+        where `place` says (asking where, without it), its first row as names with
+        `header`."""
         sheet, selection, text = self._selected(given, "what was pasted, as text")
-        return self.session.page_paste(sheet, selection, text, viewer=self.viewer)
+        place = _string(given, "place", "cells, rows, or sheet", optional=True)
+        header = _flag(given, "header") if given.get("header") is not None else None
+        return self.session.page_paste(
+            sheet, selection, text, place=place, header=header, viewer=self.viewer
+        )
+
+    def _copy(self, given: dict[str, Any]) -> dict[str, Any]:
+        """The selected cells, as text and as an HTML table, if they're still the selection
+        the page was shown (whatever the viewer's in control of: it changes nothing)."""
+        sheet, selection = _sheet(given), _selection(given)
+        return self.session.page_copy(sheet, selection, viewer=self.viewer)
 
     def _undo(self, given: dict[str, Any]) -> dict[str, Any]:
         """Undo the last change to the sheet (or redo the last undone), if the sheet's steps
@@ -664,7 +693,8 @@ class HtmlView:
                 self._parts = {"bar": parts.bar(state), "grid": parts.nothing(), "steps": "",
                                "rules": "", "table": "", "plot": "", "panel": ""}  # fmt: skip
                 self._extra = {"title": "sweet", "cursor": None, "locked": NOTHING,
-                               "selection": None, "undo": "", "redo": ""}  # fmt: skip
+                               "selection": None, "undo": "", "redo": "",
+                               "version": None}  # fmt: skip
             return
         view = self._view(sheet)
         steps, table, pending = ws.steps(sheet), ws.table_steps(sheet), ws.pending(sheet)
@@ -734,6 +764,9 @@ class HtmlView:
             "selection": {**chosen, "sort": state.get("sort") or []} if chosen else None,
             "undo": undo,
             "redo": redo,
+            # (The data's version: a copy the page made of the selected cells is stale once
+            # it changes)
+            "version": view.version,
         }
 
     def _grid(self, state: dict[str, Any], view: Any, basis: str = "") -> str:
