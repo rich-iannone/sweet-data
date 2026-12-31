@@ -77,6 +77,13 @@ To select cells, shift-click (from the cursor to the cell clicked) or drag acros
 selection is the viewer's, as if you'd made it there with shift and the arrow keys, so the
 viewer shows it too, and `y`{.key} there copies it.
 
+`⌘C`{.key} (or `Ctrl+C`{.key}) on the page copies the cells selected (or the cell at the
+cursor), as `y`{.key} does in the viewer: as tab-separated text, and as an HTML table, so a
+spreadsheet pastes them as cells and a document as a table. Copying changes nothing, so it
+works whenever the page follows the viewer, even while another viewer has control. The page
+copies up to 10,000 rows at a time; for more, save the data (`w`{.key} in the viewer). Text
+you select on the page (a step's description, say) copies as text, as on any page.
+
 ::: {.lightbox-compare}
 ![The HTML view's page for 240 sales, with the cursor on row 4's rep](../assets/stills/view-html-follow-before.png){caption="The page"}
 ![The same page after S in the viewer: the rows sorted by revenue, largest first, and the bar saying so](../assets/stills/view-html-follow-after.png){caption="After S in the viewer"}
@@ -103,11 +110,13 @@ audit log records it as yours (see
   null, as in the viewer. Either is one step. The page changes up to 10,000 rows at a time;
   for more, use a step (`mutate`, in the line under the bar).
 - **Pasting.** Paste (`⌘V`{.key} or `Ctrl+V`{.key}) puts what you copied into the cell, or the
-  cells selected: a value sets them, and a table copied from a spreadsheet or a web page goes
-  into the cells from the first one selected, row by row and column by column. If the
-  table's first row names the columns it goes into, it's taken as their names and not pasted.
-  A line with commas is a value (`Smith, Ana`), not a row. To paste a table as new rows, or
-  as a sheet of its own, use `Ctrl+V`{.key} in the viewer, which asks.
+  cells selected, if it's a value. A line with commas is a value (`Smith, Ana`), not a row.
+  A table copied from a spreadsheet or a web page asks where it goes first, as
+  `Ctrl+V`{.key} in the viewer does: into the cells from the first one selected (**At the
+  cursor**), as new rows, its columns matched by name (**After the last row**), or as a
+  sheet of its own (**As a new sheet**). The dialog shows the table as Sweet reads it, with
+  a box for whether its first row names the columns, and says what each choice does with it
+  (or why it can't, when the table is wider than the columns from the cursor on, say).
 - **Steps.** The line under the bar takes steps as `:`{.key} in the viewer does (see
   [Steps as lines](21-steps-as-lines.qmd)): `filter revenue > 0`, `sort -revenue`, a few
   with `|` between them, or a row number to go to. If one of them is wrong, none of them are
