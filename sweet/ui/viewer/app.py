@@ -38,9 +38,11 @@ from textual.widgets import Input, Static, Tab, Tabs
 from ...core.clipboard import (
     PastedTable,
     clean_number,
+    column_names,
     parse_table,
     read_clipboard,
     table_frame,
+    to_html_table,
     to_tsv,
     write_clipboard,
 )
@@ -102,7 +104,17 @@ from .panels import (
     QuitScreen,
     TablePanel,
 )
-from .paste import PasteScreen, cell_columns, row_columns
+from .paste import (
+    PLACES,
+    PREVIEW_COLUMNS,
+    PREVIEW_ROWS,
+    PasteScreen,
+    cell_columns,
+    default_place,
+    place_notes,
+    row_columns,
+    table_size,
+)
 from .rules_panel import (
     COLORS,
     RulesPanel,
@@ -1382,13 +1394,46 @@ class ViewerApp(App):
             rows, columns = self._page_selected(selection)
             return self._page_set(rows, columns, text)
 
-    def page_paste(self, sheet: str, selection: Any, text: str) -> str:
+    def page_copy(self, sheet: str, selection: Any) -> dict[str, Any]:
+        """Copy the selected cells from the HTML view, as y does, if they're the `selection`
+        the page was shown of `sheet` (else `Conflict`): their `text` (tab-separated, or one
+        cell's value), an `html` table of them (for more than one cell: spreadsheets paste
+        it as cells), and what's `said` of it. It changes nothing, so it doesn't need
+        control; `SessionError` for more than `MAX_ROWS` rows."""
+        with self._context():
+            if self.view is None or sheet != self.sheet:
+                raise Conflict("The viewer shows another sheet now")
+            self._page_same(selection)
+            rows = self._copied_cells("w in the viewer")
+            if not rows:
+                raise Conflict("There are no rows there now: try again")
+            said = self._copied_said(rows)
+            if len(rows) == 1 and len(rows[0]) == 1:
+                return {"text": rows[0][0], "said": said}
+            return {"text": to_tsv(rows), "html": to_html_table(rows), "said": said}
+
+    #: Characters of a pasted cell the HTML view's paste dialog is sent, at most
+    PAGE_PREVIEW_TEXT = 100
+
+    def page_paste(
+        self,
+        sheet: str,
+        selection: Any,
+        text: str,
+        *,
+        place: str | None = None,
+        header: bool | None = None,
+    ) -> dict[str, Any]:
         """Paste `text` from the HTML view, as pasting into the grid does, if the cells
         selected are the `selection` the page was shown: a value sets them (as `page_cells`
-        does), and a table (rows and columns, from a spreadsheet or a web page) goes into
-        the cells from the first of them, its first row taken as names if each names the
-        column it would go into. A line with commas is a value ("Smith, Ana"), not a row.
-        (As new rows, or a sheet: the viewer's paste asks.)"""
+        does), and a table (rows and columns, from a spreadsheet or a web page) goes where
+        `place` says, as the viewer's paste dialog puts it: into the cells from the first of
+        them ("cells"), after the last row ("rows"), or as a new sheet ("sheet"), its first
+        row taken as names with `header` (by default, if it looks like names). A line with
+        commas is a value ("Smith, Ana"), not a row.
+
+        Returns what's `said` of it (and, for a new sheet, its name, `made`), or, for a
+        table without a `place`, what the page's dialog `ask`s with (see `_page_ask`)."""
         with self._context():
             self._page_ready(sheet)
             table = parse_table(text)
@@ -1399,23 +1444,68 @@ class ViewerApp(App):
                 if not value.strip():
                     raise SessionError("There's nothing to paste")
                 rows, columns = self._page_selected(selection)
-                return self._page_set(rows, columns, value) or f"Pasted into {columns[0]}"
+                return {"said": self._page_set(rows, columns, value) or f"Pasted into {columns[0]}"}
             self._page_same(selection)
-            _, _, c0, _ = self.grid.selection
+            if place is None:
+                return {"ask": self._page_ask(table)}
+            if place not in PLACES:
+                raise SessionError(f"place must be one of {', '.join(PLACES)}")
+            header = table.has_headers if header is None else header
+            grid = self.grid
+            r0, _, c0, _ = grid.selection
+            described = place_notes(table, header, grid.columns, (r0, c0), max_rows=self.MAX_ROWS)
+            why, problem = described[place]
+            if problem:
+                raise SessionError(f"Not {PLACES[place].lower()}: {why}")
+            if place == "sheet":
+                name, said = self._paste_sheet(table, header)
+                return {"said": said, "made": name}
             try:
-                targets = cell_columns(table, self.grid.columns, c0)
-                names = [str(n).strip().lower() for n in table.rows[0]]
-                header = len(table.rows) > 1 and names == [c.strip().lower() for c in targets]
-                body = table.body(header)
-                if len(body) > self.MAX_ROWS:
-                    raise StepError(
-                        f"That's {len(body):,} rows; paste more than {self.MAX_ROWS:,} as a "
-                        "sheet of its own (Ctrl+V in the viewer)"
-                    )
-                self._paste_table(table, "cells", header)
+                self._paste_table(table, place, header)
             except (StepError, ValueError) as e:
                 raise SessionError(str(e)) from e
-            return f"Pasted {_cells(len(body), table.num_cols)}"
+            body = table.body(header)
+            if place == "rows":
+                return {"said": f"Pasted {_plural(len(body), 'row')} at the end"}
+            return {"said": f"Pasted {_cells(len(body), table.num_cols)}"}
+
+    def _page_ask(self, table: PastedTable) -> dict[str, Any]:
+        """What the HTML view's paste dialog shows of `table`, as the viewer's does: where
+        it's `from`, whether its first row may be names (`names`), and if it looks like they
+        are (`header`), whether it has more columns than are shown (`wide`), and the table
+        both ways (`choices`, without names and with them): each with its `size`, its
+        `names`, its first `rows` (and how many `more`), what each of its `places` says (or
+        why it can't take it: a `problem`), and the place to pick (`default`)."""
+        grid, cut = self.grid, self.PAGE_PREVIEW_TEXT
+        r0, _, c0, _ = grid.selection
+        choices = []
+        for header in (False, True):
+            body = table.body(header)
+            described = place_notes(table, header, grid.columns, (r0, c0), max_rows=self.MAX_ROWS)
+            default = default_place(table, header, grid.columns)
+            if described[default][1]:
+                default = next(p for p, (_, problem) in described.items() if not problem)
+            names = column_names(table.rows[0], table.num_cols) if header else None
+            choices.append(
+                {
+                    "size": table_size(len(body), table.num_cols),
+                    "names": [n[:cut] for n in names[:PREVIEW_COLUMNS]] if names else None,
+                    "rows": [[c[:cut] for c in r[:PREVIEW_COLUMNS]] for r in body[:PREVIEW_ROWS]],
+                    "more": max(len(body) - PREVIEW_ROWS, 0),
+                    "places": [
+                        {"place": p, "title": PLACES[p], "note": note, "problem": problem}
+                        for p, (note, problem) in described.items()
+                    ],
+                    "default": default,
+                }
+            )
+        return {
+            "from": "a web page" if table.web_style else "the clipboard",
+            "names": table.num_rows > 1,
+            "header": table.has_headers,
+            "wide": table.num_cols > PREVIEW_COLUMNS,
+            "choices": choices,
+        }
 
     def page_undo(self, sheet: str, *, redo: bool = False) -> str:
         """Undo the last change to `sheet` from the HTML view (or, with `redo`, redo the
@@ -1929,10 +2019,7 @@ class ViewerApp(App):
         if count <= 0:
             return None
         if count > self.MAX_ROWS:
-            instead = {
-                "delete": "filter them out (! or n)",
-                "copy": "save the data (w)",
-            }.get(verb, "use a step (n)")
+            instead = "filter them out (! or n)" if verb == "delete" else "use a step (n)"
             self.notify(
                 f"That's {count:,} rows; to {verb} more than {self.MAX_ROWS:,}, {instead}",
                 severity="warning",
@@ -1957,29 +2044,48 @@ class ViewerApp(App):
         params = {"columns": columns, "rows": rows, "value": None, "dtypes": dtypes}
         self.apply_step(Step("edit_cells", params))
 
-    def action_copy_cells(self) -> None:
-        """Copy the selected cells (or the cell under the cursor) as tab-separated text,
-        which spreadsheets paste as cells."""
+    def _copied_cells(self, save: str = "w") -> list[list[str]]:
+        """The selected cells (or the cell under the cursor) as y copies them: each row's
+        values as text (none if there are no rows there).
+
+        Raises:
+            SessionError: For more than `MAX_ROWS` rows (saying to save the data, `save`).
+        """
         grid, view = self.grid, self.view
         if view is None or grid.current_column is None:
-            return
+            return []
         r0, r1, c0, c1 = grid.selection
         count = min(r1 + 1, grid.total_rows) - r0
         if count <= 0:
-            return
+            return []
         if count > self.MAX_ROWS:
-            self._selected_rows("copy")  # Says why not
+            raise SessionError(
+                f"That's {count:,} rows; to copy more than {self.MAX_ROWS:,}, save the data "
+                f"({save})"
+            )
+        rows = view.fetch(r0, count).select(grid.columns[c0 : c1 + 1]).rows()
+        return [[typed_text(v) for v in row] for row in rows]
+
+    @staticmethod
+    def _copied_said(rows: list[list[str]]) -> str:
+        cells = "1 cell" if len(rows) * len(rows[0]) == 1 else _cells(len(rows), len(rows[0]))
+        return f"Copied {cells}"
+
+    def action_copy_cells(self) -> None:
+        """Copy the selected cells (or the cell under the cursor) as tab-separated text,
+        which spreadsheets paste as cells."""
+        try:
+            rows = self._copied_cells()
+        except SessionError as e:
+            self.notify(str(e), severity="warning", timeout=8)
             return
-        columns = grid.columns[c0 : c1 + 1]
-        rows = [
-            [typed_text(v) for v in row] for row in view.fetch(r0, count).select(columns).rows()
-        ]
-        text = rows[0][0] if count == 1 and len(columns) == 1 else to_tsv(rows)
+        if not rows:
+            return
+        text = rows[0][0] if len(rows) == 1 and len(rows[0]) == 1 else to_tsv(rows)
         self.copy_to_clipboard(text)
         if self.system_clipboard:
             write_clipboard(text)
-        cells = "1 cell" if len(rows) * len(columns) == 1 else _cells(count, len(columns))
-        self.notify(f"Copied {cells}")
+        self.notify(self._copied_said(rows))
 
     def action_paste(self) -> None:
         """Paste the clipboard (the system's, or else what Sweet copied last)."""
@@ -2041,10 +2147,7 @@ class ViewerApp(App):
         """
         body = table.body(header)
         if place == "sheet":
-            name = self.workspace.make_sheet(table_frame(table, header), "pasted")
-            self._saved[name] = None  # (It's only on the clipboard)
-            self._add_sheet_view(name)
-            self.notify(f"Pasted {_cells(len(body), table.num_cols)} as the sheet {name}")
+            self._paste_sheet(table, header)
             return
         grid, view = self.grid, self.view
         schema = view.schema
@@ -2083,6 +2186,16 @@ class ViewerApp(App):
         grid.count_rows()
         grid.move_cursor(row=last[0], column=last[1])
         grid.move_cursor(row=first[0], column=first[1], extend=True)
+
+    def _paste_sheet(self, table: PastedTable, header: bool) -> tuple[str, str]:
+        """Paste `table` as a new sheet (its first row as names, with `header`), and show
+        it. Returns its name, and what's said of it."""
+        name = self.workspace.make_sheet(table_frame(table, header), "pasted")
+        self._saved[name] = None  # (It's only on the clipboard)
+        self._add_sheet_view(name)
+        said = f"Pasted {_cells(len(table.body(header)), table.num_cols)} as the sheet {name}"
+        self.notify(said)
+        return name, said
 
     # -- find and replace ----------------------------------------------------------
 

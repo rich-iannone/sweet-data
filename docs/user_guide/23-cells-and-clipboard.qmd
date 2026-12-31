@@ -55,6 +55,8 @@ removes rows that are duplicates in them, and `<`{.key} and `>`{.key} move them.
 spreadsheet pastes them as cells. Nulls copy as empty cells. Sweet puts the text on the system
 clipboard (with `pbcopy` on a Mac, `wl-copy`, `xclip`, or `xsel` on Linux, and PowerShell on
 Windows) and on the terminal's, so copying works over SSH too, in a terminal that allows it.
+On the HTML view's page, `⌘C`{.key} (or `Ctrl+C`{.key}) copies them too, with an HTML table
+beside the text (see [The HTML view](15-html-view.qmd#following-and-clicking)).
 
 ## Pasting
 
@@ -88,7 +90,8 @@ As a new sheet       2 rows × 4 columns, each column with its own type
 
 Sweet starts on the choice that fits: after the last row if at least half of the table's column
 names are the sheet's, as a new sheet if none are, and at the cursor otherwise. A choice that can't
-work says why and can't be picked. `Ctrl+S`{.key} pastes, and `Esc`{.key} cancels.
+work says why and can't be picked. `Ctrl+S`{.key} pastes, and `Esc`{.key} cancels. A table pasted on
+the HTML view's page asks the same way (see [The HTML view](15-html-view.qmd#changing-the-data)).
 
 A table copied from a web page (one of Wikipedia's, say) comes with footnote markers, headers
 split over two rows, and rows split in two. Sweet untangles these, so the rows come out as the

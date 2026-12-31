@@ -67,7 +67,7 @@ each change of control (see [Grants and the audit log](45-grants-and-the-audit-l
 Each viewer has an HTML view of its own (`B`{.key}): it follows that viewer, whoever has
 control, and what it changes (see [The HTML view](15-html-view.qmd#changing-the-data)) needs
 that viewer to have control, and is recorded as that viewer's person's (`human:sam`, at
-Sam's). At another viewer, `B`{.key} opens the page in that viewer's browser if it's on the
+Sam's). Copying cells from it doesn't need control. At another viewer, `B`{.key} opens the page in that viewer's browser if it's on the
 session's machine; else it says the link, to forward its port (see
 [The HTML view](15-html-view.qmd#at-another-viewer)).
 

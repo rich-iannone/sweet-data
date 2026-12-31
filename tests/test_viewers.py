@@ -83,10 +83,18 @@ class Guest:
     def viewer(self) -> ViewerApp:
         return self.app.guests[self.said["viewer"]]
 
-    async def keys(self, data: bytes, wait=0.4):
+    async def keys(self, data: bytes, wait=0.4, until=None):
+        """Send keys, then wait `wait` seconds, or until `until()` is true (up to 5 seconds:
+        a busy runner's guest can take longer than a fixed wait)."""
         self.writer.write(packet(b"D", data))
         await self.writer.drain()
-        await asyncio.sleep(wait)
+        if until is None:
+            await asyncio.sleep(wait)
+            return
+        for _ in range(100):
+            if until():
+                return
+            await asyncio.sleep(0.05)
 
     async def leave(self):
         self.writer.write(meta({"type": "quit"}))
@@ -213,11 +221,12 @@ class TestGuest:
             assert "control: host · viewing: you ^ asks for control" in strip(guest.viewer)
             assert app.session.status()["viewers"] == ["host", "ann"]
             assert "Ask for control" in palette(app) and "Ask for control" in palette(guest.viewer)
-            await guest.keys(b"jj")  # (Its own cursor)
-            assert (guest.viewer.grid.cursor_row, app.grid.cursor_row) == (2, 0)
-            await guest.keys(b"x")  # (A change: the host has control)
-            assert app.view.row_count() == 4
-            assert "host has control · ^ asks for it" in notes(guest.viewer)
+            await guest.keys(b"jj", until=lambda: guest.viewer.grid.cursor_row == 2)
+            assert (guest.viewer.grid.cursor_row, app.grid.cursor_row) == (2, 0)  # (Its own)
+            told = "host has control · ^ asks for it"
+            await guest.keys(b"x", until=lambda: told in notes(guest.viewer))
+            assert app.view.row_count() == 4  # (A change: the host has control)
+            assert told in notes(guest.viewer)
             assert len(guest.screen) > 1000  # (Its screen, drawn)
             await guest.leave()
             assert guest.metas[-1] == {"type": "exit"}
@@ -229,13 +238,15 @@ class TestGuest:
         app = ViewerApp([str(people)], session="live")
         async with app.run_test(size=SIZE) as pilot:
             guest = await join(app, pilot)
-            await guest.keys(b"^")
+            asks = "ann asks for control · ^ hands it over"
+            await guest.keys(b"^", until=lambda: asks in notes(app))
             assert app.session.requests == ["ann"]
-            assert "ann asks for control · ^ hands it over" in notes(app)
+            assert asks in notes(app)
             await pilot.press("circumflex_accent")
             await settle(pilot)
             assert app.session.holder == "ann"
-            await guest.keys(b"jx", wait=0.6)  # (Its row, deleted, by ann)
+            # (Its row, deleted, by ann)
+            await guest.keys(b"jx", until=lambda: app.view.row_count() == 3)
             await settle(pilot)
             assert app.view.row_count() == 3
             assert app.workspace.audit.entries[-1].author == "human:ann"
@@ -267,7 +278,7 @@ class TestGuest:
             current = app.sheet
             guest = await join(app, pilot)
             assert guest.viewer.sheet == current  # (It starts where the host is)
-            await guest.keys(b"]")  # (The next sheet, there)
+            await guest.keys(b"]", until=lambda: guest.viewer.sheet != current)  # (The next)
             assert guest.viewer.sheet != current and app.sheet == current
             with app._context():
                 assert app.workspace.current_sheet_name == current
@@ -332,11 +343,13 @@ class TestGuest:
         async with app.run_test(size=SIZE) as pilot:
             guest = await join(app, pilot)
             ann = guest.viewer
-            await guest.keys(b"jjB")
+            def asked():
+                return [m for m in guest.metas if m.get("type") == "open_url"]
+
+            await guest.keys(b"jjB", until=asked)
             view = ann.html_view
             assert view is not None and view.viewer is ann and app.html_view is None
-            asked = [m for m in guest.metas if m.get("type") == "open_url"]
-            assert asked == [{"type": "open_url", "url": view.url, "new_tab": True,
+            assert asked() == [{"type": "open_url", "url": view.url, "new_tab": True,
                               "local": True}]  # fmt: skip
             guest.writer.write(meta({"type": "opened", "ok": True}))
             await guest.writer.drain()
@@ -366,9 +379,10 @@ class TestGuest:
             assert app.view.row_count() == 4 == ann.view.row_count()
             # Its client didn't say (an older Sweet's): the guest's told where the page is
             ann.OPEN_WAIT = 0.2
-            await guest.keys(b"B", wait=0.6)
+            where = f"The HTML view is at {view.url}\n"
+            await guest.keys(b"B", until=lambda: notes(ann)[-1].startswith(where))
             assert ann.html_view is view
-            assert notes(ann)[-1].startswith(f"The HTML view is at {view.url}\n")
+            assert notes(ann)[-1].startswith(where)
             page.close()
             await guest.leave()
             await settle(pilot)

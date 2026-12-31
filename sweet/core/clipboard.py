@@ -9,6 +9,8 @@ parser untangles these, so the rows come out as the page shows them.
 `table_frame` turns a parsed table into a DataFrame, reading each column as numbers,
 booleans, or dates where all of its values are.
 
+`to_tsv` and `to_html_table` write cells as spreadsheets paste them.
+
 `read_clipboard` and `write_clipboard` use the platform's clipboard tools (pbpaste and
 pbcopy, wl-paste and wl-copy, xclip or xsel, or PowerShell).
 """
@@ -22,6 +24,7 @@ import shutil
 import subprocess
 import sys
 from dataclasses import dataclass
+from html import escape
 
 import polars as pl
 
@@ -654,3 +657,15 @@ def to_tsv(rows: list[list[str]]) -> str:
         return text
 
     return "\n".join("\t".join(cell(c) for c in row) for row in rows)
+
+
+def to_html_table(rows: list[list[str]]) -> str:
+    """Rows of cell text as an HTML table, as spreadsheets (and documents) paste them: a
+    cell's tabs and quotes are its own, and its line breaks stay in it (in Excel too)."""
+
+    def cell(text: str) -> str:
+        lines = escape(text).replace("\r\n", "\n").split("\n")
+        return "<td>" + '<br style="mso-data-placement:same-cell">'.join(lines) + "</td>"
+
+    body = "".join("<tr>" + "".join(cell(c) for c in row) + "</tr>" for row in rows)
+    return f"<table>{body}</table>"

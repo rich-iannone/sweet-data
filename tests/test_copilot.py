@@ -996,10 +996,13 @@ async def test_the_catalog_lists_the_tools():
 
     from sweet.session.mcp import catalog
 
+    from sweet import __version__
+
     async with Client(catalog) as client:
         listed = (await client.list_tools()).tools
         with pytest.raises(MCPError, match="Method not found"):
             await client.call_tool("status", {})
+        assert (client.server_info.name, client.server_info.version) == ("sweet", __version__)
     assert [t.name for t in listed] == [t.name for t in TOOLS]
     tools = {t.name: t for t in listed}
     step = {"type": "string or object", "description": "The step's line, or {kind, params}"}

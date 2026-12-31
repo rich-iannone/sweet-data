@@ -9,9 +9,10 @@ from rich.console import Console
 from textual import events
 from textual.widgets import Checkbox, Input, OptionList
 
+from sweet.core.clipboard import parse_table
 from sweet.ui.viewer import ViewerApp
 from sweet.ui.viewer.panels import ConfirmScreen, PromptScreen
-from sweet.ui.viewer.paste import PasteScreen, matched_columns
+from sweet.ui.viewer.paste import PasteScreen, default_place, matched_columns, place_notes
 
 from .test_viewer import N, SIZE, answer_prompt, settle, trips  # noqa: F401
 
@@ -499,3 +500,21 @@ def test_matched_columns():
         0: "age",
         1: "name",
     }
+
+
+def test_place_notes_say_where_a_table_goes():
+    """What the paste dialogs (the viewer's and the HTML view's) say of each place."""
+    table = parse_table("name\tage\nAda\t36\nAlan\t41\n")
+    notes = place_notes(table, True, ["id", "name", "age"], (4, 1))
+    assert notes == {
+        "cells": ("rows 5–6, name to age", False),
+        "rows": ("2 rows, 2 of 2 columns by name", False),
+        "sheet": ("2 rows × 2 columns, each column with its own type", False),
+    }
+    assert default_place(table, True, ["id", "name", "age"]) == "rows"
+    assert default_place(table, False, ["id", "name", "age"]) == "cells"
+    assert default_place(table, True, None) == "sheet"
+    notes = place_notes(table, False, ["x"], max_rows=1)
+    assert notes["cells"] == notes["rows"] == ("more than 1 row", True)
+    notes = place_notes(table, False, None, why_not="no sheet is open")
+    assert notes["rows"] == ("no sheet is open", True) and not notes["sheet"][1]
